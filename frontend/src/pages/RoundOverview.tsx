@@ -40,6 +40,9 @@ export default function RoundOverview() {
   const [stageFilter, setStageFilter] = useState<StageFilter>('all')
   const [selectedId, setSelectedId] = useState<string | null>(null)
 
+  /** id → user, so reviewer avatars resolve without rescanning the roster per cell. */
+  const userById = useMemo(() => new Map((users ?? []).map((u) => [u.id, u])), [users])
+
   /** Applicants sitting in the active round, and how much grading is left on them. */
   const roundStats = useMemo(() => {
     if (!cycle || !apps || !allReviews) return null
@@ -285,18 +288,14 @@ export default function RoundOverview() {
                       </td>
                       <td className="px-4 py-3">
                         <div className="flex -space-x-1.5">
-                          {app.assigned_reviewer_ids.map((id) => (
-                            <span
-                              key={id}
-                              className="ring-2 ring-white"
-                              title={users?.find((u) => u.id === id)?.full_name}
-                            >
-                              <Avatar
-                                name={users?.find((u) => u.id === id)?.full_name ?? '?'}
-                                size="sm"
-                              />
-                            </span>
-                          ))}
+                          {app.assigned_reviewer_ids.map((id) => {
+                            const name = userById.get(id)?.full_name
+                            return (
+                              <span key={id} className="ring-2 ring-white" title={name}>
+                                <Avatar name={name ?? '?'} size="sm" />
+                              </span>
+                            )
+                          })}
                         </div>
                       </td>
                     </tr>

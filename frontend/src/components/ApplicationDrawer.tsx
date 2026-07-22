@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useEffect, useMemo } from 'react'
 import type { Application, Review, User } from '../types'
 import { STAGE_LABELS, STAGE_ORDER, overallScore } from '../types'
 import {
@@ -39,7 +39,11 @@ export default function ApplicationDrawer({
     return () => window.removeEventListener('keydown', onKey)
   }, [onClose])
 
-  const nameFor = (id: string) => users.find((u) => u.id === id)?.full_name ?? 'Unknown'
+  const nameById = useMemo(
+    () => new Map(users.map((u) => [u.id, u.full_name])),
+    [users],
+  )
+  const nameFor = (id: string) => nameById.get(id) ?? 'Unknown'
   const isFinalStage = app.stage === 'decision'
   const nextStage = STAGE_ORDER[STAGE_ORDER.indexOf(app.stage) + 1]
 
@@ -93,15 +97,18 @@ export default function ApplicationDrawer({
               Assigned reviewers
             </h3>
             <div className="mt-2 flex flex-wrap gap-2">
-              {app.assigned_reviewer_ids.map((id) => (
-                <span
-                  key={id}
-                  className="inline-flex items-center gap-1.5 rounded-full bg-slate-100 py-1 pl-1 pr-3 text-sm text-slate-700"
-                >
-                  <Avatar name={nameFor(id)} size="sm" />
-                  {nameFor(id)}
-                </span>
-              ))}
+              {app.assigned_reviewer_ids.map((id) => {
+                const name = nameFor(id)
+                return (
+                  <span
+                    key={id}
+                    className="inline-flex items-center gap-1.5 rounded-full bg-slate-100 py-1 pl-1 pr-3 text-sm text-slate-700"
+                  >
+                    <Avatar name={name} size="sm" />
+                    {name}
+                  </span>
+                )
+              })}
             </div>
           </section>
 

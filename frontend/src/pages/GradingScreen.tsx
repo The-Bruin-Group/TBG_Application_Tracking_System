@@ -41,10 +41,12 @@ export default function GradingScreen() {
 
   /** Review for the applicant's *current* stage — the one being graded now. */
   const reviewFor = useMemo(() => {
+    const stageByAppId = new Map((apps ?? []).map((a) => [a.id, a.stage]))
     const map = new Map<string, Review>()
     for (const review of myReviews ?? []) {
-      const app = (apps ?? []).find((a) => a.id === review.application_id)
-      if (app && review.stage === app.stage) map.set(review.application_id, review)
+      if (stageByAppId.get(review.application_id) === review.stage) {
+        map.set(review.application_id, review)
+      }
     }
     return map
   }, [myReviews, apps])

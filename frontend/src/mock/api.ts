@@ -97,10 +97,6 @@ export async function listGradingQueue(
   return delay(clone(queue))
 }
 
-export async function getApplication(id: string): Promise<Application | null> {
-  return delay(clone(db.applications.find((a) => a.id === id) ?? null))
-}
-
 /** Applicant view: the one application belonging to this user. */
 export async function getMyApplication(applicantId: string): Promise<Application | null> {
   return delay(clone(db.applications.find((a) => a.applicant_id === applicantId) ?? null))
