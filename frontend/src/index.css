@@ -1,0 +1,53 @@
+@import 'tailwindcss';
+
+/*
+ * Brand tokens. The primary scale is The Bruin Group's deep navy, sampled from
+ * the brand deck's title slide (#192e53 at its darkest, with the title band a
+ * step lighter). The scale below is anchored on that navy so chrome, buttons,
+ * banners, and light tints all read as one family. Everything else leans on
+ * Tailwind's stock neutrals.
+ */
+@theme {
+  --color-bruin-50: #eef2f8;
+  --color-bruin-100: #dbe3f0;
+  --color-bruin-200: #c0cee2;
+  --color-bruin-300: #91a7c8;
+  --color-bruin-400: #5c7aa6;
+  --color-bruin-500: #345d8f;
+  --color-bruin-600: #274b78;
+  --color-bruin-700: #1e3a5f;
+  --color-bruin-800: #17294a;
+  --color-bruin-900: #0f1d38;
+
+  --color-gold-100: #fff5cc;
+  --color-gold-300: #ffe066;
+  --color-gold-500: #ffd100;
+  --color-gold-700: #b39200;
+
+  /*
+   * Categorical chart palette, used only by the demographics screen. This exact
+   * eight-hue order is validated for colorblind separation on adjacent pairs —
+   * assign slots in order and never reorder or cycle them. Segments always carry
+   * a legend and a table view, so identity is never color-alone.
+   */
+  --color-series-1: #2a78d6;
+  --color-series-2: #eb6834;
+  --color-series-3: #1baf7a;
+  --color-series-4: #eda100;
+  --color-series-5: #e87ba4;
+  --color-series-6: #008300;
+  --color-series-7: #4a3aa7;
+  --color-series-8: #e34948;
+  /* "Prefer not to say" is an absence of data, not a category — always gray. */
+  --color-series-undisclosed: #94a3b8;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  @apply bg-slate-50 text-slate-900 antialiased;
+}
