@@ -1,0 +1,19 @@
+# macOS
+.DS_Store
+
+# Node / frontend
+node_modules/
+dist/
+*.local
+.vite/
+
+# Python / backend
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Env
+.env
+.env.*
+!.env.example

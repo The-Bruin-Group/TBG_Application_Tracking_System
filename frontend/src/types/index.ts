@@ -1,0 +1,240 @@
+/**
+ * Shared domain types.
+ *
+ * Fields are snake_case on purpose: these mirror the Pydantic response models
+ * the FastAPI backend will return, so swapping the mock API for real fetch
+ * calls needs no key remapping.
+ */
+
+export type Role = 'admin' | 'member' | 'applicant'
+
+/** Ordered stages of the recruitment funnel. */
+export type Stage =
+  | 'applied'
+  | 'coffee_chat'
+  | 'group_interview'
+  | 'final_interview'
+  | 'decision'
+
+export const STAGE_ORDER: Stage[] = [
+  'applied',
+  'coffee_chat',
+  'group_interview',
+  'final_interview',
+  'decision',
+]
+
+export const STAGE_LABELS: Record<Stage, string> = {
+  applied: 'Application',
+  coffee_chat: 'Coffee Chat',
+  group_interview: 'Group Interview',
+  final_interview: 'Final Case Interview',
+  decision: 'Decision',
+}
+
+/** Where an applicant stands inside their current stage. */
+export type ApplicationStatus =
+  | 'in_progress'
+  | 'advanced'
+  | 'accepted'
+  | 'rejected'
+  | 'withdrawn'
+
+export interface User {
+  id: string
+  full_name: string
+  email: string
+  role: Role
+}
+
+// ---------------------------------------------------------------------------
+// Demographics
+// ---------------------------------------------------------------------------
+
+/**
+ * Self-reported and optional. This data exists for aggregate reporting only —
+ * it is deliberately kept off the grading screen and out of every reviewer-facing
+ * payload so it cannot influence a score. The backend should enforce that with a
+ * separate admin-only endpoint rather than trusting the client.
+ */
+export type Gender = 'woman' | 'man' | 'nonbinary' | 'self_described' | 'undisclosed'
+
+export const GENDER_LABELS: Record<Gender, string> = {
+  woman: 'Woman',
+  man: 'Man',
+  nonbinary: 'Nonbinary',
+  self_described: 'Self-described',
+  undisclosed: 'Prefer not to say',
+}
+
+export type RaceEthnicity =
+  | 'asian'
+  | 'black'
+  | 'hispanic_latino'
+  | 'mena'
+  | 'native_american'
+  | 'pacific_islander'
+  | 'white'
+  | 'undisclosed'
+
+export const RACE_LABELS: Record<RaceEthnicity, string> = {
+  asian: 'Asian',
+  black: 'Black or African American',
+  hispanic_latino: 'Hispanic or Latino',
+  mena: 'Middle Eastern or North African',
+  native_american: 'Native American or Alaska Native',
+  pacific_islander: 'Native Hawaiian or Pacific Islander',
+  white: 'White',
+  undisclosed: 'Prefer not to say',
+}
+
+export type School =
+  | 'letters_science'
+  | 'engineering'
+  | 'arts_architecture'
+  | 'music'
+  | 'theater_film'
+  | 'nursing'
+
+export const SCHOOL_LABELS: Record<School, string> = {
+  letters_science: 'Letters & Science',
+  engineering: 'Samueli Engineering',
+  arts_architecture: 'Arts & Architecture',
+  music: 'Herb Alpert Music',
+  theater_film: 'Theater, Film & TV',
+  nursing: 'Nursing',
+}
+
+export type FirstGen = 'yes' | 'no' | 'undisclosed'
+
+export const FIRST_GEN_LABELS: Record<FirstGen, string> = {
+  yes: 'First-generation',
+  no: 'Not first-generation',
+  undisclosed: 'Prefer not to say',
+}
+
+export interface Demographics {
+  gender: Gender
+  /** Multi-select; `['undisclosed']` when they declined. */
+  race_ethnicity: RaceEthnicity[]
+  first_gen: FirstGen
+  school: School
+}
+
+// ---------------------------------------------------------------------------
+// Applications
+// ---------------------------------------------------------------------------
+
+/** One written prompt + answer. Scores key off `prompt_id`, never the text. */
+export interface EssayResponse {
+  prompt_id: string
+  prompt: string
+  answer: string
+}
+
+/** Parsed highlights shown next to the resume so a reviewer can grade quickly. */
+export interface ResumeHighlights {
+  headline: string
+  experience: { org: string; role: string; dates: string; bullets: string[] }[]
+  skills: string[]
+}
+
+export interface Application {
+  id: string
+  applicant_id: string
+  full_name: string
+  email: string
+  /** Graduation year, e.g. 2028. */
+  grad_year: number
+  major: string
+  gpa: number
+  submitted_at: string
+  stage: Stage
+  status: ApplicationStatus
+  resume_url: string
+  resume_highlights: ResumeHighlights
+  responses: EssayResponse[]
+  /** Member ids responsible for reviewing this application. */
+  assigned_reviewer_ids: string[]
+  /**
+   * Present only on admin-scoped responses. The reviewer-facing endpoints must
+   * omit this entirely — see the note on `Demographics`.
+   */
+  demographics?: Demographics
+}
+
+// ---------------------------------------------------------------------------
+// Grading
+// ---------------------------------------------------------------------------
+
+/** The scored dimensions of one reviewer's pass over one application. */
+export interface Review {
+  id: string
+  application_id: string
+  reviewer_id: string
+  stage: Stage
+  /** 1–5, null until scored. */
+  resume_score: number | null
+  /** 1–5 per prompt, keyed by `EssayResponse.prompt_id`. */
+  response_scores: Record<string, number | null>
+  notes: string
+  submitted_at: string | null
+}
+
+/** Unweighted mean of every dimension scored so far; null if nothing is scored. */
+export function overallScore(review: Review): number | null {
+  const parts = [review.resume_score, ...Object.values(review.response_scores)].filter(
+    (n): n is number => typeof n === 'number',
+  )
+  if (parts.length === 0) return null
+  return parts.reduce((sum, n) => sum + n, 0) / parts.length
+}
+
+/** True once every dimension has a score — what "done" means in the queue. */
+export function isComplete(review: Review, promptIds: string[]): boolean {
+  if (review.resume_score === null) return false
+  return promptIds.every((id) => typeof review.response_scores[id] === 'number')
+}
+
+/** A scheduled coffee chat or interview slot. */
+export interface InterviewSlot {
+  id: string
+  application_id: string
+  stage: Stage
+  scheduled_at: string
+  location: string
+  interviewer_names: string[]
+}
+
+/** One entry in the applicant-facing status timeline. */
+export interface TimelineEvent {
+  stage: Stage
+  state: 'complete' | 'current' | 'upcoming'
+  occurred_at: string | null
+  detail: string | null
+}
+
+// ---------------------------------------------------------------------------
+// Aggregates
+// ---------------------------------------------------------------------------
+
+/** One demographic dimension, counted per stage. Built by the API, not the UI. */
+export interface DemographicBreakdown {
+  dimension: string
+  /** Category key → display label, in the order they should be stacked. */
+  categories: { key: string; label: string }[]
+  /** stage → category key → count of applicants who reached that stage. */
+  by_stage: Record<Stage, Record<string, number>>
+}
+
+/** A reviewer's grading progress, for the admin progress screen. */
+export interface ReviewerProgress {
+  reviewer: User
+  assigned: number
+  complete: number
+  in_progress: number
+  not_started: number
+  /** Mean overall score this reviewer gives — surfaces harsh/lenient graders. */
+  mean_score: number | null
+  last_activity_at: string | null
+}
