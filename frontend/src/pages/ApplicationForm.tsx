@@ -27,7 +27,9 @@ const initialFormState = {
   why_consulting: '',
   additional_comments: '',
   resume_filename: '',
+  resume_preview_url: '',
   name_blocked_resume_filename: '',
+  name_blocked_resume_preview_url: '',
   headshot_filename: '',
 }
 
@@ -49,6 +51,18 @@ export default function ApplicationForm() {
   const [form, setForm] = useState<FormState>(initialFormState)
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
+
+  function readFileAsDataUrl(file: File): Promise<string> {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader()
+      reader.onload = () => {
+        if (typeof reader.result === 'string') resolve(reader.result)
+        else reject(new Error('Failed to read file'))
+      }
+      reader.onerror = () => reject(reader.error)
+      reader.readAsDataURL(file)
+    })
+  }
 
   const hearAboutBody = useMemo(
     () =>
@@ -83,7 +97,9 @@ export default function ApplicationForm() {
     form.why_tbg.trim().length >= 150 &&
     form.why_consulting.trim().length >= 150 &&
     form.resume_filename.trim() &&
+    form.resume_preview_url.trim() &&
     form.name_blocked_resume_filename.trim() &&
+    form.name_blocked_resume_preview_url.trim() &&
     form.headshot_filename.trim()
 
   function updateField<K extends keyof FormState>(key: K, value: FormState[K]) {
@@ -116,7 +132,9 @@ export default function ApplicationForm() {
         why_consulting: form.why_consulting,
         additional_comments: form.additional_comments,
         resume_filename: form.resume_filename,
+        resume_url: form.resume_preview_url,
         name_blocked_resume_filename: form.name_blocked_resume_filename,
+        name_blocked_resume_url: form.name_blocked_resume_preview_url,
         headshot_filename: form.headshot_filename,
       }
 
@@ -336,7 +354,14 @@ export default function ApplicationForm() {
                     className="sr-only"
                     onChange={(event) => {
                       const file = event.target.files?.[0]
-                      updateField('resume_filename', file?.name ?? '')
+                      if (!file) return
+                      readFileAsDataUrl(file).then((url) => {
+                        setForm((prev) => ({
+                          ...prev,
+                          resume_filename: file.name,
+                          resume_preview_url: url,
+                        }))
+                      })
                     }}
                   />
                 </label>
@@ -357,7 +382,14 @@ export default function ApplicationForm() {
                     className="sr-only"
                     onChange={(event) => {
                       const file = event.target.files?.[0]
-                      updateField('name_blocked_resume_filename', file?.name ?? '')
+                      if (!file) return
+                      readFileAsDataUrl(file).then((url) => {
+                        setForm((prev) => ({
+                          ...prev,
+                          name_blocked_resume_filename: file.name,
+                          name_blocked_resume_preview_url: url,
+                        }))
+                      })
                     }}
                   />
                 </label>

@@ -132,13 +132,6 @@ export interface EssayResponse {
   answer: string
 }
 
-/** Parsed highlights shown next to the resume so a reviewer can grade quickly. */
-export interface ResumeHighlights {
-  headline: string
-  experience: { org: string; role: string; dates: string; bullets: string[] }[]
-  skills: string[]
-}
-
 export interface Application {
   id: string
   applicant_id: string
@@ -155,12 +148,12 @@ export interface Application {
   hear_about?: string[]
   resume_filename?: string
   name_blocked_resume_filename?: string
+  name_blocked_resume_url?: string
   headshot_filename?: string
   submitted_at: string
   stage: Stage
   status: ApplicationStatus
   resume_url: string
-  resume_highlights: ResumeHighlights
   responses: EssayResponse[]
   /** Member ids responsible for reviewing this application. */
   assigned_reviewer_ids: string[]

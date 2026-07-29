@@ -133,26 +133,16 @@ export default function ApplicationDrawer({
             <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500">
               Resume
             </h3>
-            <p className="mt-2 text-sm font-medium text-slate-700">
-              {app.resume_highlights.headline}
-            </p>
-            <ul className="mt-2 space-y-2">
-              {app.resume_highlights.experience.map((job) => (
-                <li key={`${job.org}-${job.role}`} className="text-sm">
-                  <div className="font-medium text-slate-800">
-                    {job.role} · {job.org}
-                    <span className="ml-2 text-xs font-normal text-slate-400">
-                      {job.dates}
-                    </span>
-                  </div>
-                  {job.bullets.map((bullet) => (
-                    <p key={bullet} className="text-slate-600">
-                      {bullet}
-                    </p>
-                  ))}
-                </li>
-              ))}
-            </ul>
+            <div className="mt-2 flex items-center gap-3 text-sm text-slate-700">
+              <a href={app.resume_url} className="font-medium text-bruin-600 hover:underline">
+                View resume PDF
+              </a>
+              {app.name_blocked_resume_url && (
+                <a href={app.name_blocked_resume_url} className="font-medium text-bruin-600 hover:underline">
+                  View name-blocked resume
+                </a>
+              )}
+            </div>
           </section>
 
           <section>

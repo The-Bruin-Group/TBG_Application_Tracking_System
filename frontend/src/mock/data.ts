@@ -204,17 +204,9 @@ function build(seed: Seed): Application {
     submitted_at: `2026-09-${String(seed.day).padStart(2, '0')}T18:00:00Z`,
     stage: seed.stage,
     status: seed.status,
-    resume_url: '#',
-    resume_highlights: {
-      headline: seed.headline,
-      experience: seed.exp.map(([org, role, dates, bullet]) => ({
-        org,
-        role,
-        dates,
-        bullets: [bullet],
-      })),
-      skills: seed.skills.split(', '),
-    },
+    resume_url: '/resume-placeholder.pdf',
+    name_blocked_resume_filename: `name_blocked_${seed.id}.pdf`,
+    name_blocked_resume_url: '/resume-placeholder.pdf',
     responses: [
       { prompt_id: 'why', prompt: PROMPTS[0].prompt, answer: seed.why },
       { prompt_id: 'impact', prompt: PROMPTS[1].prompt, answer: seed.impact },

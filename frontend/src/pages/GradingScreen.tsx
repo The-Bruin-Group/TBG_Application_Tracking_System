@@ -161,6 +161,8 @@ export default function GradingScreen() {
     }
   }
 
+  const isMember = role === 'member'
+
   return (
     <>
       <GradingPane
@@ -173,6 +175,7 @@ export default function GradingScreen() {
         categories={config.categories}
         guidance={config.guidance}
         view={view}
+        isMember={isMember}
         onSaved={refetch}
         onNext={() => goNext(selected.app.id)}
       />
@@ -299,6 +302,7 @@ function GradingPane({
   view,
   onSaved,
   onNext,
+  isMember,
 }: {
   app: Application
   review: Review | null
@@ -310,6 +314,7 @@ function GradingPane({
   view: View
   onSaved: () => void
   onNext: () => void
+  isMember: boolean
 }) {
   const [scores, setScores] = useState<Record<string, number | null>>(() => ({
     ...(review?.scores ?? {}),
@@ -374,16 +379,20 @@ function GradingPane({
       {/* Candidate banner */}
       <div className="flex flex-wrap items-center gap-4 rounded-xl bg-bruin-800 px-6 py-5 text-white">
         <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-white/15 text-lg font-semibold">
-          {app.full_name
+          {isMember ? 'AP' : app.full_name
             .split(' ')
             .map((p) => p[0])
             .slice(0, 2)
             .join('')}
         </span>
         <div className="min-w-0 flex-1">
-          <h1 className="text-2xl font-semibold tracking-tight">{app.full_name}</h1>
+          <h1 className="text-2xl font-semibold tracking-tight">
+            {isMember ? 'Anonymous applicant' : app.full_name}
+          </h1>
           <p className="text-sm text-bruin-100">
-            {app.major} · UCLA · Expected {app.grad_year} · GPA {app.gpa.toFixed(2)}
+            {isMember
+              ? 'Name-blocked resume preview only'
+              : `${app.major} · UCLA · Expected ${app.grad_year} · GPA ${app.gpa.toFixed(2)}`}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -400,12 +409,12 @@ function GradingPane({
         {/* Left: the material being graded */}
         {surface === 'application' ? (
           view === 'resume' ? (
-            <ResumeDocument app={app} />
+            <ResumeDocument app={app} isMember={isMember} />
           ) : (
             <ResponsesDocument app={app} />
           )
         ) : (
-          <InterviewContext app={app} stage={stage} />
+          <InterviewContext app={app} stage={stage} isMember={isMember} />
         )}
 
         {/* Right: rubric, scores, notes */}
@@ -579,72 +588,79 @@ function RubricCard({ title, bands }: { title: string; bands: RubricBand[] }) {
   )
 }
 
-/**
- * Stands in for the rendered PDF. `resume_url` is a placeholder until uploads
- * exist — when they do, this becomes an embed and the parsed highlights move
- * alongside it rather than replacing it.
- */
-function ResumeDocument({ app }: { app: Application }) {
+function PdfPreview({ previewUrl, label }: { previewUrl: string; label: string }) {
+  const embeddedUrl = previewUrl.startsWith('#/') ? previewUrl.slice(1) : previewUrl
+  const [open, setOpen] = useState(false)
+
   return (
-    <Card className="min-h-[32rem]">
+    <>
+      <button
+        type="button"
+        onClick={() => setOpen(true)}
+        className="rounded-lg bg-bruin-600 px-3.5 py-2 text-sm font-medium text-white hover:bg-bruin-700"
+      >
+        Preview PDF
+      </button>
+
+      {open && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/70 p-4">
+          <div className="relative w-full max-w-6xl overflow-hidden rounded-3xl bg-white shadow-2xl">
+            <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4">
+              <div>
+                <h3 className="text-base font-semibold text-slate-900">PDF preview</h3>
+                <p className="text-xs text-slate-500">{label}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setOpen(false)}
+                className="rounded-md px-3 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100"
+              >
+                Close
+              </button>
+            </div>
+            <div className="h-[80vh] bg-slate-100">
+              {embeddedUrl && embeddedUrl !== '#' ? (
+                <iframe
+                  src={embeddedUrl}
+                  title="Resume preview"
+                  className="h-full w-full"
+                />
+              ) : (
+                <div className="flex h-full items-center justify-center px-6 text-center text-sm text-slate-500">
+                  No PDF is available to preview for this application.
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+    </>
+  )
+}
+
+function ResumeDocument({ app, isMember }: { app: Application; isMember: boolean }) {
+  const previewUrl = isMember ? app.name_blocked_resume_url ?? app.resume_url : app.resume_url
+
+  return (
+    <Card className="min-h-128">
       <div className="flex items-center justify-between border-b border-slate-200 px-6 py-3">
-        <h3 className="text-sm font-semibold text-slate-900">Resume</h3>
-        <a
-          href={app.resume_url}
-          className="text-sm font-medium text-bruin-600 hover:underline"
-        >
-          Open PDF ↗
-        </a>
+        <div>
+          <h3 className="text-sm font-semibold text-slate-900">Resume</h3>
+          <p className="text-xs text-slate-500">
+            {isMember ? 'Name-blocked resume preview for member review.' : 'Raw resume preview for grading.'}
+          </p>
+        </div>
+        <PdfPreview
+          previewUrl={previewUrl}
+          label={isMember ? 'Name-blocked resume' : 'Applicant resume'}
+        />
       </div>
 
       <div className="space-y-6 px-8 py-7">
-        <div className="border-b border-slate-200 pb-4">
-          <div className="text-xl font-semibold text-slate-900">{app.full_name}</div>
-          <div className="mt-0.5 text-sm text-slate-500">
-            {app.email} · {app.major} · Class of {app.grad_year}
-          </div>
-          <p className="mt-2 text-sm text-slate-700">{app.resume_highlights.headline}</p>
-        </div>
-
-        <div>
-          <div className="mb-3 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-            Experience
-          </div>
-          <ul className="space-y-4">
-            {app.resume_highlights.experience.map((job) => (
-              <li key={`${job.org}-${job.role}`}>
-                <div className="flex flex-wrap items-baseline justify-between gap-2">
-                  <span className="text-sm font-semibold text-slate-800">
-                    {job.role} · {job.org}
-                  </span>
-                  <span className="text-xs text-slate-400">{job.dates}</span>
-                </div>
-                <ul className="mt-1 list-disc space-y-1 pl-5">
-                  {job.bullets.map((bullet) => (
-                    <li key={bullet} className="text-sm leading-relaxed text-slate-600">
-                      {bullet}
-                    </li>
-                  ))}
-                </ul>
-              </li>
-            ))}
-          </ul>
-        </div>
-
-        <div>
-          <div className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-            Skills
-          </div>
-          <div className="flex flex-wrap gap-1.5">
-            {app.resume_highlights.skills.map((skill) => (
-              <span
-                key={skill}
-                className="rounded-md bg-slate-100 px-2 py-0.5 text-xs text-slate-600"
-              >
-                {skill}
-              </span>
-            ))}
-          </div>
+        <div className="rounded-xl border border-slate-200 bg-slate-50 p-5 text-sm text-slate-700">
+          {isMember
+            ? 'This view is name-blocked for member review. Open the preview to see the raw resume.'
+            : 'Open the preview to see the applicant resume.'}
         </div>
       </div>
     </Card>
@@ -653,7 +669,7 @@ function ResumeDocument({ app }: { app: Application }) {
 
 function ResponsesDocument({ app }: { app: Application }) {
   return (
-    <Card className="min-h-[32rem]">
+    <Card className="min-h-128">
       <div className="border-b border-slate-200 px-6 py-3">
         <h3 className="text-sm font-semibold text-slate-900">Written responses</h3>
       </div>
@@ -677,50 +693,27 @@ function ResponsesDocument({ app }: { app: Application }) {
  * scoring is of the conversation happening now — so this gives the interviewer
  * the candidate's background to ground it, application and resume together.
  */
-function InterviewContext({ app, stage }: { app: Application; stage: Stage }) {
+function InterviewContext({ app, stage, isMember }: { app: Application; stage: Stage; isMember: boolean }) {
+  const previewUrl = isMember ? app.name_blocked_resume_url ?? app.resume_url : app.resume_url
+
   return (
-    <Card className="min-h-[32rem]">
+    <Card className="min-h-128">
       <div className="flex items-center justify-between border-b border-slate-200 px-6 py-3">
-        <h3 className="text-sm font-semibold text-slate-900">
-          Candidate background · for reference
-        </h3>
-        <a
-          href={app.resume_url}
-          className="text-sm font-medium text-bruin-600 hover:underline"
-        >
-          Open resume ↗
-        </a>
+        <div>
+          <h3 className="text-sm font-semibold text-slate-900">
+            Candidate background · for reference
+          </h3>
+          <p className="text-xs text-slate-500">Open the name-blocked resume preview while you grade.</p>
+        </div>
+        <PdfPreview
+          previewUrl={previewUrl}
+          label={isMember ? 'Name-blocked resume' : 'Applicant resume'}
+        />
       </div>
 
       <div className="space-y-6 px-8 py-7">
         <div className="rounded-lg bg-amber-50 px-4 py-3 text-xs leading-relaxed text-amber-800 ring-1 ring-inset ring-amber-100">
-          You are scoring the {STAGE_LABELS[stage].toLowerCase()} itself. This is only here
-          to ground the conversation — grade what happens in the room.
-        </div>
-
-        <div>
-          <p className="text-sm font-medium text-slate-700">
-            {app.resume_highlights.headline}
-          </p>
-          <ul className="mt-3 space-y-3">
-            {app.resume_highlights.experience.map((job) => (
-              <li key={`${job.org}-${job.role}`}>
-                <div className="flex flex-wrap items-baseline justify-between gap-2">
-                  <span className="text-sm font-semibold text-slate-800">
-                    {job.role} · {job.org}
-                  </span>
-                  <span className="text-xs text-slate-400">{job.dates}</span>
-                </div>
-                <ul className="mt-1 list-disc space-y-1 pl-5">
-                  {job.bullets.map((bullet) => (
-                    <li key={bullet} className="text-sm leading-relaxed text-slate-600">
-                      {bullet}
-                    </li>
-                  ))}
-                </ul>
-              </li>
-            ))}
-          </ul>
+          You are scoring the {STAGE_LABELS[stage].toLowerCase()} itself. This is only here to ground the conversation — grade what happens in the room.
         </div>
 
         <div>

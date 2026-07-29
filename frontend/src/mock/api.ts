@@ -178,12 +178,9 @@ export async function createApplication(input: Partial<Application> & { applican
     submitted_at: new Date().toISOString(),
     stage: 'applied',
     status: 'in_progress',
-    resume_url: input.resume_filename ? `#/${input.resume_filename}` : '#',
-    resume_highlights: input.resume_highlights ?? {
-      headline: '',
-      experience: [],
-      skills: [],
-    },
+    resume_url: input.resume_url ?? (input.resume_filename ? '/resume-placeholder.pdf' : '#'),
+    name_blocked_resume_url:
+      input.name_blocked_resume_url ?? (input.name_blocked_resume_filename ? '/resume-placeholder.pdf' : undefined),
     responses: input.responses ?? [],
     assigned_reviewer_ids: input.assigned_reviewer_ids ?? [],
     demographics: input.demographics,
@@ -207,7 +204,10 @@ export async function updateApplication(
         ? `${input.first_name ?? app.first_name ?? ''} ${input.last_name ?? app.last_name ?? ''}`.trim()
         : app.full_name,
     major: input.majors ? input.majors.split(',')[0].trim() : app.major,
-    resume_url: input.resume_filename ? `#/${input.resume_filename}` : app.resume_url,
+    resume_url: input.resume_url ?? (input.resume_filename ? '/resume-placeholder.pdf' : app.resume_url),
+    name_blocked_resume_url:
+      input.name_blocked_resume_url ??
+      (input.name_blocked_resume_filename ? '/resume-placeholder.pdf' : app.name_blocked_resume_url),
   })
 
   return delay(clone(updated))
