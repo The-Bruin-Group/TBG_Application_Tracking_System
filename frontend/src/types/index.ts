@@ -143,11 +143,19 @@ export interface Application {
   id: string
   applicant_id: string
   full_name: string
+  first_name?: string
+  last_name?: string
   email: string
+  phone?: string
   /** Graduation year, e.g. 2028. */
   grad_year: number
   major: string
+  majors?: string
   gpa: number
+  hear_about?: string[]
+  resume_filename?: string
+  name_blocked_resume_filename?: string
+  headshot_filename?: string
   submitted_at: string
   stage: Stage
   status: ApplicationStatus
@@ -156,6 +164,7 @@ export interface Application {
   responses: EssayResponse[]
   /** Member ids responsible for reviewing this application. */
   assigned_reviewer_ids: string[]
+  additional_comments?: string
   /**
    * Present only on admin-scoped responses. The reviewer-facing endpoints must
    * omit this entirely — see the note on `Demographics`.

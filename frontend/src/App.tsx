@@ -5,6 +5,7 @@ import type { Role } from './types'
 import AdminHome from './pages/AdminHome'
 import Applicants from './pages/Applicants'
 import ApplicantStatus from './pages/ApplicantStatus'
+import ApplicationForm from './pages/ApplicationForm'
 import Cycles from './pages/Cycles'
 import Demographics from './pages/Demographics'
 import GradingScreen from './pages/GradingScreen'
@@ -78,6 +79,14 @@ export default function App() {
           element={
             <RequireRole allow={['applicant']}>
               <ApplicantStatus />
+            </RequireRole>
+          }
+        />
+        <Route
+          path="/apply"
+          element={
+            <RequireRole allow={['applicant']}>
+              <ApplicationForm />
             </RequireRole>
           }
         />

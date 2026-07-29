@@ -157,6 +157,62 @@ export async function getMyApplication(applicantId: string): Promise<Application
   return delay(clone(db.applications.find((a) => a.applicant_id === applicantId) ?? null))
 }
 
+export async function createApplication(input: Partial<Application> & { applicant_id: string }): Promise<Application> {
+  const created: Application = {
+    id: `a_${String(db.applications.length + 1).padStart(3, '0')}`,
+    applicant_id: input.applicant_id,
+    full_name: `${input.first_name ?? ''} ${input.last_name ?? ''}`.trim() || 'Unknown Applicant',
+    first_name: input.first_name,
+    last_name: input.last_name,
+    email: input.email ?? '',
+    phone: input.phone,
+    grad_year: input.grad_year ?? new Date().getFullYear(),
+    major: input.major ?? input.majors?.split(',')[0]?.trim() ?? '',
+    majors: input.majors,
+    gpa: input.gpa ?? 0,
+    hear_about: input.hear_about,
+    resume_filename: input.resume_filename,
+    name_blocked_resume_filename: input.name_blocked_resume_filename,
+    headshot_filename: input.headshot_filename,
+    additional_comments: input.additional_comments,
+    submitted_at: new Date().toISOString(),
+    stage: 'applied',
+    status: 'in_progress',
+    resume_url: input.resume_filename ? `#/${input.resume_filename}` : '#',
+    resume_highlights: input.resume_highlights ?? {
+      headline: '',
+      experience: [],
+      skills: [],
+    },
+    responses: input.responses ?? [],
+    assigned_reviewer_ids: input.assigned_reviewer_ids ?? [],
+    demographics: input.demographics,
+  }
+
+  db.applications.push(created)
+  return delay(clone(created))
+}
+
+export async function updateApplication(
+  applicationId: string,
+  input: Partial<Application>,
+): Promise<Application> {
+  const app = db.applications.find((a) => a.id === applicationId)
+  if (!app) throw new Error(`No application ${applicationId}`)
+
+  const updated = Object.assign(app, {
+    ...input,
+    full_name:
+      input.first_name || input.last_name
+        ? `${input.first_name ?? app.first_name ?? ''} ${input.last_name ?? app.last_name ?? ''}`.trim()
+        : app.full_name,
+    major: input.majors ? input.majors.split(',')[0].trim() : app.major,
+    resume_url: input.resume_filename ? `#/${input.resume_filename}` : app.resume_url,
+  })
+
+  return delay(clone(updated))
+}
+
 export async function listReviews(applicationId?: string): Promise<Review[]> {
   const rows = applicationId
     ? db.reviews.filter((r) => r.application_id === applicationId)

@@ -55,7 +55,10 @@ const NAV_BY_ROLE: Record<Role, NavGroup[]> = {
   applicant: [
     {
       heading: 'Menu',
-      items: [{ to: '/status', label: 'My application', icon: DocIcon }],
+      items: [
+        { to: '/status', label: 'My application', icon: DocIcon },
+        { to: '/apply', label: 'Submit application', icon: DocIcon },
+      ],
     },
   ],
 }

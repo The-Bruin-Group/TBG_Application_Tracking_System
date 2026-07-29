@@ -24,6 +24,7 @@ export const users: User[] = [
   { id: 'u_m4', full_name: 'Imani Clarke', email: 'imani@bruingroup.org', role: 'member' },
   { id: 'u_m5', full_name: 'Ben Ortiz', email: 'ben@bruingroup.org', role: 'member' },
   { id: 'u_app', full_name: 'Jordan Ellis', email: 'jellis@ucla.edu', role: 'applicant' },
+  { id: 'u_app2', full_name: 'Avery Chen', email: 'avery.chen@ucla.edu', role: 'applicant' },
 ]
 
 /**
@@ -194,7 +195,7 @@ function build(seed: Seed): Application {
 
   return {
     id: seed.id,
-    applicant_id: seed.id === 'a_001' ? 'u_app' : `u_${seed.id}`,
+    applicant_id: seed.id === 'a_001' ? 'u_app2' : `u_${seed.id}`,
     full_name: seed.name,
     email: seed.email,
     grad_year: seed.year,
