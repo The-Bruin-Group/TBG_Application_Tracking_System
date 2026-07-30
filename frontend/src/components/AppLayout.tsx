@@ -29,7 +29,8 @@ const NAV_BY_ROLE: Record<Role, NavGroup[]> = {
       heading: 'Menu',
       items: [
         { to: '/home', label: 'Admin Home', icon: HomeIcon },
-        { to: '/grade', label: 'Grading', icon: DocIcon },
+        { to: '/compare', label: 'Application Review', icon: BoardIcon },
+        { to: '/grade', label: 'Round Grading', icon: DocIcon },
         { to: '/scoreboard', label: 'Scoreboard', icon: BoardIcon },
         { to: '/demographics', label: 'Demographics', icon: ChartIcon },
       ],
@@ -48,7 +49,8 @@ const NAV_BY_ROLE: Record<Role, NavGroup[]> = {
       heading: 'Menu',
       items: [
         { to: '/member', label: 'Home', icon: HomeIcon },
-        { to: '/grade', label: 'Grading', icon: DocIcon },
+        { to: '/compare', label: 'Application Review', icon: BoardIcon },
+        { to: '/grade', label: 'Round Grading', icon: DocIcon },
       ],
     },
   ],

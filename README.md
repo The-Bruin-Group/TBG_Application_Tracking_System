@@ -23,7 +23,7 @@ admin, club member, and applicant so all three experiences are reachable.
 
 ## Recruitment funnel
 
-`Application → Coffee Chat → Group Interview → Final Case Interview → Decision`
+`Application → Coffee Chat → Group Showcase → Final Round → Decision`
 
 Defined once in `frontend/src/types/index.ts` (`STAGE_ORDER`, `STAGE_LABELS`); every screen
 derives its stage UI from there.

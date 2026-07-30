@@ -41,10 +41,10 @@ export function SectionHeading({
 }
 
 const STAGE_STYLES: Record<Stage, string> = {
-  applied: 'bg-slate-100 text-slate-700 ring-slate-200',
+  application: 'bg-slate-100 text-slate-700 ring-slate-200',
   coffee_chat: 'bg-amber-50 text-amber-800 ring-amber-200',
-  group_interview: 'bg-violet-50 text-violet-700 ring-violet-200',
-  final_interview: 'bg-bruin-50 text-bruin-700 ring-bruin-200',
+  group_showcase: 'bg-violet-50 text-violet-700 ring-violet-200',
+  final_round: 'bg-bruin-50 text-bruin-700 ring-bruin-200',
   decision: 'bg-emerald-50 text-emerald-700 ring-emerald-200',
 }
 

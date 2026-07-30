@@ -2,10 +2,16 @@ import type {
   AdminOverview,
   Application,
   ApplicationStatus,
+  ApplicantPool,
+  CalibratedRanking,
   AttentionItem,
   Cycle,
   DemographicBreakdown,
   InterviewSlot,
+  PairwiseApplicationSummary,
+  PairwiseComparison,
+  PairwiseComparisonQueueItem,
+  PairwiseComparisonReason,
   Review,
   ReviewerProgress,
   Role,
@@ -30,6 +36,7 @@ import {
   categoryIdsFor,
   currentCycle,
   interviewSlots as seedSlots,
+  pairwiseComparisons as seedPairwiseComparisons,
   reviews as seedReviews,
   users as seedUsers,
 } from './data'
@@ -49,6 +56,10 @@ const db = {
   users: seedUsers.map((u) => ({ ...u })),
   applications: seedApplications.map((a) => ({ ...a })),
   reviews: seedReviews.map((r) => ({ ...r, scores: { ...r.scores } })),
+  pairwiseComparisons: seedPairwiseComparisons.map((c) => ({
+    ...c,
+    reason_tags: [...c.reason_tags],
+  })),
   slots: [...seedSlots],
   cycle: { ...currentCycle },
 }
@@ -69,6 +80,26 @@ function clone<T>(value: T): T {
 function forReviewer(app: Application): Application {
   const { demographics: _demographics, ...rest } = app
   return rest
+}
+
+/** Reviewer-safe payload for name-blind application comparisons. */
+function forPairwiseReviewer(app: Application): PairwiseApplicationSummary {
+  return {
+    id: app.id,
+    display_code: `Candidate ${app.id.slice(2)}`,
+    applicant_pool: app.applicant_pool,
+    grad_year: app.grad_year,
+    major: app.major,
+    gpa: app.gpa,
+    name_blocked_resume_url: app.name_blocked_resume_url ?? '#',
+    responses: app.responses,
+    submitted_at: app.submitted_at,
+  }
+}
+
+/** Fall 2026 mock-cycle pool logic. The real backend should derive this per cycle. */
+function applicantPoolFor(gradYear: number): ApplicantPool {
+  return gradYear >= 2030 ? 'freshman' : 'sophomore_plus'
 }
 
 export async function listUsers(): Promise<User[]> {
@@ -167,6 +198,7 @@ export async function createApplication(input: Partial<Application> & { applican
     email: input.email ?? '',
     phone: input.phone,
     grad_year: input.grad_year ?? new Date().getFullYear(),
+    applicant_pool: input.applicant_pool ?? applicantPoolFor(input.grad_year ?? new Date().getFullYear()),
     major: input.major ?? input.majors?.split(',')[0]?.trim() ?? '',
     majors: input.majors,
     gpa: input.gpa ?? 0,
@@ -176,7 +208,7 @@ export async function createApplication(input: Partial<Application> & { applican
     headshot_filename: input.headshot_filename,
     additional_comments: input.additional_comments,
     submitted_at: new Date().toISOString(),
-    stage: 'applied',
+    stage: 'application',
     status: 'in_progress',
     resume_url: input.resume_url ?? (input.resume_filename ? '/resume-placeholder.pdf' : '#'),
     name_blocked_resume_url:
@@ -228,6 +260,150 @@ export async function listSlots(applicationId?: string): Promise<InterviewSlot[]
   const rows = applicationId
     ? db.slots.filter((s) => s.application_id === applicationId)
     : db.slots
+  return delay(clone(rows))
+}
+
+// ---------------------------------------------------------------------------
+// Application-stage pairwise comparisons
+// ---------------------------------------------------------------------------
+
+/**
+ * Name-blind comparison queue. Members only receive their assigned pairs; admins
+ * can inspect the full graph for QA and coverage checks.
+ */
+export async function listPairwiseComparisonQueue(
+  reviewerId: string,
+  role: Role,
+): Promise<PairwiseComparisonQueueItem[]> {
+  const comparisons = db.pairwiseComparisons.filter(
+    (c) => role === 'admin' || c.reviewer_id === reviewerId,
+  )
+
+  const rows = comparisons.flatMap((comparison): PairwiseComparisonQueueItem[] => {
+    const applicationA = db.applications.find((a) => a.id === comparison.application_a_id)
+    const applicationB = db.applications.find((a) => a.id === comparison.application_b_id)
+    if (!applicationA || !applicationB) return []
+
+    return [
+      {
+        comparison,
+        application_a: forPairwiseReviewer(applicationA),
+        application_b: forPairwiseReviewer(applicationB),
+      },
+    ]
+  })
+
+  return delay(clone(rows))
+}
+
+export async function submitPairwiseComparison(input: {
+  comparison_id: string
+  reviewer_id: string
+  winner_application_id: string
+  reason_tags: PairwiseComparisonReason[]
+  notes: string
+}): Promise<PairwiseComparison> {
+  const comparison = db.pairwiseComparisons.find((c) => c.id === input.comparison_id)
+  if (!comparison) throw new Error(`No comparison ${input.comparison_id}`)
+  if (comparison.reviewer_id !== input.reviewer_id) {
+    throw new Error('Reviewer cannot submit this comparison')
+  }
+  if (
+    input.winner_application_id !== comparison.application_a_id &&
+    input.winner_application_id !== comparison.application_b_id
+  ) {
+    throw new Error('Winner must be one of the assigned applications')
+  }
+
+  comparison.winner_application_id = input.winner_application_id
+  comparison.reason_tags = [...input.reason_tags]
+  comparison.notes = input.notes
+  comparison.submitted_at = new Date().toISOString()
+
+  return delay(clone(comparison))
+}
+
+/**
+ * Admin ranking preview. This is intentionally not yet Bradley-Terry: it is a
+ * smoothed win-rate placeholder behind the same response shape the calibrated
+ * model will use later.
+ */
+export async function getApplicationRankings(
+  pool?: ApplicantPool,
+): Promise<CalibratedRanking[]> {
+  const apps = db.applications.filter(
+    (a) =>
+      a.status !== 'withdrawn' &&
+      a.stage === 'application' &&
+      (!pool || a.applicant_pool === pool),
+  )
+  const records = new Map(
+    apps.map((app) => [
+      app.id,
+      {
+        application_id: app.id,
+        pool: app.applicant_pool,
+        rank: 0,
+        score: 0,
+        wins: 0,
+        losses: 0,
+        comparison_count: 0,
+        uncertainty: 1,
+      },
+    ]),
+  )
+
+  for (const comparison of db.pairwiseComparisons) {
+    if (!comparison.submitted_at || !comparison.winner_application_id) continue
+    if (pool && comparison.pool !== pool) continue
+
+    const loserId =
+      comparison.winner_application_id === comparison.application_a_id
+        ? comparison.application_b_id
+        : comparison.application_a_id
+    const winner = records.get(comparison.winner_application_id)
+    const loser = records.get(loserId)
+
+    if (winner) {
+      winner.wins += 1
+      winner.comparison_count += 1
+    }
+    if (loser) {
+      loser.losses += 1
+      loser.comparison_count += 1
+    }
+  }
+
+  const rows = [...records.values()].map((row) => {
+    const score = (row.wins + 1) / (row.comparison_count + 2)
+    return {
+      ...row,
+      score,
+      uncertainty: 1 / Math.sqrt(row.comparison_count + 1),
+    }
+  })
+
+  rows.sort((a, b) => {
+    if (a.pool !== b.pool) return a.pool.localeCompare(b.pool)
+    if (a.score !== b.score) return b.score - a.score
+    if (a.comparison_count !== b.comparison_count) {
+      return b.comparison_count - a.comparison_count
+    }
+    return a.application_id.localeCompare(b.application_id)
+  })
+
+  let currentPool: ApplicantPool | null = null
+  let rank = 0
+  for (const row of rows) {
+    if (row.pool !== currentPool) {
+      currentPool = row.pool
+      rank = 1
+    } else {
+      rank += 1
+    }
+    row.rank = rank
+  }
+
   return delay(clone(rows))
 }
 
@@ -318,7 +494,7 @@ export async function getTimeline(applicationId: string): Promise<TimelineEvent[
     let occurred_at: string | null = null
     let detail: string | null = null
 
-    if (stage === 'applied') {
+    if (stage === 'application') {
       occurred_at = app.submitted_at
       detail = 'Application received'
     } else if (slot) {

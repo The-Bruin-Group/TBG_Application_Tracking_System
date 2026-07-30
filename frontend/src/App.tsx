@@ -5,6 +5,7 @@ import type { Role } from './types'
 import AdminHome from './pages/AdminHome'
 import Applicants from './pages/Applicants'
 import ApplicantStatus from './pages/ApplicantStatus'
+import ApplicationCompare from './pages/ApplicationCompare'
 import ApplicationForm from './pages/ApplicationForm'
 import Cycles from './pages/Cycles'
 import Demographics from './pages/Demographics'
@@ -66,6 +67,14 @@ export default function App() {
           }
         />
         {/* Grading is the one screen both admins and members use. */}
+        <Route
+          path="/compare"
+          element={
+            <RequireRole allow={['admin', 'member']}>
+              <ApplicationCompare />
+            </RequireRole>
+          }
+        />
         <Route
           path="/grade"
           element={

@@ -10,25 +10,25 @@ export type Role = 'admin' | 'member' | 'applicant'
 
 /** Ordered stages of the recruitment funnel. */
 export type Stage =
-  | 'applied'
+  | 'application'
   | 'coffee_chat'
-  | 'group_interview'
-  | 'final_interview'
+  | 'group_showcase'
+  | 'final_round'
   | 'decision'
 
 export const STAGE_ORDER: Stage[] = [
-  'applied',
+  'application',
   'coffee_chat',
-  'group_interview',
-  'final_interview',
+  'group_showcase',
+  'final_round',
   'decision',
 ]
 
 export const STAGE_LABELS: Record<Stage, string> = {
-  applied: 'Application',
+  application: 'Application',
   coffee_chat: 'Coffee Chat',
-  group_interview: 'Group Interview',
-  final_interview: 'Final Case Interview',
+  group_showcase: 'Group Showcase',
+  final_round: 'Final Round',
   decision: 'Decision',
 }
 
@@ -122,6 +122,21 @@ export interface Demographics {
 }
 
 // ---------------------------------------------------------------------------
+// Application pools
+// ---------------------------------------------------------------------------
+
+/**
+ * Application-stage comparisons are ranked inside pools so freshmen are not
+ * judged on the same experience baseline as sophomores, juniors, and seniors.
+ */
+export type ApplicantPool = 'freshman' | 'sophomore_plus'
+
+export const APPLICANT_POOL_LABELS: Record<ApplicantPool, string> = {
+  freshman: 'Freshman',
+  sophomore_plus: 'Sophomore+',
+}
+
+// ---------------------------------------------------------------------------
 // Applications
 // ---------------------------------------------------------------------------
 
@@ -142,6 +157,7 @@ export interface Application {
   phone?: string
   /** Graduation year, e.g. 2028. */
   grad_year: number
+  applicant_pool: ApplicantPool
   major: string
   majors?: string
   gpa: number
@@ -168,6 +184,76 @@ export interface Application {
 // ---------------------------------------------------------------------------
 // Grading
 // ---------------------------------------------------------------------------
+
+/**
+ * The reviewer-safe application payload for name-blind pairwise comparison.
+ * It deliberately omits name, email, phone, regular resume, headshot, and
+ * demographics. The backend must enforce this boundary.
+ */
+export interface PairwiseApplicationSummary {
+  id: string
+  display_code: string
+  applicant_pool: ApplicantPool
+  grad_year: number
+  major: string
+  gpa: number
+  name_blocked_resume_url: string
+  responses: EssayResponse[]
+  submitted_at: string
+}
+
+export type PairwiseComparisonReason =
+  | 'resume'
+  | 'why_tbg'
+  | 'why_consulting'
+  | 'overall'
+
+export const PAIRWISE_REASON_LABELS: Record<PairwiseComparisonReason, string> = {
+  resume: 'Stronger resume',
+  why_tbg: 'Stronger Why TBG',
+  why_consulting: 'Stronger Why Consulting',
+  overall: 'Stronger overall',
+}
+
+/**
+ * One assigned name-blind comparison. The reviewer chooses which application is
+ * stronger; calibrated ranking can then be computed from many overlapping,
+ * incomplete comparisons without every member reading every file.
+ */
+export interface PairwiseComparison {
+  id: string
+  reviewer_id: string
+  stage: 'application'
+  pool: ApplicantPool
+  application_a_id: string
+  application_b_id: string
+  winner_application_id: string | null
+  reason_tags: PairwiseComparisonReason[]
+  notes: string
+  submitted_at: string | null
+}
+
+export interface PairwiseComparisonQueueItem {
+  comparison: PairwiseComparison
+  application_a: PairwiseApplicationSummary
+  application_b: PairwiseApplicationSummary
+}
+
+/**
+ * Admin-facing application ranking row. `score` starts as a simple win-rate
+ * stand-in in the mock; later this becomes Bradley-Terry strength. Uncertainty
+ * lets admins see which candidates need more comparisons.
+ */
+export interface CalibratedRanking {
+  application_id: string
+  pool: ApplicantPool
+  rank: number
+  score: number
+  wins: number
+  losses: number
+  comparison_count: number
+  uncertainty: number
+}
 
 /**
  * One reviewer's pass over one application, at one round.

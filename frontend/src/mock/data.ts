@@ -1,11 +1,13 @@
 import type {
   Application,
   ApplicationStatus,
+  ApplicantPool,
   Cycle,
   Demographics,
   FirstGen,
   Gender,
   InterviewSlot,
+  PairwiseComparison,
   RaceEthnicity,
   Review,
   RubricBand,
@@ -38,6 +40,11 @@ export const PROMPTS = [
 ] as const
 
 export const PROMPT_IDS = PROMPTS.map((p) => p.id)
+
+/** Fall 2026 mock seed data treats class of 2030 applicants as freshmen. */
+function applicantPoolFor(gradYear: number): ApplicantPool {
+  return gradYear >= 2030 ? 'freshman' : 'sophomore_plus'
+}
 
 /**
  * What each score is supposed to mean. Written down so two reviewers looking at
@@ -103,7 +110,7 @@ export interface RoundConfig {
  * the committee scores seeded at that stage still aggregate.
  */
 export const ROUND_CONFIG: Record<Stage, RoundConfig> = {
-  applied: {
+  application: {
     title: 'Resume screen',
     surface: 'application',
     categories: [
@@ -124,8 +131,8 @@ export const ROUND_CONFIG: Record<Stage, RoundConfig> = {
     ],
     guidance: INTERVIEW_RUBRIC,
   },
-  group_interview: {
-    title: 'Group interview',
+  group_showcase: {
+    title: 'Group showcase',
     surface: 'interview',
     categories: [
       { id: 'gi_collaboration', label: 'Collaboration' },
@@ -135,8 +142,8 @@ export const ROUND_CONFIG: Record<Stage, RoundConfig> = {
     ],
     guidance: INTERVIEW_RUBRIC,
   },
-  final_interview: {
-    title: 'Final case interview',
+  final_round: {
+    title: 'Final round',
     surface: 'interview',
     categories: [
       { id: 'fi_structure', label: 'Structure' },
@@ -199,6 +206,7 @@ function build(seed: Seed): Application {
     full_name: seed.name,
     email: seed.email,
     grad_year: seed.year,
+    applicant_pool: applicantPoolFor(seed.year),
     major: seed.major,
     gpa: seed.gpa,
     submitted_at: `2026-09-${String(seed.day).padStart(2, '0')}T18:00:00Z`,
@@ -221,7 +229,7 @@ const seeds: Seed[] = [
   {
     id: 'a_001', name: 'Jordan Ellis', email: 'jellis@ucla.edu', year: 2028,
     major: 'Business Economics', gpa: 3.81, day: 28,
-    stage: 'group_interview', status: 'in_progress',
+    stage: 'group_showcase', status: 'in_progress',
     dem: ['nonbinary', ['white'], 'no', 'letters_science'],
     headline: 'Econ sophomore · student-run fund analyst',
     exp: [
@@ -237,7 +245,7 @@ const seeds: Seed[] = [
   {
     id: 'a_002', name: 'Chloe Nakamura', email: 'cnakamura@ucla.edu', year: 2027,
     major: 'Applied Mathematics', gpa: 3.94, day: 27,
-    stage: 'final_interview', status: 'in_progress',
+    stage: 'final_round', status: 'in_progress',
     dem: ['woman', ['asian'], 'no', 'letters_science'],
     headline: 'Math junior · quant research intern',
     exp: [
@@ -251,7 +259,7 @@ const seeds: Seed[] = [
     reviewers: ['u_m2', 'u_m3'],
   },
   {
-    id: 'a_003', name: 'Andre Boateng', email: 'aboateng@ucla.edu', year: 2029,
+    id: 'a_003', name: 'Andre Boateng', email: 'aboateng@ucla.edu', year: 2030,
     major: 'Political Science', gpa: 3.62, day: 29,
     stage: 'coffee_chat', status: 'in_progress',
     dem: ['man', ['black'], 'yes', 'letters_science'],
@@ -285,7 +293,7 @@ const seeds: Seed[] = [
   {
     id: 'a_005', name: 'Tobias Grant', email: 'tgrant@ucla.edu', year: 2027,
     major: 'Statistics', gpa: 3.40, day: 29,
-    stage: 'applied', status: 'in_progress',
+    stage: 'application', status: 'in_progress',
     dem: ['man', ['white'], 'no', 'letters_science'],
     headline: 'Stats junior · data analytics intern',
     exp: [
@@ -299,9 +307,9 @@ const seeds: Seed[] = [
     reviewers: ['u_m1', 'u_m3'],
   },
   {
-    id: 'a_006', name: 'Rachel Osei', email: 'rosei@ucla.edu', year: 2029,
+    id: 'a_006', name: 'Rachel Osei', email: 'rosei@ucla.edu', year: 2030,
     major: 'Economics', gpa: 3.88, day: 25,
-    stage: 'group_interview', status: 'rejected',
+    stage: 'group_showcase', status: 'rejected',
     dem: ['woman', ['black'], 'no', 'letters_science'],
     headline: 'Econ first-year · chapter treasurer',
     exp: [
@@ -317,7 +325,7 @@ const seeds: Seed[] = [
   {
     id: 'a_007', name: 'Sam Ferreira', email: 'sferreira@ucla.edu', year: 2028,
     major: 'Mechanical Engineering', gpa: 3.55, day: 28,
-    stage: 'applied', status: 'in_progress',
+    stage: 'application', status: 'in_progress',
     dem: ['man', ['hispanic_latino'], 'yes', 'engineering'],
     headline: 'MechE sophomore · Bruin Racing subteam lead',
     exp: [
@@ -347,9 +355,9 @@ const seeds: Seed[] = [
     reviewers: ['u_m1', 'u_m2'],
   },
   {
-    id: 'a_009', name: 'Elliot Vance', email: 'evance@ucla.edu', year: 2029,
+    id: 'a_009', name: 'Elliot Vance', email: 'evance@ucla.edu', year: 2030,
     major: 'Computer Science', gpa: 3.92, day: 29,
-    stage: 'group_interview', status: 'in_progress',
+    stage: 'group_showcase', status: 'in_progress',
     dem: ['man', ['white', 'asian'], 'no', 'engineering'],
     headline: 'CS first-year · shipped a tool 1,200 students use',
     exp: [
@@ -381,7 +389,7 @@ const seeds: Seed[] = [
   {
     id: 'a_011', name: 'Wesley Park', email: 'wpark@ucla.edu', year: 2028,
     major: 'Economics', gpa: 3.58, day: 26,
-    stage: 'final_interview', status: 'in_progress',
+    stage: 'final_round', status: 'in_progress',
     dem: ['man', ['asian'], 'no', 'letters_science'],
     headline: 'Econ sophomore · nonprofit analyst',
     exp: [
@@ -395,9 +403,9 @@ const seeds: Seed[] = [
     reviewers: ['u_m4', 'u_m5'],
   },
   {
-    id: 'a_012', name: 'Gabriela Nunez', email: 'gnunez@ucla.edu', year: 2029,
+    id: 'a_012', name: 'Gabriela Nunez', email: 'gnunez@ucla.edu', year: 2030,
     major: 'Sociology', gpa: 3.71, day: 30,
-    stage: 'applied', status: 'in_progress',
+    stage: 'application', status: 'in_progress',
     dem: ['woman', ['hispanic_latino'], 'yes', 'letters_science'],
     headline: 'Sociology first-year · community program lead',
     exp: [
@@ -413,7 +421,7 @@ const seeds: Seed[] = [
   {
     id: 'a_013', name: 'Owen Fitzgerald', email: 'ofitz@ucla.edu', year: 2027,
     major: 'History', gpa: 3.33, day: 30,
-    stage: 'applied', status: 'rejected',
+    stage: 'application', status: 'rejected',
     dem: ['man', ['white'], 'no', 'letters_science'],
     headline: 'History junior',
     exp: [
@@ -443,9 +451,9 @@ const seeds: Seed[] = [
     reviewers: ['u_m2', 'u_m5'],
   },
   {
-    id: 'a_015', name: 'Marcus Delgado', email: 'mdelgado@ucla.edu', year: 2029,
+    id: 'a_015', name: 'Marcus Delgado', email: 'mdelgado@ucla.edu', year: 2030,
     major: 'Design | Media Arts', gpa: 3.49, day: 28,
-    stage: 'applied', status: 'in_progress',
+    stage: 'application', status: 'in_progress',
     dem: ['man', ['hispanic_latino'], 'yes', 'arts_architecture'],
     headline: 'DMA first-year · freelance brand designer',
     exp: [
@@ -477,7 +485,7 @@ const seeds: Seed[] = [
   {
     id: 'a_017', name: 'Kenji Watanabe', email: 'kwatanabe@ucla.edu', year: 2028,
     major: 'Physics', gpa: 3.90, day: 29,
-    stage: 'applied', status: 'in_progress',
+    stage: 'application', status: 'in_progress',
     dem: ['man', ['asian'], 'no', 'letters_science'],
     headline: 'Physics sophomore · observatory data assistant',
     exp: [
@@ -491,9 +499,9 @@ const seeds: Seed[] = [
     reviewers: ['u_m3', 'u_m4'],
   },
   {
-    id: 'a_018', name: 'Simone Baptiste', email: 'sbaptiste@ucla.edu', year: 2029,
+    id: 'a_018', name: 'Simone Baptiste', email: 'sbaptiste@ucla.edu', year: 2030,
     major: 'Ethnomusicology', gpa: 3.68, day: 27,
-    stage: 'applied', status: 'rejected',
+    stage: 'application', status: 'rejected',
     dem: ['woman', ['black'], 'yes', 'music'],
     headline: 'Ethnomusicology first-year · festival production',
     exp: [
@@ -509,7 +517,7 @@ const seeds: Seed[] = [
   {
     id: 'a_019', name: 'Diego Marquez', email: 'dmarquez@ucla.edu', year: 2028,
     major: 'Economics', gpa: 3.52, day: 30,
-    stage: 'applied', status: 'rejected',
+    stage: 'application', status: 'rejected',
     dem: ['man', ['hispanic_latino'], 'no', 'letters_science'],
     headline: 'Econ sophomore',
     exp: [
@@ -539,7 +547,7 @@ const seeds: Seed[] = [
     reviewers: ['u_m3', 'u_m4'],
   },
   {
-    id: 'a_021', name: 'Tomas Novak', email: 'tnovak@ucla.edu', year: 2029,
+    id: 'a_021', name: 'Tomas Novak', email: 'tnovak@ucla.edu', year: 2030,
     major: 'Computer Science', gpa: 3.61, day: 30,
     stage: 'coffee_chat', status: 'in_progress',
     dem: ['man', ['white'], 'no', 'engineering'],
@@ -557,7 +565,7 @@ const seeds: Seed[] = [
   {
     id: 'a_022', name: 'Layla Osman', email: 'losman@ucla.edu', year: 2028,
     major: 'Public Affairs', gpa: 3.77, day: 25,
-    stage: 'group_interview', status: 'in_progress',
+    stage: 'group_showcase', status: 'in_progress',
     dem: ['woman', ['black', 'mena'], 'yes', 'letters_science'],
     headline: 'Public Affairs sophomore · city policy intern',
     exp: [
@@ -573,7 +581,7 @@ const seeds: Seed[] = [
   {
     id: 'a_023', name: 'Ethan Brooks', email: 'ebrooks@ucla.edu', year: 2027,
     major: 'Theater', gpa: 3.44, day: 29,
-    stage: 'applied', status: 'in_progress',
+    stage: 'application', status: 'in_progress',
     dem: ['man', ['white'], 'no', 'theater_film'],
     headline: 'Theater junior · production manager',
     exp: [
@@ -587,7 +595,7 @@ const seeds: Seed[] = [
     reviewers: ['u_m4', 'u_m5'],
   },
   {
-    id: 'a_024', name: 'Ana Sofia Reyes', email: 'areyes@ucla.edu', year: 2029,
+    id: 'a_024', name: 'Ana Sofia Reyes', email: 'areyes@ucla.edu', year: 2030,
     major: 'Nursing', gpa: 3.83, day: 26,
     stage: 'coffee_chat', status: 'in_progress',
     dem: ['woman', ['hispanic_latino'], 'yes', 'nursing'],
@@ -639,38 +647,38 @@ interface ReviewSeed {
 
 const reviewSeeds: ReviewSeed[] = [
   { app: 'a_001', by: 'u_m1', stage: 'coffee_chat', scores: [4, 4, 5, 4], notes: 'Genuinely curious, asked good questions about engagement scoping. Slightly nervous but recovered.', day: 2 },
-  { app: 'a_001', by: 'u_m2', stage: 'group_interview', scores: [4, null, null, null], notes: 'Resume is solid — fund experience is real. Holding off on the rest until after the group round.', day: null },
+  { app: 'a_001', by: 'u_m2', stage: 'group_showcase', scores: [4, null, null, null], notes: 'Resume is solid — fund experience is real. Holding off on the rest until after the group round.', day: null },
   { app: 'a_003', by: 'u_m1', stage: 'coffee_chat', scores: [null, null, null, null], notes: '', day: null },
   { app: 'a_003', by: 'u_m4', stage: 'coffee_chat', scores: [4, 4, 5, 3], notes: '900 signups in three weeks is the strongest single number in this pool. Case instinct is raw but the reasoning is sound.', day: 3 },
-  { app: 'a_005', by: 'u_m1', stage: 'applied', scores: [3, 3, 4, 3], notes: 'Competent, unremarkable. The six-hour automation is the only thing that stands out.', day: 1 },
-  { app: 'a_005', by: 'u_m3', stage: 'applied', scores: [3, null, null, null], notes: '', day: null },
+  { app: 'a_005', by: 'u_m1', stage: 'application', scores: [3, 3, 4, 3], notes: 'Competent, unremarkable. The six-hour automation is the only thing that stands out.', day: 1 },
+  { app: 'a_005', by: 'u_m3', stage: 'application', scores: [3, null, null, null], notes: '', day: null },
   { app: 'a_008', by: 'u_m1', stage: 'coffee_chat', scores: [3, 3, 4, 4], notes: 'Strong hustle, thin on structure. Worth advancing to see how she handles the group round.', day: 3 },
   { app: 'a_008', by: 'u_m2', stage: 'coffee_chat', scores: [4, 3, 4, 4], notes: 'Running a real business while carrying 20 units is the whole application. Case answer was refreshingly concrete.', day: 3 },
-  { app: 'a_002', by: 'u_m2', stage: 'final_interview', scores: [5, 4, 5, 5], notes: 'Cleanest framework of the pool. Drove the math without being asked.', day: 4 },
-  { app: 'a_002', by: 'u_m3', stage: 'final_interview', scores: [5, 4, 4, 5], notes: 'Agree with Sofia. Only flag is whether she will talk to a client the way she talks to a whiteboard.', day: 4 },
-  { app: 'a_006', by: 'u_m1', stage: 'group_interview', scores: [3, 2, 3, 2], notes: 'Talked over two teammates and did not build on anyone else. Passing.', day: 1 },
-  { app: 'a_006', by: 'u_m2', stage: 'group_interview', scores: [4, 2, 3, 2], notes: 'Resume is better than the interview. Same read as Marcus on the group dynamic.', day: 2 },
-  { app: 'a_009', by: 'u_m2', stage: 'group_interview', scores: [5, 4, 5, 4], notes: '', day: null },
-  { app: 'a_011', by: 'u_m4', stage: 'final_interview', scores: [4, 4, 5, 4], notes: 'The meal-swipe project is real operating experience. Quiet in a group but says the useful thing.', day: 5 },
-  { app: 'a_011', by: 'u_m5', stage: 'final_interview', scores: [4, 3, 4, 4], notes: 'Agree, slightly lower on the written work. Would advance.', day: 5 },
-  { app: 'a_013', by: 'u_m3', stage: 'applied', scores: [2, 1, 2, 1], notes: 'No evidence of interest beyond the word "consulting." Cutting.', day: 1 },
-  { app: 'a_013', by: 'u_m5', stage: 'applied', scores: [2, 2, 2, 2], notes: 'Agreed.', day: 1 },
+  { app: 'a_002', by: 'u_m2', stage: 'final_round', scores: [5, 4, 5, 5], notes: 'Cleanest framework of the pool. Drove the math without being asked.', day: 4 },
+  { app: 'a_002', by: 'u_m3', stage: 'final_round', scores: [5, 4, 4, 5], notes: 'Agree with Sofia. Only flag is whether she will talk to a client the way she talks to a whiteboard.', day: 4 },
+  { app: 'a_006', by: 'u_m1', stage: 'group_showcase', scores: [3, 2, 3, 2], notes: 'Talked over two teammates and did not build on anyone else. Passing.', day: 1 },
+  { app: 'a_006', by: 'u_m2', stage: 'group_showcase', scores: [4, 2, 3, 2], notes: 'Resume is better than the interview. Same read as Marcus on the group dynamic.', day: 2 },
+  { app: 'a_009', by: 'u_m2', stage: 'group_showcase', scores: [5, 4, 5, 4], notes: '', day: null },
+  { app: 'a_011', by: 'u_m4', stage: 'final_round', scores: [4, 4, 5, 4], notes: 'The meal-swipe project is real operating experience. Quiet in a group but says the useful thing.', day: 5 },
+  { app: 'a_011', by: 'u_m5', stage: 'final_round', scores: [4, 3, 4, 4], notes: 'Agree, slightly lower on the written work. Would advance.', day: 5 },
+  { app: 'a_013', by: 'u_m3', stage: 'application', scores: [2, 1, 2, 1], notes: 'No evidence of interest beyond the word "consulting." Cutting.', day: 1 },
+  { app: 'a_013', by: 'u_m5', stage: 'application', scores: [2, 2, 2, 2], notes: 'Agreed.', day: 1 },
   { app: 'a_016', by: 'u_m1', stage: 'coffee_chat', scores: [5, 2, 4, 3], notes: 'Best resume in the pool by a distance and the least interest in being here. Chat confirmed it.', day: 4 },
   { app: 'a_016', by: 'u_m2', stage: 'coffee_chat', scores: [5, 2, 3, 3], notes: 'Same read. Would be a flight risk in week three.', day: 4 },
-  { app: 'a_018', by: 'u_m2', stage: 'applied', scores: [3, 4, 4, 3], notes: 'Interesting profile, genuinely good writing. Ops experience is real but the fit for a case-heavy quarter is a stretch.', day: 2 },
-  { app: 'a_018', by: 'u_m5', stage: 'applied', scores: [3, 4, 3, 2], notes: 'Wanted to advance her. Cannot get there on the case answer.', day: 2 },
-  { app: 'a_019', by: 'u_m1', stage: 'applied', scores: [2, 1, 2, 1], notes: 'One-line answers throughout.', day: 1 },
-  { app: 'a_019', by: 'u_m3', stage: 'applied', scores: [2, 2, 2, 1], notes: 'Agreed, cutting.', day: 1 },
+  { app: 'a_018', by: 'u_m2', stage: 'application', scores: [3, 4, 4, 3], notes: 'Interesting profile, genuinely good writing. Ops experience is real but the fit for a case-heavy quarter is a stretch.', day: 2 },
+  { app: 'a_018', by: 'u_m5', stage: 'application', scores: [3, 4, 3, 2], notes: 'Wanted to advance her. Cannot get there on the case answer.', day: 2 },
+  { app: 'a_019', by: 'u_m1', stage: 'application', scores: [2, 1, 2, 1], notes: 'One-line answers throughout.', day: 1 },
+  { app: 'a_019', by: 'u_m3', stage: 'application', scores: [2, 2, 2, 1], notes: 'Agreed, cutting.', day: 1 },
   { app: 'a_020', by: 'u_m3', stage: 'decision', scores: [5, 5, 5, 5], notes: 'Strongest applicant in the cycle. The 50-to-31-minute number is exactly the kind of work we do.', day: 6 },
   { app: 'a_020', by: 'u_m4', stage: 'decision', scores: [5, 4, 5, 5], notes: 'Agree. Easy accept.', day: 6 },
   { app: 'a_004', by: 'u_m2', stage: 'decision', scores: [4, 5, 4, 5], notes: 'Carried the group round without dominating it. Accept.', day: 6 },
   { app: 'a_004', by: 'u_m3', stage: 'decision', scores: [4, 4, 4, 5], notes: 'Agreed.', day: 6 },
-  { app: 'a_022', by: 'u_m2', stage: 'group_interview', scores: [4, 5, 4, 5], notes: 'Best written responses of anyone still in. Reframed the case prompt instead of answering it as asked, in a good way.', day: 5 },
+  { app: 'a_022', by: 'u_m2', stage: 'group_showcase', scores: [4, 5, 4, 5], notes: 'Best written responses of anyone still in. Reframed the case prompt instead of answering it as asked, in a good way.', day: 5 },
   { app: 'a_025', by: 'u_m3', stage: 'decision', scores: [3, 2, 3, 3], notes: 'Solid across the board, distinctive nowhere. In a smaller pool this is a yes.', day: 6 },
   { app: 'a_025', by: 'u_m5', stage: 'decision', scores: [3, 3, 3, 3], notes: 'Same. Reluctant no given class size.', day: 6 },
   { app: 'a_014', by: 'u_m2', stage: 'coffee_chat', scores: [4, 4, 4, 4], notes: 'Clear target, real internship, prepared for the chat. Advance.', day: 5 },
-  { app: 'a_012', by: 'u_m1', stage: 'applied', scores: [4, 4, 5, 4], notes: '61-to-84% retention is a strong number and she can explain why it moved.', day: 4 },
-  { app: 'a_017', by: 'u_m4', stage: 'applied', scores: [4, 3, 5, 4], notes: 'Pipeline rewrite is impressive. Written answers are terse but every sentence does work.', day: 5 },
+  { app: 'a_012', by: 'u_m1', stage: 'application', scores: [4, 4, 5, 4], notes: '61-to-84% retention is a strong number and she can explain why it moved.', day: 4 },
+  { app: 'a_017', by: 'u_m4', stage: 'application', scores: [4, 3, 5, 4], notes: 'Pipeline rewrite is impressive. Written answers are terse but every sentence does work.', day: 5 },
   { app: 'a_021', by: 'u_m5', stage: 'coffee_chat', scores: [4, 4, 4, 4], notes: 'Activation lift is a real metric and he knew why it moved.', day: 6 },
 ]
 
@@ -694,13 +702,97 @@ export const reviews: Review[] = reviewSeeds.map((seed, i) => {
   }
 })
 
+// ---------------------------------------------------------------------------
+// Application-stage pairwise comparisons
+// ---------------------------------------------------------------------------
+
+/**
+ * Small hand-seeded comparison graph for the first name-blind application
+ * workflow. The real assignment generator will create these with balanced
+ * reviewer overlap; for now this gives the UI and ranking API something to read.
+ */
+export const pairwiseComparisons: PairwiseComparison[] = [
+  {
+    id: 'pc_001',
+    reviewer_id: 'u_m1',
+    stage: 'application',
+    pool: 'sophomore_plus',
+    application_a_id: 'a_005',
+    application_b_id: 'a_017',
+    winner_application_id: 'a_017',
+    reason_tags: ['resume', 'overall'],
+    notes: 'The pipeline rewrite has clearer ownership and stronger technical signal.',
+    submitted_at: '2026-10-01T20:00:00Z',
+  },
+  {
+    id: 'pc_002',
+    reviewer_id: 'u_m1',
+    stage: 'application',
+    pool: 'freshman',
+    application_a_id: 'a_012',
+    application_b_id: 'a_015',
+    winner_application_id: null,
+    reason_tags: [],
+    notes: '',
+    submitted_at: null,
+  },
+  {
+    id: 'pc_003',
+    reviewer_id: 'u_m2',
+    stage: 'application',
+    pool: 'freshman',
+    application_a_id: 'a_012',
+    application_b_id: 'a_018',
+    winner_application_id: 'a_012',
+    reason_tags: ['why_tbg', 'overall'],
+    notes: 'Retention story is more measurable and easier to connect to client work.',
+    submitted_at: '2026-10-01T20:12:00Z',
+  },
+  {
+    id: 'pc_004',
+    reviewer_id: 'u_m3',
+    stage: 'application',
+    pool: 'sophomore_plus',
+    application_a_id: 'a_005',
+    application_b_id: 'a_013',
+    winner_application_id: 'a_005',
+    reason_tags: ['resume', 'why_consulting'],
+    notes: 'Automation project gives a real work sample; the other application is too generic.',
+    submitted_at: '2026-10-01T20:25:00Z',
+  },
+  {
+    id: 'pc_005',
+    reviewer_id: 'u_m4',
+    stage: 'application',
+    pool: 'sophomore_plus',
+    application_a_id: 'a_017',
+    application_b_id: 'a_023',
+    winner_application_id: null,
+    reason_tags: [],
+    notes: '',
+    submitted_at: null,
+  },
+  {
+    id: 'pc_006',
+    reviewer_id: 'u_m5',
+    stage: 'application',
+    pool: 'freshman',
+    application_a_id: 'a_015',
+    application_b_id: 'a_018',
+    winner_application_id: 'a_015',
+    reason_tags: ['resume', 'overall'],
+    notes: 'Freelance work shows client management and concrete business judgment.',
+    submitted_at: '2026-10-01T20:40:00Z',
+  },
+]
+
 export const interviewSlots: InterviewSlot[] = [
   { id: 's_01', application_id: 'a_001', stage: 'coffee_chat', scheduled_at: '2026-10-02T21:00:00Z', location: 'Kerckhoff Coffee House', interviewer_names: ['Marcus Webb'] },
-  { id: 's_02', application_id: 'a_001', stage: 'group_interview', scheduled_at: '2026-10-08T01:00:00Z', location: 'Anderson B301', interviewer_names: ['Sofia Alvarez', 'Danny Kwon'] },
-  { id: 's_03', application_id: 'a_002', stage: 'final_interview', scheduled_at: '2026-10-11T23:30:00Z', location: 'Anderson C204', interviewer_names: ['Priya Raman'] },
+  { id: 's_02', application_id: 'a_001', stage: 'group_showcase', scheduled_at: '2026-10-08T01:00:00Z', location: 'Anderson B301', interviewer_names: ['Sofia Alvarez', 'Danny Kwon'] },
+  { id: 's_03', application_id: 'a_002', stage: 'final_round', scheduled_at: '2026-10-11T23:30:00Z', location: 'Anderson C204', interviewer_names: ['Priya Raman'] },
   { id: 's_04', application_id: 'a_003', stage: 'coffee_chat', scheduled_at: '2026-10-06T19:00:00Z', location: 'Northern Lights', interviewer_names: ['Marcus Webb'] },
-  { id: 's_05', application_id: 'a_022', stage: 'group_interview', scheduled_at: '2026-10-08T01:00:00Z', location: 'Anderson B301', interviewer_names: ['Sofia Alvarez', 'Imani Clarke'] },
-  { id: 's_06', application_id: 'a_011', stage: 'final_interview', scheduled_at: '2026-10-12T00:30:00Z', location: 'Anderson C204', interviewer_names: ['Theo Brandt'] },
+  { id: 's_05', application_id: 'a_022', stage: 'group_showcase', scheduled_at: '2026-10-08T01:00:00Z', location: 'Anderson B301', interviewer_names: ['Sofia Alvarez', 'Imani Clarke'] },
+  { id: 's_06', application_id: 'a_011', stage: 'final_round', scheduled_at: '2026-10-12T00:30:00Z', location: 'Anderson C204', interviewer_names: ['Theo Brandt'] },
 ]
 
 /**
@@ -709,7 +801,7 @@ export const interviewSlots: InterviewSlot[] = [
  */
 export const currentCycle: Cycle = {
   name: 'Fall 2026 Recruitment',
-  current_stage: 'group_interview',
+  current_stage: 'group_showcase',
   applications_open_at: '2026-09-15T07:00:00Z',
   applications_close_at: '2026-09-30T06:59:00Z',
   round_started_at: '2026-10-06T07:00:00Z',
