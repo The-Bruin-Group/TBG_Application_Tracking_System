@@ -1,12 +1,14 @@
 import { useEffect, useMemo, useState } from 'react'
 import {
   listPairwiseComparisonQueue,
+  listUsers,
   submitPairwiseComparison,
 } from '../mock/api'
 import { useSession } from '../context/SessionContext'
 import type {
   PairwiseApplicationSummary,
   PairwiseComparisonQueueItem,
+  User,
 } from '../types'
 import {
   APPLICANT_POOL_LABELS,
@@ -24,6 +26,11 @@ export default function ApplicationCompare() {
   const { data, loading, refetch } = useAsync<PairwiseComparisonQueueItem[]>(
     () => listPairwiseComparisonQueue(user.id, role),
     [user.id, role],
+  )
+  const { data: users } = useAsync<User[]>(listUsers, [])
+  const userById = useMemo(
+    () => new Map((users ?? []).map((u) => [u.id, u])),
+    [users],
   )
 
   const queue = data ?? []
@@ -98,6 +105,10 @@ export default function ApplicationCompare() {
         key={selected.comparison.id}
         item={selected}
         reviewerId={user.id}
+        role={role}
+        assignedReviewerName={
+          userById.get(selected.comparison.reviewer_id)?.full_name ?? 'Unknown reviewer'
+        }
         onSaved={() => {
           refetch()
           goNext(selected.comparison.id)
@@ -127,6 +138,12 @@ export default function ApplicationCompare() {
                     <span className="ml-2 text-slate-500">
                       {APPLICANT_POOL_LABELS[item.comparison.pool]}
                     </span>
+                    {role === 'admin' && (
+                      <span className="ml-2 text-slate-400">
+                        {userById.get(item.comparison.reviewer_id)?.full_name ??
+                          'Unknown reviewer'}
+                      </span>
+                    )}
                   </span>
                   <span
                     className={`rounded-full px-2 py-0.5 text-xs font-medium ${
@@ -150,10 +167,14 @@ export default function ApplicationCompare() {
 function ComparisonPane({
   item,
   reviewerId,
+  role,
+  assignedReviewerName,
   onSaved,
 }: {
   item: PairwiseComparisonQueueItem
   reviewerId: string
+  role: 'admin' | 'member' | 'applicant'
+  assignedReviewerName: string
   onSaved: () => void
 }) {
   const [winnerId, setWinnerId] = useState<string | null>(
@@ -173,6 +194,7 @@ function ComparisonPane({
       await submitPairwiseComparison({
         comparison_id: item.comparison.id,
         reviewer_id: reviewerId,
+        role,
         winner_application_id: winnerId,
         reason_tags: [],
         notes: '',
@@ -195,6 +217,11 @@ function ComparisonPane({
           <div className="mt-0.5 text-sm text-slate-600">
             Compare the two applications without names, photos, or demographics.
           </div>
+          {role === 'admin' && (
+            <div className="mt-1 text-xs text-slate-500">
+              Assigned to {assignedReviewerName}
+            </div>
+          )}
         </div>
         {submitted && (
           <span className="rounded-full bg-emerald-100 px-2.5 py-1 text-xs font-medium text-emerald-700">

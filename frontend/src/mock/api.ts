@@ -9,6 +9,7 @@ import type {
   DemographicBreakdown,
   InterviewSlot,
   PairwiseApplicationSummary,
+  PairwiseAssignmentSummary,
   PairwiseComparison,
   PairwiseComparisonQueueItem,
   PairwiseComparisonReason,
@@ -100,6 +101,59 @@ function forPairwiseReviewer(app: Application): PairwiseApplicationSummary {
 /** Fall 2026 mock-cycle pool logic. The real backend should derive this per cycle. */
 function applicantPoolFor(gradYear: number): ApplicantPool {
   return gradYear >= 2030 ? 'freshman' : 'sophomore_plus'
+}
+
+function pairKey(a: string, b: string): string {
+  return [a, b].sort().join('__')
+}
+
+function connectedComponents(
+  appIds: string[],
+  comparisons: PairwiseComparison[],
+): string[][] {
+  const adjacency = new Map(appIds.map((id) => [id, new Set<string>()]))
+  for (const comparison of comparisons) {
+    if (
+      !adjacency.has(comparison.application_a_id) ||
+      !adjacency.has(comparison.application_b_id)
+    ) {
+      continue
+    }
+    adjacency.get(comparison.application_a_id)!.add(comparison.application_b_id)
+    adjacency.get(comparison.application_b_id)!.add(comparison.application_a_id)
+  }
+
+  const seen = new Set<string>()
+  const components: string[][] = []
+
+  for (const id of appIds) {
+    if (seen.has(id)) continue
+    const stack = [id]
+    const component: string[] = []
+    seen.add(id)
+
+    while (stack.length > 0) {
+      const current = stack.pop()!
+      component.push(current)
+      for (const next of adjacency.get(current) ?? []) {
+        if (seen.has(next)) continue
+        seen.add(next)
+        stack.push(next)
+      }
+    }
+
+    components.push(component)
+  }
+
+  return components.sort((a, b) => b.length - a.length)
+}
+
+function componentMap(components: string[][]): Map<string, number> {
+  const map = new Map<string, number>()
+  components.forEach((component, index) => {
+    component.forEach((id) => map.set(id, index))
+  })
+  return map
 }
 
 export async function listUsers(): Promise<User[]> {
@@ -299,13 +353,14 @@ export async function listPairwiseComparisonQueue(
 export async function submitPairwiseComparison(input: {
   comparison_id: string
   reviewer_id: string
+  role: Role
   winner_application_id: string
   reason_tags: PairwiseComparisonReason[]
   notes: string
 }): Promise<PairwiseComparison> {
   const comparison = db.pairwiseComparisons.find((c) => c.id === input.comparison_id)
   if (!comparison) throw new Error(`No comparison ${input.comparison_id}`)
-  if (comparison.reviewer_id !== input.reviewer_id) {
+  if (input.role !== 'admin' && comparison.reviewer_id !== input.reviewer_id) {
     throw new Error('Reviewer cannot submit this comparison')
   }
   if (
@@ -323,10 +378,255 @@ export async function submitPairwiseComparison(input: {
   return delay(clone(comparison))
 }
 
+function pairwiseAssignmentSummary(
+  pool: ApplicantPool | 'all',
+  targetComparisonsPerApplicant: number,
+  created: number,
+): PairwiseAssignmentSummary {
+  const comparisons = db.pairwiseComparisons.filter(
+    (c) => pool === 'all' || c.pool === pool,
+  )
+  const eligibleApps = db.applications.filter(
+    (a) =>
+      a.status !== 'withdrawn' &&
+      a.stage === 'application' &&
+      (pool === 'all' || a.applicant_pool === pool),
+  )
+  const coverage = new Map(eligibleApps.map((app) => [app.id, 0]))
+  const components = connectedComponents(
+    eligibleApps.map((app) => app.id),
+    comparisons,
+  )
+
+  for (const comparison of comparisons) {
+    coverage.set(
+      comparison.application_a_id,
+      (coverage.get(comparison.application_a_id) ?? 0) + 1,
+    )
+    coverage.set(
+      comparison.application_b_id,
+      (coverage.get(comparison.application_b_id) ?? 0) + 1,
+    )
+  }
+
+  const reviewerLoad = db.users
+    .filter((user) => user.role === 'member')
+    .map((reviewer) => {
+      const assigned = comparisons.filter((c) => c.reviewer_id === reviewer.id)
+      const submitted = assigned.filter((c) => c.submitted_at !== null)
+      return {
+        reviewer,
+        assigned: assigned.length,
+        submitted: submitted.length,
+        open: assigned.length - submitted.length,
+      }
+    })
+
+  return {
+    pool,
+    target_comparisons_per_applicant: targetComparisonsPerApplicant,
+    created,
+    total: comparisons.length,
+    submitted: comparisons.filter((c) => c.submitted_at !== null).length,
+    open: comparisons.filter((c) => c.submitted_at === null).length,
+    connected_components: components.length,
+    largest_component_size: components[0]?.length ?? 0,
+    disconnected_applicant_ids: components.slice(1).flat(),
+    low_coverage_applicant_ids: [...coverage.entries()]
+      .filter(([, count]) => count < targetComparisonsPerApplicant)
+      .map(([id]) => id),
+    reviewer_load: reviewerLoad,
+  }
+}
+
+export async function getPairwiseAssignmentSummary(
+  pool: ApplicantPool | 'all' = 'all',
+  targetComparisonsPerApplicant = 3,
+): Promise<PairwiseAssignmentSummary> {
+  return delay(clone(pairwiseAssignmentSummary(pool, targetComparisonsPerApplicant, 0)))
+}
+
 /**
- * Admin ranking preview. This is intentionally not yet Bradley-Terry: it is a
- * smoothed win-rate placeholder behind the same response shape the calibrated
- * model will use later.
+ * Mock assignment generator for name-blind application review.
+ *
+ * This creates same-pool applicant pairs until every application in scope has
+ * the requested comparison coverage, assigning each new pair to the member with
+ * the lightest current comparison load.
+ */
+export async function generatePairwiseAssignments(input: {
+  pool?: ApplicantPool | 'all'
+  target_comparisons_per_applicant?: number
+}): Promise<PairwiseAssignmentSummary> {
+  const pool = input.pool ?? 'all'
+  const target = input.target_comparisons_per_applicant ?? 3
+  const reviewers = db.users.filter((user) => user.role === 'member')
+  if (reviewers.length === 0) {
+    return delay(clone(pairwiseAssignmentSummary(pool, target, 0)))
+  }
+
+  const eligibleApps = db.applications.filter(
+    (a) =>
+      a.status !== 'withdrawn' &&
+      a.stage === 'application' &&
+      (pool === 'all' || a.applicant_pool === pool),
+  )
+
+  const existingPairKeys = new Set(
+    db.pairwiseComparisons
+      .filter((c) => pool === 'all' || c.pool === pool)
+      .map((c) => pairKey(c.application_a_id, c.application_b_id)),
+  )
+  const coverage = new Map(eligibleApps.map((app) => [app.id, 0]))
+  const reviewerLoad = new Map(
+    reviewers.map((reviewer) => [
+      reviewer.id,
+      db.pairwiseComparisons.filter((c) => c.reviewer_id === reviewer.id).length,
+    ]),
+  )
+
+  for (const comparison of db.pairwiseComparisons) {
+    if (pool !== 'all' && comparison.pool !== pool) continue
+    coverage.set(
+      comparison.application_a_id,
+      (coverage.get(comparison.application_a_id) ?? 0) + 1,
+    )
+    coverage.set(
+      comparison.application_b_id,
+      (coverage.get(comparison.application_b_id) ?? 0) + 1,
+    )
+  }
+
+  let created = 0
+  let guard = 0
+
+  while (
+    [...coverage.values()].some((count) => count < target) &&
+    guard < eligibleApps.length * target * 4
+  ) {
+    guard += 1
+
+    const candidates = [...eligibleApps].sort((a, b) => {
+      const byCoverage = (coverage.get(a.id) ?? 0) - (coverage.get(b.id) ?? 0)
+      if (byCoverage !== 0) return byCoverage
+      return a.id.localeCompare(b.id)
+    })
+    const a = candidates.find((app) => (coverage.get(app.id) ?? 0) < target)
+    if (!a) break
+
+    const components = connectedComponents(
+      eligibleApps.map((app) => app.id),
+      db.pairwiseComparisons.filter((c) => pool === 'all' || c.pool === pool),
+    )
+    const componentsByApplicant = componentMap(components)
+
+    const b =
+      candidates.find(
+        (app) =>
+          app.id !== a.id &&
+          app.applicant_pool === a.applicant_pool &&
+          (coverage.get(app.id) ?? 0) < target &&
+          componentsByApplicant.get(app.id) !== componentsByApplicant.get(a.id) &&
+          !existingPairKeys.has(pairKey(a.id, app.id)),
+      ) ??
+      candidates.find(
+        (app) =>
+          app.id !== a.id &&
+          app.applicant_pool === a.applicant_pool &&
+          componentsByApplicant.get(app.id) !== componentsByApplicant.get(a.id) &&
+          !existingPairKeys.has(pairKey(a.id, app.id)),
+      ) ??
+      candidates.find(
+        (app) =>
+          app.id !== a.id &&
+          app.applicant_pool === a.applicant_pool &&
+          !existingPairKeys.has(pairKey(a.id, app.id)),
+      )
+
+    if (!b) break
+
+    const reviewer = [...reviewers].sort((left, right) => {
+      const byLoad =
+        (reviewerLoad.get(left.id) ?? 0) - (reviewerLoad.get(right.id) ?? 0)
+      if (byLoad !== 0) return byLoad
+      return left.full_name.localeCompare(right.full_name)
+    })[0]
+
+    const comparison: PairwiseComparison = {
+      id: `pc_${String(db.pairwiseComparisons.length + 1).padStart(3, '0')}`,
+      reviewer_id: reviewer.id,
+      stage: 'application',
+      pool: a.applicant_pool,
+      application_a_id: a.id,
+      application_b_id: b.id,
+      winner_application_id: null,
+      reason_tags: [],
+      notes: '',
+      submitted_at: null,
+    }
+
+    db.pairwiseComparisons.push(comparison)
+    existingPairKeys.add(pairKey(a.id, b.id))
+    coverage.set(a.id, (coverage.get(a.id) ?? 0) + 1)
+    coverage.set(b.id, (coverage.get(b.id) ?? 0) + 1)
+    reviewerLoad.set(reviewer.id, (reviewerLoad.get(reviewer.id) ?? 0) + 1)
+    created += 1
+  }
+
+  return delay(clone(pairwiseAssignmentSummary(pool, target, created)))
+}
+
+function bradleyTerryScores(
+  appIds: string[],
+  comparisons: PairwiseComparison[],
+): Map<string, number> {
+  const theta = new Map(appIds.map((id) => [id, 0]))
+  const learningRate = 0.08
+  const regularization = 0.2
+  const iterations = 200
+
+  for (let i = 0; i < iterations; i += 1) {
+    const gradient = new Map(appIds.map((id) => [id, 0]))
+
+    for (const comparison of comparisons) {
+      const winnerId = comparison.winner_application_id
+      if (!winnerId) continue
+      const loserId =
+        winnerId === comparison.application_a_id
+          ? comparison.application_b_id
+          : comparison.application_a_id
+      if (!theta.has(winnerId) || !theta.has(loserId)) continue
+
+      const winnerTheta = theta.get(winnerId) ?? 0
+      const loserTheta = theta.get(loserId) ?? 0
+      const winnerProbability = 1 / (1 + Math.exp(loserTheta - winnerTheta))
+      const residual = 1 - winnerProbability
+
+      gradient.set(winnerId, (gradient.get(winnerId) ?? 0) + residual)
+      gradient.set(loserId, (gradient.get(loserId) ?? 0) - residual)
+    }
+
+    for (const id of appIds) {
+      const current = theta.get(id) ?? 0
+      const regularizedGradient = (gradient.get(id) ?? 0) - regularization * current
+      theta.set(id, current + learningRate * regularizedGradient)
+    }
+  }
+
+  const mean =
+    appIds.reduce((sum, id) => sum + (theta.get(id) ?? 0), 0) / Math.max(appIds.length, 1)
+
+  return new Map(
+    appIds.map((id) => {
+      const centered = (theta.get(id) ?? 0) - mean
+      return [id, 1 / (1 + Math.exp(-centered))]
+    }),
+  )
+}
+
+/**
+ * Admin ranking preview using a small Bradley-Terry solver over submitted
+ * pairwise comparisons. The real backend can replace this with a more rigorous
+ * implementation while keeping the response shape unchanged.
  */
 export async function getApplicationRankings(
   pool?: ApplicantPool,
@@ -374,14 +674,29 @@ export async function getApplicationRankings(
     }
   }
 
-  const rows = [...records.values()].map((row) => {
-    const score = (row.wins + 1) / (row.comparison_count + 2)
-    return {
-      ...row,
-      score,
-      uncertainty: 1 / Math.sqrt(row.comparison_count + 1),
-    }
-  })
+  const submittedComparisons = db.pairwiseComparisons.filter(
+    (comparison) =>
+      comparison.submitted_at !== null &&
+      comparison.winner_application_id !== null &&
+      (!pool || comparison.pool === pool),
+  )
+  const scoresByPool = new Map<ApplicantPool, Map<string, number>>()
+
+  for (const candidatePool of ['freshman', 'sophomore_plus'] as const) {
+    const poolAppIds = apps
+      .filter((app) => app.applicant_pool === candidatePool)
+      .map((app) => app.id)
+    const poolComparisons = submittedComparisons.filter(
+      (comparison) => comparison.pool === candidatePool,
+    )
+    scoresByPool.set(candidatePool, bradleyTerryScores(poolAppIds, poolComparisons))
+  }
+
+  const rows = [...records.values()].map((row) => ({
+    ...row,
+    score: scoresByPool.get(row.pool)?.get(row.application_id) ?? 0.5,
+    uncertainty: 1 / Math.sqrt(row.comparison_count + 1),
+  }))
 
   rows.sort((a, b) => {
     if (a.pool !== b.pool) return a.pool.localeCompare(b.pool)

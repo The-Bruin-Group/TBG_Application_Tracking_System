@@ -30,6 +30,7 @@ const NAV_BY_ROLE: Record<Role, NavGroup[]> = {
       items: [
         { to: '/home', label: 'Admin Home', icon: HomeIcon },
         { to: '/compare', label: 'Application Review', icon: BoardIcon },
+        { to: '/rankings', label: 'Application Rankings', icon: ChartIcon },
         { to: '/grade', label: 'Round Grading', icon: DocIcon },
         { to: '/scoreboard', label: 'Scoreboard', icon: BoardIcon },
         { to: '/demographics', label: 'Demographics', icon: ChartIcon },

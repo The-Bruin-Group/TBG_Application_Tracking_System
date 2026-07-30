@@ -239,10 +239,31 @@ export interface PairwiseComparisonQueueItem {
   application_b: PairwiseApplicationSummary
 }
 
+export interface PairwiseAssignmentReviewerLoad {
+  reviewer: User
+  assigned: number
+  submitted: number
+  open: number
+}
+
+export interface PairwiseAssignmentSummary {
+  pool: ApplicantPool | 'all'
+  target_comparisons_per_applicant: number
+  created: number
+  total: number
+  submitted: number
+  open: number
+  connected_components: number
+  largest_component_size: number
+  disconnected_applicant_ids: string[]
+  low_coverage_applicant_ids: string[]
+  reviewer_load: PairwiseAssignmentReviewerLoad[]
+}
+
 /**
- * Admin-facing application ranking row. `score` starts as a simple win-rate
- * stand-in in the mock; later this becomes Bradley-Terry strength. Uncertainty
- * lets admins see which candidates need more comparisons.
+ * Admin-facing application ranking row. `score` is a pool-relative
+ * Bradley-Terry strength estimate. Uncertainty lets admins see which candidates
+ * need more comparisons.
  */
 export interface CalibratedRanking {
   application_id: string
