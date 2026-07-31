@@ -4,12 +4,15 @@ import { BrowserRouter } from 'react-router-dom'
 import './index.css'
 import App from './App.tsx'
 import { SessionProvider } from './context/SessionContext.tsx'
+import { CycleProvider } from './context/CycleContext.tsx'
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <BrowserRouter>
       <SessionProvider>
-        <App />
+        <CycleProvider>
+          <App />
+        </CycleProvider>
       </SessionProvider>
     </BrowserRouter>
   </StrictMode>,

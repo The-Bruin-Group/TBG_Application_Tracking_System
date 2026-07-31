@@ -10,6 +10,7 @@ import { Card, SectionHeading, Spinner } from '../components/ui'
  * disproportionately between rounds is visible rather than inferred.
  *
  * Admin-only, and deliberately isolated from every grading surface.
+ * Self-reported and optional. Never shown on grading screens.
  */
 
 /**
@@ -44,7 +45,6 @@ export default function Demographics() {
     <div className="space-y-6">
       <SectionHeading
         title="Demographic breakdown"
-        subtitle="Self-reported and optional. Never shown on grading screens."
         action={
           <div className="flex rounded-lg border border-slate-300 p-0.5 text-sm">
             <button
@@ -69,14 +69,6 @@ export default function Demographics() {
         }
       />
 
-      <Card className="border-amber-200 bg-amber-50/60 px-5 py-3.5">
-        <p className="text-sm leading-relaxed text-amber-900">
-          <span className="font-semibold">Read these as counts, not rates.</span> Later
-          rounds hold a handful of people, so a single decision swings the percentage by
-          double digits. Use this to spot a pattern worth investigating across cycles — not
-          to conclude one from a single round.
-        </p>
-      </Card>
 
       {loading || !data ? (
         <Card>

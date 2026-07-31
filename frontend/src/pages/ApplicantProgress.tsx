@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom'
 import { getCycle, getMyApplication, getTimeline, listSlots } from '../mock/api'
 import { useSession } from '../context/SessionContext'
 import type { Application, TimelineEvent } from '../types'
@@ -13,7 +14,12 @@ import {
   formatDateTime,
 } from '../components/ui'
 
-export default function ApplicantStatus() {
+/**
+ * Applicant-facing progress view: where they stand in the funnel and what is
+ * coming up next. The application answers themselves live on the "My
+ * application" screen, so they are deliberately not repeated here.
+ */
+export default function ApplicantProgress() {
   const { user } = useSession()
 
   const { data: app, loading } = useAsync<Application | null>(
@@ -25,18 +31,24 @@ export default function ApplicantStatus() {
   if (loading) {
     return (
       <Card>
-        <Spinner label="Loading your application" />
+        <Spinner label="Loading your progress" />
       </Card>
     )
   }
 
   if (!app) {
     return (
-      <Card>
+      <Card className="flex flex-col items-center gap-4 py-4">
         <EmptyState
           title="No application on file"
-          hint="Applications for the current cycle open in September."
+          hint="Submit your application to start tracking your progress here."
         />
+        <Link
+          to="/apply"
+          className="rounded-lg bg-bruin-600 px-4 py-2 text-sm font-medium text-white hover:bg-bruin-700"
+        >
+          Start your application
+        </Link>
       </Card>
     )
   }
@@ -49,7 +61,7 @@ export default function ApplicantStatus() {
       />
 
       <Card className="overflow-hidden">
-        <div className="border-b border-slate-200 bg-gradient-to-r from-bruin-800 to-bruin-600 px-6 py-5 text-white">
+        <div className="border-b border-slate-200 bg-linear-to-r from-bruin-800 to-bruin-600 px-6 py-5 text-white">
           <div className="text-xs font-medium uppercase tracking-wide text-bruin-100">
             Current stage
           </div>
@@ -68,33 +80,6 @@ export default function ApplicantStatus() {
       </Card>
 
       <UpcomingCard applicationId={app.id} />
-
-      <Card>
-        <div className="border-b border-slate-200 px-6 py-4">
-          <h3 className="text-sm font-semibold text-slate-900">Your submitted application</h3>
-          <p className="mt-0.5 text-sm text-slate-500">
-            Submitted {formatDateTime(app.submitted_at)} · read-only after the deadline
-          </p>
-        </div>
-        <dl className="divide-y divide-slate-100">
-          <div className="grid gap-1 px-6 py-4 sm:grid-cols-3">
-            <dt className="text-sm font-medium text-slate-700">Major</dt>
-            <dd className="text-sm text-slate-600 sm:col-span-2">{app.major}</dd>
-          </div>
-          <div className="grid gap-1 px-6 py-4 sm:grid-cols-3">
-            <dt className="text-sm font-medium text-slate-700">Graduation year</dt>
-            <dd className="text-sm text-slate-600 sm:col-span-2">{app.grad_year}</dd>
-          </div>
-          {app.responses.map((response) => (
-            <div key={response.prompt_id} className="grid gap-1 px-6 py-4 sm:grid-cols-3">
-              <dt className="text-sm font-medium text-slate-700">{response.prompt}</dt>
-              <dd className="text-sm leading-relaxed text-slate-600 sm:col-span-2">
-                {response.answer}
-              </dd>
-            </div>
-          ))}
-        </dl>
-      </Card>
     </div>
   )
 }
@@ -112,10 +97,10 @@ function Timeline({ applicationId }: { applicationId: string }) {
       {events.map((event, i) => {
         const last = i === events.length - 1
         return (
-          <li key={event.stage} className="relative flex gap-4 pb-6 last:pb-0">
+          <li key={event.stage} className="relative flex gap-4 pb-6">
             {!last && (
               <span
-                className={`absolute left-[11px] top-6 h-full w-0.5 ${
+                className={`absolute left-2.75 top-6 h-full w-0.5 ${
                   event.state === 'complete' ? 'bg-bruin-500' : 'bg-slate-200'
                 }`}
                 aria-hidden
@@ -155,9 +140,7 @@ function Timeline({ applicationId }: { applicationId: string }) {
                   </span>
                 )}
               </div>
-              {event.detail && (
-                <p className="mt-0.5 text-sm text-slate-500">{event.detail}</p>
-              )}
+              {event.detail && <p className="mt-0.5 text-sm text-slate-500">{event.detail}</p>}
             </div>
           </li>
         )
@@ -180,9 +163,7 @@ function UpcomingCard({ applicationId }: { applicationId: string }) {
     <Card className="border-gold-300 bg-gold-100/40">
       <div className="flex flex-wrap items-center justify-between gap-4 px-6 py-4">
         <div>
-          <div className="text-xs font-semibold uppercase tracking-wide text-gold-700">
-            Up next
-          </div>
+          <div className="text-xs font-semibold uppercase tracking-wide text-gold-700">Up next</div>
           <div className="mt-1 text-sm font-semibold text-slate-900">
             {STAGE_LABELS[next.stage]} · {formatDateTime(next.scheduled_at)}
           </div>

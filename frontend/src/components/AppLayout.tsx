@@ -1,11 +1,10 @@
 import { useState, type ComponentType, type ReactNode } from 'react'
 import { NavLink, Outlet } from 'react-router-dom'
 import { useSession } from '../context/SessionContext'
-import { getCycle } from '../mock/api'
-import type { Cycle, Role } from '../types'
+import { useCycle } from '../context/CycleContext'
+import type { Cycle, Role, Stage } from '../types'
 import { STAGE_LABELS } from '../types'
 import { TopBarContext } from './topbar'
-import { useAsync } from './useAsync'
 import {
   BoardIcon,
   ChartIcon,
@@ -16,12 +15,18 @@ import {
   UsersIcon,
 } from './icons'
 
-type NavItem = { to: string; label: string; icon: ComponentType<{ className?: string }> }
+type NavItem = { 
+  to: string 
+  label: string 
+  icon: ComponentType<{ className?: string }>
+  /** Optional array of stages where this route should be visible */
+  stages?: Stage[] 
+}
 type NavGroup = { heading: string; items: NavItem[] }
 
 /**
- * Sidebar contents per role. Admins get two groups — the day-to-day screens on
- * top, the ones that change how the cycle runs underneath.
+ * Base navigation template. 
+ * Add a `stages` array to any item to restrict its visibility to specific cycle stages.
  */
 const NAV_BY_ROLE: Record<Role, NavGroup[]> = {
   admin: [
@@ -29,10 +34,30 @@ const NAV_BY_ROLE: Record<Role, NavGroup[]> = {
       heading: 'Menu',
       items: [
         { to: '/home', label: 'Admin Home', icon: HomeIcon },
-        { to: '/compare', label: 'Application Review', icon: BoardIcon },
-        { to: '/rankings', label: 'Application Rankings', icon: ChartIcon },
-        { to: '/grade', label: 'Round Grading', icon: DocIcon },
-        { to: '/scoreboard', label: 'Scoreboard', icon: BoardIcon },
+        { 
+          to: '/compare', 
+          label: 'Application Review', 
+          icon: BoardIcon, 
+          stages: ['application'] 
+        },
+        { 
+          to: '/rankings', 
+          label: 'Application Rankings', 
+          icon: ChartIcon, 
+          stages: ['application', 'decision'] 
+        },
+        { 
+          to: '/grade', 
+          label: 'Round Grading', 
+          icon: DocIcon, 
+          stages: ['coffee_chat', 'group_showcase', 'final_round'] 
+        },
+        {
+          to: '/scoreboard',
+          label: 'Scoreboard',
+          icon: BoardIcon,
+          stages: ['application', 'group_showcase', 'final_round', 'decision']
+        },
         { to: '/demographics', label: 'Demographics', icon: ChartIcon },
       ],
     },
@@ -50,8 +75,18 @@ const NAV_BY_ROLE: Record<Role, NavGroup[]> = {
       heading: 'Menu',
       items: [
         { to: '/member', label: 'Home', icon: HomeIcon },
-        { to: '/compare', label: 'Application Review', icon: BoardIcon },
-        { to: '/grade', label: 'Round Grading', icon: DocIcon },
+        { 
+          to: '/compare', 
+          label: 'Application Review', 
+          icon: BoardIcon, 
+          stages: ['application'] 
+        },
+        { 
+          to: '/grade', 
+          label: 'Round Grading', 
+          icon: DocIcon, 
+          stages: ['coffee_chat', 'group_showcase', 'final_round'] 
+        },
       ],
     },
   ],
@@ -59,8 +94,8 @@ const NAV_BY_ROLE: Record<Role, NavGroup[]> = {
     {
       heading: 'Menu',
       items: [
-        { to: '/status', label: 'My application', icon: DocIcon },
-        { to: '/apply', label: 'Submit application', icon: DocIcon },
+        { to: '/apply', label: 'My application', icon: DocIcon },
+        { to: '/progress', label: 'Progress', icon: ClockIcon },
       ],
     },
   ],
@@ -72,7 +107,6 @@ const ROLE_LABELS: Record<Role, string> = {
   applicant: 'Applicant',
 }
 
-/** Dev-only: disappears once real auth determines the role. */
 function RoleSwitcher() {
   const { role, switchRole } = useSession()
 
@@ -96,8 +130,22 @@ function RoleSwitcher() {
   )
 }
 
-function Sidebar() {
+function Sidebar({ cycle }: { cycle: Cycle | null }) {
   const { user, role } = useSession()
+  const currentStage = cycle?.current_stage
+
+  // Filter items based on the active stage
+  const navGroups = NAV_BY_ROLE[role]
+    .map((group) => ({
+      ...group,
+      items: group.items.filter((item) => {
+        // If stages aren't specified, display by default
+        if (!item.stages || !currentStage) return true
+        return item.stages.includes(currentStage)
+      }),
+    }))
+    // Hide navigation sections if all items inside are filtered out
+    .filter((group) => group.items.length > 0)
 
   return (
     <aside className="flex w-60 shrink-0 flex-col border-r border-slate-200 bg-white">
@@ -111,7 +159,7 @@ function Sidebar() {
       </div>
 
       <nav className="flex-1 space-y-6 overflow-y-auto px-3 py-5">
-        {NAV_BY_ROLE[role].map((group) => (
+        {navGroups.map((group) => (
           <div key={group.heading}>
             <div className="px-2.5 pb-2 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
               {group.heading}
@@ -164,11 +212,11 @@ function CyclePill({ cycle }: { cycle: Cycle | null }) {
 export default function AppLayout() {
   const { role } = useSession()
   const [actions, setActions] = useState<ReactNode>(null)
-  const { data: cycle } = useAsync<Cycle>(getCycle, [])
+  const { cycle } = useCycle()
 
   return (
     <div className="flex h-screen bg-slate-50">
-      <Sidebar />
+      <Sidebar cycle={cycle} />
 
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="flex shrink-0 flex-wrap items-center gap-3 border-b border-slate-200 bg-white px-6 py-3">

@@ -32,12 +32,13 @@ export default function MemberHome() {
     const ids = categoryIdsFor(stage)
     const gradeable = ROUND_CONFIG[stage].surface !== 'none'
 
+    const reviewByAppId = new Map(
+      (reviews ?? []).filter((r) => r.stage === stage).map((r) => [r.application_id, r]),
+    )
     const mine = (apps ?? []).filter((a) => a.stage === stage)
     let done = 0
     for (const app of mine) {
-      const review = (reviews ?? []).find(
-        (r) => r.application_id === app.id && r.stage === stage,
-      )
+      const review = reviewByAppId.get(app.id)
       if (review && review.submitted_at && isComplete(review, ids)) done += 1
     }
 

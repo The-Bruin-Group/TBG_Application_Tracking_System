@@ -1,8 +1,9 @@
 import { useState } from 'react'
-import { advanceCycle, getCycle, getFunnelCounts, setCycleStage } from '../mock/api'
-import type { Cycle, Stage } from '../types'
+import { getFunnelCounts } from '../mock/api'
+import type { Stage } from '../types'
 import { STAGE_LABELS, STAGE_ORDER, stageState } from '../types'
 import { useAsync } from '../components/useAsync'
+import { useCycle } from '../context/CycleContext'
 import { Card, SectionHeading, Spinner, formatDate } from '../components/ui'
 
 /**
@@ -13,7 +14,7 @@ import { Card, SectionHeading, Spinner, formatDate } from '../components/ui'
  * allowed too, since a round opened by mistake otherwise strands everyone.
  */
 export default function Cycles() {
-  const { data: cycle, loading, refetch } = useAsync<Cycle>(getCycle, [])
+  const { cycle, loading, setStage, advance } = useCycle()
   const { data: funnel } = useAsync<Record<Stage, number>>(getFunnelCounts, [])
 
   const [pending, setPending] = useState<Stage | 'advance' | null>(null)
@@ -35,7 +36,6 @@ export default function Cycles() {
     await action()
     setPending(null)
     setBusy(false)
-    refetch()
   }
 
   return (
@@ -67,7 +67,7 @@ export default function Cycles() {
                   Move everyone to {STAGE_LABELS[nextStage]}?
                 </span>
                 <button
-                  onClick={() => run(advanceCycle)}
+                  onClick={() => run(advance)}
                   disabled={busy}
                   className="rounded-lg bg-bruin-600 px-3.5 py-2 text-sm font-medium text-white hover:bg-bruin-700 disabled:opacity-60"
                 >
@@ -145,7 +145,7 @@ export default function Cycles() {
                   {state === 'active' ? null : isPending ? (
                     <span className="flex items-center justify-end gap-2">
                       <button
-                        onClick={() => run(() => setCycleStage(stage))}
+                        onClick={() => run(() => setStage(stage))}
                         disabled={busy}
                         className="rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-medium text-white disabled:opacity-60"
                       >

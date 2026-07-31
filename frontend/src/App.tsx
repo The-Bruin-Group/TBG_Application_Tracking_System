@@ -4,7 +4,7 @@ import { useSession } from './context/SessionContext'
 import type { Role } from './types'
 import AdminHome from './pages/AdminHome'
 import Applicants from './pages/Applicants'
-import ApplicantStatus from './pages/ApplicantStatus'
+import ApplicantProgress from './pages/ApplicantProgress'
 import ApplicationCompare from './pages/ApplicationCompare'
 import ApplicationForm from './pages/ApplicationForm'
 import ApplicationRankings from './pages/ApplicationRankings'
@@ -19,7 +19,7 @@ import Team from './pages/Team'
 const HOME_BY_ROLE: Record<Role, string> = {
   admin: '/home',
   member: '/member',
-  applicant: '/status',
+  applicant: '/progress',
 }
 
 /**
@@ -86,10 +86,10 @@ export default function App() {
           }
         />
         <Route
-          path="/status"
+          path="/progress"
           element={
             <RequireRole allow={['applicant']}>
-              <ApplicantStatus />
+              <ApplicantProgress />
             </RequireRole>
           }
         />

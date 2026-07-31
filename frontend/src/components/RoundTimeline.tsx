@@ -30,7 +30,7 @@ export default function RoundTimeline({
 
       <ol className="mt-4 flex items-stretch gap-2 overflow-x-auto">
         {STAGE_ORDER.map((stage, i) => (
-          <li key={stage} className="flex min-w-[8.5rem] flex-1 items-center gap-2">
+          <li key={stage} className="flex min-w-34 flex-1 items-center gap-2">
             <TimelineNode stage={stage} current={cycle.current_stage} />
             {i < STAGE_ORDER.length - 1 && (
               <span

@@ -147,21 +147,54 @@ export interface EssayResponse {
   answer: string
 }
 
+/** Academic standing — driven by how many years the applicant has been at UCLA. */
+export type Standing = 'freshman' | 'sophomore' | 'junior' | 'senior'
+
+export const STANDING_LABELS: Record<Standing, string> = {
+  freshman: 'Freshman (0 - 1 Years Attended)',
+  sophomore: 'Sophomore (1 - 2 Years Attended)',
+  junior: 'Junior (2 - 3 Years Attended)',
+  senior: 'Senior (3 - 4 Years Attended)',
+}
+
+/** Whether a reported GPA is from high school or college. */
+export type GpaType = 'high_school' | 'college'
+
+export const GPA_TYPE_LABELS: Record<GpaType, string> = {
+  high_school: 'High School GPA',
+  college: 'College GPA',
+}
+
+/** Where an applicant first heard about The Bruin Group. Multi-select on the form. */
+export type HearAbout = 'friend' | 'tbg_event' | 'eaf' | 'social_media' | 'other'
+
+export const HEAR_ABOUT_LABELS: Record<HearAbout, string> = {
+  friend: 'Friend or current member',
+  tbg_event: 'TBG Professional Event',
+  eaf: 'Enormous Activity Fair',
+  social_media: 'Social media',
+  other: 'Other',
+}
+
 export interface Application {
   id: string
   applicant_id: string
   full_name: string
   first_name?: string
+  middle_name?: string
   last_name?: string
   email: string
   phone?: string
   /** Graduation year, e.g. 2028. */
   grad_year: number
-  applicant_pool: ApplicantPool
+  standing?: Standing
   major: string
   majors?: string
+  minor?: string
   gpa: number
-  hear_about?: string[]
+  /** Whether `gpa` is a high-school or college GPA — a freshman in a fall cycle reports HS. */
+  gpa_type?: GpaType
+  hear_about?: HearAbout[]
   resume_filename?: string
   name_blocked_resume_filename?: string
   name_blocked_resume_url?: string
@@ -291,7 +324,12 @@ export interface Review {
   stage: Stage
   /** category id → 1–5, null until that category is scored. */
   scores: Record<string, number | null>
-  notes: string
+  /**
+   * Free-text notes keyed by note-field id. Which fields exist depends on the
+   * round — a coffee chat has several prompts, most rounds have one — and the
+   * field set for a stage lives in `ROUND_CONFIG.noteFields` (mock/data).
+   */
+  note_fields: Record<string, string>
   submitted_at: string | null
 }
 
@@ -378,6 +416,8 @@ export interface TeamMember {
  */
 export interface Cycle {
   name: string
+  /** Which term this cycle runs in — decides whether freshmen report HS or college GPA. */
+  season?: 'fall' | 'winter'
   current_stage: Stage
   applications_open_at: string
   applications_close_at: string

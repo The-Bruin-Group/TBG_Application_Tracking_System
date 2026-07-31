@@ -32,6 +32,7 @@ import {
 } from '../types'
 import {
   FIRST_GEN_LABEL_ORDER,
+  PROMPTS,
   SCHOOL_ORDER,
   applications as seedApplications,
   categoryIdsFor,
@@ -88,7 +89,7 @@ function forPairwiseReviewer(app: Application): PairwiseApplicationSummary {
   return {
     id: app.id,
     display_code: `Candidate ${app.id.slice(2)}`,
-    applicant_pool: app.applicant_pool,
+    applicant_pool: applicantPoolFor(app.grad_year),
     grad_year: app.grad_year,
     major: app.major,
     gpa: app.gpa,
@@ -233,29 +234,46 @@ export async function listGradingQueue(
   return delay(clone(queue))
 }
 
-export async function getApplication(id: string): Promise<Application | null> {
-  return delay(clone(db.applications.find((a) => a.id === id) ?? null))
-}
-
 /** Applicant view: the one application belonging to this user. */
 export async function getMyApplication(applicantId: string): Promise<Application | null> {
   return delay(clone(db.applications.find((a) => a.applicant_id === applicantId) ?? null))
 }
 
-export async function createApplication(input: Partial<Application> & { applicant_id: string }): Promise<Application> {
+export async function createApplication(
+  input: Partial<Application> & {
+    applicant_id: string
+    why_tbg?: string
+    why_consulting?: string
+  },
+): Promise<Application> {
+  // The form sends the two essays as flat fields; fold them into `responses`
+  // (keyed by the same prompt ids the grading screen scores against).
+  const responses =
+    input.responses ??
+    [
+      { prompt_id: PROMPTS[0].id, prompt: PROMPTS[0].prompt, answer: input.why_tbg ?? '' },
+      { prompt_id: PROMPTS[1].id, prompt: PROMPTS[1].prompt, answer: input.why_consulting ?? '' },
+    ]
+
   const created: Application = {
     id: `a_${String(db.applications.length + 1).padStart(3, '0')}`,
     applicant_id: input.applicant_id,
-    full_name: `${input.first_name ?? ''} ${input.last_name ?? ''}`.trim() || 'Unknown Applicant',
+    full_name:
+      [input.first_name, input.middle_name, input.last_name]
+        .filter((part) => part && part.trim())
+        .join(' ') || 'Unknown Applicant',
     first_name: input.first_name,
+    middle_name: input.middle_name,
     last_name: input.last_name,
     email: input.email ?? '',
     phone: input.phone,
     grad_year: input.grad_year ?? new Date().getFullYear(),
-    applicant_pool: input.applicant_pool ?? applicantPoolFor(input.grad_year ?? new Date().getFullYear()),
+    standing: input.standing,
     major: input.major ?? input.majors?.split(',')[0]?.trim() ?? '',
     majors: input.majors,
+    minor: input.minor,
     gpa: input.gpa ?? 0,
+    gpa_type: input.gpa_type,
     hear_about: input.hear_about,
     resume_filename: input.resume_filename,
     name_blocked_resume_filename: input.name_blocked_resume_filename,
@@ -267,7 +285,7 @@ export async function createApplication(input: Partial<Application> & { applican
     resume_url: input.resume_url ?? (input.resume_filename ? '/resume-placeholder.pdf' : '#'),
     name_blocked_resume_url:
       input.name_blocked_resume_url ?? (input.name_blocked_resume_filename ? '/resume-placeholder.pdf' : undefined),
-    responses: input.responses ?? [],
+    responses,
     assigned_reviewer_ids: input.assigned_reviewer_ids ?? [],
     demographics: input.demographics,
   }
@@ -390,7 +408,7 @@ function pairwiseAssignmentSummary(
     (a) =>
       a.status !== 'withdrawn' &&
       a.stage === 'application' &&
-      (pool === 'all' || a.applicant_pool === pool),
+      (pool === 'all' || applicantPoolFor(a.grad_year) === pool),
   )
   const coverage = new Map(eligibleApps.map((app) => [app.id, 0]))
   const components = connectedComponents(
@@ -468,7 +486,7 @@ export async function generatePairwiseAssignments(input: {
     (a) =>
       a.status !== 'withdrawn' &&
       a.stage === 'application' &&
-      (pool === 'all' || a.applicant_pool === pool),
+      (pool === 'all' || applicantPoolFor(a.grad_year) === pool),
   )
 
   const existingPairKeys = new Set(
@@ -512,6 +530,7 @@ export async function generatePairwiseAssignments(input: {
     })
     const a = candidates.find((app) => (coverage.get(app.id) ?? 0) < target)
     if (!a) break
+    const aPool = applicantPoolFor(a.grad_year)
 
     const components = connectedComponents(
       eligibleApps.map((app) => app.id),
@@ -523,7 +542,7 @@ export async function generatePairwiseAssignments(input: {
       candidates.find(
         (app) =>
           app.id !== a.id &&
-          app.applicant_pool === a.applicant_pool &&
+          applicantPoolFor(app.grad_year) === aPool &&
           (coverage.get(app.id) ?? 0) < target &&
           componentsByApplicant.get(app.id) !== componentsByApplicant.get(a.id) &&
           !existingPairKeys.has(pairKey(a.id, app.id)),
@@ -531,14 +550,14 @@ export async function generatePairwiseAssignments(input: {
       candidates.find(
         (app) =>
           app.id !== a.id &&
-          app.applicant_pool === a.applicant_pool &&
+          applicantPoolFor(app.grad_year) === aPool &&
           componentsByApplicant.get(app.id) !== componentsByApplicant.get(a.id) &&
           !existingPairKeys.has(pairKey(a.id, app.id)),
       ) ??
       candidates.find(
         (app) =>
           app.id !== a.id &&
-          app.applicant_pool === a.applicant_pool &&
+          applicantPoolFor(app.grad_year) === aPool &&
           !existingPairKeys.has(pairKey(a.id, app.id)),
       )
 
@@ -555,7 +574,7 @@ export async function generatePairwiseAssignments(input: {
       id: `pc_${String(db.pairwiseComparisons.length + 1).padStart(3, '0')}`,
       reviewer_id: reviewer.id,
       stage: 'application',
-      pool: a.applicant_pool,
+      pool: aPool,
       application_a_id: a.id,
       application_b_id: b.id,
       winner_application_id: null,
@@ -635,14 +654,14 @@ export async function getApplicationRankings(
     (a) =>
       a.status !== 'withdrawn' &&
       a.stage === 'application' &&
-      (!pool || a.applicant_pool === pool),
+      (!pool || applicantPoolFor(a.grad_year) === pool),
   )
   const records = new Map(
     apps.map((app) => [
       app.id,
       {
         application_id: app.id,
-        pool: app.applicant_pool,
+        pool: applicantPoolFor(app.grad_year),
         rank: 0,
         score: 0,
         wins: 0,
@@ -684,7 +703,7 @@ export async function getApplicationRankings(
 
   for (const candidatePool of ['freshman', 'sophomore_plus'] as const) {
     const poolAppIds = apps
-      .filter((app) => app.applicant_pool === candidatePool)
+      .filter((app) => applicantPoolFor(app.grad_year) === candidatePool)
       .map((app) => app.id)
     const poolComparisons = submittedComparisons.filter(
       (comparison) => comparison.pool === candidatePool,
@@ -732,7 +751,8 @@ export async function saveReview(input: {
   stage: Stage
   /** category id → 1–5. Categories depend on the round; see `ROUND_CONFIG`. */
   scores: Record<string, number | null>
-  notes: string
+  /** note-field id → free text. Fields depend on the round; see `ROUND_CONFIG`. */
+  note_fields: Record<string, string>
   /** False keeps it a draft; true stamps `submitted_at`. */
   submit: boolean
 }): Promise<Review> {
@@ -747,7 +767,7 @@ export async function saveReview(input: {
 
   if (existing) {
     existing.scores = { ...input.scores }
-    existing.notes = input.notes
+    existing.note_fields = { ...input.note_fields }
     existing.submitted_at = submitted_at
     return delay(clone(existing))
   }
@@ -758,7 +778,7 @@ export async function saveReview(input: {
     reviewer_id: input.reviewer_id,
     stage: input.stage,
     scores: { ...input.scores },
-    notes: input.notes,
+    note_fields: { ...input.note_fields },
     submitted_at,
   }
   db.reviews.push(created)

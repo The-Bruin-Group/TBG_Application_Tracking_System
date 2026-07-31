@@ -1,11 +1,11 @@
 import type {
   Application,
   ApplicationStatus,
-  ApplicantPool,
   Cycle,
   Demographics,
   FirstGen,
   Gender,
+  GpaType,
   InterviewSlot,
   PairwiseComparison,
   RaceEthnicity,
@@ -13,8 +13,22 @@ import type {
   RubricBand,
   School,
   Stage,
+  Standing,
   User,
 } from '../types'
+
+/** The academic term this cycle runs in — the seed builder and cycle share it. */
+const CYCLE_YEAR = 2026
+const CYCLE_SEASON: 'fall' | 'spring' = 'fall'
+
+/** A UCLA student graduating in `gradYear` is this standing during the cycle year. */
+function standingForGradYear(gradYear: number): Standing {
+  const yearsOut = gradYear - CYCLE_YEAR
+  if (yearsOut <= 1) return 'senior'
+  if (yearsOut === 2) return 'junior'
+  if (yearsOut === 3) return 'sophomore'
+  return 'freshman'
+}
 
 /** Club members who review applications, plus the admins running the cycle. */
 export const users: User[] = [
@@ -34,17 +48,10 @@ export const users: User[] = [
  * `id` is the stable key — editing `prompt` text never orphans a score.
  */
 export const PROMPTS = [
-  { id: 'why', prompt: 'Why do you want to join The Bruin Group?' },
-  { id: 'impact', prompt: 'Describe a time you drove a measurable result on a team.' },
-  { id: 'case', prompt: 'A campus coffee shop is losing money. Where do you start?' },
+  { id: 'why_tbg', prompt: 'Why The Bruin Group?' },
+  { id: 'why_consulting', prompt: 'Why Consulting?' },
 ] as const
 
-export const PROMPT_IDS = PROMPTS.map((p) => p.id)
-
-/** Fall 2026 mock seed data treats class of 2030 applicants as freshmen. */
-function applicantPoolFor(gradYear: number): ApplicantPool {
-  return gradYear >= 2030 ? 'freshman' : 'sophomore_plus'
-}
 
 /**
  * What each score is supposed to mean. Written down so two reviewers looking at
@@ -86,6 +93,13 @@ export interface GradeCategory {
   label: string
 }
 
+/** One free-text note box shown on the grading surface for a round. */
+export interface NoteField {
+  id: string
+  label: string
+  placeholder?: string
+}
+
 export interface RoundConfig {
   /** How the reviewer's name for this round reads in the UI. */
   title: string
@@ -93,12 +107,15 @@ export interface RoundConfig {
    * What the grading screen renders on the left:
    * - `application` — the resume plus written responses, with the two-tab layout
    * - `interview` — candidate context for reference, scored on live categories
+   * - `notes` — note boxes for a live conversation; resume is reference-only
    * - `none` — this round is deliberation, not grading
    */
-  surface: 'application' | 'interview' | 'none'
+  surface: 'application' | 'interview' | 'notes' | 'none'
   categories: GradeCategory[]
   /** Guidance bands for the `interview` surface. */
   guidance: RubricBand[]
+  /** Free-text note boxes for this round. Every round keeps at least one. */
+  noteFields: NoteField[]
 }
 
 /**
@@ -115,25 +132,37 @@ export const ROUND_CONFIG: Record<Stage, RoundConfig> = {
     surface: 'application',
     categories: [
       { id: 'resume', label: 'Resume' },
-      { id: 'why', label: 'Response 1' },
-      { id: 'impact', label: 'Response 2' },
-      { id: 'case', label: 'Response 3' },
+      { id: 'why_tbg', label: 'Why The Bruin Group?' },
+      { id: 'why_consulting', label: 'Why Consulting?' },
     ],
     guidance: [],
+    noteFields: [
+      {
+        id: 'notes',
+        label: 'Notes',
+        placeholder:
+          'Strengths, flags, notable context — specific enough that someone who wasn’t there can follow your reasoning.',
+      },
+    ],
   },
   coffee_chat: {
     title: 'Coffee chat',
-    surface: 'interview',
+    surface: 'notes',
     categories: [
       { id: 'cc_motivation', label: 'Motivation & fit' },
       { id: 'cc_communication', label: 'Communication' },
       { id: 'cc_curiosity', label: 'Curiosity & questions' },
     ],
     guidance: INTERVIEW_RUBRIC,
+    noteFields: [
+      { id: 'cc_topics', label: 'What you talked about', placeholder: 'Topics, questions they raised, how the conversation went.' },
+      { id: 'cc_impressions', label: 'Impressions & fit', placeholder: 'Motivation, communication, curiosity — your read on them.' },
+      { id: 'cc_flags', label: 'Concerns / follow-ups', placeholder: 'Anything to probe in the group round, or reservations.' },
+    ],
   },
   group_showcase: {
     title: 'Group showcase',
-    surface: 'interview',
+    surface: 'notes',
     categories: [
       { id: 'gi_collaboration', label: 'Collaboration' },
       { id: 'gi_problem_solving', label: 'Problem-solving' },
@@ -141,6 +170,11 @@ export const ROUND_CONFIG: Record<Stage, RoundConfig> = {
       { id: 'gi_leadership', label: 'Leadership' },
     ],
     guidance: INTERVIEW_RUBRIC,
+    noteFields: [
+      { id: 'gi_contribution', label: 'What they did in the group', placeholder: 'The role they took, how they contributed, moments they drove or held back.' },
+      { id: 'gi_impressions', label: 'Impressions', placeholder: 'Collaboration, problem-solving, communication, leadership — your read on them.' },
+      { id: 'gi_flags', label: 'Concerns / follow-ups', placeholder: 'Anything to probe in the final round, or reservations.' },
+    ],
   },
   final_round: {
     title: 'Final round',
@@ -152,6 +186,7 @@ export const ROUND_CONFIG: Record<Stage, RoundConfig> = {
       { id: 'fi_communication', label: 'Communication' },
     ],
     guidance: INTERVIEW_RUBRIC,
+    noteFields: [{ id: 'notes', label: 'Notes', placeholder: 'What stood out in the case.' }],
   },
   decision: {
     title: 'Decision',
@@ -163,6 +198,7 @@ export const ROUND_CONFIG: Record<Stage, RoundConfig> = {
       { id: 'fi_communication', label: 'Communication' },
     ],
     guidance: [],
+    noteFields: [{ id: 'notes', label: 'Notes' }],
   },
 }
 
@@ -186,9 +222,8 @@ interface Seed {
   headline: string
   exp: [org: string, role: string, dates: string, bullet: string][]
   skills: string
-  why: string
-  impact: string
-  kase: string
+  why_tbg: string
+  why_consulting: string
   reviewers: string[]
 }
 
@@ -200,15 +235,20 @@ function build(seed: Seed): Application {
     school: seed.dem[3],
   }
 
+  const standing = standingForGradYear(seed.year)
+  const gpa_type: GpaType =
+    CYCLE_SEASON === 'fall' && standing === 'freshman' ? 'high_school' : 'college'
+
   return {
     id: seed.id,
     applicant_id: seed.id === 'a_001' ? 'u_app2' : `u_${seed.id}`,
     full_name: seed.name,
     email: seed.email,
     grad_year: seed.year,
-    applicant_pool: applicantPoolFor(seed.year),
+    standing,
     major: seed.major,
     gpa: seed.gpa,
+    gpa_type,
     submitted_at: `2026-09-${String(seed.day).padStart(2, '0')}T18:00:00Z`,
     stage: seed.stage,
     status: seed.status,
@@ -216,9 +256,8 @@ function build(seed: Seed): Application {
     name_blocked_resume_filename: `name_blocked_${seed.id}.pdf`,
     name_blocked_resume_url: '/resume-placeholder.pdf',
     responses: [
-      { prompt_id: 'why', prompt: PROMPTS[0].prompt, answer: seed.why },
-      { prompt_id: 'impact', prompt: PROMPTS[1].prompt, answer: seed.impact },
-      { prompt_id: 'case', prompt: PROMPTS[2].prompt, answer: seed.kase },
+      { prompt_id: 'why_tbg', prompt: PROMPTS[0].prompt, answer: seed.why_tbg },
+      { prompt_id: 'why_consulting', prompt: PROMPTS[1].prompt, answer: seed.why_consulting },
     ],
     assigned_reviewer_ids: seed.reviewers,
     demographics,
@@ -237,9 +276,8 @@ const seeds: Seed[] = [
       ['Westwood Robotics (HS)', 'Treasurer', '2023 – 2024', 'Turned a $400 deficit into $2.1k reserves by cutting merch SKUs from nine to three.'],
     ],
     skills: 'Excel modeling, SQL, Python, public speaking',
-    why: 'I want structured exposure to real client work before recruiting season, and TBG is the only group on campus that pairs case training with actual engagements.',
-    impact: 'I ran merch resale for my robotics team and moved us from a $400 deficit to $2.1k in reserves over one season by cutting SKUs from nine to three.',
-    kase: 'I would separate traffic from ticket size first — a revenue problem and a cost problem look identical on the P&L but have opposite fixes.',
+    why_tbg: 'I want structured exposure to real client work before recruiting season, and TBG is the only group on campus that pairs case training with actual engagements.',
+    why_consulting: 'Investing taught me to value a company from the outside; consulting is how I learn to actually move what it is worth from the inside, one decision at a time.',
     reviewers: ['u_m1', 'u_m2'],
   },
   {
@@ -253,9 +291,8 @@ const seeds: Seed[] = [
       ['Foundations (dance team)', 'Logistics Lead', '2024 – present', 'Rebuilt rehearsal scheduling for 40 dancers; conflicts dropped roughly 70%.'],
     ],
     skills: 'Python, R, stochastic modeling, LaTeX',
-    why: 'I have the quantitative half down and want the communication half. TBG members present to real stakeholders every quarter.',
-    impact: 'Built the scheduling model for our 40-person dance team; cut rehearsal conflicts by roughly 70%.',
-    kase: 'Start with unit economics per drink, then look at footfall by hour to see whether the problem is demand or margin.',
+    why_tbg: 'I have the quantitative half down and want the communication half. TBG members present to real stakeholders every quarter.',
+    why_consulting: 'I can build the model, but the decision still comes down to a room of people. Consulting is where the analysis meets the persuasion, and I want to be good at both.',
     reviewers: ['u_m2', 'u_m3'],
   },
   {
@@ -269,9 +306,8 @@ const seeds: Seed[] = [
       ['Oakland City Council', 'Summer Fellow', 'Summer 2025', 'Drafted constituent-response templates adopted office-wide.'],
     ],
     skills: 'Stakeholder outreach, policy memos, Google Analytics',
-    why: 'I want to test whether consulting is actually the path before I commit two years of recruiting to it.',
-    impact: 'Organized a voter registration drive that signed up 900 students in three weeks by switching to dorm-floor captains.',
-    kase: 'Ask what changed recently — a business newly losing money usually has one identifiable break, not a slow drift.',
+    why_tbg: 'I want to test whether consulting is actually the path before I commit two years of recruiting to it.',
+    why_consulting: 'Campaigns taught me to move people toward a decision under deadline. Consulting is the same skill pointed at a business problem, and I want to see whether it transfers.',
     reviewers: ['u_m1', 'u_m4'],
   },
   {
@@ -285,9 +321,8 @@ const seeds: Seed[] = [
       ['Peer Learning Lab', 'Facilitator', '2025', 'Ran weekly stats workshops averaging 25 attendees.'],
     ],
     skills: 'Experiment design, R, qualitative coding, facilitation',
-    why: 'The group project round is the reason I applied — I learn fastest with people watching.',
-    impact: 'Led a 5-person research team through IRB approval and data collection on a 12-week timeline.',
-    kase: 'Segment customers first. Losing money on students but making it on faculty is a very different problem than losing on both.',
+    why_tbg: 'The group project round is the reason I applied — I learn fastest with people watching.',
+    why_consulting: 'Research gave me rigor on one question at a time; consulting forces that rigor across a new industry every few weeks, and that pace is exactly what I want to train on.',
     reviewers: ['u_m2', 'u_m3'],
   },
   {
@@ -301,9 +336,8 @@ const seeds: Seed[] = [
       ['UCLA Rec', 'Intramural Referee', '2024 – present', 'Scheduled and officiated 60+ games per quarter.'],
     ],
     skills: 'SQL, Tableau, Python, dbt',
-    why: 'I want the case reps. My internship was all SQL and no client contact.',
-    impact: 'Automated a weekly report at my internship that had been taking an analyst six hours.',
-    kase: 'Look at the menu — coffee shops usually bleed on the low-margin food they added to compete.',
+    why_tbg: 'I want the case reps. My internship was all SQL and no client contact.',
+    why_consulting: 'My internship stopped at the dashboard. Consulting is the part I never got to do — sitting with the client and turning the number into a decision they act on.',
     reviewers: ['u_m1', 'u_m3'],
   },
   {
@@ -317,9 +351,8 @@ const seeds: Seed[] = [
       ['Bruin Consulting Prep', 'Member', '2025 – present', 'Completed 12 practice cases.'],
     ],
     skills: 'Excel, budgeting, QuickBooks',
-    why: 'TBG alumni placement speaks for itself.',
-    impact: 'As treasurer I rebuilt the dues collection process and cut delinquency from 22% to 6%.',
-    kase: 'I would benchmark against comparable shops nearby.',
+    why_tbg: 'TBG alumni placement speaks for itself.',
+    why_consulting: 'I like being the person who reads the budget and tells the room what it means. Consulting is that role as a career, with harder problems and clients who can act on the answer.',
     reviewers: ['u_m1', 'u_m2'],
   },
   {
@@ -333,9 +366,8 @@ const seeds: Seed[] = [
       ['Tesla', 'Manufacturing Intern', 'Summer 2026', 'Reduced a fixture changeover from 12 to 7 minutes.'],
     ],
     skills: 'SolidWorks, FEA, MATLAB, DFM',
-    why: 'Engineering taught me to build things; I want to learn how anyone decides what is worth building.',
-    impact: 'Led the chassis subteam for Bruin Racing and delivered 4kg under our weight target.',
-    kase: 'Fixed versus variable costs. Westwood rent is brutal and may simply exceed what the location can support.',
+    why_tbg: 'Engineering taught me to build things; I want to learn how anyone decides what is worth building.',
+    why_consulting: 'Engineering optimizes a design against a spec. Consulting optimizes a business against a goal, and I want the version where the constraints are people and money, not materials.',
     reviewers: ['u_m3', 'u_m5'],
   },
   {
@@ -349,9 +381,8 @@ const seeds: Seed[] = [
       ['Deloitte', 'Summer Scholar', 'Summer 2026', 'Shadowed a supply-chain diagnostic for a regional grocer.'],
     ],
     skills: 'Excel, PowerPoint, client comms, pricing',
-    why: 'I want a smaller cohort than the 200-person pre-business clubs.',
-    impact: 'Ran a tutoring side business to about $800/month while taking 20 units.',
-    kase: 'Talk to the baristas. They know exactly which hours are dead and which items get thrown out.',
+    why_tbg: 'I want a smaller cohort than the 200-person pre-business clubs.',
+    why_consulting: 'Shadowing the Deloitte diagnostic was the first time work felt like solving a puzzle someone would pay for. I want to do that full-time, not just for one summer.',
     reviewers: ['u_m1', 'u_m2'],
   },
   {
@@ -365,9 +396,8 @@ const seeds: Seed[] = [
       ['Hack on the Hill', 'Organizer', '2026', 'Ran logistics for a 300-person hackathon.'],
     ],
     skills: 'TypeScript, React, Postgres, product sense',
-    why: 'I can already build the product; I want to understand the market it lands in.',
-    impact: 'Shipped a course-planning tool that about 1,200 students used last fall.',
-    kase: 'Check whether the loss is real or an accounting artifact — owner salary and depreciation hide in there.',
+    why_tbg: 'I can already build the product; I want to understand the market it lands in.',
+    why_consulting: 'I can build almost anything; I have no idea which things are worth building. Consulting is the fastest way I know to learn how businesses actually decide that.',
     reviewers: ['u_m2', 'u_m4'],
   },
   {
@@ -381,9 +411,8 @@ const seeds: Seed[] = [
       ['Model UN', 'Head Delegate', '2025 – present', 'Led a 14-person travel delegation.'],
     ],
     skills: 'Arabic, logistics, research, negotiation',
-    why: 'Interested in international development consulting specifically.',
-    impact: 'Coordinated a 3-week field study in Amman for eight students, start to finish.',
-    kase: 'Understand who the customer actually is before touching the numbers.',
+    why_tbg: 'Interested in international development consulting specifically.',
+    why_consulting: 'I want the international-development side of the field — the same structured problem-solving I like, aimed at places where a good recommendation changes lives, not just margins.',
     reviewers: ['u_m3', 'u_m5'],
   },
   {
@@ -397,9 +426,8 @@ const seeds: Seed[] = [
       ['Undergrad Econ Society', 'VP Finance', '2026 – present', 'Managed a $9k annual budget.'],
     ],
     skills: 'Excel, Stata, grant writing',
-    why: 'The engagement model is what sold me — I want to hand a client something they actually use.',
-    impact: 'Reallocated 2,000 unused meal swipes to higher-need dorms after mapping demand by building.',
-    kase: 'Break revenue into transactions times average ticket, then attack whichever side is off trend.',
+    why_tbg: 'The engagement model is what sold me — I want to hand a client something they actually use.',
+    why_consulting: 'I like handing someone a plan they can actually run. Consulting is that job at scale, for clients who have the resources to act on it.',
     reviewers: ['u_m4', 'u_m5'],
   },
   {
@@ -413,9 +441,8 @@ const seeds: Seed[] = [
       ['LAUSD', 'Peer Tutor', '2024 – 2025', 'Tutored 15 students weekly in algebra.'],
     ],
     skills: 'Survey design, SPSS, Spanish, facilitation',
-    why: 'I want to bring qualitative rigor into rooms that usually only count things.',
-    impact: 'Restructured our mentorship matching and pushed retention from 61% to 84% in one year.',
-    kase: 'Figure out who stopped coming. Churn tells you more than a P&L in a business this small.',
+    why_tbg: 'I want to bring qualitative rigor into rooms that usually only count things.',
+    why_consulting: 'The best decisions I have seen needed both the numbers and the people in the room to be right. Consulting is the one job that refuses to let you skip either half.',
     reviewers: ['u_m1', 'u_m4'],
   },
   {
@@ -429,9 +456,8 @@ const seeds: Seed[] = [
       ['Daily Bruin', 'Contributor', '2024 – 2025', 'Wrote six opinion columns.'],
     ],
     skills: 'Writing, research, editing',
-    why: 'I think consulting would be a good career and I want to learn more about it.',
-    impact: 'I helped keep inventory organized at the bookstore during rush week.',
-    kase: 'I would look at the financial statements and see what is going wrong.',
+    why_tbg: 'I think consulting would be a good career and I want to learn more about it.',
+    why_consulting: 'It pays well and looks good on a resume, and a lot of people from my major seem to go into it, so I want to try it.',
     reviewers: ['u_m3', 'u_m5'],
   },
   {
@@ -445,9 +471,8 @@ const seeds: Seed[] = [
       ['Biomedical Engineering Society', 'Outreach Chair', '2025 – present', 'Doubled event attendance to ~120.'],
     ],
     skills: 'MATLAB, regulatory basics, CAD, technical writing',
-    why: 'Healthcare consulting is the specific target and TBG has placed three people there.',
-    impact: 'Doubled BMES event attendance to about 120 by moving from email blasts to lab-by-lab recruiting.',
-    kase: 'Compare against a peer shop with the same footprint — if margins differ, the problem is operations, not the market.',
+    why_tbg: 'Healthcare consulting is the specific target and TBG has placed three people there.',
+    why_consulting: 'I have watched good medical technology stall on bad operational decisions. Healthcare consulting is where I get to be on the side that fixes the decision.',
     reviewers: ['u_m2', 'u_m5'],
   },
   {
@@ -461,9 +486,8 @@ const seeds: Seed[] = [
       ['ASUCLA', 'Design Intern', '2026', 'Produced campaign assets for student government elections.'],
     ],
     skills: 'Figma, Illustrator, brand strategy, client management',
-    why: 'Every design brief I get is really a business question in disguise. I want the vocabulary.',
-    impact: 'Rebranded a family restaurant and their weekend covers went up about 30% over two months.',
-    kase: 'Walk in and look at it. Layout, signage, and line flow decide throughput at a coffee shop.',
+    why_tbg: 'Every design brief I get is really a business question in disguise. I want the vocabulary.',
+    why_consulting: 'Every design brief I take is a business question wearing a visual one. Consulting is where I finally get to answer the real question instead of just illustrating it.',
     reviewers: ['u_m4', 'u_m5'],
   },
   {
@@ -477,9 +501,8 @@ const seeds: Seed[] = [
       ['Bruin Investment Group', 'Analyst', '2025 – present', 'Covered the retail vertical.'],
     ],
     skills: 'LBO modeling, Excel, Capital IQ',
-    why: 'Rounding out my resume before full-time recruiting.',
-    impact: 'Built two diligence models over the summer that partners used in IC discussions.',
-    kase: 'Pull the P&L, find the largest cost line, and pressure-test it.',
+    why_tbg: 'Rounding out my resume before full-time recruiting.',
+    why_consulting: 'I know finance; I want the operating side. Consulting is how I learn what actually moves a business before I am the one underwriting it.',
     reviewers: ['u_m1', 'u_m2'],
   },
   {
@@ -493,9 +516,8 @@ const seeds: Seed[] = [
       ['Society of Physics Students', 'Treasurer', '2025 – present', 'Managed a $4k budget.'],
     ],
     skills: 'Python, numerical methods, C++',
-    why: 'I want to see whether the problem-solving I like transfers outside a lab.',
-    impact: 'Rewrote a data reduction pipeline and took nightly processing from four hours to forty minutes.',
-    kase: 'Estimate the break-even cup count first, then check whether the store is even physically capable of serving it.',
+    why_tbg: 'I want to see whether the problem-solving I like transfers outside a lab.',
+    why_consulting: 'I want to know whether the problem-solving I enjoy survives outside physics. Consulting hands you a new domain every project, which is the fastest possible test of that.',
     reviewers: ['u_m3', 'u_m4'],
   },
   {
@@ -509,9 +531,8 @@ const seeds: Seed[] = [
       ['Herb Alpert Outreach', 'Teaching Artist', '2025 – present', 'Taught weekly workshops at two LAUSD schools.'],
     ],
     skills: 'Event ops, budgeting, Ableton, teaching',
-    why: 'The arts world needs people who can read a budget. I want to be one of them.',
-    impact: 'Coordinated artist logistics for a 6,000-person festival and came in under the hospitality budget.',
-    kase: 'Check the hours. A shop open at times nobody wants coffee is paying labor for nothing.',
+    why_tbg: 'The arts world needs people who can read a budget. I want to be one of them.',
+    why_consulting: 'The arts run on decisions nobody is trained to make well. Consulting is where I pick up that training, and I plan to bring it back to the world I came from.',
     reviewers: ['u_m2', 'u_m5'],
   },
   {
@@ -525,9 +546,8 @@ const seeds: Seed[] = [
       ['Econ Society', 'Member', '2025 – present', 'Attended weekly speaker events.'],
     ],
     skills: 'Excel, customer service, Spanish',
-    why: 'I heard good things about the club from a friend.',
-    impact: 'As a shift lead I made sure closing got done on time.',
-    kase: 'Lower prices to get more customers in the door.',
+    why_tbg: 'I heard good things about the club from a friend.',
+    why_consulting: 'It seems like a solid career and a lot of econ people go into it.',
     reviewers: ['u_m1', 'u_m3'],
   },
   {
@@ -541,9 +561,8 @@ const seeds: Seed[] = [
       ['Cedars-Sinai', 'Research Assistant', 'Summer 2026', 'Managed data collection across three study sites.'],
     ],
     skills: 'Process mapping, R, patient comms, Korean',
-    why: 'I have watched good clinical operations fail on bad process and I want the toolkit to fix that.',
-    impact: 'Redesigned intake at the mobile clinic and cut average patient wait from 50 minutes to 31.',
-    kase: 'Time the queue at peak. If people are walking out of the line, no pricing change fixes the revenue.',
+    why_tbg: 'I have watched good clinical operations fail on bad process and I want the toolkit to fix that.',
+    why_consulting: 'I have watched good clinical care fail on bad process. Consulting is the discipline that treats process itself as the problem worth solving, and that is the work I want.',
     reviewers: ['u_m3', 'u_m4'],
   },
   {
@@ -557,9 +576,8 @@ const seeds: Seed[] = [
       ['ACM at UCLA', 'Workshop Lead', '2026 – present', 'Taught a six-week intro track to ~40 students.'],
     ],
     skills: 'Go, React, growth analytics',
-    why: 'I want to know why the features I build get prioritized in the first place.',
-    impact: 'Shipped an onboarding rewrite that took activation from 34% to 47% over six weeks.',
-    kase: 'Split the funnel: foot traffic past the door, conversion to purchase, then basket size.',
+    why_tbg: 'I want to know why the features I build get prioritized in the first place.',
+    why_consulting: 'I want to understand why the features I ship get prioritized. Consulting sits upstream of that call, and I want reps in the room where it actually gets made.',
     reviewers: ['u_m1', 'u_m5'],
   },
   {
@@ -573,9 +591,8 @@ const seeds: Seed[] = [
       ['Bruin Advocacy', 'Campaign Lead', '2025 – present', 'Ran a housing petition that gathered 3,400 signatures.'],
     ],
     skills: 'Policy analysis, Excel, stakeholder mapping, Arabic',
-    why: 'Public-sector problems are consulting problems with worse data. I want practice on both.',
-    impact: 'Analyzed permit backlogs at the Mayor’s Office and proposed a triage rule that became a pilot.',
-    kase: 'Ask what the shop is actually for. If it is a study space that sells coffee, the whole cost structure is mispriced.',
+    why_tbg: 'Public-sector problems are consulting problems with worse data. I want practice on both.',
+    why_consulting: 'Public-sector problems are consulting problems with worse data. I want reps on the private-sector version so I can carry the discipline back into policy.',
     reviewers: ['u_m2', 'u_m4'],
   },
   {
@@ -589,9 +606,8 @@ const seeds: Seed[] = [
       ['Geffen Playhouse', 'Marketing Intern', 'Summer 2026', 'Tested subject lines that raised email open rate by 9 points.'],
     ],
     skills: 'Budgeting, scheduling, negotiation, copywriting',
-    why: 'Producing theater is project management with worse margins. I want to see the discipline version.',
-    impact: 'Delivered a four-show mainstage season on a $22k budget without going over.',
-    kase: 'Look at waste. Pastry thrown out at close is pure margin on the floor.',
+    why_tbg: 'Producing theater is project management with worse margins. I want to see the discipline version.',
+    why_consulting: 'Producing a season is project management with worse margins and no slack. Consulting is the disciplined version of what I already do, and I want to learn it from people who do it well.',
     reviewers: ['u_m4', 'u_m5'],
   },
   {
@@ -605,9 +621,8 @@ const seeds: Seed[] = [
       ['Student Health Advocates', 'Peer Educator', '2026 – present', 'Ran 12 wellness workshops.'],
     ],
     skills: 'Patient intake, Spanish, scheduling, EHR basics',
-    why: 'Healthcare delivery is broken in ways that are operational, not clinical. I want to work on that half.',
-    impact: 'Built a Spanish-language intake sheet that two clinic sites adopted as standard.',
-    kase: 'Ask staff where the day falls apart. They can name the bottleneck faster than the data can.',
+    why_tbg: 'Healthcare delivery is broken in ways that are operational, not clinical. I want to work on that half.',
+    why_consulting: 'Healthcare is broken in ways that are operational, not clinical. Consulting is how I learn to work on that half without leaving the field I trained for.',
     reviewers: ['u_m1', 'u_m2'],
   },
   {
@@ -621,9 +636,8 @@ const seeds: Seed[] = [
       ['Bruin Entrepreneurs', 'Events Chair', '2025 – 2026', 'Ran a pitch night with 200 attendees.'],
     ],
     skills: 'Excel, PowerPoint, market sizing',
-    why: 'I want to keep building on the consulting work I already do.',
-    impact: 'Delivered a pricing study that a nonprofit client used to reset their fee schedule.',
-    kase: 'Size the market first, then work down to what share this shop should be capturing.',
+    why_tbg: 'I want to keep building on the consulting work I already do.',
+    why_consulting: 'I already do pro-bono consulting and it is the best part of my week. I want to keep sharpening that skill against harder, better-resourced problems.',
     reviewers: ['u_m3', 'u_m5'],
   },
 ]
@@ -638,7 +652,7 @@ interface ReviewSeed {
   app: string
   by: string
   stage: Stage
-  /** [resume, why, impact, case] — null anywhere means that dimension is unscored. */
+  /** Positional scores for the round's categories (resume round: [resume, why_tbg, why_consulting]); null means unscored, extra slots are ignored. */
   scores: [number | null, number | null, number | null, number | null]
   notes: string
   /** Day in October 2026; null means still a draft. */
@@ -666,7 +680,7 @@ const reviewSeeds: ReviewSeed[] = [
   { app: 'a_016', by: 'u_m1', stage: 'coffee_chat', scores: [5, 2, 4, 3], notes: 'Best resume in the pool by a distance and the least interest in being here. Chat confirmed it.', day: 4 },
   { app: 'a_016', by: 'u_m2', stage: 'coffee_chat', scores: [5, 2, 3, 3], notes: 'Same read. Would be a flight risk in week three.', day: 4 },
   { app: 'a_018', by: 'u_m2', stage: 'application', scores: [3, 4, 4, 3], notes: 'Interesting profile, genuinely good writing. Ops experience is real but the fit for a case-heavy quarter is a stretch.', day: 2 },
-  { app: 'a_018', by: 'u_m5', stage: 'application', scores: [3, 4, 3, 2], notes: 'Wanted to advance her. Cannot get there on the case answer.', day: 2 },
+  { app: 'a_018', by: 'u_m5', stage: 'application', scores: [3, 4, 3, 2], notes: 'Wanted to advance her. Cannot get there on the written responses.', day: 2 },
   { app: 'a_019', by: 'u_m1', stage: 'application', scores: [2, 1, 2, 1], notes: 'One-line answers throughout.', day: 1 },
   { app: 'a_019', by: 'u_m3', stage: 'application', scores: [2, 2, 2, 1], notes: 'Agreed, cutting.', day: 1 },
   { app: 'a_020', by: 'u_m3', stage: 'decision', scores: [5, 5, 5, 5], notes: 'Strongest applicant in the cycle. The 50-to-31-minute number is exactly the kind of work we do.', day: 6 },
@@ -691,13 +705,17 @@ export const reviews: Review[] = reviewSeeds.map((seed, i) => {
     scores[id] = seed.scores[idx] ?? null
   })
 
+  // The single seed note lands in the round's first note field, so it shows both
+  // in that round's note box and in the applicant drawer.
+  const noteKey = ROUND_CONFIG[seed.stage].noteFields[0]?.id ?? 'notes'
+
   return {
     id: `r_${String(i + 1).padStart(3, '0')}`,
     application_id: seed.app,
     reviewer_id: seed.by,
     stage: seed.stage,
     scores,
-    notes: seed.notes,
+    note_fields: seed.notes ? { [noteKey]: seed.notes } : {},
     submitted_at: seed.day ? `2026-10-${String(seed.day).padStart(2, '0')}T22:00:00Z` : null,
   }
 })
@@ -801,6 +819,7 @@ export const interviewSlots: InterviewSlot[] = [
  */
 export const currentCycle: Cycle = {
   name: 'Fall 2026 Recruitment',
+  season: CYCLE_SEASON,
   current_stage: 'group_showcase',
   applications_open_at: '2026-09-15T07:00:00Z',
   applications_close_at: '2026-09-30T06:59:00Z',

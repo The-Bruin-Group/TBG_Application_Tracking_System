@@ -36,6 +36,9 @@ export default function Applicants() {
   const [stageFilter, setStageFilter] = useState<StageFilter>('all')
   const [selectedId, setSelectedId] = useState<string | null>(null)
 
+  /** id → user, so reviewer avatars resolve without rescanning the roster per cell. */
+  const userById = useMemo(() => new Map((users ?? []).map((u) => [u.id, u])), [users])
+
   /** Mean submitted score per applicant — the column admins actually sort on. */
   const scoreFor = useMemo(() => {
     const map = new Map<string, { mean: number; count: number }>()
@@ -94,12 +97,12 @@ export default function Applicants() {
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Search name, email, or major"
-              className="w-64 max-w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm outline-none placeholder:text-slate-400 focus:border-bruin-500 focus:ring-1 focus:ring-bruin-500"
+              className="w-64 max-w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm outline-none placeholder:text-slate-400 focus:ring-1 focus:ring-bruin-500"
             />
             <select
               value={stageFilter}
               onChange={(e) => setStageFilter(e.target.value as StageFilter)}
-              className="rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm outline-none focus:border-bruin-500 focus:ring-1 focus:ring-bruin-500"
+              className="rounded-lg border px-2.5 py-1.5 text-sm outline-none focus:border-bruin-500 focus:ring-1 focus:ring-bruin-500"
             >
               <option value="all">All rounds</option>
               {STAGE_ORDER.map((stage) => (
@@ -175,20 +178,16 @@ export default function Applicants() {
                           <span className="text-xs text-slate-400">Not scored</span>
                         )}
                       </td>
-                      <td className="px-4 py-3">
-                        <div className="flex -space-x-1.5">
-                          {app.assigned_reviewer_ids.map((id) => (
-                            <span
-                              key={id}
-                              className="ring-2 ring-white"
-                              title={users?.find((u) => u.id === id)?.full_name}
-                            >
-                              <Avatar
-                                name={users?.find((u) => u.id === id)?.full_name ?? '?'}
-                                size="sm"
-                              />
-                            </span>
-                          ))}
+                      <td className="px-10 py-10">
+                        <div className="flex gap-1.5">
+                          {app.assigned_reviewer_ids.map((id) => {
+                            const name = userById.get(id)?.full_name
+                            return (
+                              <span key={id} title={name}>
+                                <Avatar name={name ?? '?'} size="sm" />
+                              </span>
+                            )
+                          })}
                         </div>
                       </td>
                     </tr>

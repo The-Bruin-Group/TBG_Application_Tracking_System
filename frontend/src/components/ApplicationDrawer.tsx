@@ -1,6 +1,6 @@
-import { useEffect } from 'react'
+import { useEffect, useMemo } from 'react'
 import type { Application, Review, User } from '../types'
-import { STAGE_LABELS, STAGE_ORDER, overallScore } from '../types'
+import { GPA_TYPE_LABELS, STAGE_LABELS, STAGE_ORDER, STANDING_LABELS, overallScore } from '../types'
 import { ROUND_CONFIG } from '../mock/data'
 import {
   Avatar,
@@ -40,7 +40,11 @@ export default function ApplicationDrawer({
     return () => window.removeEventListener('keydown', onKey)
   }, [onClose])
 
-  const nameFor = (id: string) => users.find((u) => u.id === id)?.full_name ?? 'Unknown'
+  const nameById = useMemo(
+    () => new Map(users.map((u) => [u.id, u.full_name])),
+    [users],
+  )
+  const nameFor = (id: string) => nameById.get(id) ?? 'Unknown'
   const isFinalStage = app.stage === 'decision'
   const nextStage = STAGE_ORDER[STAGE_ORDER.indexOf(app.stage) + 1]
 
@@ -65,7 +69,14 @@ export default function ApplicationDrawer({
               <div>
                 <h2 className="text-lg font-semibold text-slate-900">{app.full_name}</h2>
                 <p className="text-sm text-slate-500">
-                  {app.major} · Class of {app.grad_year} · GPA {app.gpa.toFixed(2)}
+                  {[
+                    app.major,
+                    app.standing && STANDING_LABELS[app.standing],
+                    `Class of ${app.grad_year}`,
+                    `${app.gpa_type ? GPA_TYPE_LABELS[app.gpa_type] : 'GPA'} ${app.gpa.toFixed(2)}`,
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')}
                 </p>
                 <p className="text-sm text-slate-500">{app.email}</p>
               </div>
@@ -94,15 +105,18 @@ export default function ApplicationDrawer({
               Assigned reviewers
             </h3>
             <div className="mt-2 flex flex-wrap gap-2">
-              {app.assigned_reviewer_ids.map((id) => (
-                <span
-                  key={id}
-                  className="inline-flex items-center gap-1.5 rounded-full bg-slate-100 py-1 pl-1 pr-3 text-sm text-slate-700"
-                >
-                  <Avatar name={nameFor(id)} size="sm" />
-                  {nameFor(id)}
-                </span>
-              ))}
+              {app.assigned_reviewer_ids.map((id) => {
+                const name = nameFor(id)
+                return (
+                  <span
+                    key={id}
+                    className="inline-flex items-center gap-1.5 rounded-full bg-slate-100 py-1 pl-1 pr-3 text-sm text-slate-700"
+                  >
+                    <Avatar name={name} size="sm" />
+                    {name}
+                  </span>
+                )
+              })}
             </div>
           </section>
 
@@ -196,9 +210,21 @@ export default function ApplicationDrawer({
                       ))}
                     </div>
 
-                    {review.notes && (
-                      <p className="mt-1.5 text-sm text-slate-600">{review.notes}</p>
-                    )}
+                    {ROUND_CONFIG[review.stage].noteFields.map((field) => {
+                      const text = review.note_fields[field.id]
+                      if (!text) return null
+                      const labelled = ROUND_CONFIG[review.stage].noteFields.length > 1
+                      return (
+                        <div key={field.id} className="mt-1.5">
+                          {labelled && (
+                            <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">
+                              {field.label}
+                            </div>
+                          )}
+                          <p className="text-sm text-slate-600">{text}</p>
+                        </div>
+                      )
+                    })}
                   </li>
                 ))}
               </ul>

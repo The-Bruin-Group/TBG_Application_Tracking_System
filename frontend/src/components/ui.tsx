@@ -119,53 +119,6 @@ export function RatingStars({ value }: { value: number | null }) {
   )
 }
 
-/** The 1–5 control used everywhere grading happens. */
-export function ScoreInput({
-  label,
-  hint,
-  value,
-  onChange,
-  size = 'md',
-}: {
-  label: string
-  hint?: string
-  value: number | null
-  onChange: (n: number) => void
-  size?: 'sm' | 'md'
-}) {
-  const dims = size === 'sm' ? 'h-8 w-8 text-xs' : 'h-9 w-9 text-sm'
-
-  return (
-    <div>
-      <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <span className="text-sm font-medium text-slate-700">{label}</span>
-        {hint && <span className="text-xs text-slate-400">{hint}</span>}
-      </div>
-      <div className="mt-1.5 flex items-center gap-1" role="group" aria-label={label}>
-        {[1, 2, 3, 4, 5].map((n) => (
-          <button
-            key={n}
-            type="button"
-            onClick={() => onChange(n)}
-            aria-label={`${label}: ${n} of 5`}
-            aria-pressed={value === n}
-            className={`rounded-lg border font-medium transition-colors ${dims} ${
-              value !== null && n <= value
-                ? 'border-bruin-500 bg-bruin-500 text-white'
-                : 'border-slate-300 text-slate-500 hover:border-slate-400'
-            }`}
-          >
-            {n}
-          </button>
-        ))}
-        {value === null && (
-          <span className="ml-1.5 text-xs text-slate-400">Not scored</span>
-        )}
-      </div>
-    </div>
-  )
-}
-
 /** Segmented progress bar — complete / in progress / not started. */
 export function ProgressBar({
   segments,
