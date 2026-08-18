@@ -4,7 +4,7 @@ import {
   listUsers,
   submitPairwiseComparison,
 } from '../mock/api'
-import { useSession } from '../context/SessionContext'
+import { useAuthedSession } from '../context/SessionContext'
 import type {
   PairwiseApplicationSummary,
   PairwiseComparisonQueueItem,
@@ -22,7 +22,7 @@ import { Card, EmptyState, Spinner, formatDate } from '../components/ui'
  * scorecard.
  */
 export default function ApplicationCompare() {
-  const { user, role } = useSession()
+  const { user, role } = useAuthedSession()
   const { data, loading, refetch } = useAsync<PairwiseComparisonQueueItem[]>(
     () => listPairwiseComparisonQueue(user.id, role),
     [user.id, role],

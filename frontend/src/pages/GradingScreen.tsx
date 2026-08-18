@@ -8,7 +8,7 @@ import {
   type GradeCategory,
   type NoteField,
 } from '../mock/data'
-import { useSession } from '../context/SessionContext'
+import { useAuthedSession } from '../context/SessionContext'
 import type { Application, Cycle, Review, RubricBand, Stage } from '../types'
 import { GPA_TYPE_LABELS, STAGE_LABELS, STANDING_LABELS, isComplete, overallScore } from '../types'
 import { useAsync } from '../components/useAsync'
@@ -29,7 +29,7 @@ type View = 'resume' | 'responses'
  * cannot influence a score.
  */
 export default function GradingScreen() {
-  const { user, role } = useSession()
+  const { user, role } = useAuthedSession()
 
   const { data: cycle } = useAsync<Cycle>(getCycle, [])
   const { data: apps, loading } = useAsync<Application[]>(

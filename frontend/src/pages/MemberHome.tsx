@@ -2,7 +2,7 @@ import { useMemo } from 'react'
 import { Link } from 'react-router-dom'
 import { getCycle, listGradingQueue, listReviewsByReviewer } from '../mock/api'
 import { ROUND_CONFIG, categoryIdsFor } from '../mock/data'
-import { useSession } from '../context/SessionContext'
+import { useAuthedSession } from '../context/SessionContext'
 import type { Application, Cycle, Review } from '../types'
 import { STAGE_LABELS, isComplete } from '../types'
 import { useAsync } from '../components/useAsync'
@@ -15,7 +15,7 @@ import { Card, Spinner } from '../components/ui'
  * grading screen applies — so the count here matches what they'll see there.
  */
 export default function MemberHome() {
-  const { user } = useSession()
+  const { user } = useAuthedSession()
   const { data: cycle, loading } = useAsync<Cycle>(getCycle, [])
   const { data: apps } = useAsync<Application[]>(
     () => listGradingQueue(user.id, 'member'),

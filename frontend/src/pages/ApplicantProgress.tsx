@@ -1,6 +1,6 @@
 import { Link } from 'react-router-dom'
 import { getCycle, getMyApplication, getTimeline, listSlots } from '../mock/api'
-import { useSession } from '../context/SessionContext'
+import { useAuthedSession } from '../context/SessionContext'
 import type { Application, TimelineEvent } from '../types'
 import { STAGE_LABELS } from '../types'
 import { useAsync } from '../components/useAsync'
@@ -20,7 +20,7 @@ import {
  * application" screen, so they are deliberately not repeated here.
  */
 export default function ApplicantProgress() {
-  const { user } = useSession()
+  const { user } = useAuthedSession()
 
   const { data: app, loading } = useAsync<Application | null>(
     () => getMyApplication(user.id),
