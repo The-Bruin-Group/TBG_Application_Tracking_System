@@ -333,7 +333,16 @@ export interface Review {
   submitted_at: string | null
 }
 
-/** Unweighted mean of every category scored so far; null if nothing is scored. */
+/**
+ * Live preview only — NOT the authority.
+ *
+ * Scoring moved into Postgres (`review_scores.overall_score`). This exists so the
+ * grading screen can echo an average back as the reviewer clicks, before
+ * anything is saved. Every persisted or displayed-elsewhere score must come from
+ * the database, or two screens will eventually disagree.
+ *
+ * @see frontend/src/api/scoring.ts
+ */
 export function overallScore(review: Review): number | null {
   const parts = Object.values(review.scores).filter(
     (n): n is number => typeof n === 'number',
@@ -342,7 +351,11 @@ export function overallScore(review: Review): number | null {
   return parts.reduce((sum, n) => sum + n, 0) / parts.length
 }
 
-/** True once every category for the round has a score — "done" in the queue. */
+/**
+ * Live preview only — NOT the authority. See `overallScore` above; the real
+ * answer is `review_scores.is_complete`, which reads the round's categories from
+ * `round_categories` rather than from a list passed in by a caller.
+ */
 export function isComplete(review: Review, categoryIds: string[]): boolean {
   if (categoryIds.length === 0) return false
   return categoryIds.every((id) => typeof review.scores[id] === 'number')
@@ -414,10 +427,27 @@ export interface TeamMember {
  * running — deliberately distinct from any individual applicant's `stage`.
  * Advancing it is an admin action; see `advanceCycle` in the API.
  */
+export type Season = 'fall' | 'winter' | 'spring'
+
+export const SEASON_LABELS: Record<Season, string> = {
+  fall: 'Fall',
+  winter: 'Winter',
+  spring: 'Spring',
+}
+
 export interface Cycle {
+  id: string
   name: string
   /** Which term this cycle runs in — decides whether freshmen report HS or college GPA. */
-  season?: 'fall' | 'winter'
+  season: Season
+  /** Academic year the cycle belongs to. Unique together with `season`. */
+  year: number
+  /**
+   * The one cycle the club is currently running. Exactly one at a time, enforced
+   * by a partial unique index — distinct from whichever cycle an admin happens
+   * to be looking at.
+   */
+  is_active: boolean
   current_stage: Stage
   applications_open_at: string
   applications_close_at: string

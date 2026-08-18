@@ -818,8 +818,11 @@ export const interviewSlots: InterviewSlot[] = [
  * running right now — distinct from any individual applicant's stage.
  */
 export const currentCycle: Cycle = {
+  id: 'c_fall_2026',
   name: 'Fall 2026 Recruitment',
   season: CYCLE_SEASON,
+  year: CYCLE_YEAR,
+  is_active: true,
   current_stage: 'group_showcase',
   applications_open_at: '2026-09-15T07:00:00Z',
   applications_close_at: '2026-09-30T06:59:00Z',
