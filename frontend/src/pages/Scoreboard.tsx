@@ -1,5 +1,6 @@
 import { useMemo } from 'react'
-import { getReviewerProgress } from '../mock/api'
+import { getReviewerProgress } from '../api/scoring'
+import { useCycle } from '../context/CycleContext'
 import type { ReviewerProgress } from '../types'
 import { useAsync } from '../components/useAsync'
 import {
@@ -16,7 +17,11 @@ import {
  * holding up the round, and whose scale is out of step with everyone else's.
  */
 export default function Scoreboard() {
-  const { data, loading } = useAsync<ReviewerProgress[]>(getReviewerProgress, [])
+  const { cycle } = useCycle()
+  const { data, loading, error } = useAsync<ReviewerProgress[]>(
+    () => (cycle ? getReviewerProgress(cycle.id) : Promise.resolve([])),
+    [cycle?.id],
+  )
 
   const totals = useMemo(() => {
     const rows = data ?? []
@@ -86,6 +91,12 @@ export default function Scoreboard() {
       <Card>
         {loading ? (
           <Spinner label="Loading progress" />
+        ) : error ? (
+          <p className="text-sm text-red-700">Could not load grader progress: {error}</p>
+        ) : sorted.length === 0 ? (
+          <p className="text-sm text-slate-600">
+            No reviewers have been assigned work in this round yet.
+          </p>
         ) : (
           <ul className="divide-y divide-slate-100">
             {sorted.map((row) => (

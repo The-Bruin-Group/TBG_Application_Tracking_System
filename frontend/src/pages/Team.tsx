@@ -1,9 +1,18 @@
 import { useState } from 'react'
-import { listTeam, setUserRole } from '../mock/api'
-import { useSession } from '../context/SessionContext'
-import type { Role, TeamMember } from '../types'
+import { useAuthedSession } from '../context/SessionContext'
+import { useCycle } from '../context/CycleContext'
+import type { Role } from '../types'
 import { useAsync } from '../components/useAsync'
-import { Avatar, Card, SectionHeading, Spinner } from '../components/ui'
+import {
+  inviteStaff,
+  listAllowlist,
+  listTeam,
+  revokeInvite,
+  setUserRole,
+  type AllowlistRow,
+  type TeamRow,
+} from '../api/team'
+import { Avatar, Card, SectionHeading, Spinner, formatDate } from '../components/ui'
 
 const ASSIGNABLE: { value: Role; label: string; blurb: string }[] = [
   { value: 'admin', label: 'Admin', blurb: 'Runs the cycle, sees demographics, grades anyone' },
@@ -11,23 +20,45 @@ const ASSIGNABLE: { value: Role; label: string; blurb: string }[] = [
 ]
 
 /**
- * Team roles — admin only.
+ * Team and access — admin only.
  *
- * Changing a role here changes what the UI offers, nothing more. FastAPI has to
- * enforce it independently, or an ex-admin keeps their access by keeping the tab
- * open. The last-admin guard below is a usability guard, not a security one.
+ * The role dropdown here is not the security boundary; the database is. What it
+ * changes is what the app offers, and every one of those permissions is checked
+ * again server-side on each request.
+ *
+ * The invite list is the more important half. Nobody can hold a club role
+ * without being on it, so this is where "who can see applicant information" is
+ * actually decided.
  */
 export default function Team() {
-  const { user: me } = useSession()
-  const { data, loading, refetch } = useAsync<TeamMember[]>(listTeam, [])
-  const [saving, setSaving] = useState<string | null>(null)
+  const { user: me } = useAuthedSession()
+  const { cycle } = useCycle()
 
-  const rows = data ?? []
+  const {
+    data: team,
+    loading,
+    error,
+    refetch,
+  } = useAsync<TeamRow[]>(() => listTeam(cycle?.id ?? null), [cycle?.id])
+
+  const {
+    data: allowlist,
+    loading: allowLoading,
+    refetch: refetchAllowlist,
+  } = useAsync<AllowlistRow[]>(listAllowlist, [])
+
+  const [saving, setSaving] = useState<string | null>(null)
+  const [actionError, setActionError] = useState<string | null>(null)
+
+  const rows = team ?? []
+  const invites = allowlist ?? []
   const adminCount = rows.filter((r) => r.user.role === 'admin').length
 
   async function changeRole(userId: string, role: Role) {
     setSaving(userId)
-    await setUserRole(userId, role)
+    setActionError(null)
+    const { error } = await setUserRole(userId, role)
+    if (error) setActionError(error)
     setSaving(null)
     refetch()
   }
@@ -35,11 +66,17 @@ export default function Team() {
   return (
     <div className="space-y-6">
       <SectionHeading
-        title="Team"
-        subtitle="Who can grade, and who can run the cycle"
+        title="Team & access"
+        subtitle="Who can grade, who can run the cycle, and who is allowed to join"
       />
 
-      <div className="grid gap-4 sm:grid-cols-2">
+      {(error || actionError) && (
+        <Card className="border-red-200 bg-red-50">
+          <p className="text-sm text-red-800">{actionError ?? error}</p>
+        </Card>
+      )}
+
+      <div className="grid gap-4 sm:grid-cols-3">
         {ASSIGNABLE.map((role) => (
           <Card key={role.value} className="px-5 py-4">
             <div className="flex items-baseline justify-between">
@@ -51,11 +88,35 @@ export default function Team() {
             <p className="mt-0.5 text-xs text-slate-500">{role.blurb}</p>
           </Card>
         ))}
+        <Card className="px-5 py-4">
+          <div className="flex items-baseline justify-between">
+            <span className="text-sm font-semibold text-slate-900">Invited</span>
+            <span className="text-2xl font-semibold text-slate-900">
+              {invites.filter((i) => !i.claimed_at).length}
+            </span>
+          </div>
+          <p className="mt-0.5 text-xs text-slate-500">Allowed to join, not signed up yet</p>
+        </Card>
       </div>
 
-      <Card>
+      {/* ---- the roster -------------------------------------------------- */}
+      <Card className="px-0 py-0">
+        <div className="border-b border-slate-200 px-5 py-4">
+          <h3 className="text-base font-semibold text-slate-900">Roster</h3>
+          <p className="text-sm text-slate-500">
+            People with an account and a club role
+            {cycle ? `, and their workload in ${cycle.name}` : ''}.
+          </p>
+        </div>
+
         {loading ? (
-          <Spinner label="Loading team" />
+          <div className="px-5 py-6">
+            <Spinner label="Loading team" />
+          </div>
+        ) : rows.length === 0 ? (
+          <p className="px-5 py-6 text-sm text-slate-600">
+            Nobody holds a club role yet. Invite someone below.
+          </p>
         ) : (
           <ul className="divide-y divide-slate-100">
             {rows.map((row) => {
@@ -64,58 +125,45 @@ export default function Team() {
               const locked = isMe || lastAdmin
 
               return (
-                <li
-                  key={row.user.id}
-                  className="flex flex-wrap items-center gap-4 px-5 py-4"
-                >
+                <li key={row.user.id} className="flex flex-wrap items-center gap-4 px-5 py-4">
                   <Avatar name={row.user.full_name} />
-                  <div className="min-w-48 flex-1">
-                    <div className="text-sm font-medium text-slate-900">
-                      {row.user.full_name}
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-medium text-slate-900">{row.user.full_name}</span>
                       {isMe && (
-                        <span className="ml-2 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-slate-500">
+                        <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600">
                           You
                         </span>
                       )}
                     </div>
-                    <div className="text-xs text-slate-500">{row.user.email}</div>
+                    <p className="truncate text-sm text-slate-500">{row.user.email}</p>
                   </div>
 
-                  <div className="text-right">
-                    <div className="text-sm font-semibold text-slate-900">
-                      {row.assigned}
+                  <div className="text-right text-sm text-slate-600">
+                    <div className="font-medium text-slate-800">
+                      {row.complete}/{row.assigned}
                     </div>
-                    <div className="text-[11px] uppercase tracking-wide text-slate-500">
-                      assigned
-                    </div>
+                    <div className="text-xs text-slate-500">reviews done</div>
                   </div>
 
-                  <div className="text-right">
-                    <div className="text-sm font-semibold text-slate-900">
-                      {row.submitted}
-                    </div>
-                    <div className="text-[11px] uppercase tracking-wide text-slate-500">
-                      submitted
-                    </div>
-                  </div>
-
-                  <div className="w-44 text-right">
+                  <div className="flex flex-col items-end gap-1">
                     <select
                       value={row.user.role}
                       disabled={locked || saving === row.user.id}
                       onChange={(e) => changeRole(row.user.id, e.target.value as Role)}
-                      className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm text-slate-700 outline-none focus:border-bruin-500 focus:ring-1 focus:ring-bruin-500 disabled:bg-slate-50 disabled:text-slate-400"
+                      className="rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm text-slate-700 disabled:bg-slate-50 disabled:text-slate-400"
                     >
                       {ASSIGNABLE.map((r) => (
                         <option key={r.value} value={r.value}>
                           {r.label}
                         </option>
                       ))}
+                      <option value="applicant">Remove club access</option>
                     </select>
                     {locked && (
-                      <div className="mt-1 text-[11px] text-slate-400">
-                        {isMe ? 'Cannot change your own role' : 'Last remaining admin'}
-                      </div>
+                      <span className="text-[11px] text-slate-400">
+                        {isMe ? 'Ask another admin' : 'Last admin'}
+                      </span>
                     )}
                   </div>
                 </li>
@@ -124,6 +172,152 @@ export default function Team() {
           </ul>
         )}
       </Card>
+
+      {/* ---- the allowlist ----------------------------------------------- */}
+      <Card className="px-0 py-0">
+        <div className="border-b border-slate-200 px-5 py-4">
+          <h3 className="text-base font-semibold text-slate-900">Who is allowed to join</h3>
+          <p className="text-sm text-slate-500">
+            Only these addresses can hold a club role. Anyone else who signs up gets an
+            applicant account and sees nothing but their own application.
+          </p>
+        </div>
+
+        <InviteForm
+          onDone={() => {
+            refetchAllowlist()
+            refetch()
+          }}
+        />
+
+        {allowLoading ? (
+          <div className="px-5 py-6">
+            <Spinner label="Loading invitations" />
+          </div>
+        ) : invites.length === 0 ? (
+          <p className="px-5 py-6 text-sm text-slate-600">
+            No invitations yet. Anyone added here gets their role automatically when they
+            create an account.
+          </p>
+        ) : (
+          <ul className="divide-y divide-slate-100">
+            {invites.map((row) => (
+              <li key={row.email} className="flex flex-wrap items-center gap-3 px-5 py-3">
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-medium text-slate-900">
+                      {row.full_name || row.email}
+                    </span>
+                    <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium uppercase tracking-wide text-slate-600">
+                      {row.role === 'admin' ? 'Admin' : 'Member'}
+                    </span>
+                    {row.claimed_at ? (
+                      <span className="rounded-full bg-green-100 px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-green-800">
+                        Joined
+                      </span>
+                    ) : (
+                      <span className="rounded-full bg-gold-100 px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-slate-700">
+                        Awaiting signup
+                      </span>
+                    )}
+                  </div>
+                  <p className="truncate text-sm text-slate-500">
+                    {row.full_name ? `${row.email} · ` : ''}
+                    {row.claimed_at
+                      ? `joined ${formatDate(row.claimed_at)}`
+                      : `invited ${formatDate(row.invited_at)}`}
+                  </p>
+                </div>
+
+                {!row.claimed_at && (
+                  <button
+                    onClick={async () => {
+                      await revokeInvite(row.email)
+                      refetchAllowlist()
+                    }}
+                    className="rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm font-medium text-slate-600 hover:bg-slate-50"
+                  >
+                    Withdraw
+                  </button>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+      </Card>
     </div>
+  )
+}
+
+function InviteForm({ onDone }: { onDone: () => void }) {
+  const [form, setForm] = useState({ email: '', fullName: '', role: 'member' as Role })
+  const [error, setError] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+
+  const field =
+    'w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-bruin-500 focus:ring-1 focus:ring-bruin-500'
+
+  async function submit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    setBusy(true)
+    setError(null)
+    const { error } = await inviteStaff(form)
+    setBusy(false)
+    if (error) setError(error)
+    else {
+      setForm({ email: '', fullName: '', role: 'member' })
+      onDone()
+    }
+  }
+
+  return (
+    <form onSubmit={submit} className="border-b border-slate-200 bg-slate-50/60 px-5 py-4">
+      <div className="grid gap-3 sm:grid-cols-[2fr_1.5fr_1fr_auto] sm:items-end">
+        <label className="flex flex-col gap-1.5">
+          <span className="text-xs font-medium text-slate-600">Email</span>
+          <input
+            required
+            type="email"
+            value={form.email}
+            onChange={(e) => setForm({ ...form, email: e.target.value })}
+            placeholder="them@bruingroup.org"
+            className={field}
+          />
+        </label>
+        <label className="flex flex-col gap-1.5">
+          <span className="text-xs font-medium text-slate-600">
+            Name <span className="text-slate-400">(optional)</span>
+          </span>
+          <input
+            value={form.fullName}
+            onChange={(e) => setForm({ ...form, fullName: e.target.value })}
+            className={field}
+          />
+        </label>
+        <label className="flex flex-col gap-1.5">
+          <span className="text-xs font-medium text-slate-600">Role</span>
+          <select
+            value={form.role}
+            onChange={(e) => setForm({ ...form, role: e.target.value as Role })}
+            className={field}
+          >
+            <option value="member">Club member</option>
+            <option value="admin">Admin</option>
+          </select>
+        </label>
+        <button
+          type="submit"
+          disabled={busy}
+          className="rounded-lg bg-bruin-600 px-3 py-2 text-sm font-semibold text-white hover:bg-bruin-700 disabled:opacity-60"
+        >
+          {busy ? 'Inviting…' : 'Invite'}
+        </button>
+      </div>
+      {error && <p className="mt-2 text-sm text-red-700">{error}</p>}
+      <p className="mt-2 text-xs text-slate-500">
+        They keep their role the moment they create an account with this address. Nothing is
+        emailed yet — send them the link yourself.
+      </p>
+    </form>
   )
 }

@@ -1,7 +1,6 @@
 import { useMemo, useState } from 'react'
 import {
   generatePairwiseAssignments,
-  getApplicationRankings,
   getPairwiseAssignmentSummary,
   listApplications,
 } from '../mock/api'
@@ -12,6 +11,8 @@ import type {
   PairwiseAssignmentSummary,
 } from '../types'
 import { APPLICANT_POOL_LABELS } from '../types'
+import { getApplicationRankings } from '../api/scoring'
+import { useCycle } from '../context/CycleContext'
 import { useAsync } from '../components/useAsync'
 import {
   Avatar,
@@ -31,6 +32,7 @@ type PoolFilter = ApplicantPool | 'all'
  * The future backend can replace the implementation without reshaping this screen.
  */
 export default function ApplicationRankings() {
+  const { cycle } = useCycle()
   const { data: apps, loading: appsLoading } = useAsync<Application[]>(
     listApplications,
     [],
@@ -39,7 +41,10 @@ export default function ApplicationRankings() {
     data: rankings,
     loading: rankingsLoading,
     refetch: refetchRankings,
-  } = useAsync<CalibratedRanking[]>(() => getApplicationRankings(), [])
+  } = useAsync<CalibratedRanking[]>(
+    () => (cycle ? getApplicationRankings(cycle.id) : Promise.resolve([])),
+    [cycle?.id],
+  )
 
   const [poolFilter, setPoolFilter] = useState<PoolFilter>('all')
   const [targetCoverage, setTargetCoverage] = useState(3)
