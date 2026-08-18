@@ -55,8 +55,8 @@ export const PROMPTS = [
 
 /**
  * What each score is supposed to mean. Written down so two reviewers looking at
- * the same resume land in the same neighborhood — the scoreboard's calibration
- * column is only meaningful if everyone is grading against the same words.
+ * the same resume land in the same neighborhood — calibration only holds if
+ * everyone is grading against the same words.
  */
 export const RESUME_RUBRIC: RubricBand[] = [
   { score: 5, title: 'Exceptional', detail: 'Multiple roles they clearly owned, each with a number attached. Would be a strong candidate anywhere.' },

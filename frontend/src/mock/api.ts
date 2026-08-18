@@ -432,11 +432,19 @@ function pairwiseAssignmentSummary(
     .map((reviewer) => {
       const assigned = comparisons.filter((c) => c.reviewer_id === reviewer.id)
       const submitted = assigned.filter((c) => c.submitted_at !== null)
+      const lastActivity = submitted.reduce<string | null>(
+        (latest, c) =>
+          latest === null || (c.submitted_at as string) > latest
+            ? c.submitted_at
+            : latest,
+        null,
+      )
       return {
         reviewer,
         assigned: assigned.length,
         submitted: submitted.length,
         open: assigned.length - submitted.length,
+        last_activity_at: lastActivity,
       }
     })
 
@@ -1063,7 +1071,7 @@ export async function getAdminOverview(): Promise<AdminOverview> {
       detail: 'Scored but never submitted, so they do not count yet.',
       count: drafts.length,
       tone: drafts.length > 0 ? 'warn' : 'ok',
-      to: '/scoreboard',
+      to: '/grade',
     },
     {
       key: 'undecided',
@@ -1079,7 +1087,7 @@ export async function getAdminOverview(): Promise<AdminOverview> {
       detail: 'Team members with zero submitted reviews.',
       count: notStarted.length,
       tone: notStarted.length > 0 ? 'warn' : 'ok',
-      to: '/scoreboard',
+      to: '/grading-progress',
     },
     {
       key: 'behind',
@@ -1087,7 +1095,7 @@ export async function getAdminOverview(): Promise<AdminOverview> {
       detail: 'Assigned applicants they have not finished.',
       count: behind.length,
       tone: behind.length > 0 ? 'warn' : 'ok',
-      to: '/scoreboard',
+      to: '/grading-progress',
     },
   ]
 

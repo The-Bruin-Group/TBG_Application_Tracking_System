@@ -277,6 +277,8 @@ export interface PairwiseAssignmentReviewerLoad {
   assigned: number
   submitted: number
   open: number
+  /** Most recent comparison this reviewer submitted — null if they never have. */
+  last_activity_at: string | null
 }
 
 export interface PairwiseAssignmentSummary {

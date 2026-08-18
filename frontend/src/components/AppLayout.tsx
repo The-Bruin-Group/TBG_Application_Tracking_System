@@ -46,17 +46,17 @@ const NAV_BY_ROLE: Record<Role, NavGroup[]> = {
           icon: ChartIcon, 
           stages: ['application', 'decision'] 
         },
-        { 
-          to: '/grade', 
-          label: 'Round Grading', 
-          icon: DocIcon, 
-          stages: ['coffee_chat', 'group_showcase', 'final_round'] 
+        {
+          to: '/grade',
+          label: 'Round Grading',
+          icon: DocIcon,
+          stages: ['coffee_chat', 'group_showcase', 'final_round']
         },
         {
-          to: '/scoreboard',
-          label: 'Scoreboard',
+          to: '/grading-progress',
+          label: 'Club Grading Progress',
           icon: BoardIcon,
-          stages: ['application', 'group_showcase', 'final_round', 'decision']
+          stages: ['application'],
         },
         { to: '/demographics', label: 'Demographics', icon: ChartIcon },
       ],

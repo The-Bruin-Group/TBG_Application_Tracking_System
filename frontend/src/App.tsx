@@ -8,9 +8,9 @@ import ApplicationCompare from './pages/ApplicationCompare'
 import ApplicationRankings from './pages/ApplicationRankings'
 import Cycles from './pages/Cycles'
 import Demographics from './pages/Demographics'
+import GradingProgress from './pages/GradingProgress'
 import GradingScreen from './pages/GradingScreen'
 import MemberHome from './pages/MemberHome'
-import Scoreboard from './pages/Scoreboard'
 import Team from './pages/Team'
 
 /**
@@ -39,7 +39,7 @@ function RequireRole({ allow, children }: { allow: Role[]; children: React.React
 const ADMIN_ONLY: { path: string; element: React.ReactNode }[] = [
   { path: '/home', element: <AdminHome /> },
   { path: '/rankings', element: <ApplicationRankings /> },
-  { path: '/scoreboard', element: <Scoreboard /> },
+  { path: '/grading-progress', element: <GradingProgress /> },
   { path: '/demographics', element: <Demographics /> },
   { path: '/applicants', element: <Applicants /> },
   { path: '/cycles', element: <Cycles /> },
