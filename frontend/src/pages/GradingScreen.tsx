@@ -862,7 +862,7 @@ function GradingPane({
               <button
                 onClick={() => persist(true)}
                 disabled={!allScored || saving !== null}
-                className="rounded-lg bg-bruin-600 px-3.5 py-2 text-sm font-medium text-white hover:bg-bruin-700 disabled:cursor-not-allowed disabled:bg-slate-300"
+                className="rounded-lg bg-bruin-600 px-3.5 py-2 text-sm font-medium text-white hover:bg-bruin-700 disabled:cursor-not-allowed"
               >
                 {saving === 'submit' ? 'Submitting…' : 'Submit & next'}
               </button>
@@ -1173,7 +1173,7 @@ function NoteFieldsCard({
             onChange={(e) => onChange(field.id, e.target.value)}
             rows={single ? 4 : 3}
             placeholder={field.placeholder}
-            className="mt-1.5 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none placeholder:text-slate-400 focus:border-bruin-500 focus:ring-1 focus:ring-bruin-500"
+            className="mt-1.5 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none placeholder:text-slate-400 focus:ring-1 focus:ring-bruin-500"
           />
         </div>
       ))}

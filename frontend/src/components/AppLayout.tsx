@@ -90,15 +90,9 @@ const NAV_BY_ROLE: Record<Role, NavGroup[]> = {
       ],
     },
   ],
-  applicant: [
-    {
-      heading: 'Menu',
-      items: [
-        { to: '/apply', label: 'My application', icon: DocIcon },
-        { to: '/progress', label: 'Progress', icon: ClockIcon },
-      ],
-    },
-  ],
+  // Kept in the data model but with no UI in this build — the app is
+  // members/admin-only and application submission is handled elsewhere.
+  applicant: [],
 }
 
 const ROLE_LABELS: Record<Role, string> = {
@@ -120,11 +114,13 @@ function RoleSwitcher() {
         onChange={(e) => switchRole(e.target.value as Role)}
         className="bg-transparent text-sm font-medium text-slate-700 outline-none"
       >
-        {(Object.keys(ROLE_LABELS) as Role[]).map((r) => (
-          <option key={r} value={r}>
-            {ROLE_LABELS[r]}
-          </option>
-        ))}
+        {(Object.keys(ROLE_LABELS) as Role[])
+          .filter((r) => r !== 'applicant')
+          .map((r) => (
+            <option key={r} value={r}>
+              {ROLE_LABELS[r]}
+            </option>
+          ))}
       </select>
     </label>
   )

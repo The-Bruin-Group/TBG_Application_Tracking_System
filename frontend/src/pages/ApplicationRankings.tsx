@@ -94,7 +94,7 @@ export default function ApplicationRankings() {
           <select
             value={poolFilter}
             onChange={(event) => setPoolFilter(event.target.value as PoolFilter)}
-            className="rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm outline-none focus:border-bruin-500 focus:ring-1 focus:ring-bruin-500"
+            className="rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm outline-none focus:ring-1 focus:ring-bruin-500"
           >
             <option value="all">All pools</option>
             <option value="freshman">Freshman</option>
@@ -136,7 +136,7 @@ export default function ApplicationRankings() {
                 max={10}
                 value={targetCoverage}
                 onChange={(event) => setTargetCoverage(Number(event.target.value))}
-                className="w-16 rounded-lg border border-slate-300 px-2 py-1.5 text-sm outline-none focus:border-bruin-500 focus:ring-1 focus:ring-bruin-500"
+                className="w-16 rounded-lg border border-slate-300 px-2 py-1.5 text-sm outline-none focus:ring-1 focus:ring-bruin-500"
               />
             </label>
             <button

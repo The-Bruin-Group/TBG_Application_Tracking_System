@@ -19,7 +19,9 @@ npm run dev
 Then open http://localhost:5173.
 
 There is no login yet. The **View as** dropdown at the bottom of the sidebar switches between
-admin, club member, and applicant so all three experiences are reachable.
+admin and club member. The system is members/admin-only for now — applicants do not sign in,
+and application submission is handled elsewhere. `applicant` remains in the data model as the
+classification for the people being tracked; it just has no UI in this build.
 
 ## Recruitment funnel
 
@@ -43,7 +45,6 @@ the cycle runs.
 | `/applicants` | Admin | Full applicant table, detail drawer with advance/accept/reject |
 | `/cycles` | Admin | Advance the club to the next round; key dates and per-round counts |
 | `/team` | Admin | Who can grade, who can run the cycle |
-| `/status` | Applicant | Progress timeline, next scheduled interview, read-only copy of their submission |
 
 An applicant's `stage` and the cycle's `current_stage` are different things: the first is
 where one person is, the second is what the club as a whole is working on. `/cycles` moves

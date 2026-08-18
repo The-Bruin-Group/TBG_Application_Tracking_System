@@ -4,9 +4,7 @@ import { useSession } from './context/SessionContext'
 import type { Role } from './types'
 import AdminHome from './pages/AdminHome'
 import Applicants from './pages/Applicants'
-import ApplicantProgress from './pages/ApplicantProgress'
 import ApplicationCompare from './pages/ApplicationCompare'
-import ApplicationForm from './pages/ApplicationForm'
 import ApplicationRankings from './pages/ApplicationRankings'
 import Cycles from './pages/Cycles'
 import Demographics from './pages/Demographics'
@@ -15,11 +13,15 @@ import MemberHome from './pages/MemberHome'
 import Scoreboard from './pages/Scoreboard'
 import Team from './pages/Team'
 
-/** Landing route for each role — also where we bounce anyone who wanders. */
+/**
+ * Landing route for each role — also where we bounce anyone who wanders.
+ * `applicant` stays in the data model but has no UI in this build (submission
+ * and applicant-facing views are handled elsewhere), so it is never navigated to.
+ */
 const HOME_BY_ROLE: Record<Role, string> = {
   admin: '/home',
   member: '/member',
-  applicant: '/progress',
+  applicant: '/home',
 }
 
 /**
@@ -82,22 +84,6 @@ export default function App() {
           element={
             <RequireRole allow={['admin', 'member']}>
               <GradingScreen />
-            </RequireRole>
-          }
-        />
-        <Route
-          path="/progress"
-          element={
-            <RequireRole allow={['applicant']}>
-              <ApplicantProgress />
-            </RequireRole>
-          }
-        />
-        <Route
-          path="/apply"
-          element={
-            <RequireRole allow={['applicant']}>
-              <ApplicationForm />
             </RequireRole>
           }
         />
