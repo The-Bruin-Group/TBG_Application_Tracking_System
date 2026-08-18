@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { useSession } from '../context/SessionContext'
+import { useAuthedSession } from '../context/SessionContext'
 import { createApplication, getCycle, getMyApplication, updateApplication } from '../mock/api'
 import { PROMPTS } from '../mock/data'
 import { useAsync } from '../components/useAsync'
@@ -59,7 +59,7 @@ function countWords(text: string): number {
 }
 
 export default function ApplicationForm() {
-  const { user } = useSession()
+  const { user } = useAuthedSession()
   const navigate = useNavigate()
 
   const { data: existingApp, loading } = useAsync<Application | null>(
@@ -129,11 +129,18 @@ export default function ApplicationForm() {
             type="checkbox"
             value={option.value}
             checked={form.hear_about.includes(option.value)}
+            // Functional update on purpose. Spreading the captured `form` here
+            // was a real bug: this memo only re-runs when hear_about changes, so
+            // ticking a box after typing a name would write back the form as it
+            // was *before* the name was typed and silently discard it.
             onChange={(event) => {
-              const next = event.target.checked
-                ? [...form.hear_about, option.value]
-                : form.hear_about.filter((item) => item !== option.value)
-              setForm({ ...form, hear_about: next })
+              const checked = event.target.checked
+              setForm((prev) => ({
+                ...prev,
+                hear_about: checked
+                  ? [...prev.hear_about, option.value]
+                  : prev.hear_about.filter((item) => item !== option.value),
+              }))
             }}
             className="h-4 w-4 rounded border-slate-300 text-bruin-600 focus:ring-bruin-500"
           />
@@ -221,7 +228,13 @@ export default function ApplicationForm() {
       }
       navigate('/progress')
     } catch (err) {
-      setError('Unable to save your application. Please try again.')
+      // Show what actually went wrong. "Please try again" on a validation
+      // failure just sends someone round the same loop.
+      setError(
+        err instanceof Error && err.message
+          ? `Could not save your application: ${err.message}`
+          : 'Could not save your application. Check your connection and try again.',
+      )
     } finally {
       setSubmitting(false)
     }
