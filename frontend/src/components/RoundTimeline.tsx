@@ -23,8 +23,8 @@ export default function RoundTimeline({
           Currently in {STAGE_LABELS[cycle.current_stage]}
         </div>
         <p className="mt-0.5 text-xs text-bruin-700/80">
-          Grading and deliberation run against this round · ends{' '}
-          {formatDate(cycle.round_ends_at)}.
+          Grading and deliberation run against this round
+          {cycle.round_ends_at && <> · ends {formatDate(cycle.round_ends_at)}</>}.
         </p>
       </div>
 

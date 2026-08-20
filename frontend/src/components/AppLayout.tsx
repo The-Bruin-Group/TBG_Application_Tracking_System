@@ -46,25 +46,26 @@ const NAV_BY_ROLE: Record<Role, NavGroup[]> = {
           icon: ChartIcon, 
           stages: ['application', 'decision'] 
         },
-        {
-          to: '/grade',
-          label: 'Round Grading',
-          icon: DocIcon,
-          stages: ['coffee_chat', 'group_showcase', 'final_round']
+        { 
+          to: '/grade', 
+          label: 'Round Grading', 
+          icon: DocIcon, 
+          stages: ['coffee_chat', 'group_showcase', 'final_round'] 
         },
         {
-          to: '/grading-progress',
-          label: 'Club Grading Progress',
+          to: '/scoreboard',
+          label: 'Scoreboard',
           icon: BoardIcon,
-          stages: ['application'],
+          stages: ['application', 'group_showcase', 'final_round', 'decision']
         },
-        { to: '/demographics', label: 'Demographics', icon: ChartIcon },
       ],
     },
     {
       heading: 'Admin',
       items: [
         { to: '/applicants', label: 'Applicants', icon: UsersIcon },
+        { to: '/demographics', label: 'Demographics', icon: ChartIcon },
+        { to: '/import', label: 'Import applicants', icon: DocIcon, stages: ['application'] },
         { to: '/cycles', label: 'Cycles', icon: ClockIcon },
         { to: '/team', label: 'Team', icon: PersonIcon },
       ],
@@ -90,9 +91,15 @@ const NAV_BY_ROLE: Record<Role, NavGroup[]> = {
       ],
     },
   ],
-  // Kept in the data model but with no UI in this build — the app is
-  // members/admin-only and application submission is handled elsewhere.
-  applicant: [],
+  applicant: [
+    {
+      heading: 'Menu',
+      items: [
+        { to: '/apply', label: 'My application', icon: DocIcon },
+        { to: '/progress', label: 'Progress', icon: ClockIcon },
+      ],
+    },
+  ],
 }
 
 const ROLE_LABELS: Record<Role, string> = {
@@ -101,34 +108,37 @@ const ROLE_LABELS: Record<Role, string> = {
   applicant: 'Applicant',
 }
 
-function RoleSwitcher() {
-  const { role, switchRole } = useSession()
+/**
+ * Who you are and how to leave. This replaced the dev-only "View as" switcher —
+ * role now comes from the signed-in account, and switching it is an admin action
+ * on the team screen rather than a dropdown anyone can reach.
+ */
+function AccountBlock() {
+  const { user, role, signOut } = useSession()
+  if (!user || !role) return null
 
   return (
-    <label className="flex items-center justify-between gap-2 rounded-lg border border-slate-200 px-2.5 py-2">
-      <span className="text-[11px] font-medium uppercase tracking-wide text-slate-400">
-        View as
-      </span>
-      <select
-        value={role}
-        onChange={(e) => switchRole(e.target.value as Role)}
-        className="bg-transparent text-sm font-medium text-slate-700 outline-none"
+    <div className="flex flex-col gap-2 rounded-lg border border-slate-200 px-2.5 py-2">
+      <div className="min-w-0">
+        <p className="truncate text-sm font-medium text-slate-800">{user.full_name}</p>
+        <p className="truncate text-[11px] uppercase tracking-wide text-slate-400">
+          {ROLE_LABELS[role]}
+        </p>
+      </div>
+      <button
+        onClick={signOut}
+        className="rounded-md border border-slate-200 px-2 py-1 text-xs font-medium text-slate-600 transition hover:bg-slate-50"
       >
-        {(Object.keys(ROLE_LABELS) as Role[])
-          .filter((r) => r !== 'applicant')
-          .map((r) => (
-            <option key={r} value={r}>
-              {ROLE_LABELS[r]}
-            </option>
-          ))}
-      </select>
-    </label>
+        Sign out
+      </button>
+    </div>
   )
 }
 
 function Sidebar({ cycle }: { cycle: Cycle | null }) {
-  const { user, role } = useSession()
+  const { role } = useSession()
   const currentStage = cycle?.current_stage
+  if (!role) return null
 
   // Filter items based on the active stage
   const navGroups = NAV_BY_ROLE[role]
@@ -149,7 +159,7 @@ function Sidebar({ cycle }: { cycle: Cycle | null }) {
         <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-bruin-800">
           <img src="/tbg-bear.png" alt="The Bruin Group" className="h-6 w-6 object-contain" />
         </span>
-        <span className="text-base font-semibold tracking-tight text-slate-900">
+        <span className="font-display text-base font-semibold tracking-tight text-bruin-900">
           Bruin Group ATS
         </span>
       </div>
@@ -183,24 +193,55 @@ function Sidebar({ cycle }: { cycle: Cycle | null }) {
         ))}
       </nav>
 
-      <div className="space-y-2 border-t border-slate-200 px-4 py-4">
-        <div>
-          <div className="truncate text-sm font-semibold text-slate-900">
-            {user.full_name}
-          </div>
-          <div className="text-xs text-slate-500">{ROLE_LABELS[role]}</div>
-        </div>
-        <RoleSwitcher />
+      <div className="border-t border-slate-200 px-4 py-4">
+        <AccountBlock />
       </div>
     </aside>
   )
 }
 
-function CyclePill({ cycle }: { cycle: Cycle | null }) {
+/**
+ * Which cycle you are looking at. A dropdown for admins once there is more than
+ * one; a plain label for everyone else, since only admins can page back through
+ * past cycles.
+ *
+ * Viewing a cycle that is not live is called out, because every number on screen
+ * changes underneath you and that is easy to miss.
+ */
+function CyclePicker({ cycle }: { cycle: Cycle | null }) {
+  const { role } = useSession()
+  const { cycles, selectCycle } = useCycle()
   if (!cycle) return null
+
+  const label = (c: Cycle) => `${c.name} · ${STAGE_LABELS[c.current_stage]}`
+  const canSwitch = role === 'admin' && cycles.length > 1
+
   return (
-    <span className="inline-flex items-center rounded-full bg-bruin-50 px-3 py-1 text-xs font-medium text-bruin-700 ring-1 ring-inset ring-bruin-100">
-      {cycle.name} · {STAGE_LABELS[cycle.current_stage]}
+    <span className="inline-flex items-center gap-2">
+      {canSwitch ? (
+        <select
+          value={cycle.id}
+          onChange={(e) => selectCycle(e.target.value)}
+          aria-label="Recruitment cycle"
+          className="rounded-full bg-bruin-50 px-3 py-1 text-xs font-medium text-bruin-700 ring-1 ring-inset ring-bruin-100 outline-none focus:ring-2 focus:ring-bruin-400"
+        >
+          {cycles.map((c) => (
+            <option key={c.id} value={c.id}>
+              {label(c)}
+            </option>
+          ))}
+        </select>
+      ) : (
+        <span className="inline-flex items-center rounded-full bg-bruin-50 px-3 py-1 text-xs font-medium text-bruin-700 ring-1 ring-inset ring-bruin-100">
+          {label(cycle)}
+        </span>
+      )}
+
+      {!cycle.is_active && (
+        <span className="inline-flex items-center rounded-full bg-warning-bg px-2.5 py-1 text-xs font-medium text-warning-fg">
+          Not the live cycle
+        </span>
+      )}
     </span>
   )
 }
@@ -209,6 +250,7 @@ export default function AppLayout() {
   const { role } = useSession()
   const [actions, setActions] = useState<ReactNode>(null)
   const { cycle } = useCycle()
+  if (!role) return null
 
   return (
     <div className="flex h-screen bg-slate-50">
@@ -216,7 +258,7 @@ export default function AppLayout() {
 
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="flex shrink-0 flex-wrap items-center gap-3 border-b border-slate-200 bg-white px-6 py-3">
-          <CyclePill cycle={cycle} />
+          <CyclePicker cycle={cycle} />
           <span className="inline-flex items-center gap-1.5 rounded-full bg-slate-100 px-3 py-1 text-xs font-medium text-slate-600">
             <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" aria-hidden />
             {ROLE_LABELS[role]}

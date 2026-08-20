@@ -1,201 +1,446 @@
 import { useState } from 'react'
-import { getFunnelCounts } from '../mock/api'
-import type { Stage } from '../types'
-import { STAGE_LABELS, STAGE_ORDER, stageState } from '../types'
-import { useAsync } from '../components/useAsync'
-import { useCycle } from '../context/CycleContext'
-import { Card, SectionHeading, Spinner, formatDate } from '../components/ui'
+import { Link } from 'react-router-dom'
+import type { Season, Stage } from '../types'
+import { SEASON_LABELS, STAGE_LABELS, STAGE_ORDER, stageState } from '../types'
+import { useCycle, type NewCycleInput } from '../context/CycleContext'
+import { Button, Card, SectionHeading, Spinner, formatDate } from '../components/ui'
 
 /**
  * Cycle management — admin only.
  *
- * Advancing the round changes what the whole club is grading against, so it is
- * two-step: the button asks for confirmation before it fires. Moving backward is
- * allowed too, since a round opened by mistake otherwise strands everyone.
+ * Two distinct actions that are easy to confuse, so the screen keeps them apart:
+ * *selecting* a cycle changes what you are looking at and affects nobody else,
+ * while *making it live* changes what the whole club is working on. Only the
+ * second one is behind a confirmation.
+ *
+ * Advancing the round is also two-step, and moving backward is allowed — a round
+ * opened by mistake otherwise strands everyone in it.
  */
 export default function Cycles() {
-  const { cycle, loading, setStage, advance } = useCycle()
-  const { data: funnel } = useAsync<Record<Stage, number>>(getFunnelCounts, [])
+  const {
+    cycle,
+    activeCycle,
+    cycles,
+    loading,
+    error,
+    selectCycle,
+    activateCycle,
+    setStage,
+    advance,
+  } = useCycle()
 
-  const [pending, setPending] = useState<Stage | 'advance' | null>(null)
+  const [pending, setPending] = useState<Stage | 'advance' | 'activate' | null>(null)
   const [busy, setBusy] = useState(false)
+  const [actionError, setActionError] = useState<string | null>(null)
+  const [creating, setCreating] = useState(false)
 
-  if (loading || !cycle) {
+  if (loading) {
     return (
       <Card>
-        <Spinner label="Loading cycle" />
+        <Spinner label="Loading cycles" />
       </Card>
     )
   }
 
-  const currentIndex = STAGE_ORDER.indexOf(cycle.current_stage)
-  const nextStage = STAGE_ORDER[currentIndex + 1] ?? null
-
-  async function run(action: () => Promise<unknown>) {
+  async function run(action: () => Promise<{ error: string | null }>) {
     setBusy(true)
-    await action()
+    setActionError(null)
+    const { error } = await action()
+    if (error) setActionError(error)
     setPending(null)
     setBusy(false)
   }
 
+  const currentIndex = cycle ? STAGE_ORDER.indexOf(cycle.current_stage) : -1
+  const nextStage = currentIndex >= 0 ? (STAGE_ORDER[currentIndex + 1] ?? null) : null
+  const viewingLive = cycle?.id === activeCycle?.id
+
   return (
     <div className="space-y-6">
       <SectionHeading
-        title={cycle.name}
-        subtitle="The round every grading screen and deliberation runs against"
+        title="Recruitment cycles"
+        subtitle="Start a cycle, choose which one you are working in, and move it through the rounds."
       />
 
-      <Card className="px-5 py-5">
-        <div className="flex flex-wrap items-end justify-between gap-4">
+      {error && (
+        <Card className="border-danger/30 bg-danger-bg">
+          <p className="text-sm text-danger-fg">{error}</p>
+        </Card>
+      )}
+      {actionError && (
+        <Card className="border-danger/30 bg-danger-bg">
+          <p className="text-sm text-danger-fg">{actionError}</p>
+        </Card>
+      )}
+
+      {/* ---- all cycles ------------------------------------------------- */}
+      <Card className="px-0 py-0">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-5 py-4">
           <div>
-            <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-              Current round
-            </div>
-            <div className="mt-1 text-2xl font-semibold text-slate-900">
-              {STAGE_LABELS[cycle.current_stage]}
-            </div>
-            <div className="mt-0.5 text-sm text-slate-500">
-              {formatDate(cycle.round_started_at)} – {formatDate(cycle.round_ends_at)} ·
-              target class of {cycle.target_class_size}
-            </div>
+            <h3 className="text-base font-semibold text-slate-900">All cycles</h3>
+            <p className="text-sm text-slate-500">
+              {cycles.length === 0
+                ? 'None yet — start one below.'
+                : `${cycles.length} on record. Selecting one changes only your view.`}
+            </p>
           </div>
-
-          {nextStage ? (
-            pending === 'advance' ? (
-              <div className="flex items-center gap-2">
-                <span className="text-sm text-slate-600">
-                  Move everyone to {STAGE_LABELS[nextStage]}?
-                </span>
-                <button
-                  onClick={() => run(advance)}
-                  disabled={busy}
-                  className="rounded-lg bg-bruin-600 px-3.5 py-2 text-sm font-medium text-white hover:bg-bruin-700 disabled:opacity-60"
-                >
-                  {busy ? 'Advancing…' : 'Confirm'}
-                </button>
-                <button
-                  onClick={() => setPending(null)}
-                  className="rounded-lg border border-slate-300 px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
-                >
-                  Cancel
-                </button>
-              </div>
-            ) : (
-              <button
-                onClick={() => setPending('advance')}
-                className="rounded-lg bg-bruin-600 px-3.5 py-2 text-sm font-medium text-white hover:bg-bruin-700"
-              >
-                Advance to {STAGE_LABELS[nextStage]} →
-              </button>
-            )
-          ) : (
-            <span className="text-sm font-medium text-emerald-600">
-              Final round — decisions are the last step.
-            </span>
-          )}
+          <Button
+            variant={creating ? 'secondary' : 'primary'}
+            size="sm"
+            onClick={() => setCreating((v) => !v)}
+          >
+            {creating ? 'Cancel' : 'Start a cycle'}
+          </Button>
         </div>
-      </Card>
 
-      <Card>
-        <div className="border-b border-slate-200 px-5 py-3">
-          <h3 className="text-sm font-semibold text-slate-900">Rounds</h3>
-          <p className="text-xs text-slate-500">
-            Counts are applicants who reached that round, not who is sitting in it now.
-          </p>
-        </div>
-        <ul className="divide-y divide-slate-100">
-          {STAGE_ORDER.map((stage) => {
-            const state = stageState(stage, cycle.current_stage)
-            const isPending = pending === stage
+        {creating && <NewCycleForm onDone={() => setCreating(false)} />}
 
-            return (
-              <li key={stage} className="flex flex-wrap items-center gap-4 px-5 py-4">
-                <span
-                  className={`h-2 w-2 shrink-0 rounded-full ${
-                    state === 'active'
-                      ? 'bg-bruin-600'
-                      : state === 'complete'
-                        ? 'bg-emerald-500'
-                        : 'bg-slate-300'
+        {cycles.length > 0 && (
+          <ul className="divide-y divide-slate-100">
+            {cycles.map((c) => {
+              const selected = c.id === cycle?.id
+              return (
+                <li
+                  key={c.id}
+                  className={`flex flex-wrap items-center gap-3 px-5 py-3 ${
+                    selected ? 'bg-bruin-50/60' : ''
                   }`}
-                  aria-hidden
-                />
-                <div className="min-w-40 flex-1">
-                  <div className="text-sm font-medium text-slate-900">
-                    {STAGE_LABELS[stage]}
-                    {state === 'active' && (
-                      <span className="ml-2 rounded bg-bruin-100 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-bruin-700">
-                        Current
-                      </span>
+                >
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-semibold text-slate-800">{c.name}</span>
+                      {c.is_active && (
+                        <span className="rounded-full bg-success-bg px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-success-fg">
+                          Live
+                        </span>
+                      )}
+                      {selected && !c.is_active && (
+                        <span className="rounded-full bg-bruin-100 px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-bruin-700">
+                          Viewing
+                        </span>
+                      )}
+                    </div>
+                    <p className="mt-0.5 text-sm text-slate-500">
+                      {SEASON_LABELS[c.season]} {c.year} · {STAGE_LABELS[c.current_stage]} ·
+                      class of {c.target_class_size}
+                    </p>
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    {!selected && (
+                      <Button variant="secondary" size="sm" onClick={() => selectCycle(c.id)}>
+                        View
+                      </Button>
                     )}
+                    {!c.is_active &&
+                      (pending === 'activate' && selected ? (
+                        <>
+                          <Button
+                            size="sm"
+                            onClick={() => run(() => activateCycle(c.id))}
+                            disabled={busy}
+                          >
+                            {busy ? 'Working…' : 'Confirm'}
+                          </Button>
+                          <Button variant="secondary" size="sm" onClick={() => setPending(null)}>
+                            Cancel
+                          </Button>
+                        </>
+                      ) : (
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          onClick={() => {
+                            selectCycle(c.id)
+                            setPending('activate')
+                          }}
+                        >
+                          Make live
+                        </Button>
+                      ))}
                   </div>
-                  <div className="text-xs capitalize text-slate-500">{state}</div>
-                </div>
+                </li>
+              )
+            })}
+          </ul>
+        )}
+      </Card>
 
-                <div className="text-right">
-                  <div className="text-lg font-semibold text-slate-900">
-                    {funnel ? funnel[stage] : '—'}
-                  </div>
-                  <div className="text-[11px] uppercase tracking-wide text-slate-500">
-                    reached
-                  </div>
-                </div>
+      {cycles.length === 0 && !creating && (
+        <Card>
+          <p className="text-sm text-slate-600">
+            Start a cycle to begin. Creating one also sets up its written prompts, which the
+            spreadsheet import and the grading screens both read.
+          </p>
+        </Card>
+      )}
 
-                <div className="w-56 text-right">
-                  {state === 'active' ? null : isPending ? (
-                    <span className="flex items-center justify-end gap-2">
-                      <button
-                        onClick={() => run(() => setStage(stage))}
-                        disabled={busy}
-                        className="rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-medium text-white disabled:opacity-60"
-                      >
-                        {busy ? 'Setting…' : 'Confirm'}
-                      </button>
-                      <button
-                        onClick={() => setPending(null)}
-                        className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700"
-                      >
-                        Cancel
-                      </button>
-                    </span>
-                  ) : (
-                    <button
-                      onClick={() => setPending(stage)}
-                      className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-50"
-                    >
-                      Set as current
-                    </button>
+      {/* ---- the selected cycle ----------------------------------------- */}
+      {cycle && (
+        <>
+          <Card className="px-5 py-5">
+            <div className="flex flex-wrap items-end justify-between gap-4">
+              <div>
+                <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                  {viewingLive ? 'Current round' : 'Round (not the live cycle)'}
+                </div>
+                <div className="mt-1 text-2xl font-semibold text-slate-900">
+                  {STAGE_LABELS[cycle.current_stage]}
+                </div>
+                <div className="mt-0.5 text-sm text-slate-500">
+                  {cycle.round_started_at && cycle.round_ends_at && (
+                    <>
+                      {formatDate(cycle.round_started_at)} – {formatDate(cycle.round_ends_at)} ·{' '}
+                    </>
                   )}
+                  target class of {cycle.target_class_size}
                 </div>
-              </li>
-            )
-          })}
-        </ul>
-      </Card>
+              </div>
 
-      <Card>
-        <div className="border-b border-slate-200 px-5 py-3">
-          <h3 className="text-sm font-semibold text-slate-900">Key dates</h3>
-        </div>
-        <dl className="divide-y divide-slate-100">
-          <DateRow label="Applications open" iso={cycle.applications_open_at} />
-          <DateRow label="Applications close" iso={cycle.applications_close_at} />
-          <DateRow label="Current round started" iso={cycle.round_started_at} />
-          <DateRow label="Current round ends" iso={cycle.round_ends_at} />
-          <DateRow label="Decisions release" iso={cycle.decisions_release_at} />
-        </dl>
-      </Card>
+              {nextStage &&
+                (pending === 'advance' ? (
+                  <div className="flex items-center gap-2">
+                    <Button variant="gold" onClick={() => run(advance)} disabled={busy}>
+                      {busy ? 'Working…' : `Move to ${STAGE_LABELS[nextStage]}`}
+                    </Button>
+                    <Button variant="secondary" onClick={() => setPending(null)}>
+                      Cancel
+                    </Button>
+                  </div>
+                ) : (
+                  <Button variant="gold" onClick={() => setPending('advance')}>
+                    Advance round
+                  </Button>
+                ))}
+            </div>
+
+            {cycle.current_stage === 'application' && (
+              <p className="mt-4 rounded-lg bg-info-bg px-3 py-2 text-sm text-info-fg">
+                This cycle is at the resume round, so reviewers cannot see applicant names.{' '}
+                <Link to="/import" className="font-medium text-bruin-700 underline">
+                  Import the applicant roster
+                </Link>{' '}
+                to get started.
+              </p>
+            )}
+          </Card>
+
+          <Card className="px-0 py-0">
+            <div className="border-b border-slate-200 px-5 py-4">
+              <h3 className="text-base font-semibold text-slate-900">Rounds</h3>
+              <p className="text-sm text-slate-500">
+                Jumping to a round is allowed in both directions.
+              </p>
+            </div>
+            <ul className="divide-y divide-slate-100">
+              {STAGE_ORDER.map((stage) => {
+                const state = stageState(stage, cycle.current_stage)
+                return (
+                  <li key={stage} className="flex items-center gap-3 px-5 py-3">
+                    <span
+                      className={`h-2 w-2 shrink-0 rounded-full ${
+                        state === 'complete'
+                          ? 'bg-success'
+                          : state === 'active'
+                            ? 'bg-bruin-600'
+                            : 'bg-slate-300'
+                      }`}
+                    />
+                    <span
+                      className={`flex-1 text-sm ${
+                        state === 'active' ? 'font-semibold text-slate-900' : 'text-slate-600'
+                      }`}
+                    >
+                      {STAGE_LABELS[stage]}
+                    </span>
+
+                    {state !== 'active' &&
+                      (pending === stage ? (
+                        <span className="flex items-center gap-2">
+                          <Button size="sm" onClick={() => run(() => setStage(stage))} disabled={busy}>
+                            {busy ? 'Working…' : 'Confirm'}
+                          </Button>
+                          <Button variant="secondary" size="sm" onClick={() => setPending(null)}>
+                            Cancel
+                          </Button>
+                        </span>
+                      ) : (
+                        <Button variant="secondary" size="sm" onClick={() => setPending(stage)}>
+                          Jump here
+                        </Button>
+                      ))}
+                  </li>
+                )
+              })}
+            </ul>
+          </Card>
+        </>
+      )}
     </div>
   )
 }
 
-function DateRow({ label, iso }: { label: string; iso: string }) {
+/** Everything a cycle needs to exist. Prompts are copied from the last cycle. */
+function NewCycleForm({ onDone }: { onDone: () => void }) {
+  const { createCycle, cycles } = useCycle()
+  const thisYear = new Date().getFullYear()
+
+  const [form, setForm] = useState<NewCycleInput>({
+    name: '',
+    season: 'fall',
+    year: thisYear,
+    applications_open_at: '',
+    applications_close_at: '',
+    decisions_release_at: null,
+    target_class_size: 12,
+    activate: cycles.length === 0,
+  })
+  const [error, setError] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+
+  const field =
+    'w-full rounded-md border border-slate-300 px-3 py-2 text-sm outline-none focus:border-bruin-500'
+
+  async function submit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    setBusy(true)
+    setError(null)
+
+    const { error } = await createCycle({
+      ...form,
+      name: form.name.trim() || `${SEASON_LABELS[form.season]} ${form.year} Recruitment`,
+      applications_open_at: new Date(form.applications_open_at).toISOString(),
+      applications_close_at: new Date(form.applications_close_at).toISOString(),
+      decisions_release_at: form.decisions_release_at
+        ? new Date(form.decisions_release_at).toISOString()
+        : null,
+    })
+
+    setBusy(false)
+    if (error) setError(error)
+    else onDone()
+  }
+
   return (
-    <div className="flex items-center justify-between px-5 py-3">
-      <dt className="text-sm text-slate-600">{label}</dt>
-      <dd className="text-sm font-medium text-slate-900">
-        {formatDate(iso, { year: 'numeric' })}
-      </dd>
-    </div>
+    <form onSubmit={submit} className="border-b border-slate-200 bg-slate-50/60 px-5 py-5">
+      <div className="grid gap-4 sm:grid-cols-2">
+        <label className="flex flex-col gap-1.5 sm:col-span-2">
+          <span className="text-xs font-medium text-slate-600">Name</span>
+          <input
+            value={form.name}
+            onChange={(e) => setForm({ ...form, name: e.target.value })}
+            placeholder={`${SEASON_LABELS[form.season]} ${form.year} Recruitment`}
+            className={field}
+          />
+        </label>
+
+        <label className="flex flex-col gap-1.5">
+          <span className="text-xs font-medium text-slate-600">Term</span>
+          <select
+            value={form.season}
+            onChange={(e) => setForm({ ...form, season: e.target.value as Season })}
+            className={field}
+          >
+            {(Object.keys(SEASON_LABELS) as Season[]).map((s) => (
+              <option key={s} value={s}>
+                {SEASON_LABELS[s]}
+              </option>
+            ))}
+          </select>
+        </label>
+
+        <label className="flex flex-col gap-1.5">
+          <span className="text-xs font-medium text-slate-600">Year</span>
+          <input
+            required
+            type="number"
+            min={2000}
+            max={2100}
+            value={form.year}
+            onChange={(e) => setForm({ ...form, year: Number(e.target.value) })}
+            className={field}
+          />
+        </label>
+
+        <label className="flex flex-col gap-1.5">
+          <span className="text-xs font-medium text-slate-600">Applications open</span>
+          <input
+            required
+            type="datetime-local"
+            value={form.applications_open_at}
+            onChange={(e) => setForm({ ...form, applications_open_at: e.target.value })}
+            className={field}
+          />
+        </label>
+
+        <label className="flex flex-col gap-1.5">
+          <span className="text-xs font-medium text-slate-600">Applications close</span>
+          <input
+            required
+            type="datetime-local"
+            value={form.applications_close_at}
+            onChange={(e) => setForm({ ...form, applications_close_at: e.target.value })}
+            className={field}
+          />
+        </label>
+
+        <label className="flex flex-col gap-1.5">
+          <span className="text-xs font-medium text-slate-600">
+            Decisions released <span className="text-slate-400">(optional)</span>
+          </span>
+          <input
+            type="datetime-local"
+            value={form.decisions_release_at ?? ''}
+            onChange={(e) =>
+              setForm({ ...form, decisions_release_at: e.target.value || null })
+            }
+            className={field}
+          />
+        </label>
+
+        <label className="flex flex-col gap-1.5">
+          <span className="text-xs font-medium text-slate-600">Target class size</span>
+          <input
+            required
+            type="number"
+            min={1}
+            value={form.target_class_size}
+            onChange={(e) => setForm({ ...form, target_class_size: Number(e.target.value) })}
+            className={field}
+          />
+        </label>
+      </div>
+
+      <label className="mt-4 flex items-start gap-2">
+        <input
+          type="checkbox"
+          checked={form.activate}
+          onChange={(e) => setForm({ ...form, activate: e.target.checked })}
+          className="mt-0.5"
+        />
+        <span className="text-sm text-slate-700">
+          Make this the live cycle
+          <span className="block text-xs text-slate-500">
+            Moves the whole club onto it. The current live cycle stays on record.
+          </span>
+        </span>
+      </label>
+
+      <p className="mt-3 text-xs text-slate-500">
+        The written prompts are copied from your most recent cycle, so grading and import
+        work straight away. You can edit them afterward.
+      </p>
+
+      {error && <p className="mt-3 text-sm text-danger-fg">{error}</p>}
+
+      <div className="mt-4 flex gap-2">
+        <Button type="submit" size="sm" disabled={busy}>
+          {busy ? 'Creating…' : 'Create cycle'}
+        </Button>
+        <Button type="button" variant="secondary" size="sm" onClick={onDone}>
+          Cancel
+        </Button>
+      </div>
+    </form>
   )
 }

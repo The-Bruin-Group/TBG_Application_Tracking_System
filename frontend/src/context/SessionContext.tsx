@@ -1,46 +1,144 @@
-import { createContext, useContext, useMemo, useState, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
+import type { Session } from '@supabase/supabase-js'
+import { supabase } from '../lib/supabase'
 import type { Role, User } from '../types'
-import { users } from '../mock/data'
 
 /**
- * Stands in for real auth. Today it just holds "who am I" and lets us swap
- * identities from the header. When Supabase Auth lands, this provider keeps its
- * shape — `user` comes from the session instead of a hardcoded pick, and
- * `switchRole` disappears along with the dev-only switcher.
+ * Real auth, backed by Supabase.
+ *
+ * `role` comes from the `users` row, never from the client — a signup can ask
+ * to be an admin all it likes, the trigger assigns from `staff_allowlist` and
+ * ignores the request. Everything in the UI that keys off `role` is cosmetic
+ * anyway; the database enforces the same rules independently.
  */
 
 interface SessionValue {
-  user: User
-  role: Role
-  switchRole: (role: Role) => void
+  user: User | null
+  role: Role | null
+  /** True until we know whether someone is signed in. Avoids a login-page flash. */
+  loading: boolean
+  signIn: (email: string, password: string) => Promise<{ error: string | null }>
+  signUp: (input: {
+    email: string
+    password: string
+    firstName: string
+    lastName: string
+  }) => Promise<{ error: string | null; needsConfirmation: boolean }>
+  signOut: () => Promise<void>
 }
 
 const SessionContext = createContext<SessionValue | null>(null)
 
-/** First user matching each role — the identity we assume when switching. */
-function defaultUserFor(role: Role): User {
-  const match = users.find((u) => u.role === role)
-  if (!match) throw new Error(`No seeded user with role ${role}`)
-  return match
+/**
+ * Reads the profile row for a signed-in account.
+ *
+ * Retries briefly: the row is written by a trigger on `auth.users`, and on a
+ * fresh signup the first read can land before that trigger's transaction is
+ * visible. Returning null there would bounce someone who just signed in
+ * straight back to the login screen, which reads as "it didn't work".
+ */
+async function loadProfile(session: Session, attempts = 3): Promise<User | null> {
+  for (let i = 0; i < attempts; i++) {
+    const { data } = await supabase
+      .from('users')
+      .select('id, full_name, email, role')
+      .eq('id', session.user.id)
+      .maybeSingle()
+
+    if (data) return data as User
+    if (i < attempts - 1) await new Promise((r) => setTimeout(r, 250 * (i + 1)))
+  }
+  return null
 }
 
 export function SessionProvider({ children }: { children: ReactNode }) {
-  const [user, setUser] = useState<User>(() => defaultUserFor('admin'))
+  const [user, setUser] = useState<User | null>(null)
+  const [loading, setLoading] = useState(true)
+
+  useEffect(() => {
+    let active = true
+
+    // Existing session on first paint, then keep in step with sign-in/out and
+    // token refreshes happening in this or another tab.
+    supabase.auth.getSession().then(async ({ data }) => {
+      if (!active) return
+      setUser(data.session ? await loadProfile(data.session) : null)
+      setLoading(false)
+    })
+
+    const { data: sub } = supabase.auth.onAuthStateChange(async (_event, session) => {
+      if (!active) return
+      setUser(session ? await loadProfile(session) : null)
+      setLoading(false)
+    })
+
+    return () => {
+      active = false
+      sub.subscription.unsubscribe()
+    }
+  }, [])
 
   const value = useMemo<SessionValue>(
     () => ({
       user,
-      role: user.role,
-      switchRole: (role) => setUser(defaultUserFor(role)),
+      role: user?.role ?? null,
+      loading,
+
+      signIn: async (email, password) => {
+        const { error } = await supabase.auth.signInWithPassword({
+          email: email.trim(),
+          password,
+        })
+        return { error: error ? friendlyAuthError(error.message) : null }
+      },
+
+      signUp: async ({ email, password, firstName, lastName }) => {
+        const { data, error } = await supabase.auth.signUp({
+          email: email.trim(),
+          password,
+          // The trigger reads these for the profile row. Role is never taken
+          // from here — see staff_allowlist.
+          options: { data: { first_name: firstName.trim(), last_name: lastName.trim() } },
+        })
+        if (error) return { error: friendlyAuthError(error.message), needsConfirmation: false }
+        return { error: null, needsConfirmation: !data.session }
+      },
+
+      signOut: async () => {
+        await supabase.auth.signOut()
+        setUser(null)
+      },
     }),
-    [user],
+    [user, loading],
   )
 
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>
+}
+
+/** Supabase's messages are terse and occasionally alarming. Say the useful thing. */
+function friendlyAuthError(message: string): string {
+  const m = message.toLowerCase()
+  if (m.includes('invalid login credentials')) return 'That email and password do not match.'
+  if (m.includes('email not confirmed')) return 'Check your email and confirm your address first.'
+  if (m.includes('already registered')) return 'An account with that email already exists.'
+  if (m.includes('password')) return 'Password must be at least 6 characters.'
+  return message
 }
 
 export function useSession(): SessionValue {
   const ctx = useContext(SessionContext)
   if (!ctx) throw new Error('useSession must be used inside <SessionProvider>')
   return ctx
+}
+
+/**
+ * For screens that only ever render behind the auth gate — which is every page
+ * inside AppLayout. Saves each one from re-proving that somebody is signed in.
+ */
+export function useAuthedSession(): SessionValue & { user: User; role: Role } {
+  const ctx = useSession()
+  if (!ctx.user || !ctx.role) {
+    throw new Error('useAuthedSession used outside an authenticated route')
+  }
+  return ctx as SessionValue & { user: User; role: Role }
 }

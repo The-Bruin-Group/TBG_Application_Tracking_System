@@ -17,3 +17,10 @@ venv/
 .env
 .env.*
 !.env.example
+
+.impeccable
+.agents
+PROJECT.md
+scripts/scripts/google-forms-sync.gs
+scripts/test_milestone2_adversarial.mjs
+scripts/test_milestone4_adversarial.mjs

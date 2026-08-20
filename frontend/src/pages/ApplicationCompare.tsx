@@ -1,31 +1,31 @@
 import { useEffect, useMemo, useState } from 'react'
-import {
-  listPairwiseComparisonQueue,
-  listUsers,
-  submitPairwiseComparison,
-} from '../mock/api'
-import { useSession } from '../context/SessionContext'
+import { Link } from 'react-router-dom'
+import { listPairwiseQueue, submitPairwiseComparison } from '../api/pairwise'
+import { listUsers } from '../api/applications'
+import { useAuthedSession } from '../context/SessionContext'
+import { useCycle } from '../context/CycleContext'
 import type {
   PairwiseApplicationSummary,
   PairwiseComparisonQueueItem,
   User,
 } from '../types'
-import {
-  APPLICANT_POOL_LABELS,
-} from '../types'
+import { APPLICANT_POOL_LABELS } from '../types'
 import { useAsync } from '../components/useAsync'
-import { Card, EmptyState, Spinner, formatDate } from '../components/ui'
+import { Button, Card, EmptyState, SectionHeading, Spinner, formatDate } from '../components/ui'
 
 /**
- * Name-blind application comparison. This is separate from the rubric grading
- * screen because first-round review is a pairwise ranking workflow, not a 1-5
- * scorecard.
+ * Name-blind application comparison (Application / Resume Round).
+ *
+ * Evaluates candidate pairs side-by-side with names/emails masked.
+ * Results feed the Bradley-Terry ranking algorithm in Postgres.
  */
 export default function ApplicationCompare() {
-  const { user, role } = useSession()
+  const { user, role } = useAuthedSession()
+  const { cycle } = useCycle()
+
   const { data, loading, refetch } = useAsync<PairwiseComparisonQueueItem[]>(
-    () => listPairwiseComparisonQueue(user.id, role),
-    [user.id, role],
+    () => (cycle ? listPairwiseQueue(cycle.id, user.id, role) : Promise.resolve([])),
+    [cycle?.id, user.id, role],
   )
   const { data: users } = useAsync<User[]>(listUsers, [])
   const userById = useMemo(
@@ -69,42 +69,56 @@ export default function ApplicationCompare() {
     )
   }
 
+  if (!cycle) {
+    return (
+      <Card className="p-6">
+        <EmptyState title="No active recruitment cycle found." />
+      </Card>
+    )
+  }
+
   if (!selected) {
     return (
-      <Card>
+      <Card className="p-6">
         <EmptyState
           title="No application comparisons assigned"
-          hint="Assigned name-blind comparisons will show up here when the application round opens."
+          hint={
+            role === 'admin'
+              ? 'Generate comparison pairs from the Application rankings screen to start reviewing.'
+              : 'Assigned comparisons will appear here when an admin assigns them to you.'
+          }
         />
+        {role === 'admin' && (
+          <div className="mt-4 flex justify-center">
+            <Link to="/rankings">
+              <Button>Go to Application Rankings →</Button>
+            </Link>
+          </div>
+        )}
       </Card>
     )
   }
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <h1 className="text-lg font-semibold text-slate-900">
-            Application comparison
-          </h1>
-          <p className="mt-0.5 text-sm text-slate-500">
-            Pick the stronger name-blind application in each assigned pair.
-          </p>
-        </div>
-        <div className="text-right">
-          <div className="text-2xl font-semibold text-slate-900">
-            {completed}/{queue.length}
+      <SectionHeading
+        title="Application comparison"
+        subtitle={`Pick the stronger name-blind candidate in each assigned pair (${cycle.name}).`}
+        action={
+          <div className="text-right">
+            <div className="font-mono text-2xl font-semibold tabular text-slate-900">
+              {completed}/{queue.length}
+            </div>
+            <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+              submitted
+            </div>
           </div>
-          <div className="text-xs uppercase tracking-wide text-slate-500">
-            submitted
-          </div>
-        </div>
-      </div>
+        }
+      />
 
       <ComparisonPane
         key={selected.comparison.id}
         item={selected}
-        reviewerId={user.id}
         role={role}
         assignedReviewerName={
           userById.get(selected.comparison.reviewer_id)?.full_name ?? 'Unknown reviewer'
@@ -115,9 +129,10 @@ export default function ApplicationCompare() {
         }}
       />
 
-      <Card>
+      {/* Queue List */}
+      <Card className="overflow-hidden">
         <div className="border-b border-slate-200 px-5 py-3">
-          <h2 className="text-sm font-semibold text-slate-900">Queue</h2>
+          <h2 className="text-sm font-semibold text-slate-900">Comparison Queue</h2>
         </div>
         <ul className="divide-y divide-slate-100">
           {queue.map((item, index) => {
@@ -127,26 +142,26 @@ export default function ApplicationCompare() {
               <li key={item.comparison.id}>
                 <button
                   onClick={() => setSelectedId(item.comparison.id)}
-                  className={`flex w-full items-center justify-between gap-3 px-5 py-3 text-left text-sm ${
+                  className={`flex w-full items-center justify-between gap-3 px-5 py-3 text-left text-sm transition-colors ${
                     active ? 'bg-bruin-50' : 'hover:bg-slate-50'
                   }`}
                 >
-                  <span>
-                    <span className="font-medium text-slate-900">
-                      Pair {index + 1}
+                  <span className="flex items-center gap-2">
+                    <span className="font-medium text-slate-900">Pair {index + 1}</span>
+                    <span className="text-slate-500">
+                      ({item.application_a.display_code} vs {item.application_b.display_code})
                     </span>
-                    <span className="ml-2 text-slate-500">
+                    <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[11px] font-medium text-slate-600">
                       {APPLICANT_POOL_LABELS[item.comparison.pool]}
                     </span>
                     {role === 'admin' && (
-                      <span className="ml-2 text-slate-400">
-                        {userById.get(item.comparison.reviewer_id)?.full_name ??
-                          'Unknown reviewer'}
+                      <span className="text-xs text-slate-400">
+                        · {userById.get(item.comparison.reviewer_id)?.full_name ?? 'Unknown reviewer'}
                       </span>
                     )}
                   </span>
                   <span
-                    className={`rounded-full px-2 py-0.5 text-xs font-medium ${
+                    className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${
                       done
                         ? 'bg-emerald-100 text-emerald-700'
                         : 'bg-amber-100 text-amber-700'
@@ -166,13 +181,11 @@ export default function ApplicationCompare() {
 
 function ComparisonPane({
   item,
-  reviewerId,
   role,
   assignedReviewerName,
   onSaved,
 }: {
   item: PairwiseComparisonQueueItem
-  reviewerId: string
   role: 'admin' | 'member' | 'applicant'
   assignedReviewerName: string
   onSaved: () => void
@@ -192,16 +205,14 @@ function ComparisonPane({
     setError(null)
     try {
       await submitPairwiseComparison({
-        comparison_id: item.comparison.id,
-        reviewer_id: reviewerId,
-        role,
-        winner_application_id: winnerId,
-        reason_tags: [],
-        notes: '',
+        comparisonId: item.comparison.id,
+        winnerApplicationId: winnerId,
+        reasonTags: item.comparison.reason_tags ?? [],
+        notes: item.comparison.notes ?? '',
       })
       onSaved()
-    } catch {
-      setError('Unable to submit this comparison.')
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to submit this comparison.')
     } finally {
       setSaving(false)
     }
@@ -211,20 +222,20 @@ function ComparisonPane({
     <Card className="overflow-hidden">
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-5 py-3">
         <div>
-          <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
-            {APPLICANT_POOL_LABELS[item.comparison.pool]} pool
+          <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+            {APPLICANT_POOL_LABELS[item.comparison.pool]} Pool Comparison
           </div>
           <div className="mt-0.5 text-sm text-slate-600">
-            Compare the two applications without names, photos, or demographics.
+            Compare both name-blind candidates and select who demonstrated stronger readiness.
           </div>
           {role === 'admin' && (
             <div className="mt-1 text-xs text-slate-500">
-              Assigned to {assignedReviewerName}
+              Assigned to <strong>{assignedReviewerName}</strong>
             </div>
           )}
         </div>
         {submitted && (
-          <span className="rounded-full bg-emerald-100 px-2.5 py-1 text-xs font-medium text-emerald-700">
+          <span className="rounded-full bg-emerald-100 px-2.5 py-1 text-xs font-semibold text-emerald-700">
             Submitted {formatDate(item.comparison.submitted_at!)}
           </span>
         )}
@@ -243,16 +254,26 @@ function ComparisonPane({
         />
       </div>
 
-      <div className="space-y-4 px-5 py-4">
-        {error && <p className="text-sm text-rose-600">{error}</p>}
+      <div className="flex flex-wrap items-center justify-between gap-4 px-5 py-4">
+        <div>
+          {winnerId ? (
+            <p className="text-sm font-medium text-slate-700">
+              Selected winner:{' '}
+              <span className="font-semibold text-bruin-700">
+                {winnerId === item.application_a.id
+                  ? item.application_a.display_code
+                  : item.application_b.display_code}
+              </span>
+            </p>
+          ) : (
+            <p className="text-sm text-slate-500">Click &quot;Choose as stronger&quot; on either candidate above to select.</p>
+          )}
+          {error && <p className="mt-1 text-sm text-danger-fg">{error}</p>}
+        </div>
 
-        <button
-          onClick={save}
-          disabled={!canSubmit}
-          className="rounded-lg bg-bruin-600 px-4 py-2 text-sm font-medium text-white hover:bg-bruin-700 disabled:cursor-not-allowed disabled:opacity-60"
-        >
-          {saving ? 'Submitting...' : submitted ? 'Update comparison' : 'Submit & next'}
-        </button>
+        <Button onClick={save} disabled={!canSubmit}>
+          {saving ? 'Submitting…' : submitted ? 'Update Choice' : 'Submit & Next Pair →'}
+        </Button>
       </div>
     </Card>
   )
@@ -267,67 +288,91 @@ function CandidateCard({
   selected: boolean
   onSelect: () => void
 }) {
-  const responseById = useMemo(
-    () => new Map(candidate.responses.map((response) => [response.prompt_id, response])),
-    [candidate.responses],
-  )
+  const hasResume =
+    candidate.name_blocked_resume_url &&
+    candidate.name_blocked_resume_url !== '#' &&
+    candidate.name_blocked_resume_url !== ''
 
   return (
-    <section className={`space-y-5 px-5 py-5 ${selected ? 'bg-bruin-50/60' : ''}`}>
+    <section className={`space-y-5 px-6 py-5 transition-colors ${selected ? 'bg-bruin-50/50' : ''}`}>
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h2 className="text-base font-semibold text-slate-900">
+          <h2 className="font-display text-lg font-semibold text-slate-900">
             {candidate.display_code}
           </h2>
-          <p className="mt-0.5 text-sm text-slate-500">
-            Class of {candidate.grad_year} · {candidate.major} · GPA{' '}
-            {candidate.gpa.toFixed(2)}
+          <p className="text-sm text-slate-500">
+            Class of {candidate.grad_year} · {candidate.major} · GPA {candidate.gpa.toFixed(2)}
           </p>
         </div>
-        <button
-          type="button"
+        <Button
+          variant={selected ? 'primary' : 'secondary'}
+          size="sm"
           onClick={onSelect}
-          aria-pressed={selected}
-          className={`rounded-lg px-3 py-2 text-sm font-medium ${
-            selected
-              ? 'bg-bruin-600 text-white'
-              : 'border border-slate-300 text-slate-700 hover:bg-slate-50'
-          }`}
+          className={selected ? 'bg-bruin-600' : ''}
         >
-          {selected ? 'Selected' : 'Choose'}
-        </button>
+          {selected ? '✓ Stronger' : 'Choose as stronger'}
+        </Button>
       </div>
 
+      {/* Name-blind resume */}
       <div>
-        <div className="mb-2 text-sm font-semibold text-slate-800">
-          Name-blocked resume
+        <div className="mb-2 flex items-center justify-between">
+          <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+            Name-blocked resume
+          </span>
+          {hasResume && (
+            <a
+              href={candidate.name_blocked_resume_url}
+              target="_blank"
+              rel="noreferrer"
+              className="text-xs font-medium text-bruin-600 hover:underline"
+            >
+              Open in new tab ↗
+            </a>
+          )}
         </div>
-        <object
-          data={candidate.name_blocked_resume_url}
-          type="application/pdf"
-          className="h-[30rem] w-full rounded-lg border border-slate-200 bg-slate-50"
-        >
-          <div className="flex h-[30rem] items-center justify-center rounded-lg border border-slate-200 bg-slate-50 px-4 text-center text-sm text-slate-500">
-            PDF preview unavailable.
+        {hasResume ? (
+          <object
+            data={candidate.name_blocked_resume_url}
+            type="application/pdf"
+            className="h-[28rem] w-full rounded-lg border border-slate-200 bg-slate-50"
+          >
+            <div className="flex h-[28rem] flex-col items-center justify-center gap-2 rounded-lg border border-slate-200 bg-slate-50 p-4 text-center text-sm text-slate-500">
+              <p>PDF embedded preview not supported in this browser.</p>
+              <a
+                href={candidate.name_blocked_resume_url}
+                target="_blank"
+                rel="noreferrer"
+                className="font-medium text-bruin-600 underline"
+              >
+                Click here to view resume ↗
+              </a>
+            </div>
+          </object>
+        ) : (
+          <div className="flex h-32 items-center justify-center rounded-lg border border-dashed border-slate-200 bg-slate-50 text-sm text-slate-400">
+            No redacted resume uploaded.
           </div>
-        </object>
+        )}
       </div>
 
+      {/* Written responses */}
       <div className="space-y-4">
-        {['why', 'impact', 'case'].map((id) => {
-          const response = responseById.get(id)
-          if (!response) return null
-          return (
-            <div key={id}>
-              <h3 className="text-sm font-semibold text-slate-800">
-                {response.prompt}
-              </h3>
-              <p className="mt-1 text-sm leading-relaxed text-slate-600">
+        <div className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+          Written Responses
+        </div>
+        {candidate.responses.length === 0 ? (
+          <p className="text-sm text-slate-400">No written answers submitted.</p>
+        ) : (
+          candidate.responses.map((response) => (
+            <div key={response.prompt_id} className="rounded-lg border border-slate-100 bg-slate-50 p-3.5">
+              <h3 className="text-xs font-semibold text-slate-800">{response.prompt}</h3>
+              <p className="mt-1 text-sm leading-relaxed text-slate-700 whitespace-pre-wrap">
                 {response.answer}
               </p>
             </div>
-          )
-        })}
+          ))
+        )}
       </div>
     </section>
   )

@@ -1,9 +1,9 @@
 import { useEffect, useMemo } from 'react'
 import type { Application, Review, User } from '../types'
-import { GPA_TYPE_LABELS, STAGE_LABELS, STAGE_ORDER, STANDING_LABELS, overallScore } from '../types'
-import { ROUND_CONFIG } from '../mock/data'
+import { COHORT_STAGES, GPA_TYPE_LABELS, ROUND_CONFIG, STAGE_LABELS, STANDING_LABELS } from '../types'
 import {
   Avatar,
+  Button,
   RatingStars,
   StageBadge,
   StatusBadge,
@@ -11,7 +11,8 @@ import {
   formatDateTime,
 } from './ui'
 import { useAsync } from './useAsync'
-import { listReviews, listSlots } from '../mock/api'
+import { getApplicationDetail, listReviews, listSlots } from '../api/applications'
+import { getReviewScores } from '../api/scoring'
 
 interface Props {
   application: Application
@@ -31,6 +32,19 @@ export default function ApplicationDrawer({
 }: Props) {
   const { data: reviews } = useAsync<Review[]>(() => listReviews(app.id), [app.id])
   const { data: slots } = useAsync(() => listSlots(app.id), [app.id])
+  // Responses and resume links are not carried on the list rows; load them when
+  // the drawer opens.
+  const { data: detail } = useAsync(() => getApplicationDetail(app.id), [app.id])
+  // Each review's overall is the database's number, not a browser recomputation —
+  // review_id → overall_score from the review_scores view.
+  const { data: reviewScores } = useAsync(
+    () => getReviewScores({ applicationId: app.id }),
+    [app.id],
+  )
+  const overallByReview = useMemo(
+    () => new Map((reviewScores ?? []).map((r) => [r.review_id, r.overall_score])),
+    [reviewScores],
+  )
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -46,7 +60,7 @@ export default function ApplicationDrawer({
   )
   const nameFor = (id: string) => nameById.get(id) ?? 'Unknown'
   const isFinalStage = app.stage === 'decision'
-  const nextStage = STAGE_ORDER[STAGE_ORDER.indexOf(app.stage) + 1]
+  const nextStage = COHORT_STAGES[COHORT_STAGES.indexOf(app.stage) + 1]
 
   return (
     <div className="fixed inset-0 z-40 flex justify-end">
@@ -67,7 +81,7 @@ export default function ApplicationDrawer({
             <div className="flex items-start gap-3">
               <Avatar name={app.full_name} />
               <div>
-                <h2 className="text-lg font-semibold text-slate-900">{app.full_name}</h2>
+                <h2 className="font-display text-xl font-semibold text-bruin-900">{app.full_name}</h2>
                 <p className="text-sm text-slate-500">
                   {[
                     app.major,
@@ -147,13 +161,27 @@ export default function ApplicationDrawer({
             <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500">
               Resume
             </h3>
-            <div className="mt-2 flex items-center gap-3 text-sm text-slate-700">
-              <a href={app.resume_url} className="font-medium text-bruin-600 hover:underline">
-                View resume PDF
-              </a>
-              {app.name_blocked_resume_url && (
-                <a href={app.name_blocked_resume_url} className="font-medium text-bruin-600 hover:underline">
-                  View name-blocked resume
+            <div className="mt-2 flex flex-wrap items-center gap-3 text-sm text-slate-700">
+              {detail?.resume_url ? (
+                <a
+                  href={detail.resume_url}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1.5 font-medium text-bruin-600 hover:underline"
+                >
+                  <span>{detail.resume_url.includes('drive.google.com') ? 'Open Resume (Google Drive) ↗' : 'View resume PDF ↗'}</span>
+                </a>
+              ) : (
+                <span className="text-slate-400">Not uploaded</span>
+              )}
+              {detail?.name_blocked_resume_url && (
+                <a
+                  href={detail.name_blocked_resume_url}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1.5 font-medium text-bruin-600 hover:underline"
+                >
+                  <span>{detail.name_blocked_resume_url.includes('drive.google.com') ? 'Open Redacted Resume (Google Drive) ↗' : 'View name-blocked resume ↗'}</span>
                 </a>
               )}
             </div>
@@ -164,7 +192,7 @@ export default function ApplicationDrawer({
               Written responses
             </h3>
             <dl className="mt-2 space-y-4">
-              {app.responses.map((response) => (
+              {(detail?.responses ?? []).map((response) => (
                 <div key={response.prompt_id}>
                   <dt className="text-sm font-medium text-slate-700">{response.prompt}</dt>
                   <dd className="mt-1 text-sm leading-relaxed text-slate-600">
@@ -195,7 +223,7 @@ export default function ApplicationDrawer({
                           </span>
                         )}
                       </span>
-                      <RatingStars value={overallScore(review)} />
+                      <RatingStars value={overallByReview.get(review.id) ?? null} />
                     </div>
 
                     {/* Per-category breakdown — the point of scoring separately.
@@ -237,27 +265,18 @@ export default function ApplicationDrawer({
         {(onAdvance || onDecide) && (
           <div className="sticky bottom-0 flex items-center gap-2 border-t border-slate-200 bg-white px-6 py-4">
             {onAdvance && !isFinalStage && nextStage && (
-              <button
-                onClick={() => onAdvance(app.id)}
-                className="rounded-lg bg-bruin-600 px-3.5 py-2 text-sm font-medium text-white hover:bg-bruin-700"
-              >
+              <Button variant="gold" size="sm" onClick={() => onAdvance(app.id)}>
                 Advance to {STAGE_LABELS[nextStage]}
-              </button>
+              </Button>
             )}
             {onDecide && isFinalStage && app.status === 'in_progress' && (
               <>
-                <button
-                  onClick={() => onDecide(app.id, 'accepted')}
-                  className="rounded-lg bg-emerald-600 px-3.5 py-2 text-sm font-medium text-white hover:bg-emerald-700"
-                >
+                <Button variant="primary" size="sm" onClick={() => onDecide(app.id, 'accepted')}>
                   Accept
-                </button>
-                <button
-                  onClick={() => onDecide(app.id, 'rejected')}
-                  className="rounded-lg border border-slate-300 px-3.5 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
-                >
+                </Button>
+                <Button variant="danger" size="sm" onClick={() => onDecide(app.id, 'rejected')}>
                   Reject
-                </button>
+                </Button>
               </>
             )}
           </div>
