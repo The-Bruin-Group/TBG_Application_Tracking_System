@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { useSession } from '../context/SessionContext'
+import { Button } from '../components/ui'
 
 /**
  * The only screen an unauthenticated visitor can reach.
@@ -54,7 +55,7 @@ export default function Login() {
   }
 
   const field =
-    'w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none placeholder:text-slate-400 focus:border-bruin-500 focus:ring-1 focus:ring-bruin-500'
+    'w-full rounded-md border border-slate-300 px-3 py-2 text-sm outline-none placeholder:text-slate-400 focus:border-bruin-500'
 
   return (
     <div className="flex min-h-screen items-center justify-center bg-slate-50 px-4 py-12">
@@ -129,19 +130,15 @@ export default function Login() {
           </label>
 
           {error && (
-            <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>
+            <p className="rounded-lg bg-danger-bg px-3 py-2 text-sm text-danger-fg">{error}</p>
           )}
           {notice && (
-            <p className="rounded-lg bg-gold-100 px-3 py-2 text-sm text-slate-700">{notice}</p>
+            <p className="rounded-lg bg-info-bg px-3 py-2 text-sm text-info-fg">{notice}</p>
           )}
 
-          <button
-            type="submit"
-            disabled={busy}
-            className="rounded-lg bg-bruin-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-bruin-700 disabled:opacity-60"
-          >
+          <Button type="submit" disabled={busy} className="w-full">
             {busy ? 'Working…' : mode === 'signin' ? 'Sign in' : 'Create account'}
-          </button>
+          </Button>
 
           {mode === 'signup' && (
             <p className="text-xs leading-relaxed text-slate-500">

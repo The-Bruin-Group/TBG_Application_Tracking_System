@@ -9,14 +9,23 @@ import { createClient } from '@supabase/supabase-js'
  * in a browser bundle at all.
  */
 
-const url = import.meta.env.VITE_SUPABASE_URL
+const rawUrl = import.meta.env.VITE_SUPABASE_URL
 const anonKey = import.meta.env.VITE_SUPABASE_ANON_KEY
 
-if (!url || !anonKey) {
+if (!rawUrl || !anonKey) {
   throw new Error(
     'Missing VITE_SUPABASE_URL or VITE_SUPABASE_ANON_KEY. Copy them into frontend/.env.local.',
   )
 }
+
+/**
+ * This must be the project root (https://<ref>.supabase.co) — supabase-js
+ * appends its own `/auth/v1` and `/rest/v1` paths. Pasting the PostgREST URL
+ * from the dashboard (…/rest/v1/) or leaving a trailing slash produces a double
+ * path the API gateway rejects with the opaque "Invalid path specified in
+ * request URL". Normalize both so that mistake can't reach the wire.
+ */
+const url = rawUrl.trim().replace(/\/(rest|auth)\/v1\/?$/, '').replace(/\/+$/, '')
 
 export const supabase = createClient(url, anonKey, {
   auth: {

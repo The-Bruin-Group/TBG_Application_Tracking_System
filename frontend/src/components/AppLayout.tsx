@@ -58,7 +58,6 @@ const NAV_BY_ROLE: Record<Role, NavGroup[]> = {
           icon: BoardIcon,
           stages: ['application', 'group_showcase', 'final_round', 'decision']
         },
-        { to: '/demographics', label: 'Demographics', icon: ChartIcon },
       ],
     },
     {
@@ -159,7 +158,7 @@ function Sidebar({ cycle }: { cycle: Cycle | null }) {
         <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-bruin-800">
           <img src="/tbg-bear.png" alt="The Bruin Group" className="h-6 w-6 object-contain" />
         </span>
-        <span className="text-base font-semibold tracking-tight text-slate-900">
+        <span className="font-display text-base font-semibold tracking-tight text-bruin-900">
           Bruin Group ATS
         </span>
       </div>
@@ -238,7 +237,7 @@ function CyclePicker({ cycle }: { cycle: Cycle | null }) {
       )}
 
       {!cycle.is_active && (
-        <span className="inline-flex items-center rounded-full bg-gold-100 px-2.5 py-1 text-xs font-medium text-slate-700">
+        <span className="inline-flex items-center rounded-full bg-warning-bg px-2.5 py-1 text-xs font-medium text-warning-fg">
           Not the live cycle
         </span>
       )}

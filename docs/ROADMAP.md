@@ -17,7 +17,8 @@ applicants do not appear anywhere. This is the single highest-value item.
 - [x] `/rankings` — calibrated ranking (assignment tools still on mock)
 - [x] `/cycles`, `/import`, `/team`
 - [ ] `/home` — admin overview counts and the attention list
-- [ ] `/applicants` — table, detail drawer, advance/accept/reject
+- [x] `/applicants` — table, detail drawer, advance/accept/reject (writes an
+      `application_events` audit row on each move)
 - [ ] `/grade` — grading queue, saving a review
 - [ ] `/compare` — pairwise queue and submitting a comparison
 - [ ] `/demographics` — breakdowns per round

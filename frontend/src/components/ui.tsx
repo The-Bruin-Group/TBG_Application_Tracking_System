@@ -1,6 +1,7 @@
-import type { ReactNode } from 'react'
+import type { ButtonHTMLAttributes, ReactNode } from 'react'
 import type { ApplicationStatus, Stage } from '../types'
 import { STAGE_LABELS } from '../types'
+import { useCycle } from '../context/CycleContext'
 
 /** Small shared primitives. Kept in one file until any of them earns its own. */
 
@@ -13,7 +14,7 @@ export function Card({
 }) {
   return (
     <div
-      className={`rounded-xl border border-slate-200 bg-white shadow-sm ${className}`}
+      className={`rounded-lg border border-slate-200 bg-white shadow-sm ${className}`}
     >
       {children}
     </div>
@@ -32,44 +33,112 @@ export function SectionHeading({
   return (
     <div className="flex items-start justify-between gap-4">
       <div>
-        <h2 className="text-lg font-semibold text-slate-900">{title}</h2>
-        {subtitle && <p className="mt-0.5 text-sm text-slate-500">{subtitle}</p>}
+        <h2 className="font-display text-[1.375rem] font-semibold leading-tight tracking-tight text-bruin-900">
+          {title}
+        </h2>
+        {subtitle && <p className="mt-1 text-sm text-slate-500">{subtitle}</p>}
       </div>
       {action}
     </div>
   )
 }
 
-const STAGE_STYLES: Record<Stage, string> = {
-  application: 'bg-slate-100 text-slate-700 ring-slate-200',
-  coffee_chat: 'bg-amber-50 text-amber-800 ring-amber-200',
-  group_showcase: 'bg-violet-50 text-violet-700 ring-violet-200',
-  final_round: 'bg-bruin-50 text-bruin-700 ring-bruin-200',
-  decision: 'bg-emerald-50 text-emerald-700 ring-emerald-200',
+/**
+ * Button — §6. One primary per view. Gold is the single advancement action
+ * (e.g. "Advance to the next round"); never a default button.
+ */
+type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'gold' | 'danger'
+type ButtonSize = 'sm' | 'md' | 'lg'
+
+const BUTTON_VARIANTS: Record<ButtonVariant, string> = {
+  primary: 'bg-bruin-500 text-white hover:bg-bruin-600 active:bg-bruin-700',
+  secondary:
+    'bg-white text-slate-700 border border-slate-300 hover:bg-slate-50 hover:border-slate-400',
+  ghost: 'text-bruin-500 hover:bg-bruin-50',
+  gold: 'bg-gold-400 text-bruin-900 hover:bg-gold-500',
+  danger: 'bg-danger text-white hover:bg-danger-fg',
 }
 
+const BUTTON_SIZES: Record<ButtonSize, string> = {
+  sm: 'px-3 py-[7px] text-[12.5px]',
+  md: 'px-4 py-2.5 text-[13.5px]',
+  lg: 'px-[22px] py-[13px] text-[14.5px]',
+}
+
+export function Button({
+  variant = 'primary',
+  size = 'md',
+  className = '',
+  children,
+  ...rest
+}: {
+  variant?: ButtonVariant
+  size?: ButtonSize
+} & ButtonHTMLAttributes<HTMLButtonElement>) {
+  return (
+    <button
+      className={`inline-flex items-center justify-center gap-2 rounded-md font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-45 ${BUTTON_VARIANTS[variant]} ${BUTTON_SIZES[size]} ${className}`}
+      {...rest}
+    >
+      {children}
+    </button>
+  )
+}
+
+/**
+ * Stage colors follow the status model (§7), with one rule the club chose:
+ * gold marks *only* the stage the cycle is currently on, so gold appears in
+ * exactly one place at a time. Every other stage reads in blue or neutral.
+ */
+const STAGE_STYLES: Record<Stage, string> = {
+  application: 'bg-slate-100 text-slate-600 border-slate-200',
+  coffee_chat: 'bg-bruin-50 text-bruin-700 border-bruin-200',
+  group_showcase: 'bg-bruin-50 text-bruin-700 border-bruin-200',
+  final_round: 'bg-bruin-50 text-bruin-700 border-bruin-200',
+  decision: 'bg-bruin-50 text-bruin-700 border-bruin-200',
+}
+
+const STAGE_ACTIVE = 'bg-gold-100 text-gold-700 border-gold-300'
+
 export function StageBadge({ stage }: { stage: Stage }) {
+  const { cycle } = useCycle()
+  const isActive = cycle?.current_stage === stage
   return (
     <span
-      className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium ring-1 ring-inset ${STAGE_STYLES[stage]}`}
+      className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-semibold ${
+        isActive ? STAGE_ACTIVE : STAGE_STYLES[stage]
+      }`}
     >
+      <span className="h-1.5 w-1.5 rounded-full bg-current" aria-hidden />
       {STAGE_LABELS[stage]}
     </span>
   )
 }
 
-const STATUS_STYLES: Record<ApplicationStatus, { label: string; className: string }> = {
-  in_progress: { label: 'In progress', className: 'bg-slate-100 text-slate-600' },
-  advanced: { label: 'Advanced', className: 'bg-bruin-100 text-bruin-700' },
-  accepted: { label: 'Accepted', className: 'bg-emerald-100 text-emerald-700' },
-  rejected: { label: 'Not selected', className: 'bg-rose-100 text-rose-700' },
-  withdrawn: { label: 'Withdrawn', className: 'bg-slate-100 text-slate-500' },
+const STATUS_STYLES: Record<
+  ApplicationStatus,
+  { label: string; className: string; strike?: boolean }
+> = {
+  in_progress: { label: 'In progress', className: 'bg-slate-100 text-slate-600 border-slate-200' },
+  advanced: { label: 'Advanced', className: 'bg-bruin-50 text-bruin-700 border-bruin-200' },
+  accepted: { label: 'Accepted', className: 'bg-success-bg text-success-fg border-success/30' },
+  rejected: { label: 'Not selected', className: 'bg-danger-bg text-danger-fg border-danger/30' },
+  withdrawn: {
+    label: 'Withdrawn',
+    className: 'bg-slate-100 text-slate-500 border-slate-200',
+    strike: true,
+  },
 }
 
 export function StatusBadge({ status }: { status: ApplicationStatus }) {
-  const { label, className } = STATUS_STYLES[status]
+  const { label, className, strike } = STATUS_STYLES[status]
   return (
-    <span className={`inline-flex items-center rounded-md px-2 py-0.5 text-xs font-medium ${className}`}>
+    <span
+      className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-semibold ${className} ${
+        strike ? 'line-through' : ''
+      }`}
+    >
+      <span className="h-1.5 w-1.5 rounded-full bg-current" aria-hidden />
       {label}
     </span>
   )
@@ -111,7 +180,7 @@ export function RatingStars({ value }: { value: number | null }) {
           ★
         </span>
       ))}
-      <span className="ml-1 text-xs font-medium text-slate-600" aria-hidden>
+      <span className="ml-1 text-xs font-medium text-slate-600 tabular" aria-hidden>
         {value.toFixed(1)}
       </span>
       <span className="sr-only">{value.toFixed(1)} out of 5</span>

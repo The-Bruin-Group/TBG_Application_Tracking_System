@@ -65,14 +65,14 @@ export default function Scoreboard() {
       <Card className="px-5 py-4">
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
-            <div className="text-3xl font-semibold text-slate-900">{pctComplete}%</div>
+            <div className="font-mono text-3xl font-semibold tabular text-slate-900">{pctComplete}%</div>
             <div className="text-sm text-slate-500">
               {totals.complete} of {totals.assigned} assigned reviews submitted
             </div>
           </div>
           <div className="flex gap-5 text-sm">
-            <Legend className="bg-emerald-500" label="Complete" value={totals.complete} />
-            <Legend className="bg-amber-400" label="Draft" value={totals.inProgress} />
+            <Legend className="bg-success" label="Complete" value={totals.complete} />
+            <Legend className="bg-warning" label="Draft" value={totals.inProgress} />
             <Legend className="bg-slate-300" label="Not started" value={totals.notStarted} />
           </div>
         </div>
@@ -80,8 +80,8 @@ export default function Scoreboard() {
           <ProgressBar
             total={totals.assigned}
             segments={[
-              { value: totals.complete, className: 'bg-emerald-500', label: 'Complete' },
-              { value: totals.inProgress, className: 'bg-amber-400', label: 'Draft' },
+              { value: totals.complete, className: 'bg-success', label: 'Complete' },
+              { value: totals.inProgress, className: 'bg-warning', label: 'Draft' },
               { value: totals.notStarted, className: 'bg-slate-300', label: 'Not started' },
             ]}
           />
@@ -92,7 +92,7 @@ export default function Scoreboard() {
         {loading ? (
           <Spinner label="Loading progress" />
         ) : error ? (
-          <p className="text-sm text-red-700">Could not load grader progress: {error}</p>
+          <p className="text-sm text-danger-fg">Could not load grader progress: {error}</p>
         ) : sorted.length === 0 ? (
           <p className="text-sm text-slate-600">
             No reviewers have been assigned work in this round yet.
@@ -129,7 +129,7 @@ function ReviewerRow({
       <div className="flex items-center gap-3">
         <Avatar name={row.reviewer.full_name} />
         <div className="min-w-0">
-          <div className="truncate text-sm font-medium text-slate-900">
+          <div className="truncate text-sm font-semibold text-slate-800">
             {row.reviewer.full_name}
             {row.reviewer.role === 'admin' && (
               <span className="ml-2 rounded bg-bruin-100 px-1.5 py-0.5 text-[11px] font-medium text-bruin-700">
@@ -151,7 +151,7 @@ function ReviewerRow({
             {row.complete} of {row.assigned} complete
           </span>
           <span
-            className={outstanding > 0 ? 'font-medium text-amber-600' : 'text-emerald-600'}
+            className={outstanding > 0 ? 'font-medium text-warning-fg' : 'text-success-fg'}
           >
             {outstanding > 0 ? `${outstanding} outstanding` : 'Caught up'}
           </span>
@@ -159,8 +159,8 @@ function ReviewerRow({
         <ProgressBar
           total={row.assigned}
           segments={[
-            { value: row.complete, className: 'bg-emerald-500', label: 'Complete' },
-            { value: row.in_progress, className: 'bg-amber-400', label: 'Draft' },
+            { value: row.complete, className: 'bg-success', label: 'Complete' },
+            { value: row.in_progress, className: 'bg-warning', label: 'Draft' },
             { value: row.not_started, className: 'bg-slate-300', label: 'Not started' },
           ]}
         />
@@ -168,7 +168,7 @@ function ReviewerRow({
       </div>
 
       <div className="flex flex-col justify-center text-right">
-        <div className="text-lg font-semibold text-slate-900">
+        <div className="font-mono text-lg font-semibold tabular text-slate-900">
           {row.mean_score === null ? '—' : row.mean_score.toFixed(2)}
         </div>
         <div className="text-[11px] uppercase tracking-wide text-slate-500">
@@ -177,7 +177,7 @@ function ReviewerRow({
         {driftFlag && (
           <div
             className={`mt-0.5 text-[11px] font-medium ${
-              drift! > 0 ? 'text-violet-600' : 'text-rose-600'
+              drift! > 0 ? 'text-bruin-600' : 'text-danger-fg'
             }`}
           >
             {drift! > 0 ? '+' : ''}

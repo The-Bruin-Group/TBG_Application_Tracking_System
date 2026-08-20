@@ -1,28 +1,73 @@
 @import 'tailwindcss';
 
 /*
- * Brand tokens. The primary scale is The Bruin Group's deep navy, sampled from
- * the brand deck's title slide (#192e53 at its darkest, with the title band a
- * step lighter). The scale below is anchored on that navy so chrome, buttons,
- * banners, and light tints all read as one family. Everything else leans on
- * Tailwind's stock neutrals.
+ * Design tokens — TBG ATS Design System (source of truth:
+ * TBG__ATS_DESIGN_SYSTEM.md). Palette is anchored on the official UCLA brand
+ * colors: UCLA Blue leads all structural work, UCLA Gold is reserved for the
+ * single "advancing" signal (see StageBadge — gold marks only the cycle's
+ * active stage). Never hardcode a hex in a component; reference a token.
+ *
+ * Tailwind v4 note: the primary blue keeps the historical `bruin-*` class
+ * names but now resolves to UCLA Blue, and the stock `slate-*` ramp is
+ * retuned to the spec's blue-tinted neutrals — so existing utility classes
+ * adopt the new system without a rename across every file.
  */
 @theme {
-  --color-bruin-50: #eef2f8;
-  --color-bruin-100: #dbe3f0;
-  --color-bruin-200: #c0cee2;
-  --color-bruin-300: #91a7c8;
-  --color-bruin-400: #5c7aa6;
-  --color-bruin-500: #345d8f;
-  --color-bruin-600: #274b78;
-  --color-bruin-700: #1e3a5f;
-  --color-bruin-800: #17294a;
-  --color-bruin-900: #0f1d38;
+  /* Brand — UCLA Blue (primary / structural), exposed as bruin-* */
+  --color-bruin-50: #eff6fc;
+  --color-bruin-100: #daebfe;
+  --color-bruin-200: #b4d3f0;
+  --color-bruin-300: #8bb8e8;
+  --color-bruin-400: #4e93ce;
+  --color-bruin-500: #2774ae; /* UCLA Blue — core */
+  --color-bruin-600: #216395;
+  --color-bruin-700: #1a4f78;
+  --color-bruin-800: #003b5c; /* UCLA darkest */
+  --color-bruin-900: #002a42;
 
-  --color-gold-100: #fff5cc;
-  --color-gold-300: #ffe066;
-  --color-gold-500: #ffd100;
-  --color-gold-700: #b39200;
+  /* Brand — UCLA Gold (accent, restrained) */
+  --color-gold-50: #fffbeb;
+  --color-gold-100: #fff3c4;
+  --color-gold-200: #ffe699;
+  --color-gold-300: #ffd965;
+  --color-gold-400: #ffd100; /* UCLA Gold */
+  --color-gold-500: #ffb81c;
+  --color-gold-600: #b9820a; /* gold-on-white text floor */
+  --color-gold-700: #8a6108;
+
+  /* Neutral — slate backbone, retuned blue-tinted per the spec's n-* ramp */
+  --color-slate-50: #f7f9fb;
+  --color-slate-100: #eef2f6;
+  --color-slate-200: #e1e7ee;
+  --color-slate-300: #cad3de;
+  --color-slate-400: #9aa7b7;
+  --color-slate-500: #6b7a8d;
+  --color-slate-600: #4e5b6b;
+  --color-slate-700: #37424f;
+  --color-slate-800: #232c36;
+  --color-slate-900: #131a21;
+
+  /* Semantic — pair -bg (tint block) with -fg (text on that tint) */
+  --color-success: #1e8e5a;
+  --color-success-bg: #e7f5ee;
+  --color-success-fg: #14663f;
+  --color-warning: #b7791f; /* intentionally browner than UCLA gold */
+  --color-warning-bg: #fcf2e1;
+  --color-warning-fg: #8a5a11;
+  --color-danger: #c0392b;
+  --color-danger-bg: #fbebe9;
+  --color-danger-fg: #8e271c;
+  --color-info: #216395;
+  --color-info-bg: #eff6fc;
+  --color-info-fg: #1a4f78;
+
+  /* Type — three faces, one job each */
+  --font-sans: 'Inter', system-ui, sans-serif;
+  --font-display: 'Bricolage Grotesque', system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+
+  /* Focus ring */
+  --tbg-ring: 0 0 0 3px rgba(39, 116, 174, 0.35);
 
   /*
    * Categorical chart palette, used only by the demographics screen. This exact
@@ -49,5 +94,26 @@ body,
 }
 
 body {
-  @apply bg-slate-50 text-slate-900 antialiased;
+  @apply bg-slate-50 text-slate-800 antialiased;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+/* Quality floor (§8): a visible focus ring on every interactive element. */
+:where(a, button, input, select, textarea, [tabindex]):focus-visible {
+  outline: none;
+  box-shadow: var(--tbg-ring);
+  border-radius: var(--radius-md, 6px);
+}
+
+/* Numeric data columns align on tabular figures. */
+.tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation: none !important;
+    transition: none !important;
+  }
 }

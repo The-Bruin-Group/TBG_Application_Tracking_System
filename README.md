@@ -8,9 +8,9 @@ The database is real and deployed: schema, row-level security, authentication, t
 spreadsheet importer, cycle management, and all scoring live in Postgres.
 
 The frontend is partway across. Auth, cycles, the importer, the scoreboard, the rankings,
-and the team screen read live data. The remaining screens — admin home, applicants,
-grading, demographics, the applicant's own form and progress — still read the in-memory
-mock in `frontend/src/mock/`. Porting those reads is the main outstanding work.
+the team screen, and the applicant table read live data. The remaining screens — admin
+home, grading, demographics, the applicant's own form and progress — still read the
+in-memory mock in `frontend/src/mock/`. Porting those reads is the main outstanding work.
 
 ## Running it
 
@@ -85,7 +85,7 @@ the second, `/applicants` moves the first.
 | `/grade` | Admin + member | One candidate at a time; rubric follows the round | mock |
 | `/scoreboard` | Admin | Per-grader progress and score calibration | **live** |
 | `/demographics` | Admin | Composition at every round | mock |
-| `/applicants` | Admin | Full applicant table, detail drawer, advance/accept/reject | mock |
+| `/applicants` | Admin | Full applicant table, detail drawer, advance/accept/reject | **live** |
 | `/import` | Admin | Load the applicant roster from a spreadsheet | **live** |
 | `/cycles` | Admin | Start a cycle, choose one, move it through the rounds | **live** |
 | `/team` | Admin | Roster, roles, and who is allowed to join | **live** |

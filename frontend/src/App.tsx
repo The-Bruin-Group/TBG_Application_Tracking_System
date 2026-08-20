@@ -12,7 +12,6 @@ import ApplicationCompare from './pages/ApplicationCompare'
 import ApplicationForm from './pages/ApplicationForm'
 import ApplicationRankings from './pages/ApplicationRankings'
 import Cycles from './pages/Cycles'
-import Demographics from './pages/Demographics'
 import GradingScreen from './pages/GradingScreen'
 import MemberHome from './pages/MemberHome'
 import Scoreboard from './pages/Scoreboard'
@@ -27,9 +26,8 @@ const HOME_BY_ROLE: Record<Role, string> = {
 
 /**
  * Client-side role gate. Cosmetic only — the real enforcement has to live in
- * FastAPI, since anything here can be bypassed from devtools. That matters most
- * for /demographics, which is the one screen holding sensitive data, and for
- * /team, where the role dropdown decides who can reach it.
+ * the database, since anything here can be bypassed from devtools. That matters
+ * most for /team, where the role dropdown decides who can reach it.
  */
 function RequireRole({ allow, children }: { allow: Role[]; children: React.ReactNode }) {
   const { role } = useSession()
@@ -42,7 +40,6 @@ const ADMIN_ONLY: { path: string; element: React.ReactNode }[] = [
   { path: '/home', element: <AdminHome /> },
   { path: '/rankings', element: <ApplicationRankings /> },
   { path: '/scoreboard', element: <Scoreboard /> },
-  { path: '/demographics', element: <Demographics /> },
   { path: '/applicants', element: <Applicants /> },
   { path: '/import', element: <ImportApplicants /> },
   { path: '/cycles', element: <Cycles /> },

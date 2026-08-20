@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
 import { useCycle } from '../context/CycleContext'
-import { Card, SectionHeading } from '../components/ui'
+import { Button, Card, SectionHeading } from '../components/ui'
 
 /**
  * Bulk import of the applicant roster from a spreadsheet.
@@ -242,7 +242,7 @@ export default function ImportApplicants() {
       />
 
       {!cycle && (
-        <Card className="border-gold-300 bg-gold-100/40">
+        <Card className="border-warning/30 bg-warning-bg">
           <p className="text-sm text-slate-800">
             There is no cycle to import into yet.{' '}
             <Link to="/cycles" className="font-medium text-bruin-700 underline">
@@ -254,7 +254,7 @@ export default function ImportApplicants() {
       )}
 
       {cycle && !cycle.is_active && (
-        <Card className="border-gold-300 bg-gold-100/40">
+        <Card className="border-warning/30 bg-warning-bg">
           <p className="text-sm text-slate-800">
             You are importing into <strong>{cycle.name}</strong>, which is not the live
             cycle. That is allowed — just make sure it is the one you meant.
@@ -263,12 +263,12 @@ export default function ImportApplicants() {
       )}
 
       {done && (
-        <Card className="border-green-300 bg-green-50">
-          <p className="text-sm font-medium text-green-900">
+        <Card className="border-success/30 bg-success-bg">
+          <p className="text-sm font-medium text-success-fg">
             Imported {done.created} new {done.created === 1 ? 'applicant' : 'applicants'}
             {done.updated > 0 && `, updated ${done.updated} existing`}.
           </p>
-          <p className="mt-1 text-sm text-green-800">
+          <p className="mt-1 text-sm text-success-fg">
             They are in the application round now. Head to Applicants to see them.
           </p>
         </Card>
@@ -283,7 +283,7 @@ export default function ImportApplicants() {
           Column names do not have to match anything — you will map them next.
         </p>
 
-        <label className="mt-3 inline-flex cursor-pointer items-center gap-2 rounded-lg border border-slate-300 px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50">
+        <label className="mt-3 inline-flex cursor-pointer items-center gap-2 rounded-md border border-slate-300 px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50">
           <input
             type="file"
             accept=".xlsx,.xls,.csv"
@@ -299,7 +299,7 @@ export default function ImportApplicants() {
             {sheet.rows.length === 1 ? 'row' : 'rows'}, {sheet.headers.length} columns
           </p>
         )}
-        {fileError && <p className="mt-2 text-sm text-red-700">{fileError}</p>}
+        {fileError && <p className="mt-2 text-sm text-danger-fg">{fileError}</p>}
       </Card>
 
       {/* ---- step 2: the mapping ---------------------------------------- */}
@@ -316,7 +316,7 @@ export default function ImportApplicants() {
               <label key={field.key} className="flex flex-col gap-1">
                 <span className="text-xs font-medium text-slate-600">
                   {field.label}
-                  {field.required && <span className="ml-1 text-red-600">*</span>}
+                  {field.required && <span className="ml-1 text-danger">*</span>}
                 </span>
                 <select
                   value={mapping[field.key] ?? ''}
@@ -328,9 +328,9 @@ export default function ImportApplicants() {
                       return next
                     })
                   }
-                  className={`rounded-lg border px-3 py-2 text-sm outline-none focus:ring-1 focus:ring-bruin-500 ${
+                  className={`rounded-md border px-3 py-2 text-sm outline-none ${
                     field.required && !mapping[field.key]
-                      ? 'border-red-300 bg-red-50'
+                      ? 'border-danger bg-danger-bg'
                       : 'border-slate-300'
                   }`}
                 >
@@ -346,7 +346,7 @@ export default function ImportApplicants() {
           </div>
 
           {missingRequired.length > 0 && (
-            <p className="mt-3 text-sm text-red-700">
+            <p className="mt-3 text-sm text-danger-fg">
               Still needed: {missingRequired.map((f) => f.label).join(', ')}
             </p>
           )}
@@ -364,7 +364,7 @@ export default function ImportApplicants() {
 
           <div className="mt-3 overflow-x-auto rounded-lg border border-slate-200">
             <table className="w-full min-w-[40rem] text-sm">
-              <thead className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
+              <thead className="bg-slate-50 text-left text-[11px] font-semibold uppercase tracking-[0.05em] text-slate-500">
                 <tr>
                   <th className="px-3 py-2">#</th>
                   <th className="px-3 py-2">Name</th>
@@ -399,39 +399,31 @@ export default function ImportApplicants() {
           )}
 
           <div className="mt-4 flex flex-wrap items-center gap-2">
-            <button
-              onClick={() => run(true)}
-              disabled={!canCheck}
-              className="rounded-lg border border-slate-300 px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
-            >
+            <Button variant="secondary" onClick={() => run(true)} disabled={!canCheck}>
               {busy === 'checking' ? 'Checking…' : 'Check rows'}
-            </button>
-            <button
-              onClick={() => run(false)}
-              disabled={!result?.ok || busy !== null}
-              className="rounded-lg bg-bruin-600 px-3 py-2 text-sm font-semibold text-white hover:bg-bruin-700 disabled:opacity-50"
-            >
+            </Button>
+            <Button onClick={() => run(false)} disabled={!result?.ok || busy !== null}>
               {busy === 'importing'
                 ? 'Importing…'
                 : result?.ok
                   ? `Import ${result.created + result.updated} rows`
                   : 'Import'}
-            </button>
+            </Button>
           </div>
 
           {result?.ok && (
-            <p className="mt-3 rounded-lg bg-green-50 px-3 py-2 text-sm text-green-800">
+            <p className="mt-3 rounded-lg bg-success-bg px-3 py-2 text-sm text-success-fg">
               All {mappedRows.length} rows are valid — {result.created} new,{' '}
               {result.updated} already in this cycle and will be updated.
             </p>
           )}
 
           {result && !result.ok && (
-            <div className="mt-3 rounded-lg border border-red-200 bg-red-50 p-3">
-              <p className="text-sm font-medium text-red-900">
+            <div className="mt-3 rounded-lg border border-danger/30 bg-danger-bg p-3">
+              <p className="text-sm font-medium text-danger-fg">
                 {result.errors.length} {result.errors.length === 1 ? 'problem' : 'problems'} — nothing was imported.
               </p>
-              <ul className="mt-2 flex max-h-56 flex-col gap-1 overflow-y-auto text-sm text-red-800">
+              <ul className="mt-2 flex max-h-56 flex-col gap-1 overflow-y-auto text-sm text-danger-fg">
                 {result.errors.map((e, i) => (
                   <li key={i}>
                     {e.row > 0 && <span className="font-medium">Row {e.row}: </span>}

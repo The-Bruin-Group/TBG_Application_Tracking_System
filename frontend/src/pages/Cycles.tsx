@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom'
 import type { Season, Stage } from '../types'
 import { SEASON_LABELS, STAGE_LABELS, STAGE_ORDER, stageState } from '../types'
 import { useCycle, type NewCycleInput } from '../context/CycleContext'
-import { Card, SectionHeading, Spinner, formatDate } from '../components/ui'
+import { Button, Card, SectionHeading, Spinner, formatDate } from '../components/ui'
 
 /**
  * Cycle management — admin only.
@@ -63,13 +63,13 @@ export default function Cycles() {
       />
 
       {error && (
-        <Card className="border-red-200 bg-red-50">
-          <p className="text-sm text-red-800">{error}</p>
+        <Card className="border-danger/30 bg-danger-bg">
+          <p className="text-sm text-danger-fg">{error}</p>
         </Card>
       )}
       {actionError && (
-        <Card className="border-red-200 bg-red-50">
-          <p className="text-sm text-red-800">{actionError}</p>
+        <Card className="border-danger/30 bg-danger-bg">
+          <p className="text-sm text-danger-fg">{actionError}</p>
         </Card>
       )}
 
@@ -84,12 +84,13 @@ export default function Cycles() {
                 : `${cycles.length} on record. Selecting one changes only your view.`}
             </p>
           </div>
-          <button
+          <Button
+            variant={creating ? 'secondary' : 'primary'}
+            size="sm"
             onClick={() => setCreating((v) => !v)}
-            className="rounded-lg bg-bruin-600 px-3 py-2 text-sm font-semibold text-white hover:bg-bruin-700"
           >
             {creating ? 'Cancel' : 'Start a cycle'}
-          </button>
+          </Button>
         </div>
 
         {creating && <NewCycleForm onDone={() => setCreating(false)} />}
@@ -107,9 +108,9 @@ export default function Cycles() {
                 >
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-medium text-slate-900">{c.name}</span>
+                      <span className="font-semibold text-slate-800">{c.name}</span>
                       {c.is_active && (
-                        <span className="rounded-full bg-green-100 px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-green-800">
+                        <span className="rounded-full bg-success-bg px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-success-fg">
                           Live
                         </span>
                       )}
@@ -127,40 +128,35 @@ export default function Cycles() {
 
                   <div className="flex items-center gap-2">
                     {!selected && (
-                      <button
-                        onClick={() => selectCycle(c.id)}
-                        className="rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm font-medium text-slate-700 hover:bg-white"
-                      >
+                      <Button variant="secondary" size="sm" onClick={() => selectCycle(c.id)}>
                         View
-                      </button>
+                      </Button>
                     )}
                     {!c.is_active &&
                       (pending === 'activate' && selected ? (
                         <>
-                          <button
+                          <Button
+                            size="sm"
                             onClick={() => run(() => activateCycle(c.id))}
                             disabled={busy}
-                            className="rounded-lg bg-green-700 px-2.5 py-1.5 text-sm font-semibold text-white disabled:opacity-60"
                           >
                             {busy ? 'Working…' : 'Confirm'}
-                          </button>
-                          <button
-                            onClick={() => setPending(null)}
-                            className="rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm text-slate-600"
-                          >
+                          </Button>
+                          <Button variant="secondary" size="sm" onClick={() => setPending(null)}>
                             Cancel
-                          </button>
+                          </Button>
                         </>
                       ) : (
-                        <button
+                        <Button
+                          variant="secondary"
+                          size="sm"
                           onClick={() => {
                             selectCycle(c.id)
                             setPending('activate')
                           }}
-                          className="rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm font-medium text-slate-700 hover:bg-white"
                         >
                           Make live
-                        </button>
+                        </Button>
                       ))}
                   </div>
                 </li>
@@ -204,32 +200,22 @@ export default function Cycles() {
               {nextStage &&
                 (pending === 'advance' ? (
                   <div className="flex items-center gap-2">
-                    <button
-                      onClick={() => run(advance)}
-                      disabled={busy}
-                      className="rounded-lg bg-bruin-600 px-3 py-2 text-sm font-semibold text-white disabled:opacity-60"
-                    >
+                    <Button variant="gold" onClick={() => run(advance)} disabled={busy}>
                       {busy ? 'Working…' : `Move to ${STAGE_LABELS[nextStage]}`}
-                    </button>
-                    <button
-                      onClick={() => setPending(null)}
-                      className="rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-600"
-                    >
+                    </Button>
+                    <Button variant="secondary" onClick={() => setPending(null)}>
                       Cancel
-                    </button>
+                    </Button>
                   </div>
                 ) : (
-                  <button
-                    onClick={() => setPending('advance')}
-                    className="rounded-lg bg-bruin-600 px-3 py-2 text-sm font-semibold text-white hover:bg-bruin-700"
-                  >
+                  <Button variant="gold" onClick={() => setPending('advance')}>
                     Advance round
-                  </button>
+                  </Button>
                 ))}
             </div>
 
             {cycle.current_stage === 'application' && (
-              <p className="mt-4 rounded-lg bg-gold-100 px-3 py-2 text-sm text-slate-700">
+              <p className="mt-4 rounded-lg bg-info-bg px-3 py-2 text-sm text-info-fg">
                 This cycle is at the resume round, so reviewers cannot see applicant names.{' '}
                 <Link to="/import" className="font-medium text-bruin-700 underline">
                   Import the applicant roster
@@ -254,7 +240,7 @@ export default function Cycles() {
                     <span
                       className={`h-2 w-2 shrink-0 rounded-full ${
                         state === 'complete'
-                          ? 'bg-green-500'
+                          ? 'bg-success'
                           : state === 'active'
                             ? 'bg-bruin-600'
                             : 'bg-slate-300'
@@ -271,27 +257,17 @@ export default function Cycles() {
                     {state !== 'active' &&
                       (pending === stage ? (
                         <span className="flex items-center gap-2">
-                          <button
-                            onClick={() => run(() => setStage(stage))}
-                            disabled={busy}
-                            className="rounded-lg bg-bruin-600 px-2.5 py-1.5 text-xs font-semibold text-white disabled:opacity-60"
-                          >
+                          <Button size="sm" onClick={() => run(() => setStage(stage))} disabled={busy}>
                             {busy ? 'Working…' : 'Confirm'}
-                          </button>
-                          <button
-                            onClick={() => setPending(null)}
-                            className="rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs text-slate-600"
-                          >
+                          </Button>
+                          <Button variant="secondary" size="sm" onClick={() => setPending(null)}>
                             Cancel
-                          </button>
+                          </Button>
                         </span>
                       ) : (
-                        <button
-                          onClick={() => setPending(stage)}
-                          className="rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-50"
-                        >
+                        <Button variant="secondary" size="sm" onClick={() => setPending(stage)}>
                           Jump here
-                        </button>
+                        </Button>
                       ))}
                   </li>
                 )
@@ -323,7 +299,7 @@ function NewCycleForm({ onDone }: { onDone: () => void }) {
   const [busy, setBusy] = useState(false)
 
   const field =
-    'w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-bruin-500 focus:ring-1 focus:ring-bruin-500'
+    'w-full rounded-md border border-slate-300 px-3 py-2 text-sm outline-none focus:border-bruin-500'
 
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -455,23 +431,15 @@ function NewCycleForm({ onDone }: { onDone: () => void }) {
         work straight away. You can edit them afterward.
       </p>
 
-      {error && <p className="mt-3 text-sm text-red-700">{error}</p>}
+      {error && <p className="mt-3 text-sm text-danger-fg">{error}</p>}
 
       <div className="mt-4 flex gap-2">
-        <button
-          type="submit"
-          disabled={busy}
-          className="rounded-lg bg-bruin-600 px-3 py-2 text-sm font-semibold text-white hover:bg-bruin-700 disabled:opacity-60"
-        >
+        <Button type="submit" size="sm" disabled={busy}>
           {busy ? 'Creating…' : 'Create cycle'}
-        </button>
-        <button
-          type="button"
-          onClick={onDone}
-          className="rounded-lg border border-slate-300 px-3 py-2 text-sm font-medium text-slate-700"
-        >
+        </Button>
+        <Button type="button" variant="secondary" size="sm" onClick={onDone}>
           Cancel
-        </button>
+        </Button>
       </div>
     </form>
   )

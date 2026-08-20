@@ -2,12 +2,13 @@ import { useMemo, useState } from 'react'
 import {
   advanceStage,
   listApplications,
-  listReviews,
   listUsers,
   setStatus,
-} from '../mock/api'
-import type { Application, Review, Stage } from '../types'
-import { STAGE_LABELS, STAGE_ORDER, overallScore } from '../types'
+} from '../api/applications'
+import { getApplicationScores, type ApplicationScore } from '../api/scoring'
+import { useCycle } from '../context/CycleContext'
+import type { Application, Stage } from '../types'
+import { STAGE_LABELS, STAGE_ORDER } from '../types'
 import ApplicationDrawer from '../components/ApplicationDrawer'
 import { useAsync } from '../components/useAsync'
 import {
@@ -28,9 +29,16 @@ type StageFilter = Stage | 'all'
  * is about individuals.
  */
 export default function Applicants() {
-  const { data: apps, loading, refetch } = useAsync<Application[]>(listApplications, [])
+  const { cycle } = useCycle()
+  const { data: apps, loading, refetch } = useAsync<Application[]>(
+    () => (cycle ? listApplications(cycle.id) : Promise.resolve([])),
+    [cycle?.id],
+  )
   const { data: users } = useAsync(listUsers, [])
-  const { data: allReviews } = useAsync<Review[]>(() => listReviews(), [])
+  const { data: scores } = useAsync<ApplicationScore[]>(
+    () => (cycle ? getApplicationScores(cycle.id) : Promise.resolve([])),
+    [cycle?.id],
+  )
 
   const [query, setQuery] = useState('')
   const [stageFilter, setStageFilter] = useState<StageFilter>('all')
@@ -39,23 +47,27 @@ export default function Applicants() {
   /** id → user, so reviewer avatars resolve without rescanning the roster per cell. */
   const userById = useMemo(() => new Map((users ?? []).map((u) => [u.id, u])), [users])
 
-  /** Mean submitted score per applicant — the column admins actually sort on. */
+  /**
+   * Mean score per applicant at their current round — the column admins sort on.
+   * Read from the `application_scores` view rather than recomputed here, so a SQL
+   * query, an export, and this table can never disagree about a number.
+   */
   const scoreFor = useMemo(() => {
+    const byApp = new Map<string, ApplicationScore[]>()
+    for (const row of scores ?? []) {
+      const list = byApp.get(row.application_id) ?? []
+      list.push(row)
+      byApp.set(row.application_id, list)
+    }
     const map = new Map<string, { mean: number; count: number }>()
     for (const app of apps ?? []) {
-      const submitted = (allReviews ?? []).filter(
-        (r) => r.application_id === app.id && r.submitted_at && r.stage === app.stage,
-      )
-      const means = submitted.map(overallScore).filter((n): n is number => n !== null)
-      if (means.length) {
-        map.set(app.id, {
-          mean: means.reduce((a, b) => a + b, 0) / means.length,
-          count: means.length,
-        })
+      const row = (byApp.get(app.id) ?? []).find((s) => s.stage === app.stage)
+      if (row && row.mean_score !== null && row.complete_reviews > 0) {
+        map.set(app.id, { mean: row.mean_score, count: row.complete_reviews })
       }
     }
     return map
-  }, [apps, allReviews])
+  }, [apps, scores])
 
   const visible = useMemo(() => {
     const q = query.trim().toLowerCase()
@@ -97,12 +109,12 @@ export default function Applicants() {
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Search name, email, or major"
-              className="w-64 max-w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm outline-none placeholder:text-slate-400 focus:ring-1 focus:ring-bruin-500"
+              className="w-64 max-w-full rounded-md border border-slate-300 px-3 py-1.5 text-sm outline-none placeholder:text-slate-400 focus:border-bruin-500"
             />
             <select
               value={stageFilter}
               onChange={(e) => setStageFilter(e.target.value as StageFilter)}
-              className="rounded-lg border px-2.5 py-1.5 text-sm outline-none focus:border-bruin-500 focus:ring-1 focus:ring-bruin-500"
+              className="rounded-md border border-slate-300 px-2.5 py-1.5 text-sm outline-none focus:border-bruin-500"
             >
               <option value="all">All rounds</option>
               {STAGE_ORDER.map((stage) => (
@@ -127,14 +139,14 @@ export default function Applicants() {
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left text-sm">
-              <thead className="border-b border-slate-200 text-xs uppercase tracking-wide text-slate-500">
+              <thead className="border-b border-slate-200 bg-slate-50 text-[11px] font-semibold uppercase tracking-[0.05em] text-slate-500">
                 <tr>
-                  <th className="px-4 py-2.5 font-medium">Applicant</th>
-                  <th className="px-4 py-2.5 font-medium">Year / Major</th>
-                  <th className="px-4 py-2.5 font-medium">Round</th>
-                  <th className="px-4 py-2.5 font-medium">Status</th>
-                  <th className="px-4 py-2.5 font-medium">Score</th>
-                  <th className="px-4 py-2.5 font-medium">Reviewers</th>
+                  <th className="px-4 py-[11px]">Applicant</th>
+                  <th className="px-4 py-[11px]">Year / Major</th>
+                  <th className="px-4 py-[11px]">Round</th>
+                  <th className="px-4 py-[11px]">Status</th>
+                  <th className="px-4 py-[11px]">Score</th>
+                  <th className="px-4 py-[11px]">Reviewers</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -150,7 +162,7 @@ export default function Applicants() {
                         <div className="flex items-center gap-2.5">
                           <Avatar name={app.full_name} size="sm" />
                           <div>
-                            <div className="font-medium text-slate-900">
+                            <div className="text-[13px] font-semibold text-slate-800">
                               {app.full_name}
                             </div>
                             <div className="text-xs text-slate-500">{app.email}</div>
@@ -178,7 +190,7 @@ export default function Applicants() {
                           <span className="text-xs text-slate-400">Not scored</span>
                         )}
                       </td>
-                      <td className="px-10 py-10">
+                      <td className="px-4 py-3">
                         <div className="flex gap-1.5">
                           {app.assigned_reviewer_ids.map((id) => {
                             const name = userById.get(id)?.full_name

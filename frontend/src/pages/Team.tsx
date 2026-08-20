@@ -12,7 +12,7 @@ import {
   type AllowlistRow,
   type TeamRow,
 } from '../api/team'
-import { Avatar, Card, SectionHeading, Spinner, formatDate } from '../components/ui'
+import { Avatar, Button, Card, SectionHeading, Spinner, formatDate } from '../components/ui'
 
 const ASSIGNABLE: { value: Role; label: string; blurb: string }[] = [
   { value: 'admin', label: 'Admin', blurb: 'Runs the cycle, sees demographics, grades anyone' },
@@ -71,8 +71,8 @@ export default function Team() {
       />
 
       {(error || actionError) && (
-        <Card className="border-red-200 bg-red-50">
-          <p className="text-sm text-red-800">{actionError ?? error}</p>
+        <Card className="border-danger/30 bg-danger-bg">
+          <p className="text-sm text-danger-fg">{actionError ?? error}</p>
         </Card>
       )}
 
@@ -81,7 +81,7 @@ export default function Team() {
           <Card key={role.value} className="px-5 py-4">
             <div className="flex items-baseline justify-between">
               <span className="text-sm font-semibold text-slate-900">{role.label}</span>
-              <span className="text-2xl font-semibold text-slate-900">
+              <span className="font-mono text-2xl font-semibold tabular text-slate-900">
                 {rows.filter((r) => r.user.role === role.value).length}
               </span>
             </div>
@@ -91,7 +91,7 @@ export default function Team() {
         <Card className="px-5 py-4">
           <div className="flex items-baseline justify-between">
             <span className="text-sm font-semibold text-slate-900">Invited</span>
-            <span className="text-2xl font-semibold text-slate-900">
+            <span className="font-mono text-2xl font-semibold tabular text-slate-900">
               {invites.filter((i) => !i.claimed_at).length}
             </span>
           </div>
@@ -129,7 +129,7 @@ export default function Team() {
                   <Avatar name={row.user.full_name} />
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-medium text-slate-900">{row.user.full_name}</span>
+                      <span className="font-semibold text-slate-800">{row.user.full_name}</span>
                       {isMe && (
                         <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600">
                           You
@@ -140,7 +140,7 @@ export default function Team() {
                   </div>
 
                   <div className="text-right text-sm text-slate-600">
-                    <div className="font-medium text-slate-800">
+                    <div className="font-mono tabular text-slate-800">
                       {row.complete}/{row.assigned}
                     </div>
                     <div className="text-xs text-slate-500">reviews done</div>
@@ -151,7 +151,7 @@ export default function Team() {
                       value={row.user.role}
                       disabled={locked || saving === row.user.id}
                       onChange={(e) => changeRole(row.user.id, e.target.value as Role)}
-                      className="rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm text-slate-700 disabled:bg-slate-50 disabled:text-slate-400"
+                      className="rounded-md border border-slate-300 px-2.5 py-1.5 text-sm text-slate-700 disabled:bg-slate-50 disabled:text-slate-400"
                     >
                       {ASSIGNABLE.map((r) => (
                         <option key={r.value} value={r.value}>
@@ -205,18 +205,18 @@ export default function Team() {
               <li key={row.email} className="flex flex-wrap items-center gap-3 px-5 py-3">
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-medium text-slate-900">
+                    <span className="font-semibold text-slate-800">
                       {row.full_name || row.email}
                     </span>
                     <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium uppercase tracking-wide text-slate-600">
                       {row.role === 'admin' ? 'Admin' : 'Member'}
                     </span>
                     {row.claimed_at ? (
-                      <span className="rounded-full bg-green-100 px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-green-800">
+                      <span className="rounded-full bg-success-bg px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-success-fg">
                         Joined
                       </span>
                     ) : (
-                      <span className="rounded-full bg-gold-100 px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-slate-700">
+                      <span className="rounded-full bg-warning-bg px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-warning-fg">
                         Awaiting signup
                       </span>
                     )}
@@ -230,15 +230,16 @@ export default function Team() {
                 </div>
 
                 {!row.claimed_at && (
-                  <button
+                  <Button
+                    variant="secondary"
+                    size="sm"
                     onClick={async () => {
                       await revokeInvite(row.email)
                       refetchAllowlist()
                     }}
-                    className="rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm font-medium text-slate-600 hover:bg-slate-50"
                   >
                     Withdraw
-                  </button>
+                  </Button>
                 )}
               </li>
             ))}
@@ -255,7 +256,7 @@ function InviteForm({ onDone }: { onDone: () => void }) {
   const [busy, setBusy] = useState(false)
 
   const field =
-    'w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-bruin-500 focus:ring-1 focus:ring-bruin-500'
+    'w-full rounded-md border border-slate-300 px-3 py-2 text-sm outline-none focus:border-bruin-500'
 
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -305,15 +306,11 @@ function InviteForm({ onDone }: { onDone: () => void }) {
             <option value="admin">Admin</option>
           </select>
         </label>
-        <button
-          type="submit"
-          disabled={busy}
-          className="rounded-lg bg-bruin-600 px-3 py-2 text-sm font-semibold text-white hover:bg-bruin-700 disabled:opacity-60"
-        >
+        <Button type="submit" disabled={busy}>
           {busy ? 'Inviting…' : 'Invite'}
-        </button>
+        </Button>
       </div>
-      {error && <p className="mt-2 text-sm text-red-700">{error}</p>}
+      {error && <p className="mt-2 text-sm text-danger-fg">{error}</p>}
       <p className="mt-2 text-xs text-slate-500">
         They keep their role the moment they create an account with this address. Nothing is
         emailed yet — send them the link yourself.
