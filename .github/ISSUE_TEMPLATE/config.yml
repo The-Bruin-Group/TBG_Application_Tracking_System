@@ -1,0 +1,8 @@
+# Force every new issue through a template (no blank issues).
+blank_issues_enabled: false
+# Add contact_links here if you enable Discussions or want to point people
+# elsewhere, e.g.:
+# contact_links:
+#   - name: Question / discussion
+#     url: https://github.com/OWNER/REPO/discussions
+#     about: For open-ended questions, use Discussions instead of an issue.

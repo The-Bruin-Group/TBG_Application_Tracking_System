@@ -1,0 +1,61 @@
+name: Bug report
+description: Something isn't working the way it should
+title: "[Bug]: "
+labels: ["bug", "needs-triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for filing a bug. The more specific you are, the faster it gets fixed.
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      description: Which part of the app does this affect?
+      options:
+        - Rankings
+        - Grading / Compare
+        - Applicants
+        - Demographics
+        - Cycles
+        - Team
+        - Auth / session
+        - Backend / API
+        - Other / not sure
+    validations:
+      required: true
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: A clear description of the bug, and what you expected instead.
+      placeholder: When I refresh on /rankings I get a 404 instead of the page.
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to reproduce
+      description: Numbered steps someone else can follow to see the same thing.
+      placeholder: |
+        1. Log in as admin
+        2. Go to /rankings
+        3. Refresh the page
+        4. See 404
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Environment
+      description: Browser, deploy (local / preview / production), and role if relevant.
+      placeholder: Chrome 141, production, admin
+    validations:
+      required: false
+  - type: textarea
+    id: extra
+    attributes:
+      label: Screenshots or logs
+      description: Console errors, network responses, or screenshots. Optional but helpful.
+    validations:
+      required: false
