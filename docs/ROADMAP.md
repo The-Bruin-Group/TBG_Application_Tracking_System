@@ -14,18 +14,18 @@ The database is live but most screens still read `frontend/src/mock/api.ts`, so 
 applicants do not appear anywhere. This is the single highest-value item.
 
 - [x] `/scoreboard` — reviewer progress
-- [x] `/rankings` — calibrated ranking (assignment tools still on mock)
+- [x] `/rankings` — calibrated ranking and live pairwise assignment generator
 - [x] `/cycles`, `/import`, `/team`
-- [ ] `/home` — admin overview counts and the attention list
+- [x] `/grade` — grading queue, dynamic round rubrics, saving reviews to Postgres
+- [x] `/compare` — name-blind pairwise queue and submitting comparisons to Supabase
+- [x] `/home` — admin overview counts and the attention list
 - [x] `/applicants` — table, detail drawer, advance/accept/reject (writes an
       `application_events` audit row on each move)
-- [ ] `/grade` — grading queue, saving a review
-- [ ] `/compare` — pairwise queue and submitting a comparison
-- [ ] `/demographics` — breakdowns per round
-- [ ] `/member` — a member's own queue
-- [ ] `/apply` — the applicant's submission form
-- [ ] `/progress` — the applicant's timeline
-- [ ] Delete `frontend/src/mock/` once nothing imports it
+- [x] `/demographics` — breakdowns per round
+- [x] `/member` — a member's own queue
+- [x] `/apply` — the applicant's submission form
+- [x] `/progress` — the applicant's timeline
+- [x] Delete `frontend/src/mock/` once nothing imports it
 
 ### File storage
 Documents are recorded in the `documents` table, but nothing uploads. Resumes cannot

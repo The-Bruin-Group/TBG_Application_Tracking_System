@@ -1,7 +1,6 @@
 import { useEffect, useMemo } from 'react'
 import type { Application, Review, User } from '../types'
-import { GPA_TYPE_LABELS, STAGE_LABELS, STAGE_ORDER, STANDING_LABELS } from '../types'
-import { ROUND_CONFIG } from '../mock/data'
+import { GPA_TYPE_LABELS, ROUND_CONFIG, STAGE_LABELS, STAGE_ORDER, STANDING_LABELS } from '../types'
 import {
   Avatar,
   Button,
@@ -162,10 +161,15 @@ export default function ApplicationDrawer({
             <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500">
               Resume
             </h3>
-            <div className="mt-2 flex items-center gap-3 text-sm text-slate-700">
+            <div className="mt-2 flex flex-wrap items-center gap-3 text-sm text-slate-700">
               {detail?.resume_url ? (
-                <a href={detail.resume_url} className="font-medium text-bruin-600 hover:underline">
-                  View resume PDF
+                <a
+                  href={detail.resume_url}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1.5 font-medium text-bruin-600 hover:underline"
+                >
+                  <span>{detail.resume_url.includes('drive.google.com') ? 'Open Resume (Google Drive) ↗' : 'View resume PDF ↗'}</span>
                 </a>
               ) : (
                 <span className="text-slate-400">Not uploaded</span>
@@ -173,9 +177,11 @@ export default function ApplicationDrawer({
               {detail?.name_blocked_resume_url && (
                 <a
                   href={detail.name_blocked_resume_url}
-                  className="font-medium text-bruin-600 hover:underline"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1.5 font-medium text-bruin-600 hover:underline"
                 >
-                  View name-blocked resume
+                  <span>{detail.name_blocked_resume_url.includes('drive.google.com') ? 'Open Redacted Resume (Google Drive) ↗' : 'View name-blocked resume ↗'}</span>
                 </a>
               )}
             </div>

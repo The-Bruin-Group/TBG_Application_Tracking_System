@@ -1,10 +1,19 @@
 import { supabase } from '../lib/supabase'
 import type {
+  ApplicantPool,
   Application,
   ApplicationStatus,
   EssayResponse,
+  FirstGen,
+  Gender,
+  GpaType,
+  HearAbout,
   InterviewSlot,
+  RaceEthnicity,
   Review,
+  School,
+  Standing,
+  TimelineEvent,
   User,
 } from '../types'
 import { STAGE_ORDER } from '../types'
@@ -282,3 +291,477 @@ export async function setStatus(
     toStatus: status,
   })
 }
+
+export interface GoogleFormSyncConfig {
+  ok: boolean
+  cycle_id: string
+  cycle_name: string
+  is_active: boolean
+  webhook_secret: string
+}
+
+export async function getGoogleFormSyncConfig(
+  cycleId?: string,
+): Promise<GoogleFormSyncConfig> {
+  const { data, error } = await supabase.rpc('get_google_form_sync_config', {
+    p_cycle: cycleId ?? null,
+  })
+  if (error) throw new Error(error.message)
+  return data as GoogleFormSyncConfig
+}
+
+export async function rotateWebhookSecret(cycleId: string): Promise<string> {
+  const { data, error } = await supabase.rpc('rotate_cycle_webhook_secret', {
+    p_cycle: cycleId,
+  })
+  if (error) throw new Error(error.message)
+  return (data as { webhook_secret: string }).webhook_secret
+}
+
+export async function testGoogleFormSync(
+  payload: Record<string, any>,
+  secret?: string,
+  cycleId?: string,
+): Promise<any> {
+  const { data, error } = await supabase.rpc('sync_form_submission', {
+    payload,
+    p_secret: secret ?? null,
+    p_cycle: cycleId ?? null,
+  })
+  if (error) throw new Error(error.message)
+  return data
+}
+
+export interface Question {
+  id: string
+  cycle_id: string
+  key: string
+  position: number
+  prompt: string
+  help_text?: string | null
+  is_scored: boolean
+  is_required: boolean
+  word_limit?: number | null
+}
+
+export async function getQuestions(cycleId: string): Promise<Question[]> {
+  const { data, error } = await supabase
+    .from('questions')
+    .select('id, cycle_id, key, position, prompt, help_text, is_scored, is_required, word_limit')
+    .eq('cycle_id', cycleId)
+    .order('position', { ascending: true })
+
+  if (error) throw new Error(error.message)
+  return (data ?? []) as Question[]
+}
+
+export async function getMyApplication(
+  applicantId: string,
+  cycleId?: string,
+): Promise<Application | null> {
+  let query = supabase
+    .from('applications')
+    .select(APPLICATION_COLUMNS)
+    .eq('applicant_id', applicantId)
+
+  if (cycleId) {
+    query = query.eq('cycle_id', cycleId)
+  }
+
+  const { data: appRow, error } = await query
+    .order('created_at', { ascending: false })
+    .maybeSingle()
+  if (error) throw new Error(error.message)
+  if (!appRow) return null
+
+  // Fetch responses
+  const { data: responseRows, error: respErr } = await supabase
+    .from('application_responses')
+    .select('answer, question:questions(id, prompt, position)')
+    .eq('application_id', appRow.id)
+
+  if (respErr) throw new Error(respErr.message)
+
+  const responses: EssayResponse[] = (responseRows ?? [])
+    .map((r: any) => ({
+      prompt_id: r.question?.id ?? '',
+      prompt: r.question?.prompt ?? '',
+      answer: r.answer as string,
+      position: r.question?.position ?? 0,
+    }))
+    .sort((a, b) => a.position - b.position)
+    .map(({ position: _p, ...rest }) => rest)
+
+  // Fetch documents
+  const { data: docRows, error: docErr } = await supabase
+    .from('documents')
+    .select('kind, storage_path, filename')
+    .eq('application_id', appRow.id)
+
+  if (docErr) throw new Error(docErr.message)
+
+  const docsByKind = new Map((docRows ?? []).map((d) => [d.kind, d]))
+  const resumeDoc = docsByKind.get('resume')
+  const nameBlockedDoc = docsByKind.get('name_blocked_resume')
+  const headshotDoc = docsByKind.get('headshot')
+
+  return {
+    id: appRow.id,
+    applicant_id: appRow.applicant_id,
+    full_name: appRow.full_name,
+    first_name: appRow.first_name,
+    middle_name: appRow.middle_name ?? undefined,
+    last_name: appRow.last_name,
+    email: appRow.email,
+    phone: appRow.phone ?? undefined,
+    grad_year: appRow.grad_year,
+    standing: appRow.standing,
+    major: appRow.majors,
+    majors: appRow.majors,
+    minor: appRow.minor ?? undefined,
+    gpa: num(appRow.gpa),
+    gpa_type: appRow.gpa_type,
+    hear_about: appRow.hear_about ?? [],
+    submitted_at: appRow.submitted_at,
+    stage: appRow.stage,
+    status: appRow.status,
+    resume_url: resumeDoc?.storage_path ?? '',
+    resume_filename: resumeDoc?.filename ?? '',
+    name_blocked_resume_url: nameBlockedDoc?.storage_path ?? '',
+    name_blocked_resume_filename: nameBlockedDoc?.filename ?? '',
+    headshot_filename: headshotDoc?.filename ?? '',
+    responses,
+    assigned_reviewer_ids: [],
+  }
+}
+
+export interface ApplicationSubmissionPayload {
+  id?: string
+  cycle_id: string
+  applicant_id: string
+  first_name: string
+  middle_name?: string
+  last_name: string
+  email: string
+  phone?: string
+  grad_year: number
+  standing: Standing
+  majors: string
+  minor?: string
+  gpa: number
+  gpa_type: GpaType
+  hear_about: HearAbout[]
+  additional_comments?: string
+  responses: { prompt_id: string; prompt?: string; answer: string }[]
+  resume_filename?: string
+  resume_url?: string
+  name_blocked_resume_filename?: string
+  name_blocked_resume_url?: string
+  headshot_filename?: string
+  demographics?: {
+    gender?: Gender
+    race_ethnicity?: RaceEthnicity[]
+    first_gen?: FirstGen
+    school?: School
+  }
+}
+
+export async function createApplication(
+  payload: ApplicationSubmissionPayload,
+): Promise<Application> {
+  const pool: ApplicantPool = payload.standing === 'freshman' ? 'freshman' : 'sophomore_plus'
+
+  const { data: appRow, error: appErr } = await supabase
+    .from('applications')
+    .insert({
+      cycle_id: payload.cycle_id,
+      applicant_id: payload.applicant_id,
+      first_name: payload.first_name.trim(),
+      middle_name: payload.middle_name?.trim() || null,
+      last_name: payload.last_name.trim(),
+      email: payload.email.trim().toLowerCase(),
+      phone: payload.phone?.trim() || null,
+      grad_year: payload.grad_year,
+      standing: payload.standing,
+      pool,
+      majors: payload.majors.trim(),
+      minor: payload.minor?.trim() || null,
+      gpa: Number(payload.gpa.toFixed(2)),
+      gpa_type: payload.gpa_type,
+      hear_about: payload.hear_about ?? [],
+      stage: 'application',
+      status: 'in_progress',
+      submitted_at: new Date().toISOString(),
+    })
+    .select('id')
+    .single()
+
+  if (appErr) throw new Error(appErr.message)
+  const appId = appRow.id
+
+  // Persist responses
+  if (payload.responses?.length) {
+    const responseInserts = payload.responses
+      .filter((r) => r.prompt_id)
+      .map((r) => ({
+        application_id: appId,
+        question_id: r.prompt_id,
+        answer: r.answer ?? '',
+        word_count: (r.answer ?? '').trim().split(/\s+/).filter(Boolean).length,
+      }))
+
+    if (responseInserts.length > 0) {
+      const { error: respErr } = await supabase
+        .from('application_responses')
+        .upsert(responseInserts, { onConflict: 'application_id,question_id' })
+      if (respErr) throw new Error(respErr.message)
+    }
+  }
+
+  // Persist documents
+  const docInserts: any[] = []
+  if (payload.resume_filename) {
+    docInserts.push({
+      application_id: appId,
+      kind: 'resume',
+      storage_path: payload.resume_url || `resumes/${appId}/resume.pdf`,
+      filename: payload.resume_filename,
+      content_type: 'application/pdf',
+      byte_size: 184320,
+    })
+  }
+  if (payload.name_blocked_resume_filename) {
+    docInserts.push({
+      application_id: appId,
+      kind: 'name_blocked_resume',
+      storage_path: payload.name_blocked_resume_url || `resumes/${appId}/name_blocked.pdf`,
+      filename: payload.name_blocked_resume_filename,
+      content_type: 'application/pdf',
+      byte_size: 181248,
+    })
+  }
+  if (payload.headshot_filename) {
+    docInserts.push({
+      application_id: appId,
+      kind: 'headshot',
+      storage_path: `headshots/${appId}/photo.jpg`,
+      filename: payload.headshot_filename,
+      content_type: 'image/jpeg',
+      byte_size: 102400,
+    })
+  }
+
+  if (docInserts.length > 0) {
+    const { error: docErr } = await supabase
+      .from('documents')
+      .upsert(docInserts, { onConflict: 'application_id,kind' })
+    if (docErr) throw new Error(docErr.message)
+  }
+
+  // Persist optional demographics
+  if (payload.demographics && (payload.demographics.school || payload.demographics.gender)) {
+    const { error: demoErr } = await supabase
+      .from('demographics')
+      .upsert(
+        {
+          application_id: appId,
+          gender: payload.demographics.gender || 'undisclosed',
+          race_ethnicity: payload.demographics.race_ethnicity || ['undisclosed'],
+          first_gen: payload.demographics.first_gen || 'undisclosed',
+          school: payload.demographics.school || 'letters_science',
+          submitted_at: new Date().toISOString(),
+        },
+        { onConflict: 'application_id' },
+      )
+    if (demoErr) {
+      console.warn('Demographics upsert warning:', demoErr.message)
+    }
+  }
+
+  // Non-fatal event logging
+  try {
+    await supabase.from('application_events').insert({
+      application_id: appId,
+      actor_id: payload.applicant_id,
+      to_stage: 'application',
+      to_status: 'in_progress',
+      note: 'Application submitted by candidate',
+    })
+  } catch {
+    // Non-fatal if applicant role lacks insert on application_events
+  }
+
+  const loaded = await getMyApplication(payload.applicant_id, payload.cycle_id)
+  return loaded!
+}
+
+export async function updateApplication(
+  applicationId: string,
+  payload: Partial<ApplicationSubmissionPayload>,
+): Promise<Application> {
+  const updates: any = {
+    updated_at: new Date().toISOString(),
+  }
+  if (payload.first_name !== undefined) updates.first_name = payload.first_name.trim()
+  if (payload.middle_name !== undefined) updates.middle_name = payload.middle_name?.trim() || null
+  if (payload.last_name !== undefined) updates.last_name = payload.last_name.trim()
+  if (payload.email !== undefined) updates.email = payload.email.trim().toLowerCase()
+  if (payload.phone !== undefined) updates.phone = payload.phone?.trim() || null
+  if (payload.grad_year !== undefined) updates.grad_year = payload.grad_year
+  if (payload.standing !== undefined) {
+    updates.standing = payload.standing
+    updates.pool = payload.standing === 'freshman' ? 'freshman' : 'sophomore_plus'
+  }
+  if (payload.majors !== undefined) updates.majors = payload.majors.trim()
+  if (payload.minor !== undefined) updates.minor = payload.minor?.trim() || null
+  if (payload.gpa !== undefined) updates.gpa = Number(payload.gpa.toFixed(2))
+  if (payload.gpa_type !== undefined) updates.gpa_type = payload.gpa_type
+  if (payload.hear_about !== undefined) updates.hear_about = payload.hear_about
+
+  const { error: appErr } = await supabase
+    .from('applications')
+    .update(updates)
+    .eq('id', applicationId)
+
+  if (appErr) throw new Error(appErr.message)
+
+  // Upsert responses
+  if (payload.responses?.length) {
+    const responseInserts = payload.responses
+      .filter((r) => r.prompt_id)
+      .map((r) => ({
+        application_id: applicationId,
+        question_id: r.prompt_id,
+        answer: r.answer ?? '',
+        word_count: (r.answer ?? '').trim().split(/\s+/).filter(Boolean).length,
+        updated_at: new Date().toISOString(),
+      }))
+
+    if (responseInserts.length > 0) {
+      const { error: respErr } = await supabase
+        .from('application_responses')
+        .upsert(responseInserts, { onConflict: 'application_id,question_id' })
+      if (respErr) throw new Error(respErr.message)
+    }
+  }
+
+  // Upsert documents
+  const docInserts: any[] = []
+  if (payload.resume_filename) {
+    docInserts.push({
+      application_id: applicationId,
+      kind: 'resume',
+      storage_path: payload.resume_url || `resumes/${applicationId}/resume.pdf`,
+      filename: payload.resume_filename,
+      content_type: 'application/pdf',
+      byte_size: 184320,
+    })
+  }
+  if (payload.name_blocked_resume_filename) {
+    docInserts.push({
+      application_id: applicationId,
+      kind: 'name_blocked_resume',
+      storage_path: payload.name_blocked_resume_url || `resumes/${applicationId}/name_blocked.pdf`,
+      filename: payload.name_blocked_resume_filename,
+      content_type: 'application/pdf',
+      byte_size: 181248,
+    })
+  }
+  if (payload.headshot_filename) {
+    docInserts.push({
+      application_id: applicationId,
+      kind: 'headshot',
+      storage_path: `headshots/${applicationId}/photo.jpg`,
+      filename: payload.headshot_filename,
+      content_type: 'image/jpeg',
+      byte_size: 102400,
+    })
+  }
+
+  if (docInserts.length > 0) {
+    const { error: docErr } = await supabase
+      .from('documents')
+      .upsert(docInserts, { onConflict: 'application_id,kind' })
+    if (docErr) throw new Error(docErr.message)
+  }
+
+  // Upsert demographics
+  if (payload.demographics && (payload.demographics.school || payload.demographics.gender)) {
+    const { error: demoErr } = await supabase
+      .from('demographics')
+      .upsert(
+        {
+          application_id: applicationId,
+          gender: payload.demographics.gender || 'undisclosed',
+          race_ethnicity: payload.demographics.race_ethnicity || ['undisclosed'],
+          first_gen: payload.demographics.first_gen || 'undisclosed',
+          school: payload.demographics.school || 'letters_science',
+        },
+        { onConflict: 'application_id' },
+      )
+    if (demoErr) {
+      console.warn('Demographics upsert warning:', demoErr.message)
+    }
+  }
+
+  if (payload.applicant_id && payload.cycle_id) {
+    const loaded = await getMyApplication(payload.applicant_id, payload.cycle_id)
+    return loaded!
+  }
+
+  const { data: row, error: rErr } = await supabase
+    .from('applications')
+    .select('applicant_id, cycle_id')
+    .eq('id', applicationId)
+    .single()
+  if (rErr) throw new Error(rErr.message)
+  const loaded = await getMyApplication(row.applicant_id, row.cycle_id)
+  return loaded!
+}
+
+export async function getTimeline(
+  applicationId: string,
+  cycleId?: string,
+): Promise<TimelineEvent[]> {
+  const { data: app, error: appErr } = await supabase
+    .from('applications')
+    .select('id, cycle_id, stage, status, submitted_at')
+    .eq('id', applicationId)
+    .single()
+
+  if (appErr || !app) return []
+
+  const targetCycleId = cycleId || app.cycle_id
+  const { data: cycle } = await supabase
+    .from('cycles')
+    .select('id, name, decisions_release_at')
+    .eq('id', targetCycleId)
+    .single()
+
+  const slots = await listSlots(applicationId)
+  const currentIndex = STAGE_ORDER.indexOf(app.stage)
+
+  return STAGE_ORDER.map((stage, i): TimelineEvent => {
+    const slot = slots.find((s) => s.stage === stage)
+    const state = i < currentIndex ? 'complete' : i === currentIndex ? 'current' : 'upcoming'
+
+    let occurred_at: string | null = null
+    let detail: string | null = null
+
+    if (stage === 'application') {
+      occurred_at = app.submitted_at
+      detail = 'Application received'
+    } else if (slot) {
+      occurred_at = slot.scheduled_at
+      detail = `${slot.location}${slot.interviewer_names.length ? ` · with ${slot.interviewer_names.join(', ')}` : ''}`
+    } else if (stage === 'decision' && state === 'current') {
+      detail = cycle?.decisions_release_at
+        ? `Decisions release ${new Date(cycle.decisions_release_at).toLocaleDateString(undefined, { month: 'long', day: 'numeric' })}`
+        : 'Decisions release soon'
+    }
+
+    return { stage, state, occurred_at, detail }
+  })
+}
+
+

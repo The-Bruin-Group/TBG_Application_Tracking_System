@@ -64,6 +64,7 @@ const NAV_BY_ROLE: Record<Role, NavGroup[]> = {
       heading: 'Admin',
       items: [
         { to: '/applicants', label: 'Applicants', icon: UsersIcon },
+        { to: '/demographics', label: 'Demographics', icon: ChartIcon },
         { to: '/import', label: 'Import applicants', icon: DocIcon, stages: ['application'] },
         { to: '/cycles', label: 'Cycles', icon: ClockIcon },
         { to: '/team', label: 'Team', icon: PersonIcon },

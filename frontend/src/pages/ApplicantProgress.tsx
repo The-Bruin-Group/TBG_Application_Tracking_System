@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom'
-import { getCycle, getMyApplication, getTimeline, listSlots } from '../mock/api'
 import { useAuthedSession } from '../context/SessionContext'
+import { useCycle } from '../context/CycleContext'
+import { getMyApplication, getTimeline, listSlots } from '../api/applications'
 import type { Application, TimelineEvent } from '../types'
 import { STAGE_LABELS } from '../types'
 import { useAsync } from '../components/useAsync'
@@ -18,17 +19,20 @@ import {
  * Applicant-facing progress view: where they stand in the funnel and what is
  * coming up next. The application answers themselves live on the "My
  * application" screen, so they are deliberately not repeated here.
+ *
+ * Strict Privacy Guarantee: Zero exposure of reviewer identities, committee notes,
+ * rubric scores, or internal deliberations.
  */
 export default function ApplicantProgress() {
   const { user } = useAuthedSession()
+  const { cycle, loading: cycleLoading } = useCycle()
 
-  const { data: app, loading } = useAsync<Application | null>(
-    () => getMyApplication(user.id),
-    [user.id],
+  const { data: app, loading: appLoading } = useAsync<Application | null>(
+    () => getMyApplication(user.id, cycle?.id),
+    [user.id, cycle?.id],
   )
-  const { data: cycle } = useAsync(getCycle, [])
 
-  if (loading) {
+  if (appLoading || cycleLoading) {
     return (
       <Card>
         <Spinner label="Loading your progress" />
@@ -69,14 +73,14 @@ export default function ApplicantProgress() {
             <span className="text-2xl font-semibold">{STAGE_LABELS[app.stage]}</span>
             <StatusBadge status={app.status} />
           </div>
-          {cycle && (
+          {cycle?.decisions_release_at && (
             <p className="mt-2 text-sm text-bruin-100">
               Final decisions release {formatDate(cycle.decisions_release_at)}.
             </p>
           )}
         </div>
 
-        <Timeline applicationId={app.id} />
+        <Timeline applicationId={app.id} cycleId={cycle?.id} />
       </Card>
 
       <UpcomingCard applicationId={app.id} />
@@ -84,10 +88,10 @@ export default function ApplicantProgress() {
   )
 }
 
-function Timeline({ applicationId }: { applicationId: string }) {
+function Timeline({ applicationId, cycleId }: { applicationId: string; cycleId?: string }) {
   const { data: events, loading } = useAsync<TimelineEvent[]>(
-    () => getTimeline(applicationId),
-    [applicationId],
+    () => getTimeline(applicationId, cycleId),
+    [applicationId, cycleId],
   )
 
   if (loading || !events) return <Spinner label="Loading timeline" />
@@ -168,7 +172,10 @@ function UpcomingCard({ applicationId }: { applicationId: string }) {
             {STAGE_LABELS[next.stage]} · {formatDateTime(next.scheduled_at)}
           </div>
           <div className="text-sm text-slate-600">
-            {next.location} · with {next.interviewer_names.join(', ')}
+            {next.location}
+            {next.interviewer_names && next.interviewer_names.length > 0
+              ? ` · with ${next.interviewer_names.join(', ')}`
+              : ''}
           </div>
         </div>
         <button className="rounded-lg border border-gold-700/30 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50">

@@ -25,12 +25,15 @@ if (!rawUrl || !anonKey) {
  * path the API gateway rejects with the opaque "Invalid path specified in
  * request URL". Normalize both so that mistake can't reach the wire.
  */
-const url = rawUrl.trim().replace(/\/(rest|auth)\/v1\/?$/, '').replace(/\/+$/, '')
+export const supabaseUrl = rawUrl.trim().replace(/\/(rest|auth)\/v1\/?$/, '').replace(/\/+$/, '')
+export const supabaseAnonKey = anonKey
 
-export const supabase = createClient(url, anonKey, {
+export const supabase = createClient(supabaseUrl, supabaseAnonKey, {
   auth: {
     persistSession: true,
     autoRefreshToken: true,
     detectSessionInUrl: true,
   },
 })
+
+

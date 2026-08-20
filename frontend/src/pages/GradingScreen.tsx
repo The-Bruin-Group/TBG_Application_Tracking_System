@@ -1,56 +1,143 @@
 import { useEffect, useMemo, useState } from 'react'
-import { getCycle, listGradingQueue, listReviewsByReviewer, saveReview } from '../mock/api'
-import {
-  ROUND_CONFIG,
-  RESPONSE_RUBRIC,
-  RESUME_RUBRIC,
-  categoryIdsFor,
-  type GradeCategory,
-  type NoteField,
-} from '../mock/data'
+import { Link } from 'react-router-dom'
+import { listGradingQueue, listReviewsForReviewer, saveReview } from '../api/reviews'
+import { getRoundCategories, getRubricBands, type RoundCategory, type RubricBand as ScoringRubricBand } from '../api/scoring'
 import { useAuthedSession } from '../context/SessionContext'
-import type { Application, Cycle, Review, RubricBand, Stage } from '../types'
+import { useCycle } from '../context/CycleContext'
+import type { Application, Review, RubricBand, Stage } from '../types'
 import { GPA_TYPE_LABELS, STAGE_LABELS, STANDING_LABELS, isComplete, overallScore } from '../types'
 import { useAsync } from '../components/useAsync'
 import { useTopBarActions } from '../components/topbar'
-import { Avatar, Card, EmptyState, Spinner, formatDate } from '../components/ui'
+import { Avatar, Button, Card, EmptyState, Spinner, formatDate } from '../components/ui'
 
 type View = 'resume' | 'responses'
+
+export interface GradeCategory {
+  id: string
+  label: string
+}
+
+export interface NoteField {
+  id: string
+  label: string
+  placeholder: string
+}
+
+// Default note fields per stage
+const DEFAULT_NOTE_FIELDS: Record<Stage, NoteField[]> = {
+  application: [{ id: 'notes', label: 'Reviewer notes', placeholder: 'Optional notes on this application...' }],
+  coffee_chat: [
+    { id: 'fit', label: 'Cultural & TBG fit notes', placeholder: 'Thoughts on culture, curiosity, and engagement...' },
+    { id: 'general', label: 'General observations', placeholder: 'Key strengths, concerns, or follow-ups...' },
+  ],
+  group_showcase: [
+    { id: 'collaboration', label: 'Teamwork & dynamics', placeholder: 'How did they interact with peers in the group activity?...' },
+    { id: 'problem_solving', label: 'Case & problem-solving notes', placeholder: 'Quality of ideas and execution...' },
+  ],
+  final_round: [
+    { id: 'case_notes', label: 'Case analysis & structure notes', placeholder: 'Problem breakdown, math/quant, and business insights...' },
+    { id: 'behavioral', label: 'Behavioral & leadership notes', placeholder: 'Leadership stories, communication, and executive presence...' },
+  ],
+  decision: [],
+}
 
 /**
  * The grading surface, used by both members and admins.
  *
- * What it grades follows the *cycle's* current round — a resume screen shows the
- * resume and written responses; a coffee chat or interview round shows the
- * candidate for reference and scores live categories. The queue is scoped to
- * that round too, so nobody grades last round's stage by accident.
- *
- * Demographics are never fetched here: `listGradingQueue` strips them so they
- * cannot influence a score.
+ * Scopes evaluation to the active recruitment cycle and round.
  */
 export default function GradingScreen() {
   const { user, role } = useAuthedSession()
+  const { cycle } = useCycle()
 
-  const { data: cycle } = useAsync<Cycle>(getCycle, [])
-  const { data: apps, loading } = useAsync<Application[]>(
-    () => listGradingQueue(user.id, role),
-    [user.id, role],
+  const stage = cycle?.current_stage ?? null
+
+  const { data: apps, loading, refetch: refetchApps } = useAsync<Application[]>(
+    () => (cycle && stage ? listGradingQueue(cycle.id, stage, user.id, role) : Promise.resolve([])),
+    [cycle?.id, stage, user.id, role],
   )
+
   const {
     data: myReviews,
     loading: reviewsLoading,
-    refetch,
-  } = useAsync<Review[]>(() => listReviewsByReviewer(user.id), [user.id])
+    refetch: refetchReviews,
+  } = useAsync<Review[]>(
+    () => (cycle && stage ? listReviewsForReviewer(user.id, stage) : Promise.resolve([])),
+    [cycle?.id, stage, user.id],
+  )
 
-  const stage = cycle?.current_stage ?? null
-  const config = stage ? ROUND_CONFIG[stage] : null
-  const categoryIds = useMemo(() => (stage ? categoryIdsFor(stage) : []), [stage])
+  const { data: rawCategories } = useAsync<RoundCategory[]>(
+    () => (cycle && stage ? getRoundCategories(cycle.id, stage) : Promise.resolve([])),
+    [cycle?.id, stage],
+  )
+
+  const { data: rawRubricBands } = useAsync<ScoringRubricBand[]>(
+    () => (cycle && stage ? getRubricBands(cycle.id, stage) : Promise.resolve([])),
+    [cycle?.id, stage],
+  )
+
+  const categories: GradeCategory[] = useMemo(() => {
+    if (rawCategories && rawCategories.length > 0) {
+      return rawCategories.map((c) => ({ id: c.key, label: c.label }))
+    }
+    // Fallbacks if no categories defined in database
+    if (stage === 'application') {
+      return [
+        { id: 'resume', label: 'Resume & Accomplishments' },
+        { id: 'why_tbg', label: 'Why The Bruin Group' },
+        { id: 'why_consulting', label: 'Why Consulting' },
+      ]
+    }
+    if (stage === 'coffee_chat') {
+      return [
+        { id: 'motivation_fit', label: 'Motivation & fit' },
+        { id: 'communication', label: 'Communication' },
+        { id: 'curiosity', label: 'Curiosity & questions' },
+      ]
+    }
+    if (stage === 'group_showcase') {
+      return [
+        { id: 'collaboration', label: 'Collaboration' },
+        { id: 'problem_solving', label: 'Problem solving' },
+        { id: 'communication', label: 'Communication' },
+        { id: 'leadership', label: 'Leadership' },
+      ]
+    }
+    if (stage === 'final_round') {
+      return [
+        { id: 'structure', label: 'Structure & framework' },
+        { id: 'analysis', label: 'Analysis & quant' },
+        { id: 'business_sense', label: 'Business acumen' },
+        { id: 'communication', label: 'Communication & presence' },
+      ]
+    }
+    return []
+  }, [rawCategories, stage])
+
+  const rubricBands: RubricBand[] = useMemo(() => {
+    if (rawRubricBands && rawRubricBands.length > 0) {
+      return rawRubricBands.map((b) => ({
+        score: b.score,
+        title: b.title,
+        detail: b.detail,
+      }))
+    }
+    return [
+      { score: 5, title: 'Exceptional', detail: 'Exceeds all expectations with outstanding depth.' },
+      { score: 4, title: 'Strong', detail: 'Solid execution, clear communication, above bar.' },
+      { score: 3, title: 'On the fence', detail: 'Meets minimum criteria but lacks distinct standout qualities.' },
+      { score: 2, title: 'Below bar', detail: 'Significant gaps in key competencies or preparation.' },
+      { score: 1, title: 'No', detail: 'Not ready for client engagements.' },
+    ]
+  }, [rawRubricBands])
+
+  const categoryIds = useMemo(() => categories.map((c) => c.id), [categories])
+  const noteFields = stage ? DEFAULT_NOTE_FIELDS[stage] ?? [] : []
 
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [view, setView] = useState<View>('resume')
   const [queueOpen, setQueueOpen] = useState(false)
 
-  /** Review for this reviewer at the *current round* — the one being graded now. */
   const reviewFor = useMemo(() => {
     const map = new Map<string, Review>()
     if (!stage) return map
@@ -60,7 +147,6 @@ export default function GradingScreen() {
     return map
   }, [myReviews, stage])
 
-  /** Only applicants live in the round the club is actually running. */
   const queue = useMemo(() => {
     if (!stage) return []
     return (apps ?? [])
@@ -76,27 +162,21 @@ export default function GradingScreen() {
 
   const doneCount = queue.filter((q) => q.done).length
 
-  // Land on the first ungraded applicant rather than an empty pane.
   useEffect(() => {
     if (selectedId || queue.length === 0) return
     setSelectedId((queue.find((q) => !q.done) ?? queue[0]).app.id)
   }, [queue, selectedId])
 
-  const gradeable = config?.surface !== 'none'
   const isMember = role === 'member'
 
-  // Members drive Resume/Free-response, Queue and prev/next from the banner
-  // (see GradingPane), so the top bar only carries their progress counter.
   useTopBarActions(
     () => (
       <>
-        {config?.surface === 'application' && !isMember && (
+        {stage === 'application' && !isMember && (
           <ViewToggle value={view} onChange={setView} />
         )}
-        {gradeable && queue.length > 0 && (
+        {queue.length > 0 && (
           <>
-            {/* Live rounds carry the Queue inside the banner for both roles,
-                so the admin top-bar button would be a duplicate there. */}
             {!isMember && !isLiveRound(stage) && (
               <button
                 onClick={() => setQueueOpen(true)}
@@ -117,38 +197,58 @@ export default function GradingScreen() {
         )}
       </>
     ),
-    [view, doneCount, queue.length, config?.surface, gradeable, isMember, stage],
+    [view, doneCount, queue.length, isMember, stage],
   )
 
-  if (loading || reviewsLoading || !cycle || !config || !stage) {
+  if (loading || reviewsLoading || !cycle || !stage) {
     return (
       <Card>
-        <Spinner label="Loading your queue" />
+        <Spinner label="Loading grading queue" />
       </Card>
     )
   }
 
-  // Deliberation round — nothing to grade.
-  if (config.surface === 'none') {
+  if (stage === 'decision') {
     return (
-      <Card>
+      <Card className="p-6">
         <EmptyState
-          title={`${STAGE_LABELS[stage]} is deliberation, not grading`}
-          hint="Scoring is done. Decisions happen on the Applicants screen."
+          title="Decision round is in progress"
+          hint="All interview evaluations are complete. Final acceptance offers and decisions happen on the Applicants screen."
         />
+        <div className="mt-4 flex justify-center">
+          <Link to="/applicants">
+            <Button>Go to Applicants List →</Button>
+          </Link>
+        </div>
+      </Card>
+    )
+  }
+
+  if (stage === 'application' && role === 'member') {
+    return (
+      <Card className="p-6">
+        <EmptyState
+          title="Resume screening uses Pairwise Comparison"
+          hint="First-round applications are evaluated head-to-head on the Compare screen."
+        />
+        <div className="mt-4 flex justify-center">
+          <Link to="/compare">
+            <Button>Go to Application Compare →</Button>
+          </Link>
+        </div>
       </Card>
     )
   }
 
   if (queue.length === 0) {
     return (
-      <Card>
+      <Card className="p-6">
         <EmptyState
-          title={`Nothing to grade in ${STAGE_LABELS[stage]} yet`}
+          title={`No candidates to grade in ${STAGE_LABELS[stage]}`}
           hint={
             role === 'admin'
-              ? 'No applicants are sitting in this round right now.'
-              : 'Applicants show up here once an admin assigns them to you for this round.'
+              ? 'No candidates are sitting in this stage right now. Advance candidates from the previous round on the Applicants screen.'
+              : 'Candidates will appear here once an admin assigns them to your interview queue.'
           }
         />
       </Card>
@@ -158,16 +258,12 @@ export default function GradingScreen() {
   const selected = queue.find((q) => q.app.id === selectedId) ?? queue[0]
   const selectedIndex = queue.findIndex((q) => q.app.id === selected.app.id)
 
-  // On the live rounds the banner arrows stay inside the current group — the
-  // Groups button/panel is the only way to cross into another group. Other
-  // rounds have no groups, so the arrows range over the whole queue.
   const grouped = isLiveRound(stage)
   const groupStart = grouped ? Math.floor(selectedIndex / GROUP_SIZE) * GROUP_SIZE : 0
   const groupEnd = grouped ? Math.min(groupStart + GROUP_SIZE, queue.length) : queue.length
   const groupNumber = Math.floor(selectedIndex / GROUP_SIZE) + 1
   const groupCount = Math.ceil(queue.length / GROUP_SIZE)
 
-  /** After a submit, jump to the next person who still needs a score. */
   function goNext(fromId: string) {
     const index = queue.findIndex((q) => q.app.id === fromId)
     const after = queue.slice(index + 1).find((q) => !q.done)
@@ -179,7 +275,6 @@ export default function GradingScreen() {
     }
   }
 
-  /** Plain positional movement through the queue — the banner arrows. */
   function step(delta: number) {
     const target = queue[selectedIndex + delta]
     if (target) setSelectedId(target.app.id)
@@ -193,10 +288,9 @@ export default function GradingScreen() {
         review={selected.review}
         reviewerId={user.id}
         stage={stage}
-        surface={config.surface}
-        categories={config.categories}
-        guidance={config.guidance}
-        noteFields={config.noteFields}
+        categories={categories}
+        guidance={rubricBands}
+        noteFields={noteFields}
         view={view}
         isMember={isMember}
         onViewChange={setView}
@@ -209,7 +303,10 @@ export default function GradingScreen() {
         queueLength={queue.length}
         groupNumber={groupNumber}
         groupCount={groupCount}
-        onSaved={refetch}
+        onSaved={() => {
+          refetchReviews()
+          refetchApps()
+        }}
         onNext={() => goNext(selected.app.id)}
       />
 
@@ -240,7 +337,7 @@ function ViewToggle({
 }) {
   const options: { value: View; label: string }[] = [
     { value: 'resume', label: 'Resume' },
-    { value: 'responses', label: 'Free response' },
+    { value: 'responses', label: 'Written Responses' },
   ]
   const dark = tone === 'dark'
 
@@ -271,7 +368,6 @@ function ViewToggle({
   )
 }
 
-/** Chevron for the banner prev/next arrows. */
 function ChevronIcon({ dir }: { dir: 'left' | 'right' }) {
   return (
     <svg
@@ -289,7 +385,6 @@ function ChevronIcon({ dir }: { dir: 'left' | 'right' }) {
   )
 }
 
-/** Prev/next stepper through the grading queue, for the dark banner. */
 function NavArrows({
   onPrev,
   onNext,
@@ -325,26 +420,19 @@ function NavArrows({
   )
 }
 
-/** Candidate name + headline stats on the grading banner. */
 function CandidateIdentity({ app, size = 'lg' }: { app: Application; size?: 'lg' | 'sm' }) {
   const lg = size === 'lg'
-  const initials = app.full_name
+  const initials = (app.full_name || 'Candidate')
     .split(' ')
     .map((p) => p[0])
     .slice(0, 2)
     .join('')
-  // The compact (coffee-chat) banner drops the "(X - Y Years Attended)" note
-  // from the standing so the line stays short; the full banner keeps it.
-  const standing = app.standing
-    ? lg
-      ? STANDING_LABELS[app.standing]
-      : STANDING_LABELS[app.standing].replace(/\s*\([^)]*\)/, '')
-    : null
+  const standing = app.standing ? STANDING_LABELS[app.standing] : null
   const meta = [
     app.major,
     'UCLA',
     standing,
-    `Expected ${app.grad_year}`,
+    `Class of ${app.grad_year}`,
     `${app.gpa_type ? GPA_TYPE_LABELS[app.gpa_type] : 'GPA'} ${app.gpa.toFixed(2)}`,
   ]
     .filter(Boolean)
@@ -369,20 +457,10 @@ function CandidateIdentity({ app, size = 'lg' }: { app: Application; size?: 'lg'
   )
 }
 
-/**
- * Rounds that use the shared in-person banner below — candidate identity plus
- * inline arrows/queue, read identically for admins and members. The final round
- * is excluded: it keeps the candidate-background reference layout.
- */
 function isLiveRound(stage: Stage | null): boolean {
   return stage === 'coffee_chat' || stage === 'group_showcase'
 }
 
-/**
- * Banner for the in-person live rounds (coffee chat, group showcase). Reads the
- * same for admins and members: candidate identity, prev/next arrows and the
- * queue all live here, identically for both roles.
- */
 function LiveRoundBanner({
   app,
   onOpenQueue,
@@ -430,8 +508,6 @@ function LiveRoundBanner({
 
 type QueueRow = { app: Application; review: Review | null; done: boolean }
 
-/** Applicants per group on the live-round Groups panel. UI-only for now — real
- *  membership will come from the backend; here we just chunk the queue. */
 const GROUP_SIZE = 4
 
 function chunk<T>(items: T[], size: number): T[][] {
@@ -440,7 +516,6 @@ function chunk<T>(items: T[], size: number): T[][] {
   return out
 }
 
-/** One selectable person row, shared by the flat queue and the grouped view. */
 function QueueRowButton({
   row,
   selectedId,
@@ -474,11 +549,6 @@ function QueueRowButton({
   )
 }
 
-/**
- * Slide-over of the reviewer's people to grade. On the live rounds it reads as
- * Groups — the queue chunked into groups of `GROUP_SIZE` — otherwise it's the
- * flat queue.
- */
 function QueuePanel({
   queue,
   selectedId,
@@ -526,8 +596,6 @@ function QueuePanel({
             {groups.map((members, i) => {
               const groupDone = members.filter((m) => m.done).length
               const isCurrent = members.some((m) => m.app.id === selectedId)
-              // Jump into a group where the reviewer left off — first ungraded
-              // person, or the first if the whole group is done.
               const entry = members.find((m) => !m.done) ?? members[0]
               return (
                 <div key={i}>
@@ -582,7 +650,6 @@ function GradingPane({
   review,
   reviewerId,
   stage,
-  surface,
   categories,
   guidance,
   noteFields,
@@ -605,7 +672,6 @@ function GradingPane({
   review: Review | null
   reviewerId: string
   stage: Stage
-  surface: 'application' | 'interview' | 'notes'
   categories: GradeCategory[]
   guidance: RubricBand[]
   noteFields: NoteField[]
@@ -639,7 +705,7 @@ function GradingPane({
 
   const total = categories.length
   const scoredCount = categories.filter((c) => typeof scores[c.id] === 'number').length
-  const allScored = scoredCount === total
+  const allScored = total > 0 && scoredCount === total
   const running =
     scoredCount === 0
       ? null
@@ -659,11 +725,11 @@ function GradingPane({
   async function persist(submit: boolean) {
     setSaving(submit ? 'submit' : 'draft')
     const saved = await saveReview({
-      application_id: app.id,
-      reviewer_id: reviewerId,
+      applicationId: app.id,
+      reviewerId,
       stage,
       scores,
-      note_fields: noteValues,
+      noteFields: noteValues,
       submit,
     })
     setSavedAt(saved.submitted_at)
@@ -672,35 +738,26 @@ function GradingPane({
     if (submit) onNext()
   }
 
-  // Which categories the score card shows right now. On the application surface
-  // this follows the resume / free-response tab; interviews show all at once.
   const shown =
-    surface === 'application'
+    stage === 'application'
       ? view === 'resume'
         ? categories.filter((c) => c.id === 'resume')
         : categories.filter((c) => c.id !== 'resume')
       : categories
 
-  const rubric =
-    surface === 'application'
-      ? view === 'resume'
-        ? { title: 'Resume rubric', bands: RESUME_RUBRIC }
-        : { title: 'Written response rubric', bands: RESPONSE_RUBRIC }
-      : { title: `${STAGE_LABELS[stage]} rubric`, bands: guidance }
+  const rubric = {
+    title: `${STAGE_LABELS[stage]} Rubric`,
+    bands: guidance,
+  }
 
-  // The material being graded on the left.
   const material =
-    surface === 'application' ? (
+    stage === 'application' ? (
       view === 'resume' ? (
         <ResumeDocument app={app} isMember={isMember} />
       ) : (
         <ResponsesDocument app={app} />
       )
-    ) : surface === 'notes' ? (
-      // Group Showcase grades purely on the note boxes below — no reference
-      // header. Other note rounds (the coffee chat) keep theirs.
-      stage === 'group_showcase' ? null : <NotesReference app={app} stage={stage} />
-    ) : (
+    ) : stage === 'group_showcase' ? null : (
       <InterviewContext app={app} isMember={isMember} />
     )
 
@@ -708,11 +765,8 @@ function GradingPane({
     <NoteFieldsCard fields={noteFields} values={noteValues} onChange={setNoteField} />
   )
 
-  // The final round is a live case interview: the reviewer's own notes lead and
-  // the candidate's application sits beneath as reference. Every other round
-  // puts the graded material first.
   const leftColumn =
-    surface === 'interview' ? (
+    stage === 'final_round' ? (
       <>
         {notesCard}
         {material}
@@ -726,10 +780,6 @@ function GradingPane({
 
   return (
     <div className="space-y-5">
-      {/* Candidate banner. The in-person live rounds use one shared bar for both
-          roles (identity is shown either way). Other rounds keep grading blind
-          for members — the banner doubles as their control bar, carrying the
-          view toggle, queue and arrows in place of the withheld identity. */}
       {isLiveRound(stage) ? (
         <LiveRoundBanner
           app={app}
@@ -743,7 +793,7 @@ function GradingPane({
         />
       ) : isMember ? (
         <div className="flex flex-wrap items-center gap-3 rounded-xl bg-bruin-800 px-6 py-4 text-white">
-          {surface === 'application' && (
+          {stage === 'application' && (
             <ViewToggle value={view} onChange={onViewChange} tone="dark" />
           )}
 
@@ -793,11 +843,8 @@ function GradingPane({
       )}
 
       <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_24rem]">
-        {/* Left: the material being graded, plus this round's note boxes.
-            Order depends on the round — see `leftColumn` above. */}
         <div className="space-y-5">{leftColumn}</div>
 
-        {/* Right: rubric, scores, notes */}
         <div className="space-y-4 xl:sticky xl:top-0">
           <RubricCard title={rubric.title} bands={rubric.bands} />
 
@@ -852,7 +899,7 @@ function GradingPane({
             <div className="mt-3 h-2 w-full overflow-hidden rounded-full bg-slate-100">
               <div
                 className="h-full rounded-full bg-bruin-600 transition-all"
-                style={{ width: `${(scoredCount / total) * 100}%` }}
+                style={{ width: `${total > 0 ? (scoredCount / total) * 100 : 0}%` }}
               />
             </div>
           </Card>
@@ -877,9 +924,7 @@ function GradingPane({
 
             <p className="mt-2 text-xs text-slate-500">
               {!allScored
-                ? surface === 'application'
-                  ? `Score all ${total} categories to submit — switch tabs to reach the rest.`
-                  : `Score all ${total} categories to submit.`
+                ? `Score all ${total} categories to submit.`
                 : savedAt
                   ? `Submitted ${formatDate(savedAt)}`
                   : 'Ready to submit.'}
@@ -952,24 +997,53 @@ function RubricCard({ title, bands }: { title: string; bands: RubricBand[] }) {
   )
 }
 
-/** Renders a PDF inline, or a fallback message when there is nothing to show. */
 function PdfFrame({ previewUrl, className = '' }: { previewUrl: string; className?: string }) {
-  const embeddedUrl = previewUrl.startsWith('#/') ? previewUrl.slice(1) : previewUrl
+  const isGoogleDrive = previewUrl.includes('drive.google.com')
+  if (!previewUrl || previewUrl === '#' || previewUrl === '') {
+    return (
+      <div className={`flex items-center justify-center bg-slate-100 px-6 text-center text-sm text-slate-500 ${className}`}>
+        No resume uploaded for this applicant.
+      </div>
+    )
+  }
+  if (isGoogleDrive) {
+    return (
+      <div className={`flex flex-col items-center justify-center gap-3 bg-slate-100 p-6 text-center text-sm text-slate-600 ${className}`}>
+        <p>Resume is stored on Google Drive.</p>
+        <a
+          href={previewUrl}
+          target="_blank"
+          rel="noreferrer"
+          className="rounded-lg bg-bruin-600 px-4 py-2 text-sm font-medium text-white hover:bg-bruin-700"
+        >
+          Open in Google Drive ↗
+        </a>
+      </div>
+    )
+  }
   return (
     <div className={`bg-slate-100 ${className}`}>
-      {embeddedUrl && embeddedUrl !== '#' ? (
-        <iframe src={embeddedUrl} title="Resume" className="h-full w-full" />
-      ) : (
-        <div className="flex h-full items-center justify-center px-6 text-center text-sm text-slate-500">
-          No resume is available to display for this application.
-        </div>
-      )}
+      <iframe src={previewUrl} title="Resume" className="h-full w-full" />
     </div>
   )
 }
 
 function PdfPreview({ previewUrl, label }: { previewUrl: string; label: string }) {
   const [open, setOpen] = useState(false)
+  const isGoogleDrive = previewUrl.includes('drive.google.com')
+
+  if (isGoogleDrive) {
+    return (
+      <a
+        href={previewUrl}
+        target="_blank"
+        rel="noreferrer"
+        className="rounded-lg bg-bruin-600 px-3.5 py-2 text-sm font-medium text-white hover:bg-bruin-700"
+      >
+        Open Resume (Drive) ↗
+      </a>
+    )
+  }
 
   return (
     <>
@@ -978,7 +1052,7 @@ function PdfPreview({ previewUrl, label }: { previewUrl: string; label: string }
         onClick={() => setOpen(true)}
         className="rounded-lg bg-bruin-600 px-3.5 py-2 text-sm font-medium text-white hover:bg-bruin-700"
       >
-        Preview PDF
+        Preview Resume
       </button>
 
       {open && (
@@ -986,7 +1060,7 @@ function PdfPreview({ previewUrl, label }: { previewUrl: string; label: string }
           <div className="relative w-full max-w-6xl overflow-hidden rounded-3xl bg-white shadow-2xl">
             <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4">
               <div>
-                <h3 className="text-base font-semibold text-slate-900">PDF preview</h3>
+                <h3 className="text-base font-semibold text-slate-900">Resume Preview</h3>
                 <p className="text-xs text-slate-500">{label}</p>
               </div>
               <button
@@ -1008,8 +1082,6 @@ function PdfPreview({ previewUrl, label }: { previewUrl: string; label: string }
 function ResumeDocument({ app, isMember }: { app: Application; isMember: boolean }) {
   const previewUrl = isMember ? app.name_blocked_resume_url ?? app.resume_url : app.resume_url
 
-  // Members grade with the resume rendered inline — no click to preview. The
-  // URL is still the name-blocked one; redaction is the backend's job.
   if (isMember) {
     return (
       <Card className="overflow-hidden">
@@ -1023,14 +1095,14 @@ function ResumeDocument({ app, isMember }: { app: Application; isMember: boolean
       <div className="flex items-center justify-between border-b border-slate-200 px-6 py-3">
         <div>
           <h3 className="text-sm font-semibold text-slate-900">Resume</h3>
-          <p className="text-xs text-slate-500">Raw resume preview for grading.</p>
+          <p className="text-xs text-slate-500">Applicant resume document.</p>
         </div>
         <PdfPreview previewUrl={previewUrl} label="Applicant resume" />
       </div>
 
       <div className="space-y-6 px-8 py-7">
         <div className="rounded-xl border border-slate-200 bg-slate-50 p-5 text-sm text-slate-700">
-          Open the preview to see the applicant resume.
+          Click &quot;Preview Resume&quot; above to view the applicant&apos;s full resume.
         </div>
       </div>
     </Card>
@@ -1043,26 +1115,25 @@ function ResponsesDocument({ app }: { app: Application }) {
       <div className="border-b border-slate-200 px-6 py-3">
         <h3 className="text-sm font-semibold text-slate-900">Written responses</h3>
       </div>
-      <ul className="divide-y divide-slate-100">
-        {app.responses.map((response, i) => (
-          <li key={response.prompt_id} className="px-8 py-6">
-            <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-              Response {i + 1}
-            </div>
-            <p className="mt-1 text-sm font-semibold text-slate-800">{response.prompt}</p>
-            <p className="mt-2 text-sm leading-relaxed text-slate-600">{response.answer}</p>
-          </li>
-        ))}
-      </ul>
+      {app.responses.length === 0 ? (
+        <div className="p-6 text-sm text-slate-400">No written responses found for this applicant.</div>
+      ) : (
+        <ul className="divide-y divide-slate-100">
+          {app.responses.map((response, i) => (
+            <li key={response.prompt_id} className="px-8 py-6">
+              <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                Response {i + 1}
+              </div>
+              <p className="mt-1 text-sm font-semibold text-slate-800">{response.prompt}</p>
+              <p className="mt-2 text-sm leading-relaxed text-slate-600 whitespace-pre-wrap">{response.answer}</p>
+            </li>
+          ))}
+        </ul>
+      )}
     </Card>
   )
 }
 
-/**
- * Reference material for a live round. There is no interview transcript to show —
- * scoring is of the conversation happening now — so this gives the interviewer
- * the candidate's background to ground it, application and resume together.
- */
 function InterviewContext({ app, isMember }: { app: Application; isMember: boolean }) {
   const previewUrl = isMember ? app.name_blocked_resume_url ?? app.resume_url : app.resume_url
   const [showResponses, setShowResponses] = useState(false)
@@ -1072,9 +1143,9 @@ function InterviewContext({ app, isMember }: { app: Application; isMember: boole
       <div className="flex items-center justify-between border-b border-slate-200 px-6 py-3">
         <div>
           <h3 className="text-sm font-semibold text-slate-900">
-            Candidate background · for reference
+            Candidate Background · Reference
           </h3>
-          <p className="text-xs text-slate-500">Open the name-blocked resume preview while you grade.</p>
+          <p className="text-xs text-slate-500">Open resume and written responses during evaluation.</p>
         </div>
         <PdfPreview
           previewUrl={previewUrl}
@@ -1083,8 +1154,6 @@ function InterviewContext({ app, isMember }: { app: Application; isMember: boole
       </div>
 
       <div className="space-y-4 px-6 py-5">
-        {/* Kept collapsed by default so the notes above stay in view; the written
-            answers are reference only, opened on demand like the resume. */}
         <div>
           <button
             type="button"
@@ -1093,8 +1162,8 @@ function InterviewContext({ app, isMember }: { app: Application; isMember: boole
             className="flex w-full items-center justify-between rounded-lg border border-slate-300 px-4 py-2.5 text-left text-sm font-medium text-slate-700 hover:bg-slate-50"
           >
             <span>
-              From their application
-              <span className="ml-1.5 text-slate-400">{app.responses.length}</span>
+              Written application answers
+              <span className="ml-1.5 text-slate-400">({app.responses.length})</span>
             </span>
             <span className={`transition-transform ${showResponses ? 'rotate-90' : ''}`}>
               <ChevronIcon dir="right" />
@@ -1104,9 +1173,9 @@ function InterviewContext({ app, isMember }: { app: Application; isMember: boole
           {showResponses && (
             <ul className="mt-4 space-y-3">
               {app.responses.map((response) => (
-                <li key={response.prompt_id}>
-                  <p className="text-xs font-medium text-slate-500">{response.prompt}</p>
-                  <p className="mt-0.5 text-sm leading-relaxed text-slate-600">
+                <li key={response.prompt_id} className="rounded-lg bg-slate-50 p-3">
+                  <p className="text-xs font-semibold text-slate-700">{response.prompt}</p>
+                  <p className="mt-1 text-sm leading-relaxed text-slate-600 whitespace-pre-wrap">
                     {response.answer}
                   </p>
                 </li>
@@ -1119,31 +1188,6 @@ function InterviewContext({ app, isMember }: { app: Application; isMember: boole
   )
 }
 
-/**
- * Left pane for a note-taking round (the coffee chat). There is no document to
- * grade — the conversation is the material — so this is just a header with the
- * candidate's raw, non-blocked resume on hand for reference. The note boxes
- * themselves render below in `NoteFieldsCard`.
- */
-function NotesReference({ app, stage }: { app: Application; stage: Stage }) {
-  return (
-    <Card className="px-6 py-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h3 className="text-sm font-semibold text-slate-900">
-            {STAGE_LABELS[stage]}
-          </h3>
-          <p className="text-xs text-slate-500">
-            Record your thoughts below
-          </p>
-        </div>
-        <PdfPreview previewUrl={app.resume_url} label="Applicant resume" />
-      </div>
-    </Card>
-  )
-}
-
-/** The round's free-text note boxes. One field on most rounds, several on a chat. */
 function NoteFieldsCard({
   fields,
   values,
@@ -1158,7 +1202,7 @@ function NoteFieldsCard({
 
   return (
     <Card className="space-y-4 px-5 py-4">
-      {!single && <h3 className="text-sm font-semibold text-slate-900">Notes</h3>}
+      {!single && <h3 className="text-sm font-semibold text-slate-900">Interview Notes</h3>}
       {fields.map((field) => (
         <div key={field.id}>
           <label

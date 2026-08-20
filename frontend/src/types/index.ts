@@ -315,7 +315,7 @@ export interface CalibratedRanking {
  * `scores` is keyed by category id — and the categories depend on the round: a
  * resume screen scores the resume and each written response, while an interview
  * round scores things like structure and communication. The category set for a
- * stage lives in `ROUND_CONFIG` (mock/data), so this type stays round-agnostic.
+ * stage lives in `ROUND_CONFIG`, so this type stays round-agnostic.
  */
 export interface Review {
   id: string
@@ -327,7 +327,7 @@ export interface Review {
   /**
    * Free-text notes keyed by note-field id. Which fields exist depends on the
    * round — a coffee chat has several prompts, most rounds have one — and the
-   * field set for a stage lives in `ROUND_CONFIG.noteFields` (mock/data).
+   * field set for a stage lives in `ROUND_CONFIG.noteFields`.
    */
   note_fields: Record<string, string>
   submitted_at: string | null
@@ -366,6 +366,120 @@ export interface RubricBand {
   score: number
   title: string
   detail: string
+}
+
+/** One thing a reviewer scores in a given round. */
+export interface GradeCategory {
+  id: string
+  label: string
+}
+
+/** One free-text note box shown on the grading surface for a round. */
+export interface NoteField {
+  id: string
+  label: string
+  placeholder?: string
+}
+
+export interface RoundConfig {
+  title: string
+  surface: 'application' | 'interview' | 'notes' | 'none'
+  categories: GradeCategory[]
+  guidance: RubricBand[]
+  noteFields: NoteField[]
+}
+
+/** Generic 1–5 guidance shown on live interview rounds. */
+export const INTERVIEW_RUBRIC: RubricBand[] = [
+  { score: 5, title: 'Exceptional', detail: 'Among the best you have seen this cycle. No reservations.' },
+  { score: 4, title: 'Strong', detail: 'Clearly above bar. A minor gap at most.' },
+  { score: 3, title: 'On the fence', detail: 'Fine, but nothing that separates them from the pool.' },
+  { score: 2, title: 'Below bar', detail: 'A real concern you can name specifically.' },
+  { score: 1, title: 'No', detail: 'Would not move forward under any read.' },
+]
+
+/**
+ * What each round grades by default. Single source of truth for rubric categories and note fields.
+ */
+export const ROUND_CONFIG: Record<Stage, RoundConfig> = {
+  application: {
+    title: 'Resume screen',
+    surface: 'application',
+    categories: [
+      { id: 'resume', label: 'Resume' },
+      { id: 'why_tbg', label: 'Why The Bruin Group?' },
+      { id: 'why_consulting', label: 'Why Consulting?' },
+    ],
+    guidance: [],
+    noteFields: [
+      {
+        id: 'notes',
+        label: 'Notes',
+        placeholder:
+          'Strengths, flags, notable context — specific enough that someone who wasn’t there can follow your reasoning.',
+      },
+    ],
+  },
+  coffee_chat: {
+    title: 'Coffee chat',
+    surface: 'notes',
+    categories: [
+      { id: 'cc_motivation', label: 'Motivation & fit' },
+      { id: 'cc_communication', label: 'Communication' },
+      { id: 'cc_curiosity', label: 'Curiosity & questions' },
+    ],
+    guidance: INTERVIEW_RUBRIC,
+    noteFields: [
+      { id: 'cc_topics', label: 'What you talked about', placeholder: 'Topics, questions they raised, how the conversation went.' },
+      { id: 'cc_impressions', label: 'Impressions & fit', placeholder: 'Motivation, communication, curiosity — your read on them.' },
+      { id: 'cc_flags', label: 'Concerns / follow-ups', placeholder: 'Anything to probe in the group round, or reservations.' },
+    ],
+  },
+  group_showcase: {
+    title: 'Group showcase',
+    surface: 'notes',
+    categories: [
+      { id: 'gi_collaboration', label: 'Collaboration' },
+      { id: 'gi_problem_solving', label: 'Problem-solving' },
+      { id: 'gi_communication', label: 'Communication' },
+      { id: 'gi_leadership', label: 'Leadership' },
+    ],
+    guidance: INTERVIEW_RUBRIC,
+    noteFields: [
+      { id: 'gi_contribution', label: 'What they did in the group', placeholder: 'The role they took, how they contributed, moments they drove or held back.' },
+      { id: 'gi_impressions', label: 'Impressions', placeholder: 'Collaboration, problem-solving, communication, leadership — your read on them.' },
+      { id: 'gi_flags', label: 'Concerns / follow-ups', placeholder: 'Anything to probe in the final round, or reservations.' },
+    ],
+  },
+  final_round: {
+    title: 'Final round',
+    surface: 'interview',
+    categories: [
+      { id: 'fi_structure', label: 'Structure' },
+      { id: 'fi_analysis', label: 'Analysis' },
+      { id: 'fi_business', label: 'Business sense' },
+      { id: 'fi_communication', label: 'Communication' },
+    ],
+    guidance: INTERVIEW_RUBRIC,
+    noteFields: [{ id: 'notes', label: 'Notes', placeholder: 'What stood out in the case.' }],
+  },
+  decision: {
+    title: 'Decision',
+    surface: 'none',
+    categories: [
+      { id: 'fi_structure', label: 'Structure' },
+      { id: 'fi_analysis', label: 'Analysis' },
+      { id: 'fi_business', label: 'Business sense' },
+      { id: 'fi_communication', label: 'Communication' },
+    ],
+    guidance: [],
+    noteFields: [{ id: 'notes', label: 'Notes' }],
+  },
+}
+
+/** Score-key list for a round — what `isComplete` checks against. */
+export function categoryIdsFor(stage: Stage): string[] {
+  return ROUND_CONFIG[stage].categories.map((c) => c.id)
 }
 
 /** A scheduled coffee chat or interview slot. */

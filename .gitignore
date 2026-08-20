@@ -17,3 +17,7 @@ venv/
 .env
 .env.*
 !.env.example
+
+.impeccable
+.agents
+PROJECT.md

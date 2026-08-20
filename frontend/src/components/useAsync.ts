@@ -1,8 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 
 /**
- * Minimal fetch-on-mount hook. Enough for mock data; when the real API lands
- * this is the seam where TanStack Query would slot in.
+ * Minimal fetch-on-mount hook for loading async data with reactive dependencies.
  */
 export function useAsync<T>(fn: () => Promise<T>, deps: unknown[]) {
   const [data, setData] = useState<T | null>(null)

@@ -78,6 +78,37 @@ create index users_role_idx on users (role) where is_active;
 create trigger users_updated_at before update on users
   for each row execute function set_updated_at();
 
+-- Ensures non-admins cannot elevate user role or active status.
+create or replace function protect_users_role() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if (new.role is distinct from old.role or new.is_active is distinct from old.is_active) then
+    if not current_role_is('admin') and auth.uid() is not null then
+      raise exception 'only administrators can modify user roles or active status' using errcode = '42501';
+    end if;
+  end if;
+  return new;
+end;
+$$;
+
+create trigger users_role_protection before update on users
+  for each row execute function protect_users_role();
+
+create or replace function protect_users_insert() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if not current_role_is('admin') and auth.uid() is not null then
+    if new.role is distinct from 'applicant' then
+      new.role := 'applicant';
+    end if;
+  end if;
+  return new;
+end;
+$$;
+
+create trigger users_insert_protection before insert on users
+  for each row execute function protect_users_insert();
+
 -- Supabase writes signups to auth.users, which nothing else can reference.
 -- Without this mirror, a new signup has no public.users row and every foreign
 -- key that points at it fails. Name fields come from the signup metadata; the
@@ -204,6 +235,52 @@ create index applications_applicant_idx    on applications (applicant_id);
 
 create trigger applications_updated_at before update on applications
   for each row execute function set_updated_at();
+
+-- Ensures non-admins cannot modify application stage, status, pool, or cycle_id.
+create or replace function protect_application_stage_status() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if not current_role_is('admin') and auth.uid() is not null then
+    if (new.stage is distinct from old.stage) then
+      raise exception 'only administrators can modify application stage' using errcode = '42501';
+    end if;
+    if (new.status is distinct from old.status) then
+      raise exception 'only administrators can modify application status' using errcode = '42501';
+    end if;
+    if (new.pool is distinct from old.pool) then
+      raise exception 'only administrators can modify application pool' using errcode = '42501';
+    end if;
+    if (new.cycle_id is distinct from old.cycle_id) then
+      raise exception 'only administrators can modify application cycle_id' using errcode = '42501';
+    end if;
+    if (new.applicant_id is distinct from old.applicant_id) then
+      raise exception 'only administrators can reassign applicant_id' using errcode = '42501';
+    end if;
+  end if;
+  return new;
+end;
+$$;
+
+create trigger protect_application_stage_status_trg before update on applications
+  for each row execute function protect_application_stage_status();
+
+create or replace function protect_application_insert() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if not current_role_is('admin') and auth.uid() is not null then
+    if new.stage is distinct from 'application' then
+      new.stage := 'application';
+    end if;
+    if new.status is distinct from 'in_progress' then
+      new.status := 'in_progress';
+    end if;
+  end if;
+  return new;
+end;
+$$;
+
+create trigger protect_application_insert_trg before insert on applications
+  for each row execute function protect_application_insert();
 
 -- Answers keyed by question, never by array position. A positional array breaks
 -- the moment a prompt is inserted or reordered between cycles.
@@ -573,8 +650,12 @@ create policy reviews_own on reviews for select
   using (reviewer_id = auth.uid() or current_role_is('admin'));
 
 create policy reviews_write_own on reviews for all
-  using (reviewer_id = auth.uid())
-  with check (reviewer_id = auth.uid());
+  using (reviewer_id = auth.uid() and is_staff())
+  with check (reviewer_id = auth.uid() and is_staff());
+
+create policy reviews_admin_write on reviews for all
+  using (current_role_is('admin'))
+  with check (current_role_is('admin'));
 
 create policy pairwise_own on pairwise_comparisons for select
   using (reviewer_id = auth.uid() or current_role_is('admin'));
@@ -595,32 +676,36 @@ create policy documents_read on documents for select
     )
   );
 
--- Applicants manage their own uploads and their own answers.
+-- Applicants manage their own uploads and their own answers prior to submission.
 create policy documents_write_own on documents for all
   using (
-    exists (
+    current_role_is('admin')
+    or exists (
       select 1 from applications a
-      where a.id = application_id and a.applicant_id = auth.uid()
+      where a.id = application_id and a.applicant_id = auth.uid() and a.submitted_at is null
     )
   )
   with check (
-    exists (
+    current_role_is('admin')
+    or exists (
       select 1 from applications a
-      where a.id = application_id and a.applicant_id = auth.uid()
+      where a.id = application_id and a.applicant_id = auth.uid() and a.submitted_at is null
     )
   );
 
 create policy responses_write_own on application_responses for all
   using (
-    exists (
+    current_role_is('admin')
+    or exists (
       select 1 from applications a
-      where a.id = application_id and a.applicant_id = auth.uid()
+      where a.id = application_id and a.applicant_id = auth.uid() and a.submitted_at is null
     )
   )
   with check (
-    exists (
+    current_role_is('admin')
+    or exists (
       select 1 from applications a
-      where a.id = application_id and a.applicant_id = auth.uid()
+      where a.id = application_id and a.applicant_id = auth.uid() and a.submitted_at is null
     )
   );
 
@@ -765,7 +850,16 @@ create policy application_events_read on application_events for select
   using (current_role_is('admin'));
 
 create policy application_events_insert on application_events for insert
-  with check (is_staff());
+  with check (
+    is_staff()
+    or (
+      actor_id = auth.uid()
+      and exists (
+        select 1 from applications a
+        where a.id = application_id and a.applicant_id = auth.uid()
+      )
+    )
+  );
 
 -- ---------------------------------------------------------------------------
 -- Reviewer-facing view
@@ -1162,12 +1256,12 @@ select
   a.status,
   a.submitted_at,
   'Candidate ' || upper(right(a.id::text, 4)) as display_code,
-  case when reviewer_may_see_names(a.cycle_id) then a.first_name end as first_name,
-  case when reviewer_may_see_names(a.cycle_id) then a.last_name  end as last_name,
-  case when reviewer_may_see_names(a.cycle_id) then a.full_name  end as full_name,
-  case when reviewer_may_see_names(a.cycle_id) then a.email      end as email,
-  case when reviewer_may_see_names(a.cycle_id) then a.phone      end as phone,
-  reviewer_may_see_names(a.cycle_id) as names_visible
+  case when (current_role_is('admin') or reviewer_may_see_names(a.cycle_id)) then a.first_name else null end as first_name,
+  case when (current_role_is('admin') or reviewer_may_see_names(a.cycle_id)) then a.last_name  else null end as last_name,
+  case when (current_role_is('admin') or reviewer_may_see_names(a.cycle_id)) then a.full_name  else null end as full_name,
+  case when (current_role_is('admin') or reviewer_may_see_names(a.cycle_id)) then a.email      else null end as email,
+  case when (current_role_is('admin') or reviewer_may_see_names(a.cycle_id)) then a.phone      else null end as phone,
+  (current_role_is('admin') or reviewer_may_see_names(a.cycle_id)) as names_visible
 from applications a
 where is_staff();
 
@@ -1766,7 +1860,11 @@ select
     )
   ) as is_complete
 from reviews r
-join applications a on a.id = r.application_id;
+join applications a on a.id = r.application_id
+where is_staff();
+
+comment on view review_scores is
+  'Per-review score metrics. Filtered to staff only to prevent applicant score snooping.';
 
 grant select on review_scores to authenticated;
 
@@ -1782,7 +1880,11 @@ select
   min(rs.overall_score) filter (where rs.submitted_at is not null and rs.is_complete) as low_score,
   max(rs.overall_score) filter (where rs.submitted_at is not null and rs.is_complete) as high_score
 from review_scores rs
+where is_staff()
 group by rs.application_id, rs.cycle_id, rs.stage;
+
+comment on view application_scores is
+  'Aggregated application score metrics per stage. Filtered to staff only.';
 
 grant select on application_scores to authenticated;
 
@@ -1994,6 +2096,43 @@ $$;
 revoke all on function reviewer_progress(uuid) from public, anon;
 grant execute on function reviewer_progress(uuid) to authenticated;
 
+-- The resume round is decided by pairwise comparison, not 1-5 scores, so
+-- reviewer_progress() has nothing to say about it. This is the pairwise
+-- equivalent: comparisons assigned, submitted, and still open per reviewer.
+-- A row in pairwise_comparisons is an assignment (assigned_at) that becomes a
+-- submission once submitted_at is set. No mean score — none exists this round.
+create or replace function pairwise_reviewer_progress(p_cycle uuid)
+returns table (
+  reviewer_id      uuid,
+  full_name        text,
+  email            text,
+  role             role,
+  assigned         integer,
+  submitted        integer,
+  open             integer,
+  last_activity_at timestamptz
+)
+language sql stable security definer set search_path = public as $$
+  select
+    u.id,
+    u.full_name,
+    u.email::text,
+    u.role,
+    count(c.id)::integer,
+    count(*) filter (where c.submitted_at is not null)::integer,
+    count(*) filter (where c.submitted_at is null)::integer,
+    max(c.submitted_at)
+  from pairwise_comparisons c
+  join users u on u.id = c.reviewer_id
+  where c.cycle_id = p_cycle
+    and is_staff()
+  group by u.id, u.full_name, u.email, u.role
+  order by u.full_name;
+$$;
+
+revoke all on function pairwise_reviewer_progress(uuid) from public, anon;
+grant execute on function pairwise_reviewer_progress(uuid) to authenticated;
+
 -- ---------------------------------------------------------------------------
 -- Funnel
 -- ---------------------------------------------------------------------------
@@ -2098,5 +2237,578 @@ alter table rubric_bands
 
 create unique index if not exists rubric_bands_unique_idx
   on rubric_bands (cycle_id, stage, coalesce(category_key, ''), score);
+
+
+-- ---------------------------------------------------------------------------
+-- Migration 008: Google Form real-time webhook sync
+-- ---------------------------------------------------------------------------
+
+alter table cycles
+  add column if not exists webhook_secret text not null default encode(gen_random_bytes(16), 'hex');
+
+comment on column cycles.webhook_secret is
+  'Secret token passed by Google Apps Script webhook to authorize form submissions.';
+
+create or replace function get_google_form_sync_config(p_cycle uuid default null)
+returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+declare
+  target_cycle record;
+begin
+  if not is_staff() then
+    raise exception 'only club staff may view sync configuration' using errcode = '42501';
+  end if;
+
+  if p_cycle is not null then
+    select id, name, webhook_secret, is_active, year into target_cycle
+    from cycles where id = p_cycle;
+  else
+    select id, name, webhook_secret, is_active, year into target_cycle
+    from cycles where is_active limit 1;
+  end if;
+
+  if target_cycle.id is null then
+    return jsonb_build_object('ok', false, 'error', 'No cycle found');
+  end if;
+
+  return jsonb_build_object(
+    'ok', true,
+    'cycle_id', target_cycle.id,
+    'cycle_name', target_cycle.name,
+    'is_active', target_cycle.is_active,
+    'webhook_secret', target_cycle.webhook_secret
+  );
+end;
+$$;
+
+revoke all on function get_google_form_sync_config(uuid) from public, anon;
+grant execute on function get_google_form_sync_config(uuid) to authenticated;
+
+create or replace function rotate_cycle_webhook_secret(p_cycle uuid)
+returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare
+  new_secret text;
+begin
+  if not current_role_is('admin') then
+    raise exception 'only admins may rotate webhook secrets' using errcode = '42501';
+  end if;
+
+  new_secret := encode(gen_random_bytes(16), 'hex');
+
+  update cycles
+  set webhook_secret = new_secret
+  where id = p_cycle;
+
+  if not found then
+    raise exception 'cycle not found' using errcode = '22000';
+  end if;
+
+  return jsonb_build_object('ok', true, 'cycle_id', p_cycle, 'webhook_secret', new_secret);
+end;
+$$;
+
+revoke all on function rotate_cycle_webhook_secret(uuid) from public, anon;
+grant execute on function rotate_cycle_webhook_secret(uuid) to authenticated;
+
+create or replace function sync_form_submission(
+  payload jsonb,
+  p_secret text default null,
+  p_cycle uuid default null
+)
+returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare
+  target_cycle record;
+  k            text;
+  v            text;
+  norm_k       text;
+  
+  -- Extracted core fields
+  v_first_name   text := '';
+  v_middle_name  text := null;
+  v_last_name    text := '';
+  v_email        text := '';
+  v_phone        text := null;
+  v_grad_year    integer := null;
+  v_standing     text := null;
+  v_majors       text := '';
+  v_minor        text := null;
+  v_gpa          numeric := null;
+  v_gpa_type     text := null;
+  v_hear_about   text[] := '{}';
+  
+  -- Extracted documents & essays
+  v_resume_url               text := null;
+  v_name_blocked_resume_url  text := null;
+  v_headshot_url             text := null;
+  v_why_tbg                  text := null;
+  v_why_consulting           text := null;
+  v_fun                      text := null;
+  v_additional_comments      text := null;
+  
+  -- Demographics (optional)
+  v_gender       text := null;
+  v_race         text := null;
+  v_first_gen    text := null;
+  v_school       text := null;
+  
+  -- Internal variables
+  existing_app   uuid;
+  app_id         uuid;
+  action_type    text := 'created';
+  q              record;
+  ans            text;
+  warnings       text[] := '{}';
+  ref_year       integer;
+  clean_gpa      text;
+  clean_grad     text;
+begin
+  if p_cycle is not null then
+    select id, name, season, year, webhook_secret into target_cycle
+    from cycles where id = p_cycle;
+  else
+    select id, name, season, year, webhook_secret into target_cycle
+    from cycles where is_active limit 1;
+  end if;
+
+  if target_cycle.id is null then
+    return jsonb_build_object('ok', false, 'error', 'No recruitment cycle found to sync into.');
+  end if;
+
+  if not is_staff() then
+    if p_secret is null or p_secret <> target_cycle.webhook_secret then
+      return jsonb_build_object('ok', false, 'error', 'Unauthorized: invalid or missing webhook secret.');
+    end if;
+  end if;
+
+  if payload is null or jsonb_typeof(payload) <> 'object' then
+    return jsonb_build_object('ok', false, 'error', 'Invalid payload: must be a JSON object.');
+  end if;
+
+  ref_year := target_cycle.year;
+
+  for k in select jsonb_object_keys(payload) loop
+    v := trim(coalesce(payload ->> k, ''));
+    if v = '' then
+      continue;
+    end if;
+    norm_k := lower(trim(k));
+    
+    if norm_k = 'email' or (norm_k like '%email%' or norm_k like '%e-mail%') then
+      if v_email = '' then v_email := lower(v); end if;
+    elsif norm_k = 'first_name' or (norm_k like '%first%name%' or norm_k like '%firstname%' or norm_k = 'first') then
+      if v_first_name = '' then v_first_name := v; end if;
+    elsif norm_k = 'last_name' or (norm_k like '%last%name%' or norm_k like '%lastname%' or norm_k like '%surname%' or norm_k = 'last') then
+      if v_last_name = '' then v_last_name := v; end if;
+    elsif norm_k = 'middle_name' or norm_k like '%middle%name%' or norm_k = 'middle' then
+      if v_middle_name is null then v_middle_name := v; end if;
+    elsif (norm_k = 'full_name' or norm_k = 'name' or norm_k like '%full%name%') and v_first_name = '' and v_last_name = '' then
+      v_first_name := split_part(v, ' ', 1);
+      v_last_name := nullif(trim(substr(v, length(v_first_name) + 1)), '');
+      if v_last_name is null then v_last_name := v_first_name; end if;
+    elsif norm_k = 'phone' or norm_k like '%phone%' or norm_k like '%mobile%' or norm_k like '%cell%' then
+      if v_phone is null then v_phone := v; end if;
+    elsif norm_k = 'grad_year' or norm_k like '%grad%year%' or norm_k like '%graduation%' or norm_k like '%class of%' then
+      if v_grad_year is null then
+        clean_grad := substring(v from '[0-9]{4}');
+        if clean_grad is not null then
+          v_grad_year := clean_grad::integer;
+        end if;
+      end if;
+    elsif norm_k = 'standing' or norm_k like '%standing%' or norm_k like '%year in school%' then
+      if v_standing is null then
+        if norm_k like '%freshman%' or lower(v) like '%freshman%' or lower(v) like '%1st%' then v_standing := 'freshman';
+        elsif norm_k like '%sophomore%' or lower(v) like '%sophomore%' or lower(v) like '%2nd%' then v_standing := 'sophomore';
+        elsif norm_k like '%junior%' or lower(v) like '%junior%' or lower(v) like '%3rd%' then v_standing := 'junior';
+        elsif norm_k like '%senior%' or lower(v) like '%senior%' or lower(v) like '%4th%' then v_standing := 'senior';
+        end if;
+      end if;
+    elsif norm_k = 'majors' or norm_k = 'major' or norm_k like '%major%' or norm_k like '%field of study%' or norm_k like '%course of study%' then
+      if v_majors = '' then v_majors := v; end if;
+    elsif norm_k = 'minor' or norm_k like '%minor%' then
+      if v_minor is null then v_minor := v; end if;
+    elsif norm_k = 'gpa' or norm_k like '%gpa%' or norm_k like '%grade point%' then
+      if v_gpa is null then
+        clean_gpa := substring(v from '[0-9]+\.?[0-9]*');
+        if clean_gpa is not null then
+          begin
+            v_gpa := clean_gpa::numeric;
+          exception when others then
+            v_gpa := null;
+          end;
+        end if;
+      end if;
+    elsif norm_k = 'gpa_type' or norm_k like '%gpa%type%' then
+      if lower(v) like '%high%school%' or lower(v) like '%hs%' then
+        v_gpa_type := 'high_school';
+      else
+        v_gpa_type := 'college';
+      end if;
+    elsif (norm_k like '%resume%' or norm_k like '%cv%') and not (norm_k like '%blind%' or norm_k like '%block%' or norm_k like '%redact%') then
+      if v_resume_url is null and (v like 'http://%' or v like 'https://%') then
+        v_resume_url := v;
+      end if;
+    elsif (norm_k like '%resume%' or norm_k like '%cv%') and (norm_k like '%blind%' or norm_k like '%block%' or norm_k like '%redact%') then
+      if v_name_blocked_resume_url is null and (v like 'http://%' or v like 'https://%') then
+        v_name_blocked_resume_url := v;
+      end if;
+    elsif norm_k like '%headshot%' or norm_k like '%photo%' or norm_k like '%picture%' then
+      if v_headshot_url is null and (v like 'http://%' or v like 'https://%') then
+        v_headshot_url := v;
+      end if;
+    elsif norm_k = 'why_tbg' or norm_k like '%why%tbg%' or norm_k like '%why%bruin%group%' then
+      if v_why_tbg is null then v_why_tbg := v; end if;
+    elsif norm_k = 'why_consulting' or norm_k like '%why%consulting%' then
+      if v_why_consulting is null then v_why_consulting := v; end if;
+    elsif norm_k = 'fun' or norm_k like '%fun%' or norm_k like '%not on%resume%' or norm_k like '%about you%' then
+      if v_fun is null then v_fun := v; end if;
+    elsif norm_k = 'additional_comments' or norm_k like '%additional%' or norm_k like '%anything else%' or norm_k like '%comments%' then
+      if v_additional_comments is null then v_additional_comments := v; end if;
+    elsif norm_k like '%gender%' or norm_k like '%pronoun%' then
+      v_gender := lower(v);
+    elsif norm_k like '%race%' or norm_k like '%ethnicity%' then
+      v_race := lower(v);
+    elsif norm_k like '%first%gen%' or norm_k like '%first-generation%' then
+      v_first_gen := lower(v);
+    elsif norm_k like '%school%' or norm_k like '%college of%' then
+      v_school := lower(v);
+    end if;
+  end loop;
+
+  if v_email = '' then
+    return jsonb_build_object('ok', false, 'error', 'Email address could not be found in form submission.');
+  end if;
+
+  if v_email !~ '^[^@[:space:]]+@[^@[:space:]]+\.[^@[:space:]]+$' then
+    return jsonb_build_object('ok', false, 'error', format('Invalid email format: "%s"', v_email));
+  end if;
+
+  if v_first_name = '' then
+    v_first_name := split_part(v_email, '@', 1);
+    warnings := warnings || 'First name not found; defaulted from email.';
+  end if;
+
+  if v_last_name = '' then
+    v_last_name := 'Applicant';
+    warnings := warnings || 'Last name not found; defaulted to "Applicant".';
+  end if;
+
+  if v_grad_year is null then
+    v_grad_year := ref_year + 4;
+    warnings := warnings || format('Graduation year not found; defaulted to %s.', v_grad_year);
+  end if;
+
+  if v_majors = '' then
+    v_majors := 'Undeclared';
+    warnings := warnings || 'Major not found; defaulted to "Undeclared".';
+  end if;
+
+  if v_gpa is null then
+    v_gpa := 3.50;
+    warnings := warnings || 'GPA not found; defaulted to 3.50.';
+  end if;
+
+  if v_gpa < 0 or v_gpa > 4.3 then
+    v_gpa := 4.00;
+    warnings := warnings || 'GPA was outside standard 0.00-4.30 range; clamped to 4.00.';
+  end if;
+
+  if v_standing is null then
+    v_standing := case
+      when v_grad_year - ref_year >= 4 then 'freshman'
+      when v_grad_year - ref_year = 3 then 'sophomore'
+      when v_grad_year - ref_year = 2 then 'junior'
+      else 'senior'
+    end;
+  end if;
+
+  if v_gpa_type is null then
+    v_gpa_type := case when v_standing = 'freshman' and target_cycle.season = 'fall' then 'high_school' else 'college' end;
+  end if;
+
+  select a.id into existing_app
+  from applications a
+  where a.cycle_id = target_cycle.id and lower(a.email) = v_email;
+
+  if existing_app is not null then
+    action_type := 'updated';
+  end if;
+
+  insert into applications (
+    id, cycle_id, applicant_id, first_name, middle_name, last_name, email, phone,
+    grad_year, standing, pool, majors, minor, gpa, gpa_type, hear_about,
+    stage, status, submitted_at
+  ) values (
+    coalesce(existing_app, gen_random_uuid()),
+    target_cycle.id,
+    (select u.id from users u where u.email = v_email),
+    v_first_name,
+    v_middle_name,
+    v_last_name,
+    v_email,
+    v_phone,
+    v_grad_year,
+    v_standing::standing,
+    case when v_grad_year - ref_year >= 4 then 'freshman'::applicant_pool else 'sophomore_plus'::applicant_pool end,
+    v_majors,
+    v_minor,
+    v_gpa,
+    v_gpa_type::gpa_type,
+    v_hear_about::hear_about[],
+    'application'::stage,
+    'in_progress'::application_status,
+    now()
+  )
+  on conflict (id) do update set
+    first_name  = excluded.first_name,
+    middle_name = coalesce(excluded.middle_name, applications.middle_name),
+    last_name   = excluded.last_name,
+    phone       = coalesce(excluded.phone, applications.phone),
+    grad_year   = excluded.grad_year,
+    standing    = excluded.standing,
+    pool        = excluded.pool,
+    majors      = excluded.majors,
+    minor       = coalesce(excluded.minor, applications.minor),
+    gpa         = excluded.gpa,
+    gpa_type    = excluded.gpa_type,
+    updated_at  = now()
+  returning id into app_id;
+
+  for q in select id, key, prompt from questions where cycle_id = target_cycle.id loop
+    ans := null;
+
+    if q.key = 'why_tbg' and v_why_tbg is not null then ans := v_why_tbg;
+    elsif q.key = 'why_consulting' and v_why_consulting is not null then ans := v_why_consulting;
+    elsif q.key = 'fun' and v_fun is not null then ans := v_fun;
+    elsif q.key = 'additional_comments' and v_additional_comments is not null then ans := v_additional_comments;
+    elsif payload ->> q.key is not null and trim(payload ->> q.key) <> '' then ans := trim(payload ->> q.key);
+    end if;
+
+    if ans is null then
+      for k in select jsonb_object_keys(payload) loop
+        if lower(k) like '%' || lower(q.key) || '%' then
+          ans := trim(coalesce(payload ->> k, ''));
+          exit;
+        end if;
+      end loop;
+    end if;
+
+    if ans is not null and ans <> '' then
+      insert into application_responses (application_id, question_id, answer, word_count, updated_at)
+      values (app_id, q.id, ans, array_length(regexp_split_to_array(ans, '\s+'), 1), now())
+      on conflict (application_id, question_id) do update set
+        answer = excluded.answer,
+        word_count = excluded.word_count,
+        updated_at = now();
+    end if;
+  end loop;
+
+  if v_resume_url is not null and v_resume_url <> '' then
+    insert into documents (
+      application_id, kind, storage_path, filename, content_type, byte_size, uploaded_at
+    ) values (
+      app_id,
+      'resume'::document_kind,
+      v_resume_url,
+      'Resume (Google Drive)',
+      'application/pdf',
+      1,
+      now()
+    )
+    on conflict (application_id, kind) do update set
+      storage_path = excluded.storage_path,
+      uploaded_at = now();
+  end if;
+
+  if v_name_blocked_resume_url is not null and v_name_blocked_resume_url <> '' then
+    insert into documents (
+      application_id, kind, storage_path, filename, content_type, byte_size, uploaded_at
+    ) values (
+      app_id,
+      'name_blocked_resume'::document_kind,
+      v_name_blocked_resume_url,
+      'Redacted Resume (Google Drive)',
+      'application/pdf',
+      1,
+      now()
+    )
+    on conflict (application_id, kind) do update set
+      storage_path = excluded.storage_path,
+      uploaded_at = now();
+  end if;
+
+  if v_headshot_url is not null and v_headshot_url <> '' then
+    insert into documents (
+      application_id, kind, storage_path, filename, content_type, byte_size, uploaded_at
+    ) values (
+      app_id,
+      'headshot'::document_kind,
+      v_headshot_url,
+      'Headshot (Google Drive)',
+      'image/jpeg',
+      1,
+      now()
+    )
+    on conflict (application_id, kind) do update set
+      storage_path = excluded.storage_path,
+      uploaded_at = now();
+  end if;
+
+  insert into application_events (
+    application_id, actor_id, from_stage, to_stage, from_status, to_status, note
+  ) values (
+    app_id,
+    null,
+    null,
+    'application'::stage,
+    null,
+    'in_progress'::application_status,
+    format('Synced via Google Forms (%s)', action_type)
+  );
+
+  return jsonb_build_object(
+    'ok', true,
+    'action', action_type,
+    'application_id', app_id,
+    'email', v_email,
+    'name', v_first_name || ' ' || v_last_name,
+    'cycle_id', target_cycle.id,
+    'cycle_name', target_cycle.name,
+    'warnings', warnings
+  );
+end;
+$$;
+
+revoke all on function sync_form_submission(jsonb, text, uuid) from public;
+grant execute on function sync_form_submission(jsonb, text, uuid) to anon, authenticated;
+
+-- ---------------------------------------------------------------------------
+-- Migration 009: Demographics Aggregation RPC (get_demographics_breakdown)
+-- ---------------------------------------------------------------------------
+
+create or replace function get_demographics_breakdown(p_cycle uuid default null)
+returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+declare
+  target_cycle_id uuid;
+  result          jsonb;
+begin
+  if not current_role_is('admin') then
+    raise exception 'only administrators may view demographic breakdowns' using errcode = '42501';
+  end if;
+
+  if p_cycle is not null then
+    select id into target_cycle_id from cycles where id = p_cycle;
+  else
+    select id into target_cycle_id from cycles where is_active limit 1;
+  end if;
+
+  if target_cycle_id is null then
+    return jsonb_build_object(
+      'ok', false,
+      'error', 'No cycle found',
+      'cycle_id', null,
+      'total_applicants', 0,
+      'total_demographics', 0,
+      'by_stage', '{}'::jsonb
+    );
+  end if;
+
+  select jsonb_build_object(
+    'ok', true,
+    'cycle_id', target_cycle_id,
+    'total_applicants', (
+      select count(*) from applications where cycle_id = target_cycle_id
+    ),
+    'total_demographics', (
+      select count(distinct d.application_id)
+      from demographics d
+      join applications a on a.id = d.application_id
+      where a.cycle_id = target_cycle_id
+    ),
+    'by_stage', (
+      select jsonb_object_agg(
+        st.stage_val,
+        jsonb_build_object(
+          'applicant_count', (
+            select count(*) from applications a
+            where a.cycle_id = target_cycle_id and a.stage = st.stage_val::stage
+          ),
+          'demographics_count', (
+            select count(distinct d.application_id)
+            from demographics d
+            join applications a on a.id = d.application_id
+            where a.cycle_id = target_cycle_id and a.stage = st.stage_val::stage
+          ),
+          'gender', coalesce((
+            select jsonb_object_agg(sub.g, sub.cnt)
+            from (
+              select d.gender::text as g, count(*) as cnt
+              from demographics d
+              join applications a on a.id = d.application_id
+              where a.cycle_id = target_cycle_id and a.stage = st.stage_val::stage
+              group by d.gender
+            ) sub
+          ), '{}'::jsonb),
+          'race_ethnicity', coalesce((
+            select jsonb_object_agg(sub.r, sub.cnt)
+            from (
+              select unnest(d.race_ethnicity)::text as r, count(*) as cnt
+              from demographics d
+              join applications a on a.id = d.application_id
+              where a.cycle_id = target_cycle_id and a.stage = st.stage_val::stage
+              group by 1
+            ) sub
+          ), '{}'::jsonb),
+          'first_gen', coalesce((
+            select jsonb_object_agg(sub.fg, sub.cnt)
+            from (
+              select d.first_gen::text as fg, count(*) as cnt
+              from demographics d
+              join applications a on a.id = d.application_id
+              where a.cycle_id = target_cycle_id and a.stage = st.stage_val::stage
+              group by d.first_gen
+            ) sub
+          ), '{}'::jsonb),
+          'school', coalesce((
+            select jsonb_object_agg(sub.sc, sub.cnt)
+            from (
+              select d.school::text as sc, count(*) as cnt
+              from demographics d
+              join applications a on a.id = d.application_id
+              where a.cycle_id = target_cycle_id and a.stage = st.stage_val::stage
+              group by d.school
+            ) sub
+          ), '{}'::jsonb)
+        )
+      )
+      from (
+        select unnest(array[
+          'application', 'coffee_chat', 'group_showcase', 'final_round', 'decision'
+        ]) as stage_val
+      ) st
+    )
+  ) into result;
+
+  return result;
+end;
+$$;
+
+revoke all on function get_demographics_breakdown(uuid) from public, anon;
+grant execute on function get_demographics_breakdown(uuid) to authenticated;
+
+create or replace function get_demographics_summary(p_cycle uuid default null)
+returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+begin
+  return get_demographics_breakdown(p_cycle);
+end;
+$$;
+
+revoke all on function get_demographics_summary(uuid) from public, anon;
+grant execute on function get_demographics_summary(uuid) to authenticated;
+
+
 
 

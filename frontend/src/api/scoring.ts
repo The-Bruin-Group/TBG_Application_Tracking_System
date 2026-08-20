@@ -57,6 +57,30 @@ export interface ReviewerProgressRow {
   last_activity_at: string | null
 }
 
+export interface PairwiseProgressRow {
+  reviewer_id: string
+  full_name: string
+  email: string
+  role: 'admin' | 'member' | 'applicant'
+  assigned: number
+  submitted: number
+  open: number
+  last_activity_at: string | null
+}
+
+export interface PairwiseReviewerProgress {
+  reviewer: {
+    id: string
+    full_name: string
+    email: string
+    role: 'admin' | 'member' | 'applicant'
+  }
+  assigned: number
+  submitted: number
+  open: number
+  last_activity_at: string | null
+}
+
 export interface RoundCategory {
   stage: Stage
   key: string
@@ -158,6 +182,33 @@ export async function getReviewerProgress(cycleId: string): Promise<ReviewerProg
     in_progress: r.in_progress,
     not_started: r.not_started,
     mean_score: num(r.mean_score),
+    last_activity_at: r.last_activity_at,
+  }))
+}
+
+/**
+ * Per-reviewer progress for the resume round, where evaluation is pairwise
+ * comparison rather than 1-5 scoring. Assigned vs. submitted comparisons, no
+ * mean score — see pairwise_reviewer_progress() in the schema.
+ */
+export async function getPairwiseReviewerProgress(
+  cycleId: string,
+): Promise<PairwiseReviewerProgress[]> {
+  const { data, error } = await supabase.rpc('pairwise_reviewer_progress', {
+    p_cycle: cycleId,
+  })
+  if (error) throw new Error(error.message)
+
+  return ((data ?? []) as PairwiseProgressRow[]).map((r) => ({
+    reviewer: {
+      id: r.reviewer_id,
+      full_name: r.full_name,
+      email: r.email,
+      role: r.role,
+    },
+    assigned: r.assigned,
+    submitted: r.submitted,
+    open: r.open,
     last_activity_at: r.last_activity_at,
   }))
 }

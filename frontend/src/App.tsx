@@ -12,6 +12,7 @@ import ApplicationCompare from './pages/ApplicationCompare'
 import ApplicationForm from './pages/ApplicationForm'
 import ApplicationRankings from './pages/ApplicationRankings'
 import Cycles from './pages/Cycles'
+import Demographics from './pages/Demographics'
 import GradingScreen from './pages/GradingScreen'
 import MemberHome from './pages/MemberHome'
 import Scoreboard from './pages/Scoreboard'
@@ -41,6 +42,7 @@ const ADMIN_ONLY: { path: string; element: React.ReactNode }[] = [
   { path: '/rankings', element: <ApplicationRankings /> },
   { path: '/scoreboard', element: <Scoreboard /> },
   { path: '/applicants', element: <Applicants /> },
+  { path: '/demographics', element: <Demographics /> },
   { path: '/import', element: <ImportApplicants /> },
   { path: '/cycles', element: <Cycles /> },
   { path: '/team', element: <Team /> },
