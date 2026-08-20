@@ -760,7 +760,7 @@ export default function ImportApplicants() {
                       Live Ingestion Ready
                     </span>
                     <h3 className="mt-2 text-base font-semibold text-slate-900">
-                      Real-time Google Forms $\rightarrow$ TBG ATS Sync
+                      Real-time Google Forms &rarr; TBG ATS Sync
                     </h3>
                     <p className="mt-1 text-sm text-slate-600">
                       New responses submitted on your Google Form will stream directly into{' '}
@@ -810,7 +810,7 @@ export default function ImportApplicants() {
                       Link your Google Form to a Google Sheet
                     </h4>
                     <p className="mt-1 text-sm text-slate-600">
-                      Open your Google Form $\rightarrow$ click <strong>Responses</strong> tab $\rightarrow$ click{' '}
+                      Open your Google Form &rarr; click <strong>Responses</strong> tab &rarr; click{' '}
                       <strong>Link to Sheets</strong> (the green Google Sheets icon).
                     </p>
                   </div>
@@ -839,7 +839,7 @@ export default function ImportApplicants() {
                     </div>
 
                     <p className="mt-1 text-sm text-slate-600">
-                      In your linked Google Sheet, click <strong>Extensions $\rightarrow$ Apps Script</strong>, delete any
+                      In your linked Google Sheet, click <strong>Extensions &rarr; Apps Script</strong>, delete any
                       existing placeholder code, and paste the code below.
                     </p>
 
@@ -863,8 +863,8 @@ export default function ImportApplicants() {
                     <ol className="mt-1.5 list-decimal space-y-1 pl-4 text-sm text-slate-600">
                       <li>Save the script in Apps Script (`Cmd + S` or `Ctrl + S`).</li>
                       <li>Refresh your Google Sheet. You will see a new menu item called <strong>"TBG ATS"</strong>.</li>
-                      <li>Click <strong>TBG ATS $\rightarrow$ Authorize & Install Form Trigger</strong> and grant permissions.</li>
-                      <li>Click <strong>TBG ATS $\rightarrow$ Test ATS Connection</strong> to confirm everything is linked!</li>
+                      <li>Click <strong>TBG ATS &rarr; Authorize & Install Form Trigger</strong> and grant permissions.</li>
+                      <li>Click <strong>TBG ATS &rarr; Test ATS Connection</strong> to confirm everything is linked!</li>
                     </ol>
                   </div>
                 </div>
