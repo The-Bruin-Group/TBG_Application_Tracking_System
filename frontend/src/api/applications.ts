@@ -16,7 +16,7 @@ import type {
   TimelineEvent,
   User,
 } from '../types'
-import { STAGE_ORDER } from '../types'
+import { COHORT_STAGES, STAGE_ORDER } from '../types'
 
 /**
  * The admin-facing applicant reads and the three actions that move someone
@@ -232,6 +232,10 @@ async function logEvent(input: {
 /**
  * Move an applicant to the next round. No-op on the last stage. Resets status to
  * in_progress for the new round and logs the transition.
+ *
+ * Uses the COHORT axis, so `group_showcase` advances straight to `decision` --
+ * Final Round is not a separate cohort position, it shares the Group Showcase
+ * gate.
  */
 export async function advanceStage(applicationId: string): Promise<void> {
   const { data: current, error: readErr } = await supabase
@@ -241,7 +245,7 @@ export async function advanceStage(applicationId: string): Promise<void> {
     .single()
   if (readErr) throw new Error(readErr.message)
 
-  const next = STAGE_ORDER[STAGE_ORDER.indexOf(current.stage) + 1]
+  const next = COHORT_STAGES[COHORT_STAGES.indexOf(current.stage) + 1]
   if (!next) return
 
   const { error } = await supabase

@@ -1,7 +1,7 @@
 import { describe, it } from "node:test"
 import assert from "node:assert/strict"
 import type { DemographicBreakdown, FirstGen, Gender, RaceEthnicity, School, Stage } from "../types/index.ts"
-import { STAGE_ORDER } from "../types/index.ts"
+import { COHORT_STAGES } from "../types/index.ts"
 
 // =============================================================================
 // Mock Supabase Test Harness for Demographics API
@@ -118,12 +118,14 @@ async function computeDemographicBreakdownWithClient(client: any, cycleId: strin
   for (const app of applications) {
     const stage = app.stage as Stage
     appMap.set(app.id, { id: app.id, stage, status: app.status })
-    for (const s of STAGE_ORDER) {
-      if (STAGE_ORDER.indexOf(stage) >= STAGE_ORDER.indexOf(s)) {
+    for (const s of COHORT_STAGES) {
+      if (COHORT_STAGES.indexOf(stage) >= COHORT_STAGES.indexOf(s)) {
         stageCounts[s]++
       }
     }
   }
+  // Final Round shares Group Showcase's cohort -- same people, same number.
+  stageCounts.final_round = stageCounts.group_showcase
 
   // 3. Query demographics
   const appIds = Array.from(appMap.keys())
@@ -205,8 +207,8 @@ async function computeDemographicBreakdownWithClient(client: any, cycleId: strin
     if (!app) continue
     const appStage = app.stage
 
-    for (const stage of STAGE_ORDER) {
-      if (STAGE_ORDER.indexOf(appStage) >= STAGE_ORDER.indexOf(stage)) {
+    for (const stage of COHORT_STAGES) {
+      if (COHORT_STAGES.indexOf(appStage) >= COHORT_STAGES.indexOf(stage)) {
         stageDemographicCounts[stage]++
 
         // Gender
@@ -234,6 +236,12 @@ async function computeDemographicBreakdownWithClient(client: any, cycleId: strin
         }
       }
     }
+  }
+
+  // Final Round mirrors Group Showcase everywhere -- one cohort, one value.
+  stageDemographicCounts.final_round = stageDemographicCounts.group_showcase
+  for (const breakdown of [genderBreakdown, raceBreakdown, firstGenBreakdown, schoolBreakdown]) {
+    breakdown.by_stage.final_round = { ...breakdown.by_stage.group_showcase }
   }
 
   const totalApps = applications.length
@@ -281,7 +289,9 @@ describe("Milestone 4: Admin Demographics API & Retention Analytics", () => {
 
   const sampleApplications = [
     { id: "app-1", cycle_id: cycleId, stage: "decision" as Stage, status: "accepted" },
-    { id: "app-2", cycle_id: cycleId, stage: "final_round" as Stage, status: "in_progress" },
+    // Was `final_round`; that is no longer a cohort position, so this candidate
+    // sits at the combined `group_showcase` gate alongside app-3.
+    { id: "app-2", cycle_id: cycleId, stage: "group_showcase" as Stage, status: "in_progress" },
     { id: "app-3", cycle_id: cycleId, stage: "group_showcase" as Stage, status: "in_progress" },
     { id: "app-4", cycle_id: cycleId, stage: "coffee_chat" as Stage, status: "rejected" },
     { id: "app-5", cycle_id: cycleId, stage: "application" as Stage, status: "rejected" },
@@ -381,31 +391,32 @@ describe("Milestone 4: Admin Demographics API & Retention Analytics", () => {
     assert.equal(result.totalDemographicsSubmitted, 5)
     assert.equal(result.responseRatePercentage, 100)
 
-    // Funnel stage counts:
-    // app-1 reached: application, coffee_chat, group_showcase, final_round, decision (5)
-    // app-2 reached: application, coffee_chat, group_showcase, final_round (4)
-    // app-3 reached: application, coffee_chat, group_showcase (3)
-    // app-4 reached: application, coffee_chat (2)
-    // app-5 reached: application (1)
+    // Funnel stage counts (cohort axis; Group Showcase and Final Round are one
+    // gate, so Final Round mirrors Group Showcase):
+    // app-1 reached: application, coffee_chat, group_showcase, decision
+    // app-2 reached: application, coffee_chat, group_showcase
+    // app-3 reached: application, coffee_chat, group_showcase
+    // app-4 reached: application, coffee_chat
+    // app-5 reached: application
     assert.equal(result.stageCounts.application, 5)
     assert.equal(result.stageCounts.coffee_chat, 4)
     assert.equal(result.stageCounts.group_showcase, 3)
-    assert.equal(result.stageCounts.final_round, 2)
+    assert.equal(result.stageCounts.final_round, 3) // mirrors group_showcase
     assert.equal(result.stageCounts.decision, 1)
 
     // Retention rates from Application:
     assert.equal(result.retentionRates.application, 100)
     assert.equal(result.retentionRates.coffee_chat, 80) // 4 / 5 = 80%
     assert.equal(result.retentionRates.group_showcase, 60) // 3 / 5 = 60%
-    assert.equal(result.retentionRates.final_round, 40) // 2 / 5 = 40%
+    assert.equal(result.retentionRates.final_round, 60) // mirrors group_showcase
     assert.equal(result.retentionRates.decision, 20) // 1 / 5 = 20%
 
     // Step-over-step pass-through rates:
     assert.equal(result.passThroughRates.application, 100)
     assert.equal(result.passThroughRates.coffee_chat, 80) // 4 / 5
     assert.equal(result.passThroughRates.group_showcase, 75) // 3 / 4 = 75%
-    assert.equal(result.passThroughRates.final_round, (2 / 3) * 100) // 2 / 3 = 66.67%
-    assert.equal(result.passThroughRates.decision, 50) // 1 / 2 = 50%
+    assert.equal(result.passThroughRates.final_round, 100) // 3 / 3 -- no cut between the two events
+    assert.equal(result.passThroughRates.decision, (1 / 3) * 100) // 1 / 3 out of the combined gate
   })
 
   it("handles multi-select race/ethnicity arrays correctly across all stages", async () => {
@@ -468,17 +479,17 @@ describe("Milestone 4: Admin Demographics API & Retention Analytics", () => {
     const firstGen = result.breakdowns.find((b) => b.dimension === "First-generation status")
     assert.ok(firstGen, "First-generation breakdown must exist")
 
-    // First gen (yes): app-1 (decision), app-2 (final_round) => application = 2, coffee = 2, group = 2, final = 2, decision = 1
+    // First gen (yes): app-1 (decision), app-2 (group_showcase) => application = 2, coffee = 2, group = 2, final = 2 (mirror), decision = 1
     assert.equal(firstGen.by_stage.application["yes"], 2)
     assert.equal(firstGen.by_stage.coffee_chat["yes"], 2)
     assert.equal(firstGen.by_stage.final_round["yes"], 2)
     assert.equal(firstGen.by_stage.decision["yes"], 1)
 
-    // Not first gen (no): app-3 (group), app-4 (chat), app-5 (app) => application = 3, coffee = 2, group = 1, final = 0, decision = 0
+    // Not first gen (no): app-3 (group), app-4 (chat), app-5 (app) => application = 3, coffee = 2, group = 1, final = 1 (mirror), decision = 0
     assert.equal(firstGen.by_stage.application["no"], 3)
     assert.equal(firstGen.by_stage.coffee_chat["no"], 2)
     assert.equal(firstGen.by_stage.group_showcase["no"], 1)
-    assert.equal(firstGen.by_stage.final_round["no"] ?? 0, 0)
+    assert.equal(firstGen.by_stage.final_round["no"] ?? 0, 1)
 
     const school = result.breakdowns.find((b) => b.dimension === "School")
     assert.ok(school, "School breakdown must exist")

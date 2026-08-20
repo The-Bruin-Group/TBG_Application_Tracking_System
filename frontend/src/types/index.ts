@@ -16,11 +16,29 @@ export type Stage =
   | 'final_round'
   | 'decision'
 
+/**
+ * Every phase the cycle runs, in order. This is the *event* axis: the club runs
+ * a Group Showcase and then a Final Round, and an applicant attends both.
+ */
 export const STAGE_ORDER: Stage[] = [
   'application',
   'coffee_chat',
   'group_showcase',
   'final_round',
+  'decision',
+]
+
+/**
+ * The *cohort* axis: which round a candidate belongs to. Group Showcase and
+ * Final Round are one gate here -- nobody is cut between them, so they share a
+ * cohort, represented by `group_showcase`. An application never sits at
+ * `final_round`. Use this for the applicant funnel: stage filters, the advance
+ * action, per-stage occupancy, and "reached each stage" counts.
+ */
+export const COHORT_STAGES: Stage[] = [
+  'application',
+  'coffee_chat',
+  'group_showcase',
   'decision',
 ]
 

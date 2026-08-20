@@ -80,6 +80,11 @@ export async function getAdminOverview(cycleId: string): Promise<AdminOverview> 
 
   const cycle: Cycle = cycleData as Cycle
   const currentStage = cycle.current_stage as Stage
+  // The cohort position the current phase maps to. During the Final Round event
+  // the club is at `final_round` but candidates sit at the `group_showcase`
+  // cohort gate, so reconcile the two before comparing against `a.stage`.
+  const currentCohort: Stage =
+    currentStage === 'final_round' ? 'group_showcase' : currentStage
 
   // 2. Query all applications in this cycle
   const { data: appRows, error: appErr } = await supabase
@@ -95,11 +100,13 @@ export async function getAdminOverview(cycleId: string): Promise<AdminOverview> 
   const activeApps = allApps.filter((a) => a.status !== 'withdrawn')
   const applicants = activeApps.length
 
+  // Cohort occupancy. Group Showcase and Final Round are one gate, so there is
+  // no separate `final_round` bucket -- candidates in either interview event sit
+  // at `group_showcase`.
   const stage_counts: Record<string, number> = {
     application: 0,
     coffee_chat: 0,
     group_showcase: 0,
-    final_round: 0,
     decision: 0,
   }
 
@@ -111,7 +118,7 @@ export async function getAdminOverview(cycleId: string): Promise<AdminOverview> 
 
   const inRoundApps = activeApps.filter(
     (a) =>
-      a.stage === currentStage &&
+      a.stage === currentCohort &&
       a.status !== 'accepted' &&
       a.status !== 'rejected',
   )
@@ -410,7 +417,6 @@ function createEmptyOverview(): AdminOverview {
       application: 0,
       coffee_chat: 0,
       group_showcase: 0,
-      final_round: 0,
       decision: 0,
     },
     attention: [],

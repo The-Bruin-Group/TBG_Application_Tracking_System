@@ -8,11 +8,11 @@ import type {
   Stage,
 } from '../types'
 import {
+  COHORT_STAGES,
   FIRST_GEN_LABELS,
   GENDER_LABELS,
   RACE_LABELS,
   SCHOOL_LABELS,
-  STAGE_ORDER,
 } from '../types'
 
 /**
@@ -191,12 +191,17 @@ export async function getDemographicBreakdown(cycleId: string): Promise<Demograp
   for (const app of applications) {
     const stage = app.stage as Stage
     appMap.set(app.id, { id: app.id, stage, status: app.status })
-    for (const s of STAGE_ORDER) {
-      if (STAGE_ORDER.indexOf(stage) >= STAGE_ORDER.indexOf(s)) {
+    // Cumulative "reached each stage" over the cohort axis. Group Showcase and
+    // Final Round are one gate, so we count over COHORT_STAGES and mirror the
+    // Final Round value onto Group Showcase below.
+    for (const s of COHORT_STAGES) {
+      if (COHORT_STAGES.indexOf(stage) >= COHORT_STAGES.indexOf(s)) {
         stageCounts[s]++
       }
     }
   }
+  // Final Round shares Group Showcase's cohort -- same people, same number.
+  stageCounts.final_round = stageCounts.group_showcase
 
   // 3. Query demographics table for applications belonging to this cycle
   const appIds = Array.from(appMap.keys())
@@ -275,8 +280,8 @@ export async function getDemographicBreakdown(cycleId: string): Promise<Demograp
     if (!app) continue
     const appStage = app.stage
 
-    for (const stage of STAGE_ORDER) {
-      if (STAGE_ORDER.indexOf(appStage) >= STAGE_ORDER.indexOf(stage)) {
+    for (const stage of COHORT_STAGES) {
+      if (COHORT_STAGES.indexOf(appStage) >= COHORT_STAGES.indexOf(stage)) {
         stageDemographicCounts[stage]++
 
         // Gender identity
@@ -308,6 +313,12 @@ export async function getDemographicBreakdown(cycleId: string): Promise<Demograp
         }
       }
     }
+  }
+
+  // Final Round mirrors Group Showcase everywhere -- one cohort, one value.
+  stageDemographicCounts.final_round = stageDemographicCounts.group_showcase
+  for (const breakdown of [genderBreakdown, raceBreakdown, firstGenBreakdown, schoolBreakdown]) {
+    breakdown.by_stage.final_round = { ...breakdown.by_stage.group_showcase }
   }
 
   // 6. Compute retention and stage-over-stage pass-through rates

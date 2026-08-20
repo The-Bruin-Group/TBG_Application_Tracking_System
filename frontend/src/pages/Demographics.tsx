@@ -4,7 +4,7 @@ import { getDemographicBreakdown, type DemographicAnalytics } from "../api/demog
 import { useCycle } from "../context/CycleContext"
 import { useSession } from "../context/SessionContext"
 import type { DemographicBreakdown, Stage } from "../types"
-import { STAGE_LABELS, STAGE_ORDER } from "../types"
+import { COHORT_STAGES, STAGE_LABELS } from "../types"
 import { Card, Spinner, Button, StageBadge } from "../components/ui"
 import { ChartIcon } from "../components/icons"
 
@@ -330,12 +330,16 @@ export default function Demographics() {
                 Recruitment Funnel Stage Progression & Retention
               </h2>
             </div>
-            <div className="grid divide-y divide-slate-200 sm:grid-cols-5 sm:divide-x sm:divide-y-0">
-              {STAGE_ORDER.map((stage, idx) => {
+            <div className="grid divide-y divide-slate-200 sm:grid-cols-4 sm:divide-x sm:divide-y-0">
+              {COHORT_STAGES.map((stage, idx) => {
                 const count = data.stageCounts[stage]
                 const retention = data.retentionRates[stage]
                 const passThrough = data.passThroughRates[stage]
-                const isCurrent = cycle?.current_stage === stage
+                const currentCohort =
+                  cycle?.current_stage === 'final_round'
+                    ? 'group_showcase'
+                    : cycle?.current_stage
+                const isCurrent = currentCohort === stage
 
                 return (
                   <div
@@ -574,7 +578,7 @@ function VisualDimensionView({
 
         {/* Stacked Bars per Stage */}
         <div className="mt-6 space-y-4">
-          {STAGE_ORDER.map((stage) => {
+          {COHORT_STAGES.map((stage) => {
             const stageTotal = stageDemographicCounts[stage] || 0
             const stageCounts = breakdown.by_stage[stage] || {}
 
@@ -656,8 +660,8 @@ function VisualDimensionView({
                   <span className="text-[11px] font-medium text-slate-500 uppercase tracking-wide">
                     Stage Breakdown
                   </span>
-                  <div className="grid grid-cols-5 gap-1 text-center text-[11px]">
-                    {STAGE_ORDER.map((stage) => {
+                  <div className="grid grid-cols-4 gap-1 text-center text-[11px]">
+                    {COHORT_STAGES.map((stage) => {
                       const count = breakdown.by_stage[stage][cat.key] ?? 0
                       return (
                         <div key={stage} className="rounded bg-slate-50 p-1 border border-slate-100">

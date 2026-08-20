@@ -8,7 +8,7 @@ import {
 import { getApplicationScores, type ApplicationScore } from '../api/scoring'
 import { useCycle } from '../context/CycleContext'
 import type { Application, Stage } from '../types'
-import { STAGE_LABELS, STAGE_ORDER } from '../types'
+import { COHORT_STAGES, STAGE_LABELS } from '../types'
 import ApplicationDrawer from '../components/ApplicationDrawer'
 import { useAsync } from '../components/useAsync'
 import {
@@ -117,7 +117,7 @@ export default function Applicants() {
               className="rounded-md border border-slate-300 px-2.5 py-1.5 text-sm outline-none focus:border-bruin-500"
             >
               <option value="all">All rounds</option>
-              {STAGE_ORDER.map((stage) => (
+              {COHORT_STAGES.map((stage) => (
                 <option key={stage} value={stage}>
                   {STAGE_LABELS[stage]}
                 </option>
@@ -226,11 +226,11 @@ export default function Applicants() {
 
 /** Inline progress pill: shows position in the funnel, not just the label. */
 function StagePill({ stage }: { stage: Stage }) {
-  const index = STAGE_ORDER.indexOf(stage)
+  const index = COHORT_STAGES.indexOf(stage)
   return (
     <div className="flex items-center gap-2">
       <span className="flex gap-0.5" aria-hidden>
-        {STAGE_ORDER.map((_, i) => (
+        {COHORT_STAGES.map((_, i) => (
           <span
             key={i}
             className={`h-1.5 w-4 rounded-full ${

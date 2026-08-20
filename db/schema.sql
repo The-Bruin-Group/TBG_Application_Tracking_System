@@ -136,8 +136,11 @@ create trigger on_auth_user_created after insert on auth.users
 -- Cycles
 -- ---------------------------------------------------------------------------
 
--- `current_stage` is the round the club as a whole is running. An individual
--- applicant's stage lives on the application row and moves independently.
+-- `current_stage` is the round the club as a whole is running, and it visits
+-- every phase: application, coffee_chat, group_showcase, final_round, decision.
+-- An applicant's own `stage` (on the application row) tracks the *cohort* they
+-- are in, which collapses Group Showcase and Final Round into one gate -- see
+-- the note on `applications.stage` and db/migrations/010.
 create table cycles (
   id                    uuid primary key default gen_random_uuid(),
   name                  text not null,
@@ -219,6 +222,11 @@ create table applications (
   gpa_type            gpa_type not null,
   hear_about          hear_about[] not null default '{}',
 
+  -- COHORT stage. Group Showcase and Final Round are one gate here: a candidate
+  -- is never cut between them (the cut is made on their combined performance),
+  -- so their membership is identical and lives at `group_showcase`. An
+  -- application therefore never sits at `final_round` -- that value survives only
+  -- as a cycle phase and a review track. See db/migrations/010.
   stage               stage not null default 'application',
   status              application_status not null default 'in_progress',
 
@@ -226,7 +234,10 @@ create table applications (
   created_at          timestamptz not null default now(),
   updated_at          timestamptz not null default now(),
 
-  unique (cycle_id, applicant_id)
+  unique (cycle_id, applicant_id),
+  -- Admin writes go straight to this table, so the invariant is held here, not
+  -- in application code.
+  constraint applications_cohort_stage_ck check (stage <> 'final_round')
 );
 
 create index applications_cycle_stage_idx  on applications (cycle_id, stage, status);
@@ -2056,10 +2067,15 @@ returns table (
 )
 language sql stable security definer set search_path = public as $$
   with assignments as (
-    select ra.reviewer_id, ra.application_id, a.stage
+    -- Filter by the round the club is currently running, not the candidate's
+    -- cohort stage. During the Final Round event the cohort sits at
+    -- `group_showcase` while assignments carry `final_round`, so `ra.stage`
+    -- must be reconciled against `cycles.current_stage`, not `a.stage`.
+    select ra.reviewer_id, ra.application_id, ra.stage
     from review_assignments ra
     join applications a on a.id = ra.application_id
-    where a.cycle_id = p_cycle and ra.stage = a.stage
+    join cycles c on c.id = a.cycle_id
+    where a.cycle_id = p_cycle and ra.stage = c.current_stage
   ),
   joined as (
     select
@@ -2137,6 +2153,13 @@ grant execute on function pairwise_reviewer_progress(uuid) to authenticated;
 -- Funnel
 -- ---------------------------------------------------------------------------
 
+-- Maps a review/event stage onto the cohort stage it belongs to. Final Round
+-- reviews attach to the `group_showcase` cohort; every other stage is itself.
+create or replace function cohort_stage(s stage) returns stage
+language sql immutable as $$
+  select case when s = 'final_round' then 'group_showcase'::stage else s end;
+$$;
+
 create or replace function funnel_counts(p_cycle uuid)
 returns table (stage stage, reached integer, active integer, rejected integer)
 language sql stable security definer set search_path = public as $$
@@ -2149,7 +2172,9 @@ language sql stable security definer set search_path = public as $$
     count(a.id) filter (where a.stage = s.stage and a.status = 'rejected')::integer
   from unnest(enum_range(null::stage)) as s(stage)
   left join applications a on a.cycle_id = p_cycle and a.status <> 'withdrawn'
-  where is_staff()
+  -- `final_round` is not a cohort position (it shares Group Showcase's cohort),
+  -- so it never gets its own funnel row.
+  where is_staff() and s.stage <> 'final_round'
   group by s.stage
   order by array_position(enum_range(null::stage), s.stage);
 $$;
@@ -2784,8 +2809,9 @@ begin
         )
       )
       from (
+        -- Cohort stages only: `final_round` shares Group Showcase's cohort.
         select unnest(array[
-          'application', 'coffee_chat', 'group_showcase', 'final_round', 'decision'
+          'application', 'coffee_chat', 'group_showcase', 'decision'
         ]) as stage_val
       ) st
     )

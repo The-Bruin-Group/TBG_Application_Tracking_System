@@ -103,6 +103,10 @@ async function simulateGetAdminOverview(mockSupa: any, cycleId: string): Promise
 
   const cycle: Cycle = cycleData as Cycle
   const currentStage = cycle.current_stage as Stage
+  // Group Showcase and Final Round share one cohort; map the current phase onto
+  // the cohort position before comparing against a candidate's stage.
+  const currentCohort: Stage =
+    currentStage === 'final_round' ? 'group_showcase' : currentStage
 
   // 2. Query applications in cycle
   const { data: appRows, error: appErr } = await mockSupa
@@ -122,7 +126,6 @@ async function simulateGetAdminOverview(mockSupa: any, cycleId: string): Promise
     application: 0,
     coffee_chat: 0,
     group_showcase: 0,
-    final_round: 0,
     decision: 0,
   }
 
@@ -134,7 +137,7 @@ async function simulateGetAdminOverview(mockSupa: any, cycleId: string): Promise
 
   const inRoundApps = activeApps.filter(
     (a: any) =>
-      a.stage === currentStage &&
+      a.stage === currentCohort &&
       a.status !== 'accepted' &&
       a.status !== 'rejected',
   )
@@ -423,7 +426,6 @@ function createEmptyOverview(): AdminOverview {
       application: 0,
       coffee_chat: 0,
       group_showcase: 0,
-      final_round: 0,
       decision: 0,
     },
     attention: [],
@@ -523,7 +525,6 @@ describe('Milestone 2 Stress Testing: Overview & Dashboards', () => {
         application: 0,
         coffee_chat: 0,
         group_showcase: 0,
-        final_round: 0,
         decision: 0,
       })
     })
@@ -1078,11 +1079,14 @@ describe('Milestone 2 Stress Testing: Overview & Dashboards', () => {
             current_stage: 'final_round',
           },
         ],
+        // Final Round is a cycle phase, but candidates never sit at a
+        // `final_round` cohort -- they stay at the `group_showcase` gate through
+        // both interview events. in_round must still find them.
         applications: [
-          { id: 'app1', stage: 'final_round', status: 'in_progress', cycle_id: 'c1' },
-          { id: 'app2', stage: 'final_round', status: 'accepted', cycle_id: 'c1' },
-          { id: 'app3', stage: 'final_round', status: 'rejected', cycle_id: 'c1' },
-          { id: 'app4', stage: 'final_round', status: 'advanced', cycle_id: 'c1' },
+          { id: 'app1', stage: 'group_showcase', status: 'in_progress', cycle_id: 'c1' },
+          { id: 'app2', stage: 'group_showcase', status: 'accepted', cycle_id: 'c1' },
+          { id: 'app3', stage: 'group_showcase', status: 'rejected', cycle_id: 'c1' },
+          { id: 'app4', stage: 'group_showcase', status: 'advanced', cycle_id: 'c1' },
         ],
         pairwise_comparisons: [],
         reviews: [],

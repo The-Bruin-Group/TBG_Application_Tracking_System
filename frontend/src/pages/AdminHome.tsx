@@ -1,6 +1,6 @@
 import { Link } from 'react-router-dom'
 import { getAdminOverview, type AdminOverview, type OverviewAttentionItem } from '../api/overview'
-import { STAGE_LABELS, STAGE_ORDER } from '../types'
+import { COHORT_STAGES, STAGE_LABELS } from '../types'
 import { useCycle } from '../context/CycleContext'
 import { useAsync } from '../components/useAsync'
 import RoundTimeline from '../components/RoundTimeline'
@@ -135,9 +135,13 @@ export default function AdminHome() {
       {/* Stage Breakdown Funnel */}
       <section>
         <SectionLabel>Stage Breakdown</SectionLabel>
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-5">
-          {STAGE_ORDER.map((stage) => {
-            const isCurrent = stage === currentStage
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+          {COHORT_STAGES.map((stage) => {
+            // Group Showcase and Final Round are one cohort card; highlight it
+            // while the club runs either interview event.
+            const currentCohort =
+              currentStage === 'final_round' ? 'group_showcase' : currentStage
+            const isCurrent = stage === currentCohort
             const count = overview.stage_counts[stage] || 0
             return (
               <Link
@@ -361,7 +365,6 @@ function createEmptyOverview(): AdminOverview {
       application: 0,
       coffee_chat: 0,
       group_showcase: 0,
-      final_round: 0,
       decision: 0,
     },
     attention: [],

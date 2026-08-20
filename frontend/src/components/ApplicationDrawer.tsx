@@ -1,6 +1,6 @@
 import { useEffect, useMemo } from 'react'
 import type { Application, Review, User } from '../types'
-import { GPA_TYPE_LABELS, ROUND_CONFIG, STAGE_LABELS, STAGE_ORDER, STANDING_LABELS } from '../types'
+import { COHORT_STAGES, GPA_TYPE_LABELS, ROUND_CONFIG, STAGE_LABELS, STANDING_LABELS } from '../types'
 import {
   Avatar,
   Button,
@@ -60,7 +60,7 @@ export default function ApplicationDrawer({
   )
   const nameFor = (id: string) => nameById.get(id) ?? 'Unknown'
   const isFinalStage = app.stage === 'decision'
-  const nextStage = STAGE_ORDER[STAGE_ORDER.indexOf(app.stage) + 1]
+  const nextStage = COHORT_STAGES[COHORT_STAGES.indexOf(app.stage) + 1]
 
   return (
     <div className="fixed inset-0 z-40 flex justify-end">
