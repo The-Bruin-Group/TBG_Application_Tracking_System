@@ -17,8 +17,9 @@ The frontend is deployed on Vercel (`frontend/vercel.json`).
 
 ## Running it
 
+From the repository root:
+
 ```bash
-cd frontend
 npm install
 npm run dev
 ```
@@ -37,7 +38,7 @@ The URL must be the project root — no path, no trailing slash; supabase-js add
 `/auth/v1` and `/rest/v1`. The anon key is public by design — every table is behind
 row-level security, so what it can read depends entirely on who is signed in.
 
-Database setup, migrations, and seed data are documented in [`db/README.md`](db/README.md).
+Database setup, migrations, and seed data are documented in [`backend/README.md`](backend/README.md).
 
 ## Who can see what
 
@@ -154,13 +155,12 @@ with a thin resume, and it makes calibration measurable.
 ## Layout
 
 ```
-db/
+backend/
   schema.sql       Full current schema — a fresh database needs only this
   seed.sql         25 development applicants
   migrations/      Ordered deltas for databases already deployed
-  tests/           SQL RLS assertions run as each role
-docs/              Roadmap and the Google Forms sync guide
-scripts/           Seed generator and the Google Forms Apps Script
+  tests/           SQL RLS assertions & adversarial penetration suites
+  scripts/         Seed generator and Google Forms Apps Script
 frontend/src/
   api/             Live reads/writes: applications, overview, reviews, pairwise,
                    scoring, demographics, team
@@ -170,17 +170,17 @@ frontend/src/
   components/      Layout, drawer, shared UI primitives
   pages/           One file per screen
   __tests__/       Node test suites for the API and portal logic
+docs/              Roadmap, Design System, Test Infra, and Google Forms sync
 ```
 
 ## Tests
 
-- **SQL** — `db/tests/test_rls_security.sql` re-runs the row-level security policies as
-  each role, checking for privilege escalation, PII unmasking, and score leakage.
-- **Frontend** — `cd frontend && npm test` runs the Node suites in `src/__tests__/`
-  against the API and applicant-portal logic; `npm run build` (tsc + vite) is the
-  type-check and bundle gate.
+- **All Tests** — `npm test` or `npm run test:all` runs the frontend suites and the adversarial security test harnesses from the root.
+- **Frontend** — `npm run test:frontend` runs the Node test runner in `frontend/src/__tests__/`; `npm run build` (tsc + vite) is the type-check and bundle gate.
+- **Adversarial** — `npm run test:adversarial` executes the security penetration suites in `backend/tests/adversarial/`.
+- **SQL** — `npm run db:test` (or `psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f backend/tests/test_rls_security.sql`) re-runs the row-level security policies as each role, checking for privilege escalation, PII unmasking, and score leakage.
 
-The test approach is written up in [`TEST_INFRA.md`](TEST_INFRA.md).
+The test approach is written up in [`docs/TEST_INFRA.md`](docs/TEST_INFRA.md).
 
 ## Outstanding
 
