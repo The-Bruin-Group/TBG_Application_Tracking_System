@@ -469,6 +469,106 @@ begin
   perform _test_reset_auth_context();
 
   -- -------------------------------------------------------------------------
+  -- Requirement 8: Deliberation Fast RPC & Batch Mutation Security
+  -- -------------------------------------------------------------------------
+  raise notice 'Running Deliberation RPC Security Tests...';
+
+  -- Test 8.1: Applicant calling get_stage_deliberation_data (must be blocked with 42501)
+  v_test_count := v_test_count + 1;
+  perform _test_set_auth_context(v_applicant_id);
+  v_err_raised := false;
+  begin
+    v_json_val := get_stage_deliberation_data(v_cycle_id, 'application'::stage);
+  exception when others then
+    v_err_raised := true;
+  end;
+  perform _test_reset_auth_context();
+  if v_err_raised then
+    v_pass_count := v_pass_count + 1;
+    raise notice '  [PASS] Test 8.1: Applicant execution of get_stage_deliberation_data raises 42501';
+  else
+    raise exception '  [FAIL] Test 8.1: Applicant successfully executed get_stage_deliberation_data!';
+  end if;
+
+  -- Test 8.2: Member calling get_stage_deliberation_data (must be blocked with 42501)
+  v_test_count := v_test_count + 1;
+  perform _test_set_auth_context(v_member_id);
+  v_err_raised := false;
+  begin
+    v_json_val := get_stage_deliberation_data(v_cycle_id, 'application'::stage);
+  exception when others then
+    v_err_raised := true;
+  end;
+  perform _test_reset_auth_context();
+  if v_err_raised then
+    v_pass_count := v_pass_count + 1;
+    raise notice '  [PASS] Test 8.2: Member execution of get_stage_deliberation_data raises 42501';
+  else
+    raise exception '  [FAIL] Test 8.2: Member successfully executed get_stage_deliberation_data!';
+  end if;
+
+  -- Test 8.3: Admin calling get_stage_deliberation_data (must succeed with JSON object)
+  v_test_count := v_test_count + 1;
+  perform _test_set_auth_context(v_admin_id);
+  begin
+    v_json_val := get_stage_deliberation_data(v_cycle_id, 'application'::stage);
+    if (v_json_val ? 'candidates') and (v_json_val ? 'stage') then
+      v_pass_count := v_pass_count + 1;
+      raise notice '  [PASS] Test 8.3: Admin executed get_stage_deliberation_data successfully with pre-joined JSON payload';
+    else
+      raise exception 'Invalid JSON response from get_stage_deliberation_data: %', v_json_val;
+    end if;
+  exception when others then
+    raise exception '  [FAIL] Test 8.3: Admin get_stage_deliberation_data failed: %', sqlerrm;
+  end;
+  perform _test_reset_auth_context();
+
+  -- Test 8.4: Non-admin calling batch_advance_candidates (must be blocked with 42501)
+  v_test_count := v_test_count + 1;
+  perform _test_set_auth_context(v_member_id);
+  v_err_raised := false;
+  begin
+    perform batch_advance_candidates(array[v_target_app_id], 'coffee_chat'::stage);
+  exception when others then
+    v_err_raised := true;
+  end;
+  perform _test_reset_auth_context();
+  if v_err_raised then
+    v_pass_count := v_pass_count + 1;
+    raise notice '  [PASS] Test 8.4: Non-admin batch_advance_candidates raises 42501';
+  else
+    raise exception '  [FAIL] Test 8.4: Non-admin successfully executed batch_advance_candidates!';
+  end if;
+
+  -- Test 8.5: Admin batch_advance_candidates & atomic audit logging (must succeed)
+  v_test_count := v_test_count + 1;
+  perform _test_set_auth_context(v_admin_id);
+  begin
+    perform batch_advance_candidates(array[v_target_app_id], 'coffee_chat'::stage);
+    
+    -- Verify application updated
+    if (select stage from applications where id = v_target_app_id) <> 'coffee_chat'::stage then
+      raise exception 'Target application stage was not updated to coffee_chat';
+    end if;
+
+    -- Verify atomic event log written
+    if not exists (
+      select 1 from application_events
+      where application_id = v_target_app_id
+        and to_stage = 'coffee_chat'
+        and actor_id = v_admin_id
+    ) then
+      raise exception 'Atomic application_events audit log was not created';
+    end if;
+
+    v_pass_count := v_pass_count + 1;
+    raise notice '  [PASS] Test 8.5: Admin batch_advance_candidates updated stage and created atomic audit log';
+  exception when others then
+    raise exception '  [FAIL] Test 8.5: Admin batch_advance_candidates failed: %', sqlerrm;
+  end;
+  perform _test_reset_auth_context();
+
+  -- -------------------------------------------------------------------------
   -- Summary Results
   -- -------------------------------------------------------------------------
   raise notice '=======================================================';

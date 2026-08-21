@@ -206,6 +206,7 @@ export interface Application {
   /** Graduation year, e.g. 2028. */
   grad_year: number
   standing?: Standing
+  pool?: ApplicantPool
   major: string
   majors?: string
   minor?: string

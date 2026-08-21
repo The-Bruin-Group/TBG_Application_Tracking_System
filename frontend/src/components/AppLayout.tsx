@@ -42,9 +42,8 @@ const NAV_BY_ROLE: Record<Role, NavGroup[]> = {
         },
         { 
           to: '/rankings', 
-          label: 'Application Rankings', 
+          label: 'Applicant Rankings', 
           icon: ChartIcon, 
-          stages: ['application', 'decision'] 
         },
         { 
           to: '/grade', 
@@ -63,6 +62,7 @@ const NAV_BY_ROLE: Record<Role, NavGroup[]> = {
     {
       heading: 'Admin',
       items: [
+        { to: '/deliberation', label: 'Deliberation', icon: BoardIcon },
         { to: '/applicants', label: 'Applicants', icon: UsersIcon },
         { to: '/demographics', label: 'Demographics', icon: ChartIcon },
         { to: '/import', label: 'Import applicants', icon: DocIcon, stages: ['application'] },
