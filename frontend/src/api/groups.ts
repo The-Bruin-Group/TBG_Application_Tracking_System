@@ -1,0 +1,133 @@
+import { supabase } from '../lib/supabase'
+import type { ApplicantPool, Stage } from '../types'
+
+export type GroupPool = ApplicantPool | 'mixed'
+
+export interface PnmGroupMember {
+  application_id: string
+  full_name: string
+  pool: ApplicantPool
+  status: string
+  grad_year: number
+  majors: string | null
+}
+
+export interface PnmGroupHost {
+  member_id: string
+  full_name: string
+  email: string
+}
+
+export interface PnmGroup {
+  id: string
+  cycle_id: string
+  stage: Stage
+  label: string
+  pool: GroupPool
+  capacity: number
+  scheduled_at: string | null
+  location: string | null
+  members: PnmGroupMember[]
+  hosts: PnmGroupHost[]
+}
+
+export interface GenerateGroupsResult {
+  groups_created: number
+  applicants_assigned: number
+}
+
+export interface ClaimGroupResult {
+  group_id: string
+  stage: Stage
+  assignments_created: number
+}
+
+export async function listPnmGroups(cycleId: string, stage: Stage): Promise<PnmGroup[]> {
+  const { data, error } = await supabase
+    .from('pnm_groups')
+    .select(`
+      id,
+      cycle_id,
+      stage,
+      label,
+      pool,
+      capacity,
+      scheduled_at,
+      location,
+      pnm_group_members (
+        application_id,
+        applications (
+          id,
+          full_name,
+          pool,
+          status,
+          grad_year,
+          majors
+        )
+      ),
+      pnm_group_hosts (
+        member_id,
+        users (
+          full_name,
+          email
+        )
+      )
+    `)
+    .eq('cycle_id', cycleId)
+    .eq('stage', stage)
+    .order('label', { ascending: true })
+
+  if (error) throw new Error(error.message)
+
+  return ((data ?? []) as any[]).map((row): PnmGroup => ({
+    id: row.id,
+    cycle_id: row.cycle_id,
+    stage: row.stage as Stage,
+    label: row.label,
+    pool: row.pool as GroupPool,
+    capacity: row.capacity,
+    scheduled_at: row.scheduled_at ?? null,
+    location: row.location ?? null,
+    members: (row.pnm_group_members ?? []).map((member: any) => {
+      const app = member.applications ?? {}
+      return {
+        application_id: member.application_id,
+        full_name: app.full_name ?? 'Applicant',
+        pool: app.pool as ApplicantPool,
+        status: app.status ?? 'in_progress',
+        grad_year: app.grad_year ?? 0,
+        majors: app.majors ?? null,
+      }
+    }),
+    hosts: (row.pnm_group_hosts ?? []).map((host: any) => {
+      const user = host.users ?? {}
+      return {
+        member_id: host.member_id,
+        full_name: user.full_name ?? 'Member',
+        email: user.email ?? '',
+      }
+    }),
+  }))
+}
+
+export async function generatePnmGroups(
+  cycleId: string,
+  stage: Stage,
+): Promise<GenerateGroupsResult> {
+  const { data, error } = await supabase.rpc('generate_pnm_groups', {
+    p_cycle: cycleId,
+    p_stage: stage,
+  })
+
+  if (error) throw new Error(error.message)
+  return data as GenerateGroupsResult
+}
+
+export async function claimPnmGroupReviews(groupId: string): Promise<ClaimGroupResult> {
+  const { data, error } = await supabase.rpc('claim_pnm_group_reviews', {
+    p_group: groupId,
+  })
+
+  if (error) throw new Error(error.message)
+  return data as ClaimGroupResult
+}
