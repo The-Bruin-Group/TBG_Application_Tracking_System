@@ -1,0 +1,284 @@
+#!/usr/bin/env python3
+"""
+Synthetic resume uploader for The Bruin Group ATS.
+
+Takes the resumes generated under `output/pdf/` and pushes them into the
+Supabase `documents` bucket, then records one `documents` row per file so the
+app can serve them. This is the admin-side stand-in for the upload an applicant
+normally performs from the application form -- same bucket, same path
+convention (`{application_id}/{kind}.pdf`), so a resume loaded here is
+indistinguishable from one uploaded for real.
+
+Ordering matters: the written responses must be imported FIRST (responses.csv,
+via the admin importer / import_applications), because that is what creates the
+`applications` rows this script joins to. A resume is matched to its application
+by EMAIL, within the active cycle. A candidate with no application yet is
+reported and skipped, not invented.
+
+Requires a SERVICE-ROLE key -- uploading into the bucket and writing `documents`
+rows both bypass row-level security, which the anon key cannot do.
+
+    export SUPABASE_URL="https://<ref>.supabase.co"       # or read from ../.env
+    export SUPABASE_SERVICE_ROLE_KEY="<service_role key>"  # Dashboard > Settings > API
+
+Usage:
+    python3 upload_resumes.py --dry-run        # show what would happen, write nothing
+    python3 upload_resumes.py                   # upload resumes + write documents rows
+    python3 upload_resumes.py --name-blocked    # also upload each PDF as name_blocked_resume
+    python3 upload_resumes.py --limit 5         # first 5 only, for a smoke test
+
+Idempotent: re-running upserts (files with x-upsert, rows on the
+application_id+kind unique key), so a partial run is safe to repeat.
+"""
+
+import argparse
+import csv
+import json
+import os
+import sys
+import urllib.error
+import urllib.parse
+import urllib.request
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+OUT = HERE / "output"
+REPO_ROOT = HERE.parent
+BUCKET_DEFAULT = "documents"
+CONTENT_TYPE = "application/pdf"
+
+# The kinds this script knows how to write, matching the `document_kind` enum.
+# `name_blocked_resume` is what members see during the name-blind resume round;
+# until true redacted copies exist, --name-blocked just re-uploads the same file
+# under that kind so the resume round can be demoed. Names ARE visible then.
+RESUME_KIND = "resume"
+NAME_BLOCKED_KIND = "name_blocked_resume"
+
+
+# --------------------------------------------------------------------------- #
+# Config
+# --------------------------------------------------------------------------- #
+
+def load_dotenv(path: Path) -> None:
+    """Populate os.environ from a KEY=VALUE .env, without overriding what is
+    already set. Lets SUPABASE_URL come from the repo .env while the secret
+    service-role key is supplied on the command line / shell env."""
+    if not path.is_file():
+        return
+    for line in path.read_text().splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, _, value = line.partition("=")
+        key, value = key.strip(), value.strip().strip('"').strip("'")
+        os.environ.setdefault(key, value)
+
+
+def project_origin(url: str) -> str:
+    """The project origin (scheme://host), stripped of any path. SUPABASE_URL in
+    the repo .env is configured for the frontend client and ends in `/rest/v1/`;
+    we build the /rest/v1 and /storage/v1 paths ourselves, so we only want the
+    origin here."""
+    parts = urllib.parse.urlsplit(url.strip())
+    if not parts.scheme or not parts.netloc:
+        return ""
+    return f"{parts.scheme}://{parts.netloc}"
+
+
+def resolve_config() -> tuple[str, str]:
+    load_dotenv(REPO_ROOT / ".env")
+    base = project_origin(os.environ.get("SUPABASE_URL", ""))
+    key = (
+        os.environ.get("SUPABASE_SERVICE_ROLE_KEY")
+        or os.environ.get("SUPABASE_SERVICE_KEY")
+        or ""
+    )
+    if not base:
+        sys.exit("SUPABASE_URL is not set (looked in the shell env and ../.env).")
+    if not key:
+        sys.exit(
+            "No service-role key found. Set SUPABASE_SERVICE_ROLE_KEY "
+            "(Dashboard > Project Settings > API > service_role). The anon key "
+            "cannot upload files or write documents rows."
+        )
+    return base, key
+
+
+# --------------------------------------------------------------------------- #
+# Tiny HTTP layer (stdlib only, to match the other synthetic scripts)
+# --------------------------------------------------------------------------- #
+
+def _request(method: str, url: str, headers: dict, data: bytes | None):
+    req = urllib.request.Request(url, data=data, method=method, headers=headers)
+    try:
+        with urllib.request.urlopen(req, timeout=60) as resp:
+            return resp.status, resp.read()
+    except urllib.error.HTTPError as e:
+        return e.code, e.read()
+    except urllib.error.URLError as e:
+        sys.exit(f"Cannot reach {url}: {e.reason}")
+
+
+def rest_get(base: str, key: str, path: str, query: dict) -> list:
+    """A PostgREST GET, paginated so this scales past the default row cap."""
+    rows: list = []
+    limit, offset = 1000, 0
+    while True:
+        q = dict(query, limit=str(limit), offset=str(offset))
+        url = f"{base}/rest/v1/{path}?{urllib.parse.urlencode(q)}"
+        status, body = _request("GET", url, {
+            "apikey": key,
+            "Authorization": f"Bearer {key}",
+            "Accept": "application/json",
+        }, None)
+        if status >= 300:
+            sys.exit(f"GET {path} failed ({status}): {body.decode(errors='replace')}")
+        batch = json.loads(body or b"[]")
+        rows.extend(batch)
+        if len(batch) < limit:
+            return rows
+        offset += limit
+
+
+def upload_object(base: str, key: str, bucket: str, obj_path: str, blob: bytes) -> None:
+    url = f"{base}/storage/v1/object/{bucket}/{urllib.parse.quote(obj_path)}"
+    status, body = _request("POST", url, {
+        "apikey": key,
+        "Authorization": f"Bearer {key}",
+        "Content-Type": CONTENT_TYPE,
+        "x-upsert": "true",
+    }, blob)
+    if status >= 300:
+        raise RuntimeError(f"upload {obj_path} -> {status}: {body.decode(errors='replace')}")
+
+
+def upsert_document(base: str, key: str, row: dict) -> None:
+    # Merge on the (application_id, kind) unique key so a re-run updates the
+    # existing row instead of erroring on the conflict.
+    url = f"{base}/rest/v1/documents?on_conflict=application_id,kind"
+    status, body = _request("POST", url, {
+        "apikey": key,
+        "Authorization": f"Bearer {key}",
+        "Content-Type": "application/json",
+        "Prefer": "resolution=merge-duplicates,return=minimal",
+    }, json.dumps(row).encode())
+    if status >= 300:
+        raise RuntimeError(f"documents row -> {status}: {body.decode(errors='replace')}")
+
+
+# --------------------------------------------------------------------------- #
+# Main
+# --------------------------------------------------------------------------- #
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description="Upload synthetic resumes to Supabase.")
+    ap.add_argument("--manifest", type=Path, default=OUT / "manifest.csv")
+    ap.add_argument("--pdf-dir", type=Path, default=OUT / "pdf")
+    ap.add_argument("--bucket", default=BUCKET_DEFAULT)
+    ap.add_argument("--cycle", help="Cycle UUID (default: the active cycle).")
+    ap.add_argument("--name-blocked", action="store_true",
+                    help="Also upload each PDF as name_blocked_resume (same file).")
+    ap.add_argument("--limit", type=int, help="Process at most N manifest rows.")
+    ap.add_argument("--dry-run", action="store_true",
+                    help="Report what would happen; write nothing.")
+    args = ap.parse_args()
+
+    if not args.manifest.is_file():
+        sys.exit(f"Manifest not found: {args.manifest} (run generate_responses.py first).")
+
+    base, key = resolve_config()
+
+    # Which cycle are we loading into?
+    if args.cycle:
+        cycle_id = args.cycle
+    else:
+        cycles = rest_get(base, key, "cycles", {"select": "id", "is_active": "eq.true"})
+        if not cycles:
+            sys.exit("No active cycle. Pass --cycle <uuid> or activate a cycle first.")
+        cycle_id = cycles[0]["id"]
+
+    # email -> application_id for this cycle. This is the join the resumes hang on.
+    apps = rest_get(base, key, "applications",
+                    {"select": "id,email", "cycle_id": f"eq.{cycle_id}"})
+    app_by_email = {a["email"].strip().lower(): a["id"] for a in apps if a.get("email")}
+    print(f"Cycle {cycle_id}: {len(app_by_email)} applications on file.")
+
+    kinds = [RESUME_KIND] + ([NAME_BLOCKED_KIND] if args.name_blocked else [])
+
+    with args.manifest.open(newline="") as f:
+        rows = list(csv.DictReader(f))
+    if args.limit:
+        rows = rows[: args.limit]
+
+    uploaded = written = 0
+    skipped_no_app: list[str] = []
+    skipped_no_file: list[str] = []
+    errors: list[str] = []
+
+    for row in rows:
+        email = (row.get("email") or "").strip().lower()
+        pdf_name = (row.get("pdf") or "").strip()
+        app_id = app_by_email.get(email)
+
+        if not app_id:
+            skipped_no_app.append(email or f"(row {row.get('id')})")
+            continue
+
+        pdf_path = args.pdf_dir / pdf_name
+        if not pdf_name or not pdf_path.is_file():
+            skipped_no_file.append(f"{email} -> {pdf_name or '(no pdf column)'}")
+            continue
+
+        blob = pdf_path.read_bytes()
+        if not blob:
+            skipped_no_file.append(f"{email} -> {pdf_name} (empty file)")
+            continue
+
+        for kind in kinds:
+            storage_path = f"{app_id}/{kind}.pdf"
+            if args.dry_run:
+                print(f"  [dry-run] {email:32} {kind:20} -> {storage_path}")
+                continue
+            try:
+                upload_object(base, key, args.bucket, storage_path, blob)
+                uploaded += 1
+                upsert_document(base, key, {
+                    "application_id": app_id,
+                    "kind": kind,
+                    "storage_path": storage_path,
+                    "filename": pdf_name,
+                    "content_type": CONTENT_TYPE,
+                    "byte_size": len(blob),
+                })
+                written += 1
+            except RuntimeError as e:
+                errors.append(f"{email} [{kind}]: {e}")
+
+    # ---- summary ------------------------------------------------------------
+    print("\n--- summary ---")
+    print(f"manifest rows processed : {len(rows)}")
+    if args.dry_run:
+        eligible = sum(
+            1 for r in rows
+            if app_by_email.get((r.get('email') or '').strip().lower())
+            and (args.pdf_dir / (r.get('pdf') or '')).is_file()
+        )
+        print(f"would upload            : {eligible * len(kinds)} files "
+              f"({eligible} candidates x {len(kinds)} kind(s))")
+    else:
+        print(f"files uploaded          : {uploaded}")
+        print(f"documents rows written  : {written}")
+    if skipped_no_app:
+        print(f"skipped, no application : {len(skipped_no_app)} "
+              f"(import responses.csv first) e.g. {skipped_no_app[:3]}")
+    if skipped_no_file:
+        print(f"skipped, no pdf file    : {len(skipped_no_file)} e.g. {skipped_no_file[:3]}")
+    if errors:
+        print(f"errors                  : {len(errors)}")
+        for e in errors[:10]:
+            print(f"    {e}")
+        sys.exit(1)
+
+
+if __name__ == "__main__":
+    main()

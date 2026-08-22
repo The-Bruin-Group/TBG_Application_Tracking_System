@@ -64,14 +64,16 @@ export async function listPairwiseQueue(
   cycleId: string,
   reviewerId: string,
   role: Role,
+  filterReviewerId?: string | null,
 ): Promise<PairwiseComparisonQueueItem[]> {
   let query = supabase
     .from('pairwise_comparisons')
     .select('id, cycle_id, reviewer_id, pool, application_a_id, application_b_id, winner_application_id, reason_tags, notes, assigned_at, submitted_at')
     .eq('cycle_id', cycleId)
 
-  if (role !== 'admin') {
-    query = query.eq('reviewer_id', reviewerId)
+  const targetReviewer = role !== 'admin' ? reviewerId : filterReviewerId
+  if (targetReviewer) {
+    query = query.eq('reviewer_id', targetReviewer)
   }
 
   const { data: comparisons, error: compErr } = await query
