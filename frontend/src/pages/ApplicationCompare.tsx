@@ -4,6 +4,7 @@ import { listPairwiseQueue, submitPairwiseComparison } from '../api/pairwise'
 import { listUsers } from '../api/applications'
 import { useAuthedSession } from '../context/SessionContext'
 import { useCycle } from '../context/CycleContext'
+import { resolveDocumentUrl } from '../lib/documents'
 import type {
   PairwiseApplicationSummary,
   PairwiseComparisonQueueItem,
@@ -346,10 +347,8 @@ function CandidateCard({
   selected: boolean
   onSelect: () => void
 }) {
-  const hasResume =
-    candidate.name_blocked_resume_url &&
-    candidate.name_blocked_resume_url !== '#' &&
-    candidate.name_blocked_resume_url !== ''
+  const previewUrl = resolveDocumentUrl(candidate.name_blocked_resume_url)
+  const isGoogleDrive = previewUrl?.includes('drive.google.com')
 
   return (
     <section className={`space-y-5 px-6 py-5 transition-colors ${selected ? 'bg-bruin-50/50' : ''}`}>
@@ -378,35 +377,37 @@ function CandidateCard({
           <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
             Name-blocked resume
           </span>
-          {hasResume && (
+          {previewUrl && (
             <a
-              href={candidate.name_blocked_resume_url}
+              href={previewUrl}
               target="_blank"
               rel="noreferrer"
               className="text-xs font-medium text-bruin-600 hover:underline"
             >
-              Open in new tab ↗
+              {isGoogleDrive ? 'Open in Google Drive ↗' : 'Open in new tab ↗'}
             </a>
           )}
         </div>
-        {hasResume ? (
-          <object
-            data={candidate.name_blocked_resume_url}
-            type="application/pdf"
-            className="h-[28rem] w-full rounded-lg border border-slate-200 bg-slate-50"
-          >
-            <div className="flex h-[28rem] flex-col items-center justify-center gap-2 rounded-lg border border-slate-200 bg-slate-50 p-4 text-center text-sm text-slate-500">
-              <p>PDF embedded preview not supported in this browser.</p>
+        {previewUrl ? (
+          isGoogleDrive ? (
+            <div className="flex h-[28rem] flex-col items-center justify-center gap-3 rounded-lg border border-slate-200 bg-slate-50 p-6 text-center text-sm text-slate-600">
+              <p>Resume is hosted on Google Drive.</p>
               <a
-                href={candidate.name_blocked_resume_url}
+                href={previewUrl}
                 target="_blank"
                 rel="noreferrer"
-                className="font-medium text-bruin-600 underline"
+                className="rounded-lg bg-bruin-600 px-4 py-2 text-sm font-medium text-white hover:bg-bruin-700"
               >
-                Click here to view resume ↗
+                Open in Google Drive ↗
               </a>
             </div>
-          </object>
+          ) : (
+            <iframe
+              src={previewUrl}
+              title={`${candidate.display_code} Resume`}
+              className="h-[28rem] w-full rounded-lg border border-slate-200 bg-slate-50"
+            />
+          )
         ) : (
           <div className="flex h-32 items-center justify-center rounded-lg border border-dashed border-slate-200 bg-slate-50 text-sm text-slate-400">
             No redacted resume uploaded.

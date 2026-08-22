@@ -13,6 +13,7 @@ import {
 import { useAsync } from './useAsync'
 import { getApplicationDetail, listReviews, listSlots } from '../api/applications'
 import { getReviewScores } from '../api/scoring'
+import { resolveDocumentUrl } from '../lib/documents'
 
 interface Props {
   application: Application
@@ -161,30 +162,36 @@ export default function ApplicationDrawer({
             <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500">
               Resume
             </h3>
-            <div className="mt-2 flex flex-wrap items-center gap-3 text-sm text-slate-700">
-              {detail?.resume_url ? (
-                <a
-                  href={detail.resume_url}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="inline-flex items-center gap-1.5 font-medium text-bruin-600 hover:underline"
-                >
-                  <span>{detail.resume_url.includes('drive.google.com') ? 'Open Resume (Google Drive) ↗' : 'View resume PDF ↗'}</span>
-                </a>
-              ) : (
-                <span className="text-slate-400">Not uploaded</span>
-              )}
-              {detail?.name_blocked_resume_url && (
-                <a
-                  href={detail.name_blocked_resume_url}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="inline-flex items-center gap-1.5 font-medium text-bruin-600 hover:underline"
-                >
-                  <span>{detail.name_blocked_resume_url.includes('drive.google.com') ? 'Open Redacted Resume (Google Drive) ↗' : 'View name-blocked resume ↗'}</span>
-                </a>
-              )}
-            </div>
+            {(() => {
+              const resumeUrl = resolveDocumentUrl(detail?.resume_url)
+              const nameBlockedUrl = resolveDocumentUrl(detail?.name_blocked_resume_url)
+              return (
+                <div className="mt-2 flex flex-wrap items-center gap-3 text-sm text-slate-700">
+                  {resumeUrl ? (
+                    <a
+                      href={resumeUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1.5 font-medium text-bruin-600 hover:underline"
+                    >
+                      <span>{resumeUrl.includes('drive.google.com') ? 'Open Resume (Google Drive) ↗' : 'View resume PDF ↗'}</span>
+                    </a>
+                  ) : (
+                    <span className="text-slate-400">Not uploaded</span>
+                  )}
+                  {nameBlockedUrl && (
+                    <a
+                      href={nameBlockedUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1.5 font-medium text-bruin-600 hover:underline"
+                    >
+                      <span>{nameBlockedUrl.includes('drive.google.com') ? 'Open Redacted Resume (Google Drive) ↗' : 'View name-blocked resume ↗'}</span>
+                    </a>
+                  )}
+                </div>
+              )
+            })()}
           </section>
 
           <section>

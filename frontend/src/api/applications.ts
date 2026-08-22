@@ -1,4 +1,5 @@
 import { supabase } from '../lib/supabase'
+import { getSignedDocumentUrls } from '../lib/documents'
 import type {
   ApplicantPool,
   Application,
@@ -149,16 +150,19 @@ export async function getApplicationDetail(
     .sort((a, b) => a.position - b.position)
     .map(({ position: _position, ...rest }) => rest)
 
-  // Documents are recorded but nothing uploads yet, so `storage_path` is not a
-  // fetchable URL. Signed URLs come with the file-storage work; until then the
-  // drawer shows "not uploaded" rather than a dead link.
+  // Documents resolution with Supabase signed URLs
   const { data: docs, error: dErr } = await supabase
     .from('documents')
     .select('kind, storage_path')
     .eq('application_id', applicationId)
   if (dErr) throw new Error(dErr.message)
 
-  const byKind = new Map((docs ?? []).map((d) => [d.kind, d.storage_path]))
+  const docPaths = (docs ?? []).map((d) => d.storage_path).filter(Boolean)
+  const signedUrlMap = await getSignedDocumentUrls(docPaths)
+
+  const byKind = new Map(
+    (docs ?? []).map((d) => [d.kind, signedUrlMap.get(d.storage_path) ?? d.storage_path]),
+  )
   return {
     responses,
     resume_url: byKind.get('resume') ?? null,

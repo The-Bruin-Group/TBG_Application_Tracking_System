@@ -1,0 +1,121 @@
+import { supabase } from './supabase'
+
+/**
+ * Resolves a batch of document storage paths into signed URLs from Supabase Storage.
+ *
+ * - If a path is already an external URL (http://, https://, blob:, data:), it is returned as-is.
+ * - If a path is in Supabase Storage (`documents` bucket), creates signed URLs with 1 hour expiry.
+ * - If signed URL creation fails or path is not found in storage, the original path is returned
+ *   so resolveDocumentUrl can handle local fallbacks.
+ */
+export async function getSignedDocumentUrls(
+  paths: (string | null | undefined)[],
+): Promise<Map<string, string>> {
+  const urlMap = new Map<string, string>()
+  const storagePaths: string[] = []
+
+  for (const path of paths) {
+    if (!path || path === '#' || path.trim() === '') continue
+    const trimmed = path.trim()
+
+    // Already an HTTP URL or local static asset
+    if (/^(https?:\/\/|blob:|data:|\/)/i.test(trimmed)) {
+      urlMap.set(trimmed, trimmed)
+    } else {
+      storagePaths.push(trimmed)
+    }
+  }
+
+  if (storagePaths.length === 0) {
+    return urlMap
+  }
+
+  try {
+    const { data, error } = await supabase.storage
+      .from('documents')
+      .createSignedUrls(storagePaths, 3600)
+
+    if (!error && data) {
+      for (const item of data) {
+        if (item.path && item.signedUrl && !item.error) {
+          urlMap.set(item.path, item.signedUrl)
+        }
+      }
+    }
+  } catch {
+    // Graceful fallback if storage service is offline or unconfigured
+  }
+
+  return urlMap
+}
+
+/**
+ * Resolves a single document storage path into a signed URL from Supabase Storage.
+ */
+export async function getSignedDocumentUrl(
+  path?: string | null,
+): Promise<string | null> {
+  if (!path || path === '#' || path.trim() === '') return null
+  const trimmed = path.trim()
+
+  if (/^(https?:\/\/|blob:|data:|\/)/i.test(trimmed)) {
+    return trimmed
+  }
+
+  try {
+    const { data, error } = await supabase.storage
+      .from('documents')
+      .createSignedUrl(trimmed, 3600)
+
+    if (!error && data?.signedUrl) {
+      return data.signedUrl
+    }
+  } catch {
+    // Fallback below
+  }
+
+  return resolveDocumentUrl(trimmed)
+}
+
+/**
+ * Document URL resolution utility.
+ *
+ * Resolves a raw document storage path or URL into a viewable preview URL.
+ * - Full HTTP/HTTPS/blob/data URLs (including Supabase signed URLs) are preserved.
+ * - Google Drive links are transformed into /preview URLs for embedding.
+ * - Relative / seed paths (e.g. `resumes/app_123/name_blocked.pdf`) that are not
+ *   served directly by a backend web server are safely mapped to the static
+ *   `/resume-placeholder.pdf` to prevent Vite/SPA fallback loops (which otherwise
+ *   return `index.html` and recursively render the ATS app inside the iframe/object).
+ * - Empty or missing paths return null.
+ */
+export function resolveDocumentUrl(path?: string | null): string | null {
+  if (!path || path === '#' || path.trim() === '') {
+    return null
+  }
+
+  const trimmed = path.trim()
+
+  // Handle Google Drive links
+  if (trimmed.includes('drive.google.com')) {
+    const fileIdMatch =
+      trimmed.match(/\/d\/([a-zA-Z0-9_-]+)/) || trimmed.match(/[?&]id=([a-zA-Z0-9_-]+)/)
+    if (fileIdMatch && fileIdMatch[1]) {
+      return `https://drive.google.com/file/d/${fileIdMatch[1]}/preview`
+    }
+    return trimmed
+  }
+
+  // Already a full HTTP/HTTPS, blob, or data URL
+  if (/^(https?:\/\/|blob:|data:)/i.test(trimmed)) {
+    return trimmed
+  }
+
+  // Absolute local public asset path (e.g. /resume-placeholder.pdf)
+  if (trimmed.startsWith('/')) {
+    return trimmed
+  }
+
+  // Relative storage path from seed data or local placeholder
+  return '/resume-placeholder.pdf'
+}

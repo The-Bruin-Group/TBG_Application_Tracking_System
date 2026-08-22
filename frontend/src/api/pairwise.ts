@@ -1,4 +1,5 @@
 import { supabase } from '../lib/supabase'
+import { getSignedDocumentUrls } from '../lib/documents'
 import type {
   ApplicantPool,
   EssayResponse,
@@ -97,11 +98,15 @@ export async function listPairwiseQueue(
     .select('application_id, kind, storage_path')
     .in('application_id', appIds)
 
+  const docPaths = (docRows ?? []).map((d) => d.storage_path).filter(Boolean)
+  const signedUrlMap = await getSignedDocumentUrls(docPaths)
+
   const docsByApp = new Map<string, string>()
   for (const doc of docRows ?? []) {
     if (doc.kind === 'name_blocked_resume' || doc.kind === 'resume') {
       if (!docsByApp.has(doc.application_id) || doc.kind === 'name_blocked_resume') {
-        docsByApp.set(doc.application_id, doc.storage_path)
+        const resolved = signedUrlMap.get(doc.storage_path) ?? doc.storage_path
+        docsByApp.set(doc.application_id, resolved)
       }
     }
   }

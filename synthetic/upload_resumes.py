@@ -24,7 +24,7 @@ rows both bypass row-level security, which the anon key cannot do.
 Usage:
     python3 upload_resumes.py --dry-run        # show what would happen, write nothing
     python3 upload_resumes.py                   # upload resumes + write documents rows
-    python3 upload_resumes.py --name-blocked    # also upload each PDF as name_blocked_resume
+    python3 upload_resumes.py --name-blocked    # also upload the redacted copies (manifest_blocked.csv)
     python3 upload_resumes.py --limit 5         # first 5 only, for a smoke test
 
 Idempotent: re-running upserts (files with x-upsert, rows on the
@@ -49,8 +49,8 @@ CONTENT_TYPE = "application/pdf"
 
 # The kinds this script knows how to write, matching the `document_kind` enum.
 # `name_blocked_resume` is what members see during the name-blind resume round;
-# until true redacted copies exist, --name-blocked just re-uploads the same file
-# under that kind so the resume round can be demoed. Names ARE visible then.
+# with --name-blocked it comes from the redacted set (generate_blocked_resumes.py),
+# so the file members see genuinely has no name/contact info -- not the raw resume.
 RESUME_KIND = "resume"
 NAME_BLOCKED_KIND = "name_blocked_resume"
 
@@ -177,7 +177,11 @@ def main() -> None:
     ap.add_argument("--bucket", default=BUCKET_DEFAULT)
     ap.add_argument("--cycle", help="Cycle UUID (default: the active cycle).")
     ap.add_argument("--name-blocked", action="store_true",
-                    help="Also upload each PDF as name_blocked_resume (same file).")
+                    help="Also upload each candidate's redacted resume as "
+                         "name_blocked_resume (from the blocked manifest below).")
+    ap.add_argument("--blocked-manifest", type=Path, default=OUT / "manifest_blocked.csv",
+                    help="Manifest of redacted resumes (from generate_blocked_resumes.py).")
+    ap.add_argument("--blocked-pdf-dir", type=Path, default=OUT / "pdf_blocked")
     ap.add_argument("--limit", type=int, help="Process at most N manifest rows.")
     ap.add_argument("--dry-run", action="store_true",
                     help="Report what would happen; write nothing.")
@@ -210,6 +214,25 @@ def main() -> None:
     if args.limit:
         rows = rows[: args.limit]
 
+    # The redacted resumes live in a separate manifest, keyed by the same id.
+    # Each kind therefore sources its own file: resume from --pdf-dir, and
+    # name_blocked_resume from the redacted set -- never the same bytes.
+    blocked_by_id: dict[str, Path] = {}
+    if args.name_blocked:
+        if not args.blocked_manifest.is_file():
+            sys.exit(f"--name-blocked needs {args.blocked_manifest} "
+                     "(run generate_blocked_resumes.py first).")
+        with args.blocked_manifest.open(newline="") as f:
+            for br in csv.DictReader(f):
+                if br.get("pdf"):
+                    blocked_by_id[br["id"]] = args.blocked_pdf_dir / br["pdf"]
+
+    def source_for(kind: str, row: dict) -> Path | None:
+        if kind == NAME_BLOCKED_KIND:
+            return blocked_by_id.get(row["id"])
+        name = (row.get("pdf") or "").strip()
+        return (args.pdf_dir / name) if name else None
+
     uploaded = written = 0
     skipped_no_app: list[str] = []
     skipped_no_file: list[str] = []
@@ -217,27 +240,25 @@ def main() -> None:
 
     for row in rows:
         email = (row.get("email") or "").strip().lower()
-        pdf_name = (row.get("pdf") or "").strip()
         app_id = app_by_email.get(email)
 
         if not app_id:
             skipped_no_app.append(email or f"(row {row.get('id')})")
             continue
 
-        pdf_path = args.pdf_dir / pdf_name
-        if not pdf_name or not pdf_path.is_file():
-            skipped_no_file.append(f"{email} -> {pdf_name or '(no pdf column)'}")
-            continue
-
-        blob = pdf_path.read_bytes()
-        if not blob:
-            skipped_no_file.append(f"{email} -> {pdf_name} (empty file)")
-            continue
-
         for kind in kinds:
+            src = source_for(kind, row)
+            if src is None or not src.is_file():
+                skipped_no_file.append(f"{email} [{kind}] -> {src.name if src else '(no file)'}")
+                continue
+            blob = src.read_bytes()
+            if not blob:
+                skipped_no_file.append(f"{email} [{kind}] -> {src.name} (empty file)")
+                continue
+
             storage_path = f"{app_id}/{kind}.pdf"
             if args.dry_run:
-                print(f"  [dry-run] {email:32} {kind:20} -> {storage_path}")
+                print(f"  [dry-run] {email:32} {kind:20} {src.name} -> {storage_path}")
                 continue
             try:
                 upload_object(base, key, args.bucket, storage_path, blob)
@@ -246,7 +267,7 @@ def main() -> None:
                     "application_id": app_id,
                     "kind": kind,
                     "storage_path": storage_path,
-                    "filename": pdf_name,
+                    "filename": src.name,
                     "content_type": CONTENT_TYPE,
                     "byte_size": len(blob),
                 })
@@ -261,10 +282,11 @@ def main() -> None:
         eligible = sum(
             1 for r in rows
             if app_by_email.get((r.get('email') or '').strip().lower())
-            and (args.pdf_dir / (r.get('pdf') or '')).is_file()
+            for kind in kinds
+            if (s := source_for(kind, r)) is not None and s.is_file()
         )
-        print(f"would upload            : {eligible * len(kinds)} files "
-              f"({eligible} candidates x {len(kinds)} kind(s))")
+        print(f"would upload            : {eligible} files "
+              f"across {len(kinds)} kind(s)")
     else:
         print(f"files uploaded          : {uploaded}")
         print(f"documents rows written  : {written}")

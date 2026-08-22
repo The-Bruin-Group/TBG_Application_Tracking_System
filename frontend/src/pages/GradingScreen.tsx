@@ -6,6 +6,7 @@ import { useAuthedSession } from '../context/SessionContext'
 import { useCycle } from '../context/CycleContext'
 import type { Application, Review, RubricBand, Stage } from '../types'
 import { GPA_TYPE_LABELS, STAGE_LABELS, STANDING_LABELS, isComplete, overallScore } from '../types'
+import { resolveDocumentUrl } from '../lib/documents'
 import { useAsync } from '../components/useAsync'
 import { useTopBarActions } from '../components/topbar'
 import { Avatar, Button, Card, EmptyState, Spinner, formatDate } from '../components/ui'
@@ -943,20 +944,21 @@ function RubricCard({ title, bands }: { title: string; bands: RubricBand[] }) {
 }
 
 function PdfFrame({ previewUrl, className = '' }: { previewUrl: string; className?: string }) {
-  const isGoogleDrive = previewUrl.includes('drive.google.com')
-  if (!previewUrl || previewUrl === '#' || previewUrl === '') {
+  const resolvedUrl = resolveDocumentUrl(previewUrl)
+  if (!resolvedUrl) {
     return (
       <div className={`flex items-center justify-center bg-slate-100 px-6 text-center text-sm text-slate-500 ${className}`}>
         No resume uploaded for this applicant.
       </div>
     )
   }
+  const isGoogleDrive = resolvedUrl.includes('drive.google.com')
   if (isGoogleDrive) {
     return (
       <div className={`flex flex-col items-center justify-center gap-3 bg-slate-100 p-6 text-center text-sm text-slate-600 ${className}`}>
         <p>Resume is stored on Google Drive.</p>
         <a
-          href={previewUrl}
+          href={resolvedUrl}
           target="_blank"
           rel="noreferrer"
           className="rounded-lg bg-bruin-600 px-4 py-2 text-sm font-medium text-white hover:bg-bruin-700"
@@ -968,19 +970,24 @@ function PdfFrame({ previewUrl, className = '' }: { previewUrl: string; classNam
   }
   return (
     <div className={`bg-slate-100 ${className}`}>
-      <iframe src={previewUrl} title="Resume" className="h-full w-full" />
+      <iframe src={resolvedUrl} title="Resume" className="h-full w-full" />
     </div>
   )
 }
 
 function PdfPreview({ previewUrl, label }: { previewUrl: string; label: string }) {
   const [open, setOpen] = useState(false)
-  const isGoogleDrive = previewUrl.includes('drive.google.com')
+  const resolvedUrl = resolveDocumentUrl(previewUrl)
+  const isGoogleDrive = resolvedUrl?.includes('drive.google.com')
+
+  if (!resolvedUrl) {
+    return null
+  }
 
   if (isGoogleDrive) {
     return (
       <a
-        href={previewUrl}
+        href={resolvedUrl}
         target="_blank"
         rel="noreferrer"
         className="rounded-lg bg-bruin-600 px-3.5 py-2 text-sm font-medium text-white hover:bg-bruin-700"
