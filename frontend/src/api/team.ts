@@ -1,6 +1,6 @@
 import { supabase } from '../lib/supabase'
-import type { Role, User } from '../types'
-import { getReviewerProgress } from './scoring'
+import type { Role, Stage, User } from '../types'
+import { getPairwiseReviewerProgress, getReviewerProgress } from './scoring'
 
 /**
  * Team and access management.
@@ -31,7 +31,10 @@ export interface AllowlistRow {
   note: string | null
 }
 
-export async function listTeam(cycleId: string | null): Promise<TeamRow[]> {
+export async function listTeam(
+  cycleId: string | null,
+  stage?: Stage | null,
+): Promise<TeamRow[]> {
   const { data, error } = await supabase
     .from('users')
     .select('id, full_name, email, role')
@@ -40,19 +43,34 @@ export async function listTeam(cycleId: string | null): Promise<TeamRow[]> {
 
   if (error) throw new Error(error.message)
 
-  // Workload comes from the same server-side calculation the scoreboard uses,
-  // so the two screens cannot report different numbers for the same person.
-  let progress: Awaited<ReturnType<typeof getReviewerProgress>> = []
+  // Workload calculation: stage-aware to accurately reflect Round 1 pairwise
+  // vs subsequent rubric interview rounds.
+  const progressMap = new Map<string, { assigned: number; complete: number }>()
+
   if (cycleId) {
-    try {
-      progress = await getReviewerProgress(cycleId)
-    } catch {
-      progress = []
+    if (stage === 'application') {
+      try {
+        const pairwise = await getPairwiseReviewerProgress(cycleId)
+        for (const p of pairwise) {
+          progressMap.set(p.reviewer.id, { assigned: p.assigned, complete: p.submitted })
+        }
+      } catch {
+        // Fallback
+      }
+    } else {
+      try {
+        const rubric = await getReviewerProgress(cycleId)
+        for (const r of rubric) {
+          progressMap.set(r.reviewer.id, { assigned: r.assigned, complete: r.complete })
+        }
+      } catch {
+        // Fallback
+      }
     }
   }
 
   return (data ?? []).map((u) => {
-    const p = progress.find((row) => row.reviewer.id === u.id)
+    const p = progressMap.get(u.id)
     return {
       user: u as User,
       assigned: p?.assigned ?? 0,

@@ -39,7 +39,10 @@ export default function Team() {
     loading,
     error,
     refetch,
-  } = useAsync<TeamRow[]>(() => listTeam(cycle?.id ?? null), [cycle?.id])
+  } = useAsync<TeamRow[]>(
+    () => listTeam(cycle?.id ?? null, cycle?.current_stage ?? null),
+    [cycle?.id, cycle?.current_stage],
+  )
 
   const {
     data: allowlist,
