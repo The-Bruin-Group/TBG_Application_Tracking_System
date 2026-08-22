@@ -95,6 +95,14 @@ export default function App() {
             </RequireRole>
           }
         />
+        <Route
+          path="/groups"
+          element={
+            <RequireRole allow={['admin', 'member']}>
+              <Groups />
+            </RequireRole>
+          }
+        />
         {/* Grading is the one screen both admins and members use. */}
         <Route
           path="/compare"

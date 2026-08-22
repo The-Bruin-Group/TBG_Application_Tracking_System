@@ -692,7 +692,6 @@ $$;
 grant execute on function generate_pnm_groups(uuid, stage) to authenticated;
 grant execute on function claim_pnm_group_reviews(uuid) to authenticated;
 
-
 -- ---------------------------------------------------------------------------
 -- Final round scheduling (1:1, so slots rather than groups)
 -- ---------------------------------------------------------------------------
@@ -3446,7 +3445,5 @@ $$;
 
 revoke all on function reset_candidate_stage_status(uuid, stage) from public, anon;
 grant execute on function reset_candidate_stage_status(uuid, stage) to authenticated;
-
-
 
 
