@@ -24,7 +24,6 @@ export async function listGradingQueue(
   stage: Stage,
   reviewerId: string,
   role: Role,
-  groupId?: string | null,
 ): Promise<Application[]> {
   let appIds: string[] = []
 
@@ -37,15 +36,6 @@ export async function listGradingQueue(
       .neq('status', 'withdrawn')
     if (error) throw new Error(error.message)
     appIds = (data ?? []).map((r) => r.id)
-  } else if (groupId && (stage === 'coffee_chat' || stage === 'group_showcase')) {
-    const { data, error } = await supabase
-      .from('pnm_group_members')
-      .select('application_id, pnm_groups!inner(cycle_id)')
-      .eq('group_id', groupId)
-      .eq('stage', stage)
-      .eq('pnm_groups.cycle_id', cycleId)
-    if (error) throw new Error(error.message)
-    appIds = (data ?? []).map((r) => r.application_id)
   } else {
     // Member role
     if (stage === 'application') {

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Link, useSearchParams } from 'react-router-dom'
+import { Link } from 'react-router-dom'
 import { listGradingQueue, listReviewsForReviewer, saveReview } from '../api/reviews'
 import { getRoundCategories, getRubricBands, type RoundCategory, type RubricBand as ScoringRubricBand } from '../api/scoring'
 import { useAuthedSession } from '../context/SessionContext'
@@ -49,14 +49,12 @@ const DEFAULT_NOTE_FIELDS: Record<Stage, NoteField[]> = {
 export default function GradingScreen() {
   const { user, role } = useAuthedSession()
   const { cycle } = useCycle()
-  const [searchParams] = useSearchParams()
 
   const stage = cycle?.current_stage ?? null
-  const selectedGroupId = searchParams.get('group')
 
   const { data: apps, loading, refetch: refetchApps } = useAsync<Application[]>(
-    () => (cycle && stage ? listGradingQueue(cycle.id, stage, user.id, role, selectedGroupId) : Promise.resolve([])),
-    [cycle?.id, stage, user.id, role, selectedGroupId],
+    () => (cycle && stage ? listGradingQueue(cycle.id, stage, user.id, role) : Promise.resolve([])),
+    [cycle?.id, stage, user.id, role],
   )
 
   const {
@@ -250,18 +248,9 @@ export default function GradingScreen() {
           hint={
             role === 'admin'
               ? 'No candidates are sitting in this stage right now. Advance candidates from the previous round on the Applicants screen.'
-              : isLiveRound(stage)
-                ? 'Choose a group from the Groups screen to load its applicants here.'
-                : 'Candidates will appear here once an admin assigns them to your interview queue.'
+              : 'Candidates will appear here once an admin assigns them to your interview queue.'
           }
         />
-        {role === 'member' && isLiveRound(stage) && (
-          <div className="mt-4 flex justify-center">
-            <Link to="/groups">
-              <Button>Choose a group →</Button>
-            </Link>
-          </div>
-        )}
       </Card>
     )
   }
@@ -519,7 +508,7 @@ function LiveRoundBanner({
 
 type QueueRow = { app: Application; review: Review | null; done: boolean }
 
-const GROUP_SIZE = 5
+const GROUP_SIZE = 4
 
 function chunk<T>(items: T[], size: number): T[][] {
   const out: T[][] = []

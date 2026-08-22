@@ -14,7 +14,6 @@ import ApplicationRankings from './pages/ApplicationRankings'
 import Cycles from './pages/Cycles'
 import Demographics from './pages/Demographics'
 import GradingScreen from './pages/GradingScreen'
-import Groups from './pages/Groups'
 import MemberHome from './pages/MemberHome'
 import Scoreboard from './pages/Scoreboard'
 import Team from './pages/Team'
@@ -90,14 +89,6 @@ export default function App() {
           element={
             <RequireRole allow={['member']}>
               <MemberHome />
-            </RequireRole>
-          }
-        />
-        <Route
-          path="/groups"
-          element={
-            <RequireRole allow={['admin', 'member']}>
-              <Groups />
             </RequireRole>
           }
         />

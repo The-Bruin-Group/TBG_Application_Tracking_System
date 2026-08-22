@@ -90,7 +90,6 @@ export default function MemberHome() {
   const firstName = user.full_name ? user.full_name.split(' ')[0] : 'Member'
   const isPairwise = stats?.mode === 'pairwise'
   const isDecision = stats?.mode === 'decision'
-  const usesGroups = stage === 'coffee_chat' || stage === 'group_showcase'
   const assigned = stats?.assigned ?? 0
   const done = stats?.done ?? 0
   const remaining = stats?.remaining ?? 0
@@ -118,12 +117,10 @@ export default function MemberHome() {
           </Link>
         ) : !isDecision ? (
           <Link
-            to={usesGroups ? '/groups' : '/grade'}
+            to="/grade"
             className="rounded-lg bg-bruin-600 px-4 py-2.5 text-sm font-medium text-white shadow-sm hover:bg-bruin-700"
           >
-            {usesGroups
-              ? 'Choose a group →'
-              : remaining > 0
+            {remaining > 0
               ? `Grade ${STAGE_LABELS[cycle.current_stage].toLowerCase()} →`
               : 'Review submissions →'}
           </Link>
@@ -200,12 +197,10 @@ export default function MemberHome() {
                     </Link>
                   ) : (
                     <Link
-                      to={usesGroups ? '/groups' : '/grade'}
+                      to="/grade"
                       className="rounded-lg bg-bruin-600 px-4 py-2 text-sm font-medium text-white shadow-sm hover:bg-bruin-700"
                     >
-                      {usesGroups
-                        ? 'Choose or open group →'
-                        : remaining > 0
+                      {remaining > 0
                         ? `Grade ${STAGE_LABELS[cycle.current_stage].toLowerCase()} →`
                         : 'Review Your Submissions →'}
                     </Link>
