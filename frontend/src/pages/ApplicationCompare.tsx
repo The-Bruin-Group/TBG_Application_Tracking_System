@@ -22,10 +22,16 @@ import { Button, Card, EmptyState, SectionHeading, Spinner, formatDate } from '.
 export default function ApplicationCompare() {
   const { user, role } = useAuthedSession()
   const { cycle } = useCycle()
+  const [showOnlyMine, setShowOnlyMine] = useState(true)
+
+  const targetReviewerId = role === 'admin' && !showOnlyMine ? null : user.id
 
   const { data, loading, refetch } = useAsync<PairwiseComparisonQueueItem[]>(
-    () => (cycle ? listPairwiseQueue(cycle.id, user.id, role) : Promise.resolve([])),
-    [cycle?.id, user.id, role],
+    () =>
+      cycle
+        ? listPairwiseQueue(cycle.id, user.id, role, targetReviewerId)
+        : Promise.resolve([]),
+    [cycle?.id, user.id, role, targetReviewerId],
   )
   const { data: users } = useAsync<User[]>(listUsers, [])
   const userById = useMemo(
@@ -40,9 +46,15 @@ export default function ApplicationCompare() {
   const [selectedId, setSelectedId] = useState<string | null>(null)
 
   useEffect(() => {
-    if (selectedId || unfinished.length === 0) return
-    setSelectedId(unfinished[0].comparison.id)
-  }, [selectedId, unfinished])
+    if (selectedId && queue.some((item) => item.comparison.id === selectedId)) return
+    if (unfinished.length > 0) {
+      setSelectedId(unfinished[0].comparison.id)
+    } else if (queue.length > 0) {
+      setSelectedId(queue[0].comparison.id)
+    } else {
+      setSelectedId(null)
+    }
+  }, [selectedId, queue, unfinished])
 
   const selected =
     queue.find((item) => item.comparison.id === selectedId) ??
@@ -81,15 +93,26 @@ export default function ApplicationCompare() {
     return (
       <Card className="p-6">
         <EmptyState
-          title="No application comparisons assigned"
+          title={
+            role === 'admin' && showOnlyMine
+              ? 'No comparisons assigned to you'
+              : 'No application comparisons assigned'
+          }
           hint={
             role === 'admin'
-              ? 'Generate comparison pairs from the Application rankings screen to start reviewing.'
+              ? showOnlyMine
+                ? 'You currently have no pairs assigned directly to your reviewer account. You can switch to view all reviewer pairs or generate new assignments.'
+                : 'Generate comparison pairs from the Application rankings screen to start reviewing.'
               : 'Assigned comparisons will appear here when an admin assigns them to you.'
           }
         />
         {role === 'admin' && (
-          <div className="mt-4 flex justify-center">
+          <div className="mt-4 flex justify-center gap-3">
+            {showOnlyMine && (
+              <Button variant="secondary" onClick={() => setShowOnlyMine(false)}>
+                View All Reviewer Pairs
+              </Button>
+            )}
             <Link to="/rankings">
               <Button>Go to Application Rankings →</Button>
             </Link>
@@ -105,12 +128,40 @@ export default function ApplicationCompare() {
         title="Application comparison"
         subtitle={`Pick the stronger name-blind candidate in each assigned pair (${cycle.name}).`}
         action={
-          <div className="text-right">
-            <div className="font-mono text-2xl font-semibold tabular text-slate-900">
-              {completed}/{queue.length}
-            </div>
-            <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-              submitted
+          <div className="flex flex-wrap items-center justify-end gap-4">
+            {role === 'admin' && (
+              <div className="flex items-center rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-xs font-medium text-slate-600">
+                <button
+                  type="button"
+                  onClick={() => setShowOnlyMine(true)}
+                  className={`rounded-md px-3 py-1.5 transition-all ${
+                    showOnlyMine
+                      ? 'bg-white font-semibold text-slate-900 shadow-sm'
+                      : 'text-slate-500 hover:text-slate-900'
+                  }`}
+                >
+                  My assigned queue
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowOnlyMine(false)}
+                  className={`rounded-md px-3 py-1.5 transition-all ${
+                    !showOnlyMine
+                      ? 'bg-white font-semibold text-slate-900 shadow-sm'
+                      : 'text-slate-500 hover:text-slate-900'
+                  }`}
+                >
+                  All reviewer pairs
+                </button>
+              </div>
+            )}
+            <div className="text-right">
+              <div className="font-mono text-2xl font-semibold tabular text-slate-900">
+                {completed}/{queue.length}
+              </div>
+              <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                submitted
+              </div>
             </div>
           </div>
         }
@@ -131,8 +182,15 @@ export default function ApplicationCompare() {
 
       {/* Queue List */}
       <Card className="overflow-hidden">
-        <div className="border-b border-slate-200 px-5 py-3">
-          <h2 className="text-sm font-semibold text-slate-900">Comparison Queue</h2>
+        <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3">
+          <h2 className="text-sm font-semibold text-slate-900">
+            {role === 'admin' && !showOnlyMine ? 'All Reviewer Comparisons' : 'Comparison Queue'}
+          </h2>
+          {role === 'admin' && (
+            <span className="text-xs text-slate-500">
+              {showOnlyMine ? 'Showing your assigned pairs' : 'Showing all reviewer pairs'}
+            </span>
+          )}
         </div>
         <ul className="divide-y divide-slate-100">
           {queue.map((item, index) => {
