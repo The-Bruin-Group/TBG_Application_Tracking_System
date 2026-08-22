@@ -122,7 +122,7 @@ export default function Cycles() {
                     </div>
                     <p className="mt-0.5 text-sm text-slate-500">
                       {SEASON_LABELS[c.season]} {c.year} · {STAGE_LABELS[c.current_stage]} ·
-                      class of {c.target_class_size}
+                      Target Class Size of {c.target_class_size}
                     </p>
                   </div>
 

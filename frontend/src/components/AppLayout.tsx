@@ -52,6 +52,12 @@ const NAV_BY_ROLE: Record<Role, NavGroup[]> = {
           stages: ['coffee_chat', 'group_showcase', 'final_round'] 
         },
         {
+          to: '/groups',
+          label: 'Groups',
+          icon: UsersIcon,
+          stages: ['coffee_chat', 'group_showcase'],
+        },
+        {
           to: '/scoreboard',
           label: 'Scoreboard',
           icon: BoardIcon,
@@ -87,6 +93,12 @@ const NAV_BY_ROLE: Record<Role, NavGroup[]> = {
           label: 'Round Grading', 
           icon: DocIcon, 
           stages: ['coffee_chat', 'group_showcase', 'final_round'] 
+        },
+        {
+          to: '/groups',
+          label: 'Groups',
+          icon: UsersIcon,
+          stages: ['coffee_chat', 'group_showcase'],
         },
       ],
     },

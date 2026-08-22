@@ -1,0 +1,103 @@
+%-------------------------
+% Template 2: Modern Two-Column Layout (Sidebar + Main Column)
+%-------------------------
+\documentclass[10pt,letterpaper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[margin=0.5in]{geometry}
+\usepackage{xcolor}
+\usepackage{paracol}
+\usepackage{enumitem}
+\usepackage{hyperref}
+\usepackage{titlesec}
+
+\definecolor{primary}{RGB}{26, 82, 118}
+\definecolor{darkgray}{RGB}{60, 60, 60}
+
+\titleformat{\section}{\color{primary}\large\bfseries\scshape}{}{0em}{}[\titlerule]
+\titlespacing*{\section}{0pt}{8pt}{4pt}
+\pagestyle{empty}
+\setlength{\parindent}{0pt}
+
+\begin{document}
+
+% Header
+\begin{center}
+    {\Huge \textbf{\color{primary} [FULL NAME]}} \\ \vspace{2pt}
+    \small [Target Role / Tagline] \\ \vspace{2pt}
+    \small [City, State] $\cdot$ [Phone Number] $\cdot$ \href{mailto:email@example.com}{[Email Address]} $\cdot$ \href{https://linkedin.com}{[LinkedIn]} $\cdot$ \href{https://github.com}{[GitHub]}
+\end{center}
+\vspace{-4pt}
+\hrule
+\vspace{8pt}
+
+\columnratio{0.32}
+\begin{paracol}{2}
+
+% Left Column: Skills, Education, Certifications
+\section{Education}
+\textbf{[Degree Name]} \\
+\textit{[Major / Field of Study]} \\
+[University Name] \\
+\small{[Graduation Year]} \\
+\small{\textbf{GPA:} [X.XX/4.00]}
+
+\vspace{6pt}
+\section{Skills}
+\textbf{Languages} \\
+\small{[Lang 1, Lang 2, Lang 3]}
+
+\vspace{4pt}
+\textbf{Frameworks} \\
+\small{[Framework 1, Framework 2]}
+
+\vspace{4pt}
+\textbf{Developer Tools} \\
+\small{[Tool 1, Tool 2, Tool 3]}
+
+\vspace{4pt}
+\textbf{Databases} \\
+\small{[DB 1, DB 2]}
+
+\vspace{6pt}
+\section{Awards}
+\small{\textbf{[Award Name]}} \\
+\footnotesize{[Issuing Body, Year]} \\
+\small{\textbf{[Case Comp / Hackathon]}} \\
+\footnotesize{[Placement, Year]}
+
+\switchcolumn
+
+% Right Column: Experience & Projects
+\section{Experience}
+\textbf{[Job Title]} \hfill \small{[Start Date -- End Date]} \\
+\textit{[Company / Organization]} \hfill \textit{\small{[City, State]}}
+\begin{itemize}[leftmargin=*,noitemsep,topsep=2pt]
+    \item [Action Verb] [Task/System] utilizing [Skill/Tool], resulting in [Quantifiable Impact].
+    \item [Architected / Spearheaded] [Initiative] driving [Metric] by [Percentage/Value].
+    \item [Partnered with] [Cross-functional team] to deliver [Outcome] ahead of timeline.
+\end{itemize}
+
+\vspace{4pt}
+\textbf{[Job Title]} \hfill \small{[Start Date -- End Date]} \\
+\textit{[Company / Organization]} \hfill \textit{\small{[City, State]}}
+\begin{itemize}[leftmargin=*,noitemsep,topsep=2pt]
+    \item [Action Verb] [Feature / Pipeline] achieving [Target Metric].
+    \item [Optimized] [Process / Infrastructure] reducing [Latency / Cost] by [X\%].
+\end{itemize}
+
+\vspace{4pt}
+\section{Key Projects}
+\textbf{[Project Title]} $|$ \textit{\small{[Tech Stack]}} \hfill \small{[Date / Year]}
+\begin{itemize}[leftmargin=*,noitemsep,topsep=2pt]
+    \item [Engineered / Deployed] [Product feature] solving [Problem description].
+    \item [Integrated] [Data source / API] managing [Throughput / Scale].
+\end{itemize}
+
+\vspace{4pt}
+\textbf{[Project Title]} $|$ \textit{\small{[Tech Stack]}} \hfill \small{[Date / Year]}
+\begin{itemize}[leftmargin=*,noitemsep,topsep=2pt]
+    \item [Developed] [Application component] boosting [Performance metric] by [X\%].
+\end{itemize}
+
+\end{paracol}
+\end{document}

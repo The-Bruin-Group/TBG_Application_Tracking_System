@@ -21,3 +21,5 @@ venv/
 .impeccable
 .agents
 
+# Synthetic Generation
+synthetic/output/

@@ -153,6 +153,7 @@ export const APPLICANT_POOL_LABELS: Record<ApplicantPool, string> = {
   freshman: 'Freshman',
   sophomore_plus: 'Sophomore+',
 }
+export const POOL_LABELS = APPLICANT_POOL_LABELS
 
 // ---------------------------------------------------------------------------
 // Applications

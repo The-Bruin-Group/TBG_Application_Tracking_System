@@ -122,9 +122,9 @@ runTest("2.4 MemberHome does NOT render candidate PII during resume stage", () =
 
 console.log("\n--- TEST SUITE 3: Role Gating & Navigation Integrity ---");
 
-runTest("3.1 MemberHome only navigates to member-permitted routes (/compare & /grade)", () => {
+runTest("3.1 MemberHome only navigates to member-permitted routes (/compare, /grade, & /groups)", () => {
   const linkMatches = memberHomeCode.match(/to=['"][^'"]+['"]/g) || [];
-  const allowedMemberRoutes = ["/compare", "/grade", "/member", "/progress"];
+  const allowedMemberRoutes = ["/compare", "/grade", "/member", "/progress", "/groups"];
   for (const l of linkMatches) {
     const route = l.replace(/to=['"]/, "").replace(/['"]/, "");
     assert(allowedMemberRoutes.includes(route), "MemberHome has unauthorized link: " + route);
@@ -133,7 +133,7 @@ runTest("3.1 MemberHome only navigates to member-permitted routes (/compare & /g
 
 runTest("3.2 AdminHome navigates to valid admin routes", () => {
   const linkMatches = adminHomeCode.match(/to=['"][^'"]+['"]/g) || [];
-  const allowedAdminRoutes = ["/applicants", "/scoreboard", "/cycles", "/compare", "/grade", "/home", "/rankings", "/team", "/import"];
+  const allowedAdminRoutes = ["/applicants", "/scoreboard", "/cycles", "/compare", "/grade", "/home", "/rankings", "/team", "/import", "/deliberation", "/groups", "/demographics"];
   for (const l of linkMatches) {
     const route = l.replace(/to=['"]/, "").replace(/['"]/, "");
     assert(allowedAdminRoutes.includes(route), "AdminHome has invalid route: " + route);
