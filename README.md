@@ -5,34 +5,40 @@ Recruiting ATS for The Bruin Group. React frontend, Postgres on Supabase.
 ## Status
 
 The database is real and deployed: schema, row-level security, authentication, the
-spreadsheet importer, cycle management, and all scoring live in Postgres.
+spreadsheet importer, Google Forms sync, cycle management, and all scoring live in
+Postgres.
 
-The frontend is partway across. Auth, cycles, the importer, the scoreboard, the rankings,
-the team screen, and the applicant table read live data. The remaining screens — admin
-home, grading, demographics, the applicant's own form and progress — still read the
-in-memory mock in `frontend/src/mock/`. Porting those reads is the main outstanding work.
+The frontend is all the way across. Every screen reads live data — the in-memory mock is
+gone, and there is nothing left importing `frontend/src/mock/`. The remaining work is
+features that were never mocked in the first place: file uploads, interview scheduling,
+coffee-chat grouping, and email. See [Outstanding](#outstanding).
+
+The frontend is deployed on Vercel (`frontend/vercel.json`).
 
 ## Running it
 
+From the repository root:
+
 ```bash
-cd frontend
 npm install
 npm run dev
 ```
 
 Then open http://localhost:5173.
 
-`frontend/.env.local` needs the project credentials, prefixed for Vite:
+`frontend/.env.local` needs the project credentials, prefixed for Vite. Copy
+`frontend/.env.example` and fill in from your Supabase project (Settings → API):
 
 ```
 VITE_SUPABASE_URL=https://<project>.supabase.co
 VITE_SUPABASE_ANON_KEY=<anon key>
 ```
 
-The anon key is public by design — every table is behind row-level security, so what it
-can read depends entirely on who is signed in.
+The URL must be the project root — no path, no trailing slash; supabase-js adds its own
+`/auth/v1` and `/rest/v1`. The anon key is public by design — every table is behind
+row-level security, so what it can read depends entirely on who is signed in.
 
-Database setup, migrations, and seed data are documented in [`db/README.md`](db/README.md).
+Database setup, migrations, and seed data are documented in [`backend/README.md`](backend/README.md).
 
 ## Who can see what
 
@@ -76,21 +82,23 @@ the second, `/applicants` moves the first.
 
 ## Screens
 
-| Route | Who | What it does | Data |
-| --- | --- | --- | --- |
-| `/home` | Admin | Counts, round timeline, grading coverage, what needs attention | mock |
-| `/member` | Member | Round timeline plus their grading queue | mock |
-| `/compare` | Admin + member | Name-blind pairwise review of two applications | mock |
-| `/rankings` | Admin | Calibrated ranking per pool, and the assignment generator | **live** ranking |
-| `/grade` | Admin + member | One candidate at a time; rubric follows the round | mock |
-| `/scoreboard` | Admin | Per-grader progress and score calibration | **live** |
-| `/demographics` | Admin | Composition at every round | mock |
-| `/applicants` | Admin | Full applicant table, detail drawer, advance/accept/reject | **live** |
-| `/import` | Admin | Load the applicant roster from a spreadsheet | **live** |
-| `/cycles` | Admin | Start a cycle, choose one, move it through the rounds | **live** |
-| `/team` | Admin | Roster, roles, and who is allowed to join | **live** |
-| `/apply` | Applicant | Submission form | mock |
-| `/progress` | Applicant | Progress timeline and next interview | mock |
+Every screen reads live data from Postgres.
+
+| Route | Who | What it does |
+| --- | --- | --- |
+| `/home` | Admin | Counts, round timeline, grading coverage, what needs attention |
+| `/member` | Member | Round timeline plus their grading queue |
+| `/compare` | Admin + member | Name-blind pairwise review of two applications |
+| `/rankings` | Admin | Calibrated ranking per pool, and the assignment generator |
+| `/grade` | Admin + member | One candidate at a time; rubric follows the round |
+| `/scoreboard` | Admin | Per-grader progress and score calibration |
+| `/demographics` | Admin | Composition at every round |
+| `/applicants` | Admin | Full applicant table, detail drawer, advance/accept/reject |
+| `/import` | Admin | Load the applicant roster from a spreadsheet |
+| `/cycles` | Admin | Start a cycle, choose one, move it through the rounds |
+| `/team` | Admin | Roster, roles, and who is allowed to join |
+| `/apply` | Applicant | Submission form |
+| `/progress` | Applicant | Progress timeline and next interview |
 
 ## Cycles
 
@@ -115,6 +123,11 @@ corrected sheet updates rather than duplicating.
 
 Imported applicants have no accounts. If one later signs up with the same address, their
 application links itself to the new account.
+
+A live Google Form can also feed the cycle directly: an Apps Script on the linked sheet
+(`scripts/google-forms-sync.gs`) posts each new submission to a database webhook, so
+responses land without a manual export. Setup is documented in
+[`docs/GOOGLE_FORMS_SYNC.md`](docs/GOOGLE_FORMS_SYNC.md).
 
 ## Scoring
 
@@ -142,27 +155,41 @@ with a thin resume, and it makes calibration measurable.
 ## Layout
 
 ```
-db/
+backend/
   schema.sql       Full current schema — a fresh database needs only this
-  seed.sql         25 development applicants, generated from the mock data
+  seed.sql         25 development applicants
   migrations/      Ordered deltas for databases already deployed
+  tests/           SQL RLS assertions & adversarial penetration suites
+  scripts/         Seed generator and Google Forms Apps Script
 frontend/src/
-  api/             Live reads: scoring, team
+  api/             Live reads/writes: applications, overview, reviews, pairwise,
+                   scoring, demographics, team
+  lib/             The Supabase client
   types/           Domain types, snake_case to match the database
-  mock/            Seed data + fake API — what the unported screens still read
   context/         Session (auth) and Cycle (which cycle you are in)
   components/      Layout, drawer, shared UI primitives
   pages/           One file per screen
+  __tests__/       Node test suites for the API and portal logic
+docs/              Roadmap, Design System, Test Infra, and Google Forms sync
 ```
+
+## Tests
+
+- **All Tests** — `npm test` or `npm run test:all` runs the frontend suites and the adversarial security test harnesses from the root.
+- **Frontend** — `npm run test:frontend` runs the Node test runner in `frontend/src/__tests__/`; `npm run build` (tsc + vite) is the type-check and bundle gate.
+- **Adversarial** — `npm run test:adversarial` executes the security penetration suites in `backend/tests/adversarial/`.
+- **SQL** — `npm run db:test` (or `psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f backend/tests/test_rls_security.sql`) re-runs the row-level security policies as each role, checking for privilege escalation, PII unmasking, and score leakage.
+
+The test approach is written up in [`docs/TEST_INFRA.md`](docs/TEST_INFRA.md).
 
 ## Outstanding
 
-The full checklist lives in [`docs/ROADMAP.md`](docs/ROADMAP.md). The short version:
+The full checklist lives in [`docs/ROADMAP.md`](docs/ROADMAP.md). The short version — all
+features that were never mocked to begin with:
 
-- Port the remaining screens off `frontend/src/mock/api.ts` — until then, imported
-  applicants do not appear anywhere in the app
 - File storage: resumes and headshots are recorded in `documents` but nothing uploads yet
-- The application form does not collect demographics, so they arrive empty
+- The application form does not collect demographics, so real submissions arrive empty
 - Interview scheduling and coffee chat grouping: tables and rules exist, the UI does not
+- Reviewer assignment beyond the resume round has no UI
 - Email: no invitations, reminders, or decision letters
-- No tests and no CI
+- No CI — nothing runs lint, build, or the tests on a PR

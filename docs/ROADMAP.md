@@ -89,9 +89,7 @@ no assignment UI — `review_assignments` is populated only by seed data.
 
 ## 3. Correctness and hygiene
 
-- [ ] **Two schemas in the repo.** `db/schema.sql` (applied to Supabase, 18 tables, RLS,
-      scoring) and `backend/sql/schema.sql` (a 6-table draft). Decide which is
-      authoritative and delete or reconcile the other.
+- [x] **Consolidate schema & backend layout.** Consolidated authoritative schema, migrations, seed, and tests under `backend/`, and removed duplicate draft schemas.
 - [ ] Reconcile `additional_comments`: a column on `Application` in the frontend, a
       question row in the database
 - [ ] The `fun` question exists in the database but the application form does not ask it
@@ -119,7 +117,7 @@ no assignment UI — `review_assignments` is populated only by seed data.
       staff role if an admin grants it
 - [ ] Delete the `Winter 2027 Recruitment` cycle when it is no longer useful; it was
       created to test the cycle switcher and holds no applicants
-- [ ] Clear the development seed data before a real cycle opens (see `db/README.md`)
+- [ ] Clear the development seed data before a real cycle opens (see `backend/README.md`)
 
 ---
 

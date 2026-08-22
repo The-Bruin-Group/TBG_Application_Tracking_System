@@ -1,0 +1,25 @@
+{
+  "name": "the-bruin-group-ats",
+  "private": true,
+  "version": "1.0.0",
+  "description": "The Bruin Group Applicant Tracking System",
+  "workspaces": [
+    "frontend"
+  ],
+  "scripts": {
+    "dev": "npm run dev --workspace=frontend",
+    "build": "npm run build --workspace=frontend",
+    "lint": "npm run lint --workspace=frontend",
+    "test": "npm run test:all",
+    "test:frontend": "npm run test --workspace=frontend",
+    "test:adversarial": "node backend/tests/adversarial/test_milestone2_adversarial.mjs && node backend/tests/adversarial/test_milestone4_adversarial.mjs",
+    "test:all": "npm run test:frontend && npm run test:adversarial",
+    "db:schema": "psql \"$DATABASE_URL\" -v ON_ERROR_STOP=1 -f backend/schema.sql",
+    "db:seed": "psql \"$DATABASE_URL\" -v ON_ERROR_STOP=1 -f backend/seed.sql",
+    "db:test": "psql \"$DATABASE_URL\" -v ON_ERROR_STOP=1 -f backend/tests/test_rls_security.sql"
+  },
+  "devDependencies": {
+    "supabase": "^2.115.0"
+  }
+}
+

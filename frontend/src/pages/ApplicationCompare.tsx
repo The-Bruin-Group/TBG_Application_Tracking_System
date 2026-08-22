@@ -355,25 +355,6 @@ function CandidateCard({
           </div>
         )}
       </div>
-
-      {/* Written responses */}
-      <div className="space-y-4">
-        <div className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-          Written Responses
-        </div>
-        {candidate.responses.length === 0 ? (
-          <p className="text-sm text-slate-400">No written answers submitted.</p>
-        ) : (
-          candidate.responses.map((response) => (
-            <div key={response.prompt_id} className="rounded-lg border border-slate-100 bg-slate-50 p-3.5">
-              <h3 className="text-xs font-semibold text-slate-800">{response.prompt}</h3>
-              <p className="mt-1 text-sm leading-relaxed text-slate-700 whitespace-pre-wrap">
-                {response.answer}
-              </p>
-            </div>
-          ))
-        )}
-      </div>
     </section>
   )
 }

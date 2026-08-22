@@ -1,4 +1,4 @@
-# Database
+# Backend & Database
 
 `schema.sql` is the full Postgres/Supabase schema — 17 tables, enums, constraints,
 triggers, and row-level security policies. It has been run against a live Postgres and
@@ -7,7 +7,9 @@ its constraints tested; see [Verification](#verification).
 Apply it with:
 
 ```bash
-psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f db/schema.sql
+npm run db:schema
+# or directly:
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f backend/schema.sql
 ```
 
 It references `auth.users` and `auth.uid()`, so it expects a Supabase database.
@@ -221,12 +223,12 @@ with the connection string from Connect → Direct connection string:
 
 ```bash
 psql "postgresql://postgres:[PASSWORD]@db.[PROJECT_REF].supabase.co:5432/postgres" \
-  -v ON_ERROR_STOP=1 -f db/schema.sql
+  -v ON_ERROR_STOP=1 -f backend/schema.sql
 ```
 
 Afterwards, Database → Tables should show 17, and Enumerated Types should show 15.
 
-Then load the development data the same way, with `seed.sql`.
+Then load the development data the same way, with `backend/seed.sql` (or `npm run db:seed`).
 
 ## seed.sql
 

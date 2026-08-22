@@ -1,26 +1,19 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import {
-  claimPnmGroupReviews,
-  generatePnmGroups,
-  listPnmGroups,
-  type GroupPool,
-  type PnmGroup,
-} from '../api/groups'
+import { claimPnmGroupReviews, generatePnmGroups, listPnmGroups, type GroupPool, type PnmGroup } from '../api/groups'
 import { useAsync } from '../components/useAsync'
-import { useAuthedSession } from '../context/SessionContext'
-import { useCycle } from '../context/CycleContext'
-import type { Stage } from '../types'
-import { APPLICANT_POOL_LABELS, STAGE_LABELS } from '../types'
 import { Avatar, Button, Card, EmptyState, Spinner } from '../components/ui'
+import { useCycle } from '../context/CycleContext'
+import { useAuthedSession } from '../context/SessionContext'
+import { APPLICANT_POOL_LABELS, STAGE_LABELS, type Stage } from '../types'
 
-const GROUPABLE_STAGES: Stage[] = ['coffee_chat', 'group_showcase']
-
-const POOL_LABELS: Record<GroupPool, string> = {
-  freshman: APPLICANT_POOL_LABELS.freshman,
-  sophomore_plus: APPLICANT_POOL_LABELS.sophomore_plus,
+const GROUP_POOL_LABELS: Record<GroupPool, string> = {
+  freshman: 'Freshman',
+  sophomore_plus: 'Sophomore+',
   mixed: 'Mixed',
 }
+
+const GROUPABLE_STAGES: Stage[] = ['coffee_chat', 'group_showcase']
 
 export default function Groups() {
   const { role, user } = useAuthedSession()
@@ -170,7 +163,7 @@ function GroupCard({
           <div className="flex items-center gap-2">
             <h2 className="text-base font-semibold text-slate-900">{group.label}</h2>
             <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-600">
-              {POOL_LABELS[group.pool]}
+              {GROUP_POOL_LABELS[group.pool]}
             </span>
           </div>
           <p className="mt-1 text-xs text-slate-500">
@@ -196,7 +189,7 @@ function GroupCard({
               </p>
             </div>
             <span className="shrink-0 rounded-full bg-bruin-50 px-2 py-0.5 text-[11px] font-semibold text-bruin-700">
-              {POOL_LABELS[member.pool]}
+              {APPLICANT_POOL_LABELS[member.pool]}
             </span>
           </li>
         ))}

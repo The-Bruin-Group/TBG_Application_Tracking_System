@@ -22,7 +22,7 @@ delete from auth.identities where email like '%@ucla.edu' or email like '%@bruin
 delete from auth.users where email like '%@ucla.edu' or email like '%@bruingroup.org';
 
 -- ---------------------------------------------------------------------------
--- Accounts (33) — all share the dev password 'tbg-dev-password'
+-- Accounts (28) — all share the dev password 'tbg-dev-password'
 -- ---------------------------------------------------------------------------
 -- The token columns must be '' rather than NULL: GoTrue scans them into Go
 -- strings and a NULL makes every login fail with "Database error querying
@@ -33,34 +33,14 @@ insert into auth.users (
   confirmation_token, recovery_token, email_change, email_change_token_new,
   email_change_token_current, phone_change, phone_change_token, reauthentication_token
 ) values
-  ('00000000-0000-0000-0000-000000000000', '0077ee7a-934a-9566-24ff-30e69dad8fbd', 'authenticated', 'authenticated', 'priya@bruingroup.org',
+  ('00000000-0000-0000-0000-000000000000', '0077ee7a-934a-9566-24ff-30e69dad8fbd', 'authenticated', 'authenticated', 'admin@bruingroup.org',
    crypt('tbg-dev-password', gen_salt('bf')), now(), '{"provider":"email","providers":["email"]}'::jsonb,
-   '{"first_name":"Priya","last_name":"Raman"}'::jsonb, now(), now(),
+   '{"first_name":"Admin","last_name":"Test"}'::jsonb, now(), now(),
    '', '', '', '', '', '', '', ''),
-  ('00000000-0000-0000-0000-000000000000', 'ac8a21cd-d94a-c3bb-1d1b-f2147e8408a2', 'authenticated', 'authenticated', 'theo@bruingroup.org',
+  ('00000000-0000-0000-0000-000000000000', '92f73694-3e5b-cc8a-2b34-ab3f398adf95', 'authenticated', 'authenticated', 'member@bruingroup.org',
    crypt('tbg-dev-password', gen_salt('bf')), now(), '{"provider":"email","providers":["email"]}'::jsonb,
-   '{"first_name":"Theo","last_name":"Brandt"}'::jsonb, now(), now(),
-   '', '', '', '', '', '', '', ''),
-  ('00000000-0000-0000-0000-000000000000', '92f73694-3e5b-cc8a-2b34-ab3f398adf95', 'authenticated', 'authenticated', 'marcus@bruingroup.org',
-   crypt('tbg-dev-password', gen_salt('bf')), now(), '{"provider":"email","providers":["email"]}'::jsonb,
-   '{"first_name":"Marcus","last_name":"Webb"}'::jsonb, now(), now(),
-   '', '', '', '', '', '', '', ''),
-  ('00000000-0000-0000-0000-000000000000', 'a34ac554-8699-bea6-68a1-96b0c1111aa7', 'authenticated', 'authenticated', 'sofia@bruingroup.org',
-   crypt('tbg-dev-password', gen_salt('bf')), now(), '{"provider":"email","providers":["email"]}'::jsonb,
-   '{"first_name":"Sofia","last_name":"Alvarez"}'::jsonb, now(), now(),
-   '', '', '', '', '', '', '', ''),
-  ('00000000-0000-0000-0000-000000000000', '5009b6c2-b1ef-b4b1-1076-d151e3a36a19', 'authenticated', 'authenticated', 'danny@bruingroup.org',
-   crypt('tbg-dev-password', gen_salt('bf')), now(), '{"provider":"email","providers":["email"]}'::jsonb,
-   '{"first_name":"Danny","last_name":"Kwon"}'::jsonb, now(), now(),
-   '', '', '', '', '', '', '', ''),
-  ('00000000-0000-0000-0000-000000000000', 'ddee24ef-abb0-7828-7904-aa4b592534eb', 'authenticated', 'authenticated', 'imani@bruingroup.org',
-   crypt('tbg-dev-password', gen_salt('bf')), now(), '{"provider":"email","providers":["email"]}'::jsonb,
-   '{"first_name":"Imani","last_name":"Clarke"}'::jsonb, now(), now(),
-   '', '', '', '', '', '', '', ''),
-  ('00000000-0000-0000-0000-000000000000', '4b6cdc12-9ad4-aa7c-b767-7fdaa480137a', 'authenticated', 'authenticated', 'ben@bruingroup.org',
-   crypt('tbg-dev-password', gen_salt('bf')), now(), '{"provider":"email","providers":["email"]}'::jsonb,
-   '{"first_name":"Ben","last_name":"Ortiz"}'::jsonb, now(), now(),
-   '', '', '', '', '', '', '', ''),
+   '{"first_name":"Member","last_name":"Test"}'::jsonb, now(), now(),
+   '', '', '', '', '', '', '', '),
   ('00000000-0000-0000-0000-000000000000', '553ac317-f9ba-be33-1016-91e2ad3c9423', 'authenticated', 'authenticated', 'jellis@ucla.edu',
    crypt('tbg-dev-password', gen_salt('bf')), now(), '{"provider":"email","providers":["email"]}'::jsonb,
    '{"first_name":"Jordan","last_name":"Ellis"}'::jsonb, now(), now(),
@@ -176,25 +156,10 @@ insert into auth.identities (
   last_sign_in_at, created_at, updated_at
 ) values
   ('a4d4bb2e-502b-ab8d-2143-0126eaa7361f', '0077ee7a-934a-9566-24ff-30e69dad8fbd', '0077ee7a-934a-9566-24ff-30e69dad8fbd', 'email',
-   '{"sub":"0077ee7a-934a-9566-24ff-30e69dad8fbd","email":"priya@bruingroup.org","email_verified":true,"phone_verified":false}'::jsonb,
-   now(), now(), now()),
-  ('cd12007e-5ec9-551d-c19c-2886046ffb6c', 'ac8a21cd-d94a-c3bb-1d1b-f2147e8408a2', 'ac8a21cd-d94a-c3bb-1d1b-f2147e8408a2', 'email',
-   '{"sub":"ac8a21cd-d94a-c3bb-1d1b-f2147e8408a2","email":"theo@bruingroup.org","email_verified":true,"phone_verified":false}'::jsonb,
+   '{"sub":"0077ee7a-934a-9566-24ff-30e69dad8fbd","email":"admin@bruingroup.org","email_verified":true,"phone_verified":false}'::jsonb,
    now(), now(), now()),
   ('08665d07-8fe1-4ec8-b61e-08a46721f03c', '92f73694-3e5b-cc8a-2b34-ab3f398adf95', '92f73694-3e5b-cc8a-2b34-ab3f398adf95', 'email',
-   '{"sub":"92f73694-3e5b-cc8a-2b34-ab3f398adf95","email":"marcus@bruingroup.org","email_verified":true,"phone_verified":false}'::jsonb,
-   now(), now(), now()),
-  ('2a182b13-185e-f14a-39b8-e528fcd16b13', 'a34ac554-8699-bea6-68a1-96b0c1111aa7', 'a34ac554-8699-bea6-68a1-96b0c1111aa7', 'email',
-   '{"sub":"a34ac554-8699-bea6-68a1-96b0c1111aa7","email":"sofia@bruingroup.org","email_verified":true,"phone_verified":false}'::jsonb,
-   now(), now(), now()),
-  ('77e06d87-411b-8831-9e6c-a33cee83b6e9', '5009b6c2-b1ef-b4b1-1076-d151e3a36a19', '5009b6c2-b1ef-b4b1-1076-d151e3a36a19', 'email',
-   '{"sub":"5009b6c2-b1ef-b4b1-1076-d151e3a36a19","email":"danny@bruingroup.org","email_verified":true,"phone_verified":false}'::jsonb,
-   now(), now(), now()),
-  ('5de7159b-3170-c320-3622-a37106344ca8', 'ddee24ef-abb0-7828-7904-aa4b592534eb', 'ddee24ef-abb0-7828-7904-aa4b592534eb', 'email',
-   '{"sub":"ddee24ef-abb0-7828-7904-aa4b592534eb","email":"imani@bruingroup.org","email_verified":true,"phone_verified":false}'::jsonb,
-   now(), now(), now()),
-  ('b0c217d9-88c2-20ce-16bc-4d74c064f202', '4b6cdc12-9ad4-aa7c-b767-7fdaa480137a', '4b6cdc12-9ad4-aa7c-b767-7fdaa480137a', 'email',
-   '{"sub":"4b6cdc12-9ad4-aa7c-b767-7fdaa480137a","email":"ben@bruingroup.org","email_verified":true,"phone_verified":false}'::jsonb,
+   '{"sub":"92f73694-3e5b-cc8a-2b34-ab3f398adf95","email":"member@bruingroup.org","email_verified":true,"phone_verified":false}'::jsonb,
    now(), now(), now()),
   ('336192cf-881b-03a4-fda3-da6e5a37ad0b', '553ac317-f9ba-be33-1016-91e2ad3c9423', '553ac317-f9ba-be33-1016-91e2ad3c9423', 'email',
    '{"sub":"553ac317-f9ba-be33-1016-91e2ad3c9423","email":"jellis@ucla.edu","email_verified":true,"phone_verified":false}'::jsonb,
@@ -278,12 +243,7 @@ on conflict (id) do nothing;
 
 -- The signup trigger defaults everyone to 'applicant'; raise the staff.
 update users set role = 'admin' where id = '0077ee7a-934a-9566-24ff-30e69dad8fbd';
-update users set role = 'admin' where id = 'ac8a21cd-d94a-c3bb-1d1b-f2147e8408a2';
 update users set role = 'member' where id = '92f73694-3e5b-cc8a-2b34-ab3f398adf95';
-update users set role = 'member' where id = 'a34ac554-8699-bea6-68a1-96b0c1111aa7';
-update users set role = 'member' where id = '5009b6c2-b1ef-b4b1-1076-d151e3a36a19';
-update users set role = 'member' where id = 'ddee24ef-abb0-7828-7904-aa4b592534eb';
-update users set role = 'member' where id = '4b6cdc12-9ad4-aa7c-b767-7fdaa480137a';
 
 -- ---------------------------------------------------------------------------
 -- Cycle
@@ -291,7 +251,7 @@ update users set role = 'member' where id = '4b6cdc12-9ad4-aa7c-b767-7fdaa480137
 insert into cycles (id, name, season, year, current_stage, applications_open_at,
   applications_close_at, round_started_at, round_ends_at, decisions_release_at,
   target_class_size, is_active) values
-  ('2e046f99-f56b-fd28-a968-da1be7685957', 'Fall 2026 Recruitment', 'fall', 2026, 'group_showcase',
+  ('2e046f99-f56b-fd28-a968-da1be7685957', 'Fall 2026 Recruitment', 'fall', 2026, 'application',
    '2026-09-15T07:00:00Z', '2026-09-30T06:59:00Z',
    '2026-10-06T07:00:00Z', '2026-10-09T06:59:00Z',
    '2026-10-14T06:59:00Z', 12, true);
@@ -310,31 +270,31 @@ insert into questions (id, cycle_id, key, position, prompt, is_scored, is_requir
 -- ---------------------------------------------------------------------------
 insert into applications (id, cycle_id, applicant_id, first_name, last_name, email,
   grad_year, standing, pool, majors, gpa, gpa_type, stage, status, submitted_at) values
-  ('0ccb296a-d655-e447-de67-f14fa1452c9c', '2e046f99-f56b-fd28-a968-da1be7685957', '553ac317-f9ba-be33-1016-91e2ad3c9423', 'Jordan', 'Ellis', 'jellis@ucla.edu', 2028, 'junior', 'sophomore_plus', 'Business Economics', 3.81, 'college', 'group_showcase', 'in_progress', '2026-09-28T18:00:00Z'),
-  ('02a955cb-4ce8-9092-bc09-9a5f4537d95e', '2e046f99-f56b-fd28-a968-da1be7685957', '34973bb1-ba09-ac34-9692-e97ddd38cb41', 'Chloe', 'Nakamura', 'cnakamura@ucla.edu', 2027, 'senior', 'sophomore_plus', 'Applied Mathematics', 3.94, 'college', 'final_round', 'in_progress', '2026-09-27T18:00:00Z'),
-  ('1ea77637-0a2c-2f64-daed-1a51c31463b8', '2e046f99-f56b-fd28-a968-da1be7685957', '4f00e107-b876-3eeb-276d-1bf3dfb5c1a2', 'Andre', 'Boateng', 'aboateng@ucla.edu', 2030, 'freshman', 'freshman', 'Political Science', 3.62, 'high_school', 'coffee_chat', 'in_progress', '2026-09-29T18:00:00Z'),
-  ('450f7be8-0f79-2fc7-90fc-970a0c440aa9', '2e046f99-f56b-fd28-a968-da1be7685957', 'fac0cc84-dfea-879e-bf6e-4a932fe7ff36', 'Mei-Lin', 'Zhao', 'mzhao@ucla.edu', 2028, 'junior', 'sophomore_plus', 'Cognitive Science', 3.75, 'college', 'decision', 'accepted', '2026-09-26T18:00:00Z'),
+  ('0ccb296a-d655-e447-de67-f14fa1452c9c', '2e046f99-f56b-fd28-a968-da1be7685957', '553ac317-f9ba-be33-1016-91e2ad3c9423', 'Jordan', 'Ellis', 'jellis@ucla.edu', 2028, 'junior', 'sophomore_plus', 'Business Economics', 3.81, 'college', 'application', 'in_progress', '2026-09-28T18:00:00Z'),
+  ('02a955cb-4ce8-9092-bc09-9a5f4537d95e', '2e046f99-f56b-fd28-a968-da1be7685957', '34973bb1-ba09-ac34-9692-e97ddd38cb41', 'Chloe', 'Nakamura', 'cnakamura@ucla.edu', 2027, 'senior', 'sophomore_plus', 'Applied Mathematics', 3.94, 'college', 'application', 'in_progress', '2026-09-27T18:00:00Z'),
+  ('1ea77637-0a2c-2f64-daed-1a51c31463b8', '2e046f99-f56b-fd28-a968-da1be7685957', '4f00e107-b876-3eeb-276d-1bf3dfb5c1a2', 'Andre', 'Boateng', 'aboateng@ucla.edu', 2030, 'freshman', 'freshman', 'Political Science', 3.62, 'high_school', 'application', 'in_progress', '2026-09-29T18:00:00Z'),
+  ('450f7be8-0f79-2fc7-90fc-970a0c440aa9', '2e046f99-f56b-fd28-a968-da1be7685957', 'fac0cc84-dfea-879e-bf6e-4a932fe7ff36', 'Mei-Lin', 'Zhao', 'mzhao@ucla.edu', 2028, 'junior', 'sophomore_plus', 'Cognitive Science', 3.75, 'college', 'application', 'in_progress', '2026-09-26T18:00:00Z'),
   ('25be5eed-d441-994c-a9de-8155c841d99a', '2e046f99-f56b-fd28-a968-da1be7685957', 'd63ed00b-60d8-58ba-f3b3-46b2f9235e4b', 'Tobias', 'Grant', 'tgrant@ucla.edu', 2027, 'senior', 'sophomore_plus', 'Statistics', 3.4, 'college', 'application', 'in_progress', '2026-09-29T18:00:00Z'),
-  ('1b36e7ab-01ce-38a4-00f9-0801dc506fde', '2e046f99-f56b-fd28-a968-da1be7685957', 'b2da514b-7205-db4b-3a32-6b1d3c83583d', 'Rachel', 'Osei', 'rosei@ucla.edu', 2030, 'freshman', 'freshman', 'Economics', 3.88, 'high_school', 'group_showcase', 'rejected', '2026-09-25T18:00:00Z'),
+  ('1b36e7ab-01ce-38a4-00f9-0801dc506fde', '2e046f99-f56b-fd28-a968-da1be7685957', 'b2da514b-7205-db4b-3a32-6b1d3c83583d', 'Rachel', 'Osei', 'rosei@ucla.edu', 2030, 'freshman', 'freshman', 'Economics', 3.88, 'high_school', 'application', 'in_progress', '2026-09-25T18:00:00Z'),
   ('17fe5f2b-1c13-d5df-156a-cd96869fb054', '2e046f99-f56b-fd28-a968-da1be7685957', '16146110-7aae-0f2f-185e-1612c444a5dd', 'Sam', 'Ferreira', 'sferreira@ucla.edu', 2028, 'junior', 'sophomore_plus', 'Mechanical Engineering', 3.55, 'college', 'application', 'in_progress', '2026-09-28T18:00:00Z'),
-  ('48d21dff-8dbb-319f-41b7-e91704120f2b', '2e046f99-f56b-fd28-a968-da1be7685957', '94d1ecc9-deb0-3cb8-2d2f-f46d9c34dcbe', 'Priyanka', 'Desai', 'pdesai@ucla.edu', 2027, 'senior', 'sophomore_plus', 'Business Economics', 3.7, 'college', 'coffee_chat', 'in_progress', '2026-09-27T18:00:00Z'),
-  ('a143c236-0799-73a9-c80d-02b698004420', '2e046f99-f56b-fd28-a968-da1be7685957', 'a3410e01-d43b-6169-0103-230c076d8911', 'Elliot', 'Vance', 'evance@ucla.edu', 2030, 'freshman', 'freshman', 'Computer Science', 3.92, 'high_school', 'group_showcase', 'in_progress', '2026-09-29T18:00:00Z'),
-  ('8709a66d-25ac-6bfd-e816-cefe24ec44b9', '2e046f99-f56b-fd28-a968-da1be7685957', 'e5f86e62-14ce-2c76-a4c1-01bcba4d0fe4', 'Nadia', 'Haddad', 'nhaddad@ucla.edu', 2028, 'junior', 'sophomore_plus', 'Global Studies', 3.66, 'college', 'decision', 'withdrawn', '2026-09-24T18:00:00Z'),
-  ('bd6ba6b3-2f41-ba0c-f841-1af0bc37c795', '2e046f99-f56b-fd28-a968-da1be7685957', 'a9a1a3ba-3a7c-a81c-340b-e4a9be8a123f', 'Wesley', 'Park', 'wpark@ucla.edu', 2028, 'junior', 'sophomore_plus', 'Economics', 3.58, 'college', 'final_round', 'in_progress', '2026-09-26T18:00:00Z'),
+  ('48d21dff-8dbb-319f-41b7-e91704120f2b', '2e046f99-f56b-fd28-a968-da1be7685957', '94d1ecc9-deb0-3cb8-2d2f-f46d9c34dcbe', 'Priyanka', 'Desai', 'pdesai@ucla.edu', 2027, 'senior', 'sophomore_plus', 'Business Economics', 3.7, 'college', 'application', 'in_progress', '2026-09-27T18:00:00Z'),
+  ('a143c236-0799-73a9-c80d-02b698004420', '2e046f99-f56b-fd28-a968-da1be7685957', 'a3410e01-d43b-6169-0103-230c076d8911', 'Elliot', 'Vance', 'evance@ucla.edu', 2030, 'freshman', 'freshman', 'Computer Science', 3.92, 'high_school', 'application', 'in_progress', '2026-09-29T18:00:00Z'),
+  ('8709a66d-25ac-6bfd-e816-cefe24ec44b9', '2e046f99-f56b-fd28-a968-da1be7685957', 'e5f86e62-14ce-2c76-a4c1-01bcba4d0fe4', 'Nadia', 'Haddad', 'nhaddad@ucla.edu', 2028, 'junior', 'sophomore_plus', 'Global Studies', 3.66, 'college', 'application', 'in_progress', '2026-09-24T18:00:00Z'),
+  ('bd6ba6b3-2f41-ba0c-f841-1af0bc37c795', '2e046f99-f56b-fd28-a968-da1be7685957', 'a9a1a3ba-3a7c-a81c-340b-e4a9be8a123f', 'Wesley', 'Park', 'wpark@ucla.edu', 2028, 'junior', 'sophomore_plus', 'Economics', 3.58, 'college', 'application', 'in_progress', '2026-09-26T18:00:00Z'),
   ('38d606c5-eecc-e546-1fd3-4a46d4d9a8c9', '2e046f99-f56b-fd28-a968-da1be7685957', '3a079e56-2bec-fec5-9d9e-a88808d7b870', 'Gabriela', 'Nunez', 'gnunez@ucla.edu', 2030, 'freshman', 'freshman', 'Sociology', 3.71, 'high_school', 'application', 'in_progress', '2026-09-30T18:00:00Z'),
-  ('da6b07db-15c4-fa66-b25a-845e84890a43', '2e046f99-f56b-fd28-a968-da1be7685957', '8b6e9693-d5fe-1f78-99f3-db676d1883f3', 'Owen', 'Fitzgerald', 'ofitz@ucla.edu', 2027, 'senior', 'sophomore_plus', 'History', 3.33, 'college', 'application', 'rejected', '2026-09-30T18:00:00Z'),
-  ('0b29ab7e-05a9-4389-4947-726fa506e9d5', '2e046f99-f56b-fd28-a968-da1be7685957', '3d5be3a8-78ed-b2fd-3cd3-879cb91ea641', 'Aisha', 'Rahman', 'arahman@ucla.edu', 2028, 'junior', 'sophomore_plus', 'Bioengineering', 3.84, 'college', 'coffee_chat', 'in_progress', '2026-09-25T18:00:00Z'),
+  ('da6b07db-15c4-fa66-b25a-845e84890a43', '2e046f99-f56b-fd28-a968-da1be7685957', '8b6e9693-d5fe-1f78-99f3-db676d1883f3', 'Owen', 'Fitzgerald', 'ofitz@ucla.edu', 2027, 'senior', 'sophomore_plus', 'History', 3.33, 'college', 'application', 'in_progress', '2026-09-30T18:00:00Z'),
+  ('0b29ab7e-05a9-4389-4947-726fa506e9d5', '2e046f99-f56b-fd28-a968-da1be7685957', '3d5be3a8-78ed-b2fd-3cd3-879cb91ea641', 'Aisha', 'Rahman', 'arahman@ucla.edu', 2028, 'junior', 'sophomore_plus', 'Bioengineering', 3.84, 'college', 'application', 'in_progress', '2026-09-25T18:00:00Z'),
   ('e8658f24-5f32-3493-2b74-bfdf6c9e4947', '2e046f99-f56b-fd28-a968-da1be7685957', '54fac0ca-d2a1-4f01-1ca7-8906909e204b', 'Marcus', 'Delgado', 'mdelgado@ucla.edu', 2030, 'freshman', 'freshman', 'Design | Media Arts', 3.49, 'high_school', 'application', 'in_progress', '2026-09-28T18:00:00Z'),
-  ('208ad0d1-9e05-403d-9eac-de97bd283d93', '2e046f99-f56b-fd28-a968-da1be7685957', 'dd22df71-797f-5eee-be7c-82fe84746340', 'Hannah', 'Lieberman', 'hlieberman@ucla.edu', 2027, 'senior', 'sophomore_plus', 'Business Economics', 3.79, 'college', 'coffee_chat', 'rejected', '2026-09-26T18:00:00Z'),
+  ('208ad0d1-9e05-403d-9eac-de97bd283d93', '2e046f99-f56b-fd28-a968-da1be7685957', 'dd22df71-797f-5eee-be7c-82fe84746340', 'Hannah', 'Lieberman', 'hlieberman@ucla.edu', 2027, 'senior', 'sophomore_plus', 'Business Economics', 3.79, 'college', 'application', 'in_progress', '2026-09-26T18:00:00Z'),
   ('148785c4-301b-c02e-7939-ece133307a7c', '2e046f99-f56b-fd28-a968-da1be7685957', '11da9445-c29d-0482-66ad-ef5436b5e012', 'Kenji', 'Watanabe', 'kwatanabe@ucla.edu', 2028, 'junior', 'sophomore_plus', 'Physics', 3.9, 'college', 'application', 'in_progress', '2026-09-29T18:00:00Z'),
-  ('90a48dce-c706-a2bb-2456-e7847f7f75a1', '2e046f99-f56b-fd28-a968-da1be7685957', 'fc3392a5-60e6-feee-38f1-f1b7d2dd69b6', 'Simone', 'Baptiste', 'sbaptiste@ucla.edu', 2030, 'freshman', 'freshman', 'Ethnomusicology', 3.68, 'high_school', 'application', 'rejected', '2026-09-27T18:00:00Z'),
-  ('3f93c927-cef3-3a4b-f5e3-4710ffe7e20b', '2e046f99-f56b-fd28-a968-da1be7685957', '49b8156e-638a-6280-f2c9-1f55b6e770d9', 'Diego', 'Marquez', 'dmarquez@ucla.edu', 2028, 'junior', 'sophomore_plus', 'Economics', 3.52, 'college', 'application', 'rejected', '2026-09-30T18:00:00Z'),
-  ('171d790e-a0cb-bd76-41d4-ae6930ed35c8', '2e046f99-f56b-fd28-a968-da1be7685957', 'ca8f8315-2c84-f4ce-a899-6d425acb0d95', 'Yuna', 'Choi', 'ychoi@ucla.edu', 2027, 'senior', 'sophomore_plus', 'Psychobiology', 3.86, 'college', 'decision', 'accepted', '2026-09-24T18:00:00Z'),
-  ('652c7279-bbf8-746f-cdd4-2e794b5e9755', '2e046f99-f56b-fd28-a968-da1be7685957', '9abf5314-8ded-01da-f7ab-ed680e2470a3', 'Tomas', 'Novak', 'tnovak@ucla.edu', 2030, 'freshman', 'freshman', 'Computer Science', 3.61, 'high_school', 'coffee_chat', 'in_progress', '2026-09-30T18:00:00Z'),
-  ('0c512fc3-14e2-3a94-e148-6a303a9856c0', '2e046f99-f56b-fd28-a968-da1be7685957', 'c7ad15f2-ce97-49a1-546c-75b7a79f480e', 'Layla', 'Osman', 'losman@ucla.edu', 2028, 'junior', 'sophomore_plus', 'Public Affairs', 3.77, 'college', 'group_showcase', 'in_progress', '2026-09-25T18:00:00Z'),
+  ('90a48dce-c706-a2bb-2456-e7847f7f75a1', '2e046f99-f56b-fd28-a968-da1be7685957', 'fc3392a5-60e6-feee-38f1-f1b7d2dd69b6', 'Simone', 'Baptiste', 'sbaptiste@ucla.edu', 2030, 'freshman', 'freshman', 'Ethnomusicology', 3.68, 'high_school', 'application', 'in_progress', '2026-09-27T18:00:00Z'),
+  ('3f93c927-cef3-3a4b-f5e3-4710ffe7e20b', '2e046f99-f56b-fd28-a968-da1be7685957', '49b8156e-638a-6280-f2c9-1f55b6e770d9', 'Diego', 'Marquez', 'dmarquez@ucla.edu', 2028, 'junior', 'sophomore_plus', 'Economics', 3.52, 'college', 'application', 'in_progress', '2026-09-30T18:00:00Z'),
+  ('171d790e-a0cb-bd76-41d4-ae6930ed35c8', '2e046f99-f56b-fd28-a968-da1be7685957', 'ca8f8315-2c84-f4ce-a899-6d425acb0d95', 'Yuna', 'Choi', 'ychoi@ucla.edu', 2027, 'senior', 'sophomore_plus', 'Psychobiology', 3.86, 'college', 'application', 'in_progress', '2026-09-24T18:00:00Z'),
+  ('652c7279-bbf8-746f-cdd4-2e794b5e9755', '2e046f99-f56b-fd28-a968-da1be7685957', '9abf5314-8ded-01da-f7ab-ed680e2470a3', 'Tomas', 'Novak', 'tnovak@ucla.edu', 2030, 'freshman', 'freshman', 'Computer Science', 3.61, 'high_school', 'application', 'in_progress', '2026-09-30T18:00:00Z'),
+  ('0c512fc3-14e2-3a94-e148-6a303a9856c0', '2e046f99-f56b-fd28-a968-da1be7685957', 'c7ad15f2-ce97-49a1-546c-75b7a79f480e', 'Layla', 'Osman', 'losman@ucla.edu', 2028, 'junior', 'sophomore_plus', 'Public Affairs', 3.77, 'college', 'application', 'in_progress', '2026-09-25T18:00:00Z'),
   ('7805ac92-3ca9-58ad-ed1d-0369bbcde3b0', '2e046f99-f56b-fd28-a968-da1be7685957', 'fb2d8ff0-19f3-6bbc-99d6-acda68cd4a5a', 'Ethan', 'Brooks', 'ebrooks@ucla.edu', 2027, 'senior', 'sophomore_plus', 'Theater', 3.44, 'college', 'application', 'in_progress', '2026-09-29T18:00:00Z'),
-  ('9de738fa-11ea-25dc-f779-344fb3e59dac', '2e046f99-f56b-fd28-a968-da1be7685957', 'b803974a-8383-656b-7215-ce6d476eb7e1', 'Ana', 'Sofia Reyes', 'areyes@ucla.edu', 2030, 'freshman', 'freshman', 'Nursing', 3.83, 'high_school', 'coffee_chat', 'in_progress', '2026-09-26T18:00:00Z'),
-  ('c5376202-34b4-3c08-4261-98756d191ee7', '2e046f99-f56b-fd28-a968-da1be7685957', 'e77f8b21-d256-06e1-09f2-9b5027c4134d', 'Julian', 'Wright', 'jwright@ucla.edu', 2028, 'junior', 'sophomore_plus', 'Economics', 3.65, 'college', 'decision', 'rejected', '2026-09-28T18:00:00Z');
+  ('9de738fa-11ea-25dc-f779-344fb3e59dac', '2e046f99-f56b-fd28-a968-da1be7685957', 'b803974a-8383-656b-7215-ce6d476eb7e1', 'Ana', 'Sofia Reyes', 'areyes@ucla.edu', 2030, 'freshman', 'freshman', 'Nursing', 3.83, 'high_school', 'application', 'in_progress', '2026-09-26T18:00:00Z'),
+  ('c5376202-34b4-3c08-4261-98756d191ee7', '2e046f99-f56b-fd28-a968-da1be7685957', 'e77f8b21-d256-06e1-09f2-9b5027c4134d', 'Julian', 'Wright', 'jwright@ucla.edu', 2028, 'junior', 'sophomore_plus', 'Economics', 3.65, 'college', 'application', 'in_progress', '2026-09-28T18:00:00Z');
 
 -- Written answers (50)
 insert into application_responses (application_id, question_id, answer, word_count) values
@@ -470,126 +430,71 @@ insert into documents (id, application_id, kind, storage_path, filename, content
   ('b0ffe1cc-5d89-3ec9-9d19-7adef50b08c0', 'c5376202-34b4-3c08-4261-98756d191ee7', 'resume', 'resumes/a_025/resume.pdf', 'Julian_Wright_Resume.pdf', 'application/pdf', 184320),
   ('f3773d1d-8057-e10b-3b61-6b3fa28279d6', 'c5376202-34b4-3c08-4261-98756d191ee7', 'name_blocked_resume', 'resumes/a_025/name_blocked.pdf', 'name_blocked_a_025.pdf', 'application/pdf', 181248);
 
--- Reviewer assignments (50)
+-- Reviewer assignments (50 — 2 per applicant: Admin Test & Member Test)
 insert into review_assignments (application_id, reviewer_id, stage) values
+  ('0ccb296a-d655-e447-de67-f14fa1452c9c', '0077ee7a-934a-9566-24ff-30e69dad8fbd', 'application'),
   ('0ccb296a-d655-e447-de67-f14fa1452c9c', '92f73694-3e5b-cc8a-2b34-ab3f398adf95', 'application'),
-  ('0ccb296a-d655-e447-de67-f14fa1452c9c', 'a34ac554-8699-bea6-68a1-96b0c1111aa7', 'application'),
-  ('02a955cb-4ce8-9092-bc09-9a5f4537d95e', 'a34ac554-8699-bea6-68a1-96b0c1111aa7', 'application'),
-  ('02a955cb-4ce8-9092-bc09-9a5f4537d95e', '5009b6c2-b1ef-b4b1-1076-d151e3a36a19', 'application'),
+  ('02a955cb-4ce8-9092-bc09-9a5f4537d95e', '0077ee7a-934a-9566-24ff-30e69dad8fbd', 'application'),
+  ('02a955cb-4ce8-9092-bc09-9a5f4537d95e', '92f73694-3e5b-cc8a-2b34-ab3f398adf95', 'application'),
+  ('1ea77637-0a2c-2f64-daed-1a51c31463b8', '0077ee7a-934a-9566-24ff-30e69dad8fbd', 'application'),
   ('1ea77637-0a2c-2f64-daed-1a51c31463b8', '92f73694-3e5b-cc8a-2b34-ab3f398adf95', 'application'),
-  ('1ea77637-0a2c-2f64-daed-1a51c31463b8', 'ddee24ef-abb0-7828-7904-aa4b592534eb', 'application'),
-  ('450f7be8-0f79-2fc7-90fc-970a0c440aa9', 'a34ac554-8699-bea6-68a1-96b0c1111aa7', 'application'),
-  ('450f7be8-0f79-2fc7-90fc-970a0c440aa9', '5009b6c2-b1ef-b4b1-1076-d151e3a36a19', 'application'),
+  ('450f7be8-0f79-2fc7-90fc-970a0c440aa9', '0077ee7a-934a-9566-24ff-30e69dad8fbd', 'application'),
+  ('450f7be8-0f79-2fc7-90fc-970a0c440aa9', '92f73694-3e5b-cc8a-2b34-ab3f398adf95', 'application'),
+  ('25be5eed-d441-994c-a9de-8155c841d99a', '0077ee7a-934a-9566-24ff-30e69dad8fbd', 'application'),
   ('25be5eed-d441-994c-a9de-8155c841d99a', '92f73694-3e5b-cc8a-2b34-ab3f398adf95', 'application'),
-  ('25be5eed-d441-994c-a9de-8155c841d99a', '5009b6c2-b1ef-b4b1-1076-d151e3a36a19', 'application'),
+  ('1b36e7ab-01ce-38a4-00f9-0801dc506fde', '0077ee7a-934a-9566-24ff-30e69dad8fbd', 'application'),
   ('1b36e7ab-01ce-38a4-00f9-0801dc506fde', '92f73694-3e5b-cc8a-2b34-ab3f398adf95', 'application'),
-  ('1b36e7ab-01ce-38a4-00f9-0801dc506fde', 'a34ac554-8699-bea6-68a1-96b0c1111aa7', 'application'),
-  ('17fe5f2b-1c13-d5df-156a-cd96869fb054', '5009b6c2-b1ef-b4b1-1076-d151e3a36a19', 'application'),
-  ('17fe5f2b-1c13-d5df-156a-cd96869fb054', '4b6cdc12-9ad4-aa7c-b767-7fdaa480137a', 'application'),
+  ('17fe5f2b-1c13-d5df-156a-cd96869fb054', '0077ee7a-934a-9566-24ff-30e69dad8fbd', 'application'),
+  ('17fe5f2b-1c13-d5df-156a-cd96869fb054', '92f73694-3e5b-cc8a-2b34-ab3f398adf95', 'application'),
+  ('48d21dff-8dbb-319f-41b7-e91704120f2b', '0077ee7a-934a-9566-24ff-30e69dad8fbd', 'application'),
   ('48d21dff-8dbb-319f-41b7-e91704120f2b', '92f73694-3e5b-cc8a-2b34-ab3f398adf95', 'application'),
-  ('48d21dff-8dbb-319f-41b7-e91704120f2b', 'a34ac554-8699-bea6-68a1-96b0c1111aa7', 'application'),
-  ('a143c236-0799-73a9-c80d-02b698004420', 'a34ac554-8699-bea6-68a1-96b0c1111aa7', 'application'),
-  ('a143c236-0799-73a9-c80d-02b698004420', 'ddee24ef-abb0-7828-7904-aa4b592534eb', 'application'),
-  ('8709a66d-25ac-6bfd-e816-cefe24ec44b9', '5009b6c2-b1ef-b4b1-1076-d151e3a36a19', 'application'),
-  ('8709a66d-25ac-6bfd-e816-cefe24ec44b9', '4b6cdc12-9ad4-aa7c-b767-7fdaa480137a', 'application'),
-  ('bd6ba6b3-2f41-ba0c-f841-1af0bc37c795', 'ddee24ef-abb0-7828-7904-aa4b592534eb', 'application'),
-  ('bd6ba6b3-2f41-ba0c-f841-1af0bc37c795', '4b6cdc12-9ad4-aa7c-b767-7fdaa480137a', 'application'),
+  ('a143c236-0799-73a9-c80d-02b698004420', '0077ee7a-934a-9566-24ff-30e69dad8fbd', 'application'),
+  ('a143c236-0799-73a9-c80d-02b698004420', '92f73694-3e5b-cc8a-2b34-ab3f398adf95', 'application'),
+  ('8709a66d-25ac-6bfd-e816-cefe24ec44b9', '0077ee7a-934a-9566-24ff-30e69dad8fbd', 'application'),
+  ('8709a66d-25ac-6bfd-e816-cefe24ec44b9', '92f73694-3e5b-cc8a-2b34-ab3f398adf95', 'application'),
+  ('bd6ba6b3-2f41-ba0c-f841-1af0bc37c795', '0077ee7a-934a-9566-24ff-30e69dad8fbd', 'application'),
+  ('bd6ba6b3-2f41-ba0c-f841-1af0bc37c795', '92f73694-3e5b-cc8a-2b34-ab3f398adf95', 'application'),
+  ('38d606c5-eecc-e546-1fd3-4a46d4d9a8c9', '0077ee7a-934a-9566-24ff-30e69dad8fbd', 'application'),
   ('38d606c5-eecc-e546-1fd3-4a46d4d9a8c9', '92f73694-3e5b-cc8a-2b34-ab3f398adf95', 'application'),
-  ('38d606c5-eecc-e546-1fd3-4a46d4d9a8c9', 'ddee24ef-abb0-7828-7904-aa4b592534eb', 'application'),
-  ('da6b07db-15c4-fa66-b25a-845e84890a43', '5009b6c2-b1ef-b4b1-1076-d151e3a36a19', 'application'),
-  ('da6b07db-15c4-fa66-b25a-845e84890a43', '4b6cdc12-9ad4-aa7c-b767-7fdaa480137a', 'application'),
-  ('0b29ab7e-05a9-4389-4947-726fa506e9d5', 'a34ac554-8699-bea6-68a1-96b0c1111aa7', 'application'),
-  ('0b29ab7e-05a9-4389-4947-726fa506e9d5', '4b6cdc12-9ad4-aa7c-b767-7fdaa480137a', 'application'),
-  ('e8658f24-5f32-3493-2b74-bfdf6c9e4947', 'ddee24ef-abb0-7828-7904-aa4b592534eb', 'application'),
-  ('e8658f24-5f32-3493-2b74-bfdf6c9e4947', '4b6cdc12-9ad4-aa7c-b767-7fdaa480137a', 'application'),
+  ('da6b07db-15c4-fa66-b25a-845e84890a43', '0077ee7a-934a-9566-24ff-30e69dad8fbd', 'application'),
+  ('da6b07db-15c4-fa66-b25a-845e84890a43', '92f73694-3e5b-cc8a-2b34-ab3f398adf95', 'application'),
+  ('0b29ab7e-05a9-4389-4947-726fa506e9d5', '0077ee7a-934a-9566-24ff-30e69dad8fbd', 'application'),
+  ('0b29ab7e-05a9-4389-4947-726fa506e9d5', '92f73694-3e5b-cc8a-2b34-ab3f398adf95', 'application'),
+  ('e8658f24-5f32-3493-2b74-bfdf6c9e4947', '0077ee7a-934a-9566-24ff-30e69dad8fbd', 'application'),
+  ('e8658f24-5f32-3493-2b74-bfdf6c9e4947', '92f73694-3e5b-cc8a-2b34-ab3f398adf95', 'application'),
+  ('208ad0d1-9e05-403d-9eac-de97bd283d93', '0077ee7a-934a-9566-24ff-30e69dad8fbd', 'application'),
   ('208ad0d1-9e05-403d-9eac-de97bd283d93', '92f73694-3e5b-cc8a-2b34-ab3f398adf95', 'application'),
-  ('208ad0d1-9e05-403d-9eac-de97bd283d93', 'a34ac554-8699-bea6-68a1-96b0c1111aa7', 'application'),
-  ('148785c4-301b-c02e-7939-ece133307a7c', '5009b6c2-b1ef-b4b1-1076-d151e3a36a19', 'application'),
-  ('148785c4-301b-c02e-7939-ece133307a7c', 'ddee24ef-abb0-7828-7904-aa4b592534eb', 'application'),
-  ('90a48dce-c706-a2bb-2456-e7847f7f75a1', 'a34ac554-8699-bea6-68a1-96b0c1111aa7', 'application'),
-  ('90a48dce-c706-a2bb-2456-e7847f7f75a1', '4b6cdc12-9ad4-aa7c-b767-7fdaa480137a', 'application'),
+  ('148785c4-301b-c02e-7939-ece133307a7c', '0077ee7a-934a-9566-24ff-30e69dad8fbd', 'application'),
+  ('148785c4-301b-c02e-7939-ece133307a7c', '92f73694-3e5b-cc8a-2b34-ab3f398adf95', 'application'),
+  ('90a48dce-c706-a2bb-2456-e7847f7f75a1', '0077ee7a-934a-9566-24ff-30e69dad8fbd', 'application'),
+  ('90a48dce-c706-a2bb-2456-e7847f7f75a1', '92f73694-3e5b-cc8a-2b34-ab3f398adf95', 'application'),
+  ('3f93c927-cef3-3a4b-f5e3-4710ffe7e20b', '0077ee7a-934a-9566-24ff-30e69dad8fbd', 'application'),
   ('3f93c927-cef3-3a4b-f5e3-4710ffe7e20b', '92f73694-3e5b-cc8a-2b34-ab3f398adf95', 'application'),
-  ('3f93c927-cef3-3a4b-f5e3-4710ffe7e20b', '5009b6c2-b1ef-b4b1-1076-d151e3a36a19', 'application'),
-  ('171d790e-a0cb-bd76-41d4-ae6930ed35c8', '5009b6c2-b1ef-b4b1-1076-d151e3a36a19', 'application'),
-  ('171d790e-a0cb-bd76-41d4-ae6930ed35c8', 'ddee24ef-abb0-7828-7904-aa4b592534eb', 'application'),
+  ('171d790e-a0cb-bd76-41d4-ae6930ed35c8', '0077ee7a-934a-9566-24ff-30e69dad8fbd', 'application'),
+  ('171d790e-a0cb-bd76-41d4-ae6930ed35c8', '92f73694-3e5b-cc8a-2b34-ab3f398adf95', 'application'),
+  ('652c7279-bbf8-746f-cdd4-2e794b5e9755', '0077ee7a-934a-9566-24ff-30e69dad8fbd', 'application'),
   ('652c7279-bbf8-746f-cdd4-2e794b5e9755', '92f73694-3e5b-cc8a-2b34-ab3f398adf95', 'application'),
-  ('652c7279-bbf8-746f-cdd4-2e794b5e9755', '4b6cdc12-9ad4-aa7c-b767-7fdaa480137a', 'application'),
-  ('0c512fc3-14e2-3a94-e148-6a303a9856c0', 'a34ac554-8699-bea6-68a1-96b0c1111aa7', 'application'),
-  ('0c512fc3-14e2-3a94-e148-6a303a9856c0', 'ddee24ef-abb0-7828-7904-aa4b592534eb', 'application'),
-  ('7805ac92-3ca9-58ad-ed1d-0369bbcde3b0', 'ddee24ef-abb0-7828-7904-aa4b592534eb', 'application'),
-  ('7805ac92-3ca9-58ad-ed1d-0369bbcde3b0', '4b6cdc12-9ad4-aa7c-b767-7fdaa480137a', 'application'),
+  ('0c512fc3-14e2-3a94-e148-6a303a9856c0', '0077ee7a-934a-9566-24ff-30e69dad8fbd', 'application'),
+  ('0c512fc3-14e2-3a94-e148-6a303a9856c0', '92f73694-3e5b-cc8a-2b34-ab3f398adf95', 'application'),
+  ('7805ac92-3ca9-58ad-ed1d-0369bbcde3b0', '0077ee7a-934a-9566-24ff-30e69dad8fbd', 'application'),
+  ('7805ac92-3ca9-58ad-ed1d-0369bbcde3b0', '92f73694-3e5b-cc8a-2b34-ab3f398adf95', 'application'),
+  ('9de738fa-11ea-25dc-f779-344fb3e59dac', '0077ee7a-934a-9566-24ff-30e69dad8fbd', 'application'),
   ('9de738fa-11ea-25dc-f779-344fb3e59dac', '92f73694-3e5b-cc8a-2b34-ab3f398adf95', 'application'),
-  ('9de738fa-11ea-25dc-f779-344fb3e59dac', 'a34ac554-8699-bea6-68a1-96b0c1111aa7', 'application'),
-  ('c5376202-34b4-3c08-4261-98756d191ee7', '5009b6c2-b1ef-b4b1-1076-d151e3a36a19', 'application'),
-  ('c5376202-34b4-3c08-4261-98756d191ee7', '4b6cdc12-9ad4-aa7c-b767-7fdaa480137a', 'application')
+  ('c5376202-34b4-3c08-4261-98756d191ee7', '0077ee7a-934a-9566-24ff-30e69dad8fbd', 'application'),
+  ('c5376202-34b4-3c08-4261-98756d191ee7', '92f73694-3e5b-cc8a-2b34-ab3f398adf95', 'application')
 on conflict do nothing;
 
--- Reviews (34) — drafts included (null submitted_at)
-insert into reviews (id, application_id, reviewer_id, stage, scores, note_fields, submitted_at) values
-  ('2497cb9f-f4ef-0916-22d6-4f86c0b3b869', '0ccb296a-d655-e447-de67-f14fa1452c9c', '92f73694-3e5b-cc8a-2b34-ab3f398adf95', 'coffee_chat', '{"cc_motivation":4,"cc_communication":4,"cc_curiosity":5}'::jsonb, '{"cc_topics":"Genuinely curious, asked good questions about engagement scoping. Slightly nervous but recovered."}'::jsonb, '2026-10-02T22:00:00Z'),
-  ('c019faa6-5008-28ba-de0f-17ea992c705e', '0ccb296a-d655-e447-de67-f14fa1452c9c', 'a34ac554-8699-bea6-68a1-96b0c1111aa7', 'group_showcase', '{"gi_collaboration":4,"gi_problem_solving":null,"gi_communication":null,"gi_leadership":null}'::jsonb, '{"gi_contribution":"Resume is solid — fund experience is real. Holding off on the rest until after the group round."}'::jsonb, null),
-  ('884a7906-3d57-9e3f-2afe-b1b7519f23d3', '1ea77637-0a2c-2f64-daed-1a51c31463b8', '92f73694-3e5b-cc8a-2b34-ab3f398adf95', 'coffee_chat', '{"cc_motivation":null,"cc_communication":null,"cc_curiosity":null}'::jsonb, '{}'::jsonb, null),
-  ('5af96b58-62f1-a118-bd4c-889cae7f0f09', '1ea77637-0a2c-2f64-daed-1a51c31463b8', 'ddee24ef-abb0-7828-7904-aa4b592534eb', 'coffee_chat', '{"cc_motivation":4,"cc_communication":4,"cc_curiosity":5}'::jsonb, '{"cc_topics":"900 signups in three weeks is the strongest single number in this pool. Case instinct is raw but the reasoning is sound."}'::jsonb, '2026-10-03T22:00:00Z'),
-  ('7486c357-c43d-953d-6996-223e064b4339', '25be5eed-d441-994c-a9de-8155c841d99a', '92f73694-3e5b-cc8a-2b34-ab3f398adf95', 'application', '{"resume":3,"why_tbg":3,"why_consulting":4}'::jsonb, '{"notes":"Competent, unremarkable. The six-hour automation is the only thing that stands out."}'::jsonb, '2026-10-01T22:00:00Z'),
-  ('414d8fca-bedc-1fa5-5216-2036a8adf61f', '25be5eed-d441-994c-a9de-8155c841d99a', '5009b6c2-b1ef-b4b1-1076-d151e3a36a19', 'application', '{"resume":3,"why_tbg":null,"why_consulting":null}'::jsonb, '{}'::jsonb, null),
-  ('78d661a5-b1d8-241d-319f-b430637ee265', '48d21dff-8dbb-319f-41b7-e91704120f2b', '92f73694-3e5b-cc8a-2b34-ab3f398adf95', 'coffee_chat', '{"cc_motivation":3,"cc_communication":3,"cc_curiosity":4}'::jsonb, '{"cc_topics":"Strong hustle, thin on structure. Worth advancing to see how she handles the group round."}'::jsonb, '2026-10-03T22:00:00Z'),
-  ('d388ae92-90e9-451d-c97a-74fae2300b88', '48d21dff-8dbb-319f-41b7-e91704120f2b', 'a34ac554-8699-bea6-68a1-96b0c1111aa7', 'coffee_chat', '{"cc_motivation":4,"cc_communication":3,"cc_curiosity":4}'::jsonb, '{"cc_topics":"Running a real business while carrying 20 units is the whole application. Case answer was refreshingly concrete."}'::jsonb, '2026-10-03T22:00:00Z'),
-  ('cac7c4bf-d318-d9d1-8cdd-5ff39df07982', '02a955cb-4ce8-9092-bc09-9a5f4537d95e', 'a34ac554-8699-bea6-68a1-96b0c1111aa7', 'final_round', '{"fi_structure":5,"fi_analysis":4,"fi_business":5,"fi_communication":5}'::jsonb, '{"notes":"Cleanest framework of the pool. Drove the math without being asked."}'::jsonb, '2026-10-04T22:00:00Z'),
-  ('66c396cf-1291-63bb-a4c0-2dc034bf2ad9', '02a955cb-4ce8-9092-bc09-9a5f4537d95e', '5009b6c2-b1ef-b4b1-1076-d151e3a36a19', 'final_round', '{"fi_structure":5,"fi_analysis":4,"fi_business":4,"fi_communication":5}'::jsonb, '{"notes":"Agree with Sofia. Only flag is whether she will talk to a client the way she talks to a whiteboard."}'::jsonb, '2026-10-04T22:00:00Z'),
-  ('88ee6e9d-420f-8a6e-698c-6aaba6254ef0', '1b36e7ab-01ce-38a4-00f9-0801dc506fde', '92f73694-3e5b-cc8a-2b34-ab3f398adf95', 'group_showcase', '{"gi_collaboration":3,"gi_problem_solving":2,"gi_communication":3,"gi_leadership":2}'::jsonb, '{"gi_contribution":"Talked over two teammates and did not build on anyone else. Passing."}'::jsonb, '2026-10-01T22:00:00Z'),
-  ('0f0cf6ee-3295-abe9-765a-33bd2ca60d1a', '1b36e7ab-01ce-38a4-00f9-0801dc506fde', 'a34ac554-8699-bea6-68a1-96b0c1111aa7', 'group_showcase', '{"gi_collaboration":4,"gi_problem_solving":2,"gi_communication":3,"gi_leadership":2}'::jsonb, '{"gi_contribution":"Resume is better than the interview. Same read as Marcus on the group dynamic."}'::jsonb, '2026-10-02T22:00:00Z'),
-  ('76b0c5ee-00b1-a033-8254-c6a9fe1a4deb', 'a143c236-0799-73a9-c80d-02b698004420', 'a34ac554-8699-bea6-68a1-96b0c1111aa7', 'group_showcase', '{"gi_collaboration":5,"gi_problem_solving":4,"gi_communication":5,"gi_leadership":4}'::jsonb, '{}'::jsonb, null),
-  ('db8c0623-7077-7870-f923-284ca1bad5a4', 'bd6ba6b3-2f41-ba0c-f841-1af0bc37c795', 'ddee24ef-abb0-7828-7904-aa4b592534eb', 'final_round', '{"fi_structure":4,"fi_analysis":4,"fi_business":5,"fi_communication":4}'::jsonb, '{"notes":"The meal-swipe project is real operating experience. Quiet in a group but says the useful thing."}'::jsonb, '2026-10-05T22:00:00Z'),
-  ('280318be-3d1d-aa3f-e9bb-dd67732206c0', 'bd6ba6b3-2f41-ba0c-f841-1af0bc37c795', '4b6cdc12-9ad4-aa7c-b767-7fdaa480137a', 'final_round', '{"fi_structure":4,"fi_analysis":3,"fi_business":4,"fi_communication":4}'::jsonb, '{"notes":"Agree, slightly lower on the written work. Would advance."}'::jsonb, '2026-10-05T22:00:00Z'),
-  ('7e859b24-2d14-ef9c-1272-a224bdc389b3', 'da6b07db-15c4-fa66-b25a-845e84890a43', '5009b6c2-b1ef-b4b1-1076-d151e3a36a19', 'application', '{"resume":2,"why_tbg":1,"why_consulting":2}'::jsonb, '{"notes":"No evidence of interest beyond the word \"consulting.\" Cutting."}'::jsonb, '2026-10-01T22:00:00Z'),
-  ('bbbb0be8-77a5-800a-761e-30a31912265d', 'da6b07db-15c4-fa66-b25a-845e84890a43', '4b6cdc12-9ad4-aa7c-b767-7fdaa480137a', 'application', '{"resume":2,"why_tbg":2,"why_consulting":2}'::jsonb, '{"notes":"Agreed."}'::jsonb, '2026-10-01T22:00:00Z'),
-  ('73c51b4e-e847-d7af-7023-010df947d563', '208ad0d1-9e05-403d-9eac-de97bd283d93', '92f73694-3e5b-cc8a-2b34-ab3f398adf95', 'coffee_chat', '{"cc_motivation":5,"cc_communication":2,"cc_curiosity":4}'::jsonb, '{"cc_topics":"Best resume in the pool by a distance and the least interest in being here. Chat confirmed it."}'::jsonb, '2026-10-04T22:00:00Z'),
-  ('60622355-d5ba-469b-8f81-811c2472f9b7', '208ad0d1-9e05-403d-9eac-de97bd283d93', 'a34ac554-8699-bea6-68a1-96b0c1111aa7', 'coffee_chat', '{"cc_motivation":5,"cc_communication":2,"cc_curiosity":3}'::jsonb, '{"cc_topics":"Same read. Would be a flight risk in week three."}'::jsonb, '2026-10-04T22:00:00Z'),
-  ('effd2a19-4a74-52bf-a947-a04c531c2510', '90a48dce-c706-a2bb-2456-e7847f7f75a1', 'a34ac554-8699-bea6-68a1-96b0c1111aa7', 'application', '{"resume":3,"why_tbg":4,"why_consulting":4}'::jsonb, '{"notes":"Interesting profile, genuinely good writing. Ops experience is real but the fit for a case-heavy quarter is a stretch."}'::jsonb, '2026-10-02T22:00:00Z'),
-  ('b1620cc7-8863-128f-a37d-7a469352a9cb', '90a48dce-c706-a2bb-2456-e7847f7f75a1', '4b6cdc12-9ad4-aa7c-b767-7fdaa480137a', 'application', '{"resume":3,"why_tbg":4,"why_consulting":3}'::jsonb, '{"notes":"Wanted to advance her. Cannot get there on the written responses."}'::jsonb, '2026-10-02T22:00:00Z'),
-  ('5ca036ec-15c8-5b24-d395-284220df32d6', '3f93c927-cef3-3a4b-f5e3-4710ffe7e20b', '92f73694-3e5b-cc8a-2b34-ab3f398adf95', 'application', '{"resume":2,"why_tbg":1,"why_consulting":2}'::jsonb, '{"notes":"One-line answers throughout."}'::jsonb, '2026-10-01T22:00:00Z'),
-  ('48c322f0-0c32-09fb-b1f0-e3e2617d7b29', '3f93c927-cef3-3a4b-f5e3-4710ffe7e20b', '5009b6c2-b1ef-b4b1-1076-d151e3a36a19', 'application', '{"resume":2,"why_tbg":2,"why_consulting":2}'::jsonb, '{"notes":"Agreed, cutting."}'::jsonb, '2026-10-01T22:00:00Z'),
-  ('be32753e-ae36-a4bd-d2ab-ac4b223420ac', '171d790e-a0cb-bd76-41d4-ae6930ed35c8', '5009b6c2-b1ef-b4b1-1076-d151e3a36a19', 'decision', '{"fi_structure":5,"fi_analysis":5,"fi_business":5,"fi_communication":5}'::jsonb, '{"notes":"Strongest applicant in the cycle. The 50-to-31-minute number is exactly the kind of work we do."}'::jsonb, '2026-10-06T22:00:00Z'),
-  ('42d873c9-297d-2e8d-c217-6981b4bfed8e', '171d790e-a0cb-bd76-41d4-ae6930ed35c8', 'ddee24ef-abb0-7828-7904-aa4b592534eb', 'decision', '{"fi_structure":5,"fi_analysis":4,"fi_business":5,"fi_communication":5}'::jsonb, '{"notes":"Agree. Easy accept."}'::jsonb, '2026-10-06T22:00:00Z'),
-  ('6b2b4a90-483e-86a0-4c62-9792866acaa7', '450f7be8-0f79-2fc7-90fc-970a0c440aa9', 'a34ac554-8699-bea6-68a1-96b0c1111aa7', 'decision', '{"fi_structure":4,"fi_analysis":5,"fi_business":4,"fi_communication":5}'::jsonb, '{"notes":"Carried the group round without dominating it. Accept."}'::jsonb, '2026-10-06T22:00:00Z'),
-  ('1851e410-424d-4b8b-a984-3159f2cd7d7f', '450f7be8-0f79-2fc7-90fc-970a0c440aa9', '5009b6c2-b1ef-b4b1-1076-d151e3a36a19', 'decision', '{"fi_structure":4,"fi_analysis":4,"fi_business":4,"fi_communication":5}'::jsonb, '{"notes":"Agreed."}'::jsonb, '2026-10-06T22:00:00Z'),
-  ('5445157e-0334-05b3-2993-3dbd5aa33b1a', '0c512fc3-14e2-3a94-e148-6a303a9856c0', 'a34ac554-8699-bea6-68a1-96b0c1111aa7', 'group_showcase', '{"gi_collaboration":4,"gi_problem_solving":5,"gi_communication":4,"gi_leadership":5}'::jsonb, '{"gi_contribution":"Best written responses of anyone still in. Reframed the case prompt instead of answering it as asked, in a good way."}'::jsonb, '2026-10-05T22:00:00Z'),
-  ('a20dd87b-b891-a967-8eea-dd9f0e24f83e', 'c5376202-34b4-3c08-4261-98756d191ee7', '5009b6c2-b1ef-b4b1-1076-d151e3a36a19', 'decision', '{"fi_structure":3,"fi_analysis":2,"fi_business":3,"fi_communication":3}'::jsonb, '{"notes":"Solid across the board, distinctive nowhere. In a smaller pool this is a yes."}'::jsonb, '2026-10-06T22:00:00Z'),
-  ('14874cae-a6e9-5491-2136-3d48101b58f4', 'c5376202-34b4-3c08-4261-98756d191ee7', '4b6cdc12-9ad4-aa7c-b767-7fdaa480137a', 'decision', '{"fi_structure":3,"fi_analysis":3,"fi_business":3,"fi_communication":3}'::jsonb, '{"notes":"Same. Reluctant no given class size."}'::jsonb, '2026-10-06T22:00:00Z'),
-  ('775cae6e-a006-05bf-4a2b-90cbbddea37f', '0b29ab7e-05a9-4389-4947-726fa506e9d5', 'a34ac554-8699-bea6-68a1-96b0c1111aa7', 'coffee_chat', '{"cc_motivation":4,"cc_communication":4,"cc_curiosity":4}'::jsonb, '{"cc_topics":"Clear target, real internship, prepared for the chat. Advance."}'::jsonb, '2026-10-05T22:00:00Z'),
-  ('473ac0ca-5c68-1413-a803-09757b6fd9ca', '38d606c5-eecc-e546-1fd3-4a46d4d9a8c9', '92f73694-3e5b-cc8a-2b34-ab3f398adf95', 'application', '{"resume":4,"why_tbg":4,"why_consulting":5}'::jsonb, '{"notes":"61-to-84% retention is a strong number and she can explain why it moved."}'::jsonb, '2026-10-04T22:00:00Z'),
-  ('ea1872de-3407-d6c0-3c84-5192cd84fceb', '148785c4-301b-c02e-7939-ece133307a7c', 'ddee24ef-abb0-7828-7904-aa4b592534eb', 'application', '{"resume":4,"why_tbg":3,"why_consulting":5}'::jsonb, '{"notes":"Pipeline rewrite is impressive. Written answers are terse but every sentence does work."}'::jsonb, '2026-10-05T22:00:00Z'),
-  ('e6eca19f-0649-69c5-e164-89ff233709e6', '652c7279-bbf8-746f-cdd4-2e794b5e9755', '4b6cdc12-9ad4-aa7c-b767-7fdaa480137a', 'coffee_chat', '{"cc_motivation":4,"cc_communication":4,"cc_curiosity":4}'::jsonb, '{"cc_topics":"Activation lift is a real metric and he knew why it moved."}'::jsonb, '2026-10-06T22:00:00Z');
+-- Reviews (scores reset — all drafts/unscored)
+-- At the start of Application Review, no applicant has completed scores yet.
 
--- Pairwise comparisons (6)
+-- Pairwise comparisons (6 assigned to Member Test, all open and unsubmitted)
 insert into pairwise_comparisons (id, cycle_id, reviewer_id, pool, application_a_id,
   application_b_id, winner_application_id, reason_tags, notes, submitted_at) values
-  ('6dce6bf9-a237-3675-89e4-18bdb4af94fa', '2e046f99-f56b-fd28-a968-da1be7685957', '92f73694-3e5b-cc8a-2b34-ab3f398adf95', 'sophomore_plus', '148785c4-301b-c02e-7939-ece133307a7c', '25be5eed-d441-994c-a9de-8155c841d99a', '148785c4-301b-c02e-7939-ece133307a7c', '{"resume","overall"}', 'The pipeline rewrite has clearer ownership and stronger technical signal.', '2026-10-01T20:00:00Z'),
+  ('6dce6bf9-a237-3675-89e4-18bdb4af94fa', '2e046f99-f56b-fd28-a968-da1be7685957', '92f73694-3e5b-cc8a-2b34-ab3f398adf95', 'sophomore_plus', '148785c4-301b-c02e-7939-ece133307a7c', '25be5eed-d441-994c-a9de-8155c841d99a', null, '{}', '', null),
   ('978e38dc-887a-ddda-0996-5f36ed973efc', '2e046f99-f56b-fd28-a968-da1be7685957', '92f73694-3e5b-cc8a-2b34-ab3f398adf95', 'freshman', '38d606c5-eecc-e546-1fd3-4a46d4d9a8c9', 'e8658f24-5f32-3493-2b74-bfdf6c9e4947', null, '{}', '', null),
-  ('00d0d46f-a5db-aa19-d001-be19ff25b45a', '2e046f99-f56b-fd28-a968-da1be7685957', 'a34ac554-8699-bea6-68a1-96b0c1111aa7', 'freshman', '38d606c5-eecc-e546-1fd3-4a46d4d9a8c9', '90a48dce-c706-a2bb-2456-e7847f7f75a1', '38d606c5-eecc-e546-1fd3-4a46d4d9a8c9', '{"why_tbg","overall"}', 'Retention story is more measurable and easier to connect to client work.', '2026-10-01T20:12:00Z'),
-  ('18c406d6-3edb-5878-a904-3d47394e73c5', '2e046f99-f56b-fd28-a968-da1be7685957', '5009b6c2-b1ef-b4b1-1076-d151e3a36a19', 'sophomore_plus', '25be5eed-d441-994c-a9de-8155c841d99a', 'da6b07db-15c4-fa66-b25a-845e84890a43', '25be5eed-d441-994c-a9de-8155c841d99a', '{"resume","why_consulting"}', 'Automation project gives a real work sample; the other application is too generic.', '2026-10-01T20:25:00Z'),
-  ('c5da4b9d-e339-618b-535e-f29d757b6958', '2e046f99-f56b-fd28-a968-da1be7685957', 'ddee24ef-abb0-7828-7904-aa4b592534eb', 'sophomore_plus', '148785c4-301b-c02e-7939-ece133307a7c', '7805ac92-3ca9-58ad-ed1d-0369bbcde3b0', null, '{}', '', null),
-  ('826cb534-8088-a50f-5291-9f3939635308', '2e046f99-f56b-fd28-a968-da1be7685957', '4b6cdc12-9ad4-aa7c-b767-7fdaa480137a', 'freshman', '90a48dce-c706-a2bb-2456-e7847f7f75a1', 'e8658f24-5f32-3493-2b74-bfdf6c9e4947', 'e8658f24-5f32-3493-2b74-bfdf6c9e4947', '{"resume","overall"}', 'Freelance work shows client management and concrete business judgment.', '2026-10-01T20:40:00Z');
-
--- Interview slots (6)
-insert into interview_slots (id, cycle_id, application_id, stage, scheduled_at, location) values
-  ('e92036ca-4005-4f96-08b9-299e714fdd24', '2e046f99-f56b-fd28-a968-da1be7685957', '0ccb296a-d655-e447-de67-f14fa1452c9c', 'coffee_chat', '2026-10-02T21:00:00Z', 'Kerckhoff Coffee House'),
-  ('d1489087-9dc7-314a-f603-4b168eec0604', '2e046f99-f56b-fd28-a968-da1be7685957', '0ccb296a-d655-e447-de67-f14fa1452c9c', 'group_showcase', '2026-10-08T01:00:00Z', 'Anderson B301'),
-  ('7ba0e1b8-7a96-ac10-3652-06ae4de49eab', '2e046f99-f56b-fd28-a968-da1be7685957', '02a955cb-4ce8-9092-bc09-9a5f4537d95e', 'final_round', '2026-10-11T23:30:00Z', 'Anderson C204'),
-  ('5c7fe430-ce9a-d597-1f82-120cdbb72724', '2e046f99-f56b-fd28-a968-da1be7685957', '1ea77637-0a2c-2f64-daed-1a51c31463b8', 'coffee_chat', '2026-10-06T19:00:00Z', 'Northern Lights'),
-  ('fc3fd6cd-f096-9d4a-1e41-5e0f04d80d37', '2e046f99-f56b-fd28-a968-da1be7685957', '0c512fc3-14e2-3a94-e148-6a303a9856c0', 'group_showcase', '2026-10-08T01:00:00Z', 'Anderson B301'),
-  ('0c6c5b33-45a6-f497-8a27-55a5512bab07', '2e046f99-f56b-fd28-a968-da1be7685957', 'bd6ba6b3-2f41-ba0c-f841-1af0bc37c795', 'final_round', '2026-10-12T00:30:00Z', 'Anderson C204');
-
--- Slot interviewers (8)
-insert into interview_slot_interviewers (slot_id, user_id) values
-  ('e92036ca-4005-4f96-08b9-299e714fdd24', '92f73694-3e5b-cc8a-2b34-ab3f398adf95'),
-  ('d1489087-9dc7-314a-f603-4b168eec0604', 'a34ac554-8699-bea6-68a1-96b0c1111aa7'),
-  ('d1489087-9dc7-314a-f603-4b168eec0604', '5009b6c2-b1ef-b4b1-1076-d151e3a36a19'),
-  ('7ba0e1b8-7a96-ac10-3652-06ae4de49eab', '0077ee7a-934a-9566-24ff-30e69dad8fbd'),
-  ('5c7fe430-ce9a-d597-1f82-120cdbb72724', '92f73694-3e5b-cc8a-2b34-ab3f398adf95'),
-  ('fc3fd6cd-f096-9d4a-1e41-5e0f04d80d37', 'a34ac554-8699-bea6-68a1-96b0c1111aa7'),
-  ('fc3fd6cd-f096-9d4a-1e41-5e0f04d80d37', 'ddee24ef-abb0-7828-7904-aa4b592534eb'),
-  ('0c6c5b33-45a6-f497-8a27-55a5512bab07', 'ac8a21cd-d94a-c3bb-1d1b-f2147e8408a2')
-on conflict do nothing;
+  ('00d0d46f-a5db-aa19-d001-be19ff25b45a', '2e046f99-f56b-fd28-a968-da1be7685957', '92f73694-3e5b-cc8a-2b34-ab3f398adf95', 'freshman', '38d606c5-eecc-e546-1fd3-4a46d4d9a8c9', '90a48dce-c706-a2bb-2456-e7847f7f75a1', null, '{}', '', null),
+  ('18c406d6-3edb-5878-a904-3d47394e73c5', '2e046f99-f56b-fd28-a968-da1be7685957', '92f73694-3e5b-cc8a-2b34-ab3f398adf95', 'sophomore_plus', '25be5eed-d441-994c-a9de-8155c841d99a', 'da6b07db-15c4-fa66-b25a-845e84890a43', null, '{}', '', null),
+  ('c5da4b9d-e339-618b-535e-f29d757b6958', '2e046f99-f56b-fd28-a968-da1be7685957', '92f73694-3e5b-cc8a-2b34-ab3f398adf95', 'sophomore_plus', '148785c4-301b-c02e-7939-ece133307a7c', '7805ac92-3ca9-58ad-ed1d-0369bbcde3b0', null, '{}', '', null),
+  ('826cb534-8088-a50f-5291-9f3939635308', '2e046f99-f56b-fd28-a968-da1be7685957', '92f73694-3e5b-cc8a-2b34-ab3f398adf95', 'freshman', '90a48dce-c706-a2bb-2456-e7847f7f75a1', 'e8658f24-5f32-3493-2b74-bfdf6c9e4947', null, '{}', '', null);
 
 commit;

@@ -18,7 +18,10 @@
 | 9 | Mock Elimination & Build | R5 | ✓ 0 mock imports in src/ | ✓ mock/ folder deleted | ✓ Full bundle generation | ✓ TypeScript compilation `npm run build` |
 
 ## Test Architecture
-- **SQL Security Suite**: `db/tests/test_rls_security.sql` — comprehensive role impersonation tests against Postgres RLS policies.
-- **Build & Integrity**: `cd frontend && npm run build` (tsc -b + vite build).
+- **SQL Security Suite**: `backend/tests/test_rls_security.sql` — comprehensive role impersonation tests against Postgres RLS policies (`npm run db:test`).
+- **Frontend & Logic Suite**: `npm run test:frontend` (node test runner across `frontend/src/__tests__/*.test.ts`).
+- **Adversarial Security Suite**: `npm run test:adversarial` (`backend/tests/adversarial/*.mjs`).
+- **Unified Test Command**: `npm test` or `npm run test:all`.
+- **Build & Integrity**: `npm run build` (tsc -b + vite build).
 - **Static Mock Reference Check**: `grep -rn "mock" frontend/src`.
-- **Adversarial Audit**: Independent forensic auditor validation of all 6 requirements.
+

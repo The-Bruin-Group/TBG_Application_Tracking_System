@@ -12,6 +12,7 @@ import ApplicationCompare from './pages/ApplicationCompare'
 import ApplicationForm from './pages/ApplicationForm'
 import ApplicationRankings from './pages/ApplicationRankings'
 import Cycles from './pages/Cycles'
+import Deliberation from './pages/Deliberation'
 import Demographics from './pages/Demographics'
 import GradingScreen from './pages/GradingScreen'
 import Groups from './pages/Groups'
@@ -41,6 +42,7 @@ function RequireRole({ allow, children }: { allow: Role[]; children: React.React
 const ADMIN_ONLY: { path: string; element: React.ReactNode }[] = [
   { path: '/home', element: <AdminHome /> },
   { path: '/rankings', element: <ApplicationRankings /> },
+  { path: '/deliberation', element: <Deliberation /> },
   { path: '/scoreboard', element: <Scoreboard /> },
   { path: '/applicants', element: <Applicants /> },
   { path: '/demographics', element: <Demographics /> },
@@ -107,6 +109,14 @@ export default function App() {
           element={
             <RequireRole allow={['admin', 'member']}>
               <ApplicationCompare />
+            </RequireRole>
+          }
+        />
+        <Route
+          path="/groups"
+          element={
+            <RequireRole allow={['admin', 'member']}>
+              <Groups />
             </RequireRole>
           }
         />

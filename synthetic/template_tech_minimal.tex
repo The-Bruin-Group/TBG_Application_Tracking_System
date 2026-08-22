@@ -1,0 +1,80 @@
+%-------------------------
+% Template 3: Compact Single-Column Minimalist Tech (Jake-style)
+%-------------------------
+\documentclass[letterpaper,10.5pt]{article}
+\usepackage[empty]{fullpage}
+\usepackage{titlesec}
+\usepackage{enumitem}
+\usepackage[hidelinks]{hyperref}
+\usepackage{tabularx}
+\usepackage{geometry}
+
+\geometry{letterpaper, margin=0.45in}
+\pagestyle{empty}
+\raggedbottom
+\raggedright
+
+\titleformat{\section}{\vspace{-4pt}\scshape\raggedright\large}{}{0em}{}[\titlerule \vspace{-4pt}]
+
+\begin{document}
+
+% Heading
+\begin{center}
+    {\Huge \textbf{[Full Name]}} \\ \vspace{2pt}
+    \small [Phone Number] $|$ \href{mailto:placeholder@email.com}{[Email Address]} $|$ \href{https://linkedin.com/in/placeholder}{[LinkedIn Profile]} $|$ \href{https://github.com/placeholder}{[GitHub Portfolio]} $|$ \href{https://website.com}{[Portfolio Website]}
+\end{center}
+
+% Education
+\section{Education}
+\begin{itemize}[leftmargin=0.15in, label={}]
+    \item \textbf{[University Name]} \hfill [City, State] \\
+    \textit{[Degree Title] in [Major / Concentration]} \hfill \textit{[Expected Graduation Date]} \\
+    \small{\textbf{Relevant Coursework:} [Course 1, Course 2, Course 3, Course 4, Course 5]}
+\end{itemize}
+
+% Experience
+\section{Experience}
+\begin{itemize}[leftmargin=0.15in, label={}]
+    \item \textbf{[Job Title]} \hfill [Start Date -- End Date] \\
+    \textit{[Company / Employer Name]} \hfill \textit{[City, State]}
+    \begin{itemize}[leftmargin=*,noitemsep,topsep=2pt]
+        \item [Action Verb] [Task/System] using [Technology/Tool], increasing [Key Metric] by [Percentage/Value].
+        \item [Designed/Developed] [System/Feature] handling [Load/Capacity/Volume] with [Outcome].
+        \item [Automated] [Manual Procedure] via [Scripting/Tooling], saving [X hours per week].
+    \end{itemize}
+
+    \item \textbf{[Job Title]} \hfill [Start Date -- End Date] \\
+    \textit{[Company / Employer Name]} \hfill \textit{[City, State]}
+    \begin{itemize}[leftmargin=*,noitemsep,topsep=2pt]
+        \item [Built/Refactored] [Application/Pipeline] achieving [Performance benchmark].
+        \item [Collaborated with] [Stakeholders/Engineers] to define and launch [Deliverable].
+    \end{itemize}
+\end{itemize}
+
+% Projects
+\section{Projects}
+\begin{itemize}[leftmargin=0.15in, label={}]
+    \item \textbf{[Project Name]} $|$ \textit{[Tech Stack]} \hfill [Start Date -- End Date]
+    \begin{itemize}[leftmargin=*,noitemsep,topsep=2pt]
+        \item Implemented [Architecture/Model] providing [Functionality], tested on [Dataset/Users].
+        \item Scaled system to process [Data Volume / Request Rate] with [Accuracy/Latency Metric].
+    \end{itemize}
+
+    \item \textbf{[Project Name]} $|$ \textit{[Tech Stack]} \hfill [Start Date -- End Date]
+    \begin{itemize}[leftmargin=*,noitemsep,topsep=2pt]
+        \item Developed interactive interface in [Framework] connected to [Backend/Database].
+        \item Containerized and deployed using [CI/CD / Cloud Platform], ensuring [Reliability Metric].
+    \end{itemize}
+\end{itemize}
+
+% Technical Skills
+\section{Technical Skills}
+\begin{itemize}[leftmargin=0.15in, label={}]
+    \item \small{
+        \textbf{Languages:} [Python, C++, SQL, TypeScript, Bash, R] \\
+        \textbf{Frameworks \& Libraries:} [React, FastAPI, Docker, PyTorch, Pandas, Tailwind CSS] \\
+        \textbf{Databases \& Cloud:} [PostgreSQL, Redis, AWS/GCP, Supabase, Git, GitHub Actions]
+    }
+\end{itemize}
+
+\end{document}

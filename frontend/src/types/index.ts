@@ -153,6 +153,7 @@ export const APPLICANT_POOL_LABELS: Record<ApplicantPool, string> = {
   freshman: 'Freshman',
   sophomore_plus: 'Sophomore+',
 }
+export const POOL_LABELS = APPLICANT_POOL_LABELS
 
 // ---------------------------------------------------------------------------
 // Applications
@@ -206,6 +207,7 @@ export interface Application {
   /** Graduation year, e.g. 2028. */
   grad_year: number
   standing?: Standing
+  pool?: ApplicantPool
   major: string
   majors?: string
   minor?: string

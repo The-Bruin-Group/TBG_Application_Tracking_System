@@ -10,8 +10,6 @@ import { useAsync } from '../components/useAsync'
 import { useTopBarActions } from '../components/topbar'
 import { Avatar, Button, Card, EmptyState, Spinner, formatDate } from '../components/ui'
 
-type View = 'resume' | 'responses'
-
 export interface GradeCategory {
   id: string
   label: string
@@ -86,8 +84,6 @@ export default function GradingScreen() {
     if (stage === 'application') {
       return [
         { id: 'resume', label: 'Resume & Accomplishments' },
-        { id: 'why_tbg', label: 'Why The Bruin Group' },
-        { id: 'why_consulting', label: 'Why Consulting' },
       ]
     }
     if (stage === 'coffee_chat') {
@@ -137,7 +133,6 @@ export default function GradingScreen() {
   const noteFields = stage ? DEFAULT_NOTE_FIELDS[stage] ?? [] : []
 
   const [selectedId, setSelectedId] = useState<string | null>(null)
-  const [view, setView] = useState<View>('resume')
   const [queueOpen, setQueueOpen] = useState(false)
 
   const reviewFor = useMemo(() => {
@@ -174,9 +169,6 @@ export default function GradingScreen() {
   useTopBarActions(
     () => (
       <>
-        {stage === 'application' && !isMember && (
-          <ViewToggle value={view} onChange={setView} />
-        )}
         {queue.length > 0 && (
           <>
             {!isMember && !isLiveRound(stage) && (
@@ -199,7 +191,7 @@ export default function GradingScreen() {
         )}
       </>
     ),
-    [view, doneCount, queue.length, isMember, stage],
+    [doneCount, queue.length, isMember, stage],
   )
 
   if (loading || reviewsLoading || !cycle || !stage) {
@@ -282,7 +274,6 @@ export default function GradingScreen() {
     const next = after ?? anywhere
     if (next) {
       setSelectedId(next.app.id)
-      setView('resume')
     }
   }
 
@@ -302,9 +293,7 @@ export default function GradingScreen() {
         categories={categories}
         guidance={rubricBands}
         noteFields={noteFields}
-        view={view}
         isMember={isMember}
-        onViewChange={setView}
         onOpenQueue={() => setQueueOpen(true)}
         onQueuePrev={() => step(-1)}
         onQueueNext={() => step(1)}
@@ -337,47 +326,6 @@ export default function GradingScreen() {
   )
 }
 
-function ViewToggle({
-  value,
-  onChange,
-  tone = 'light',
-}: {
-  value: View
-  onChange: (v: View) => void
-  tone?: 'light' | 'dark'
-}) {
-  const options: { value: View; label: string }[] = [
-    { value: 'resume', label: 'Resume' },
-    { value: 'responses', label: 'Written Responses' },
-  ]
-  const dark = tone === 'dark'
-
-  return (
-    <div
-      className={`flex rounded-lg border p-0.5 ${dark ? 'border-white/25' : 'border-slate-300'}`}
-      role="group"
-    >
-      {options.map((option) => (
-        <button
-          key={option.value}
-          onClick={() => onChange(option.value)}
-          aria-pressed={value === option.value}
-          className={`rounded-md px-3 py-1.5 text-sm font-medium transition-colors ${
-            value === option.value
-              ? dark
-                ? 'bg-white text-bruin-800'
-                : 'bg-bruin-700 text-white'
-              : dark
-                ? 'text-bruin-100 hover:text-white'
-                : 'text-slate-600 hover:text-slate-900'
-          }`}
-        >
-          {option.label}
-        </button>
-      ))}
-    </div>
-  )
-}
 
 function ChevronIcon({ dir }: { dir: 'left' | 'right' }) {
   return (
@@ -664,11 +612,9 @@ function GradingPane({
   categories,
   guidance,
   noteFields,
-  view,
   onSaved,
   onNext,
   isMember,
-  onViewChange,
   onOpenQueue,
   onQueuePrev,
   onQueueNext,
@@ -686,11 +632,9 @@ function GradingPane({
   categories: GradeCategory[]
   guidance: RubricBand[]
   noteFields: NoteField[]
-  view: View
   onSaved: () => void
   onNext: () => void
   isMember: boolean
-  onViewChange: (v: View) => void
   onOpenQueue: () => void
   onQueuePrev: () => void
   onQueueNext: () => void
@@ -751,9 +695,7 @@ function GradingPane({
 
   const shown =
     stage === 'application'
-      ? view === 'resume'
-        ? categories.filter((c) => c.id === 'resume')
-        : categories.filter((c) => c.id !== 'resume')
+      ? categories.filter((c) => c.id === 'resume')
       : categories
 
   const rubric = {
@@ -763,11 +705,7 @@ function GradingPane({
 
   const material =
     stage === 'application' ? (
-      view === 'resume' ? (
-        <ResumeDocument app={app} isMember={isMember} />
-      ) : (
-        <ResponsesDocument app={app} />
-      )
+      <ResumeDocument app={app} isMember={isMember} />
     ) : stage === 'group_showcase' ? null : (
       <InterviewContext app={app} isMember={isMember} />
     )
@@ -804,10 +742,6 @@ function GradingPane({
         />
       ) : isMember ? (
         <div className="flex flex-wrap items-center gap-3 rounded-xl bg-bruin-800 px-6 py-4 text-white">
-          {stage === 'application' && (
-            <ViewToggle value={view} onChange={onViewChange} tone="dark" />
-          )}
-
           {queueLength > 0 && (
             <div className="flex items-center gap-2">
               <NavArrows
@@ -1120,30 +1054,6 @@ function ResumeDocument({ app, isMember }: { app: Application; isMember: boolean
   )
 }
 
-function ResponsesDocument({ app }: { app: Application }) {
-  return (
-    <Card className="min-h-128">
-      <div className="border-b border-slate-200 px-6 py-3">
-        <h3 className="text-sm font-semibold text-slate-900">Written responses</h3>
-      </div>
-      {app.responses.length === 0 ? (
-        <div className="p-6 text-sm text-slate-400">No written responses found for this applicant.</div>
-      ) : (
-        <ul className="divide-y divide-slate-100">
-          {app.responses.map((response, i) => (
-            <li key={response.prompt_id} className="px-8 py-6">
-              <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                Response {i + 1}
-              </div>
-              <p className="mt-1 text-sm font-semibold text-slate-800">{response.prompt}</p>
-              <p className="mt-2 text-sm leading-relaxed text-slate-600 whitespace-pre-wrap">{response.answer}</p>
-            </li>
-          ))}
-        </ul>
-      )}
-    </Card>
-  )
-}
 
 function InterviewContext({ app, isMember }: { app: Application; isMember: boolean }) {
   const previewUrl = isMember ? app.name_blocked_resume_url ?? app.resume_url : app.resume_url
