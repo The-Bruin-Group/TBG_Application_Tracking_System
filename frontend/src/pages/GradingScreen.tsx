@@ -7,6 +7,7 @@ import { useCycle } from '../context/CycleContext'
 import type { Application, Review, RubricBand, Stage } from '../types'
 import { GPA_TYPE_LABELS, STAGE_LABELS, STANDING_LABELS, isComplete, overallScore } from '../types'
 import { resolveDocumentUrl } from '../lib/documents'
+import PdfViewer from '../components/PdfViewer'
 import { useAsync } from '../components/useAsync'
 import { useTopBarActions } from '../components/topbar'
 import { Avatar, Button, Card, EmptyState, Spinner, formatDate } from '../components/ui'
@@ -172,13 +173,15 @@ export default function GradingScreen() {
       <>
         {queue.length > 0 && (
           <>
-            {!isMember && !isLiveRound(stage) && (
+            {!isLiveRound(stage) && (
               <button
                 onClick={() => setQueueOpen(true)}
-                className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-50"
+                className="flex items-center gap-1.5 rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-50"
               >
-                Queue
-                <span className="ml-1.5 text-slate-400">{queue.length}</span>
+                <span>Queue</span>
+                <span className="rounded bg-slate-100 px-1.5 py-0.2 text-xs font-semibold text-slate-600">
+                  {queue.length}
+                </span>
               </button>
             )}
             <span
@@ -944,34 +947,14 @@ function RubricCard({ title, bands }: { title: string; bands: RubricBand[] }) {
 }
 
 function PdfFrame({ previewUrl, className = '' }: { previewUrl: string; className?: string }) {
-  const resolvedUrl = resolveDocumentUrl(previewUrl)
-  if (!resolvedUrl) {
-    return (
-      <div className={`flex items-center justify-center bg-slate-100 px-6 text-center text-sm text-slate-500 ${className}`}>
-        No resume uploaded for this applicant.
-      </div>
-    )
-  }
-  const isGoogleDrive = resolvedUrl.includes('drive.google.com')
-  if (isGoogleDrive) {
-    return (
-      <div className={`flex flex-col items-center justify-center gap-3 bg-slate-100 p-6 text-center text-sm text-slate-600 ${className}`}>
-        <p>Resume is stored on Google Drive.</p>
-        <a
-          href={resolvedUrl}
-          target="_blank"
-          rel="noreferrer"
-          className="rounded-lg bg-bruin-600 px-4 py-2 text-sm font-medium text-white hover:bg-bruin-700"
-        >
-          Open in Google Drive ↗
-        </a>
-      </div>
-    )
-  }
   return (
-    <div className={`bg-slate-100 ${className}`}>
-      <iframe src={resolvedUrl} title="Resume" className="h-full w-full" />
-    </div>
+    <PdfViewer
+      url={previewUrl}
+      title="Candidate Resume"
+      className={className}
+      minHeight="min-h-[30rem]"
+      maxHeight="max-h-[80vh]"
+    />
   )
 }
 
