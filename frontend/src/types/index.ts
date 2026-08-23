@@ -155,6 +155,53 @@ export const APPLICANT_POOL_LABELS: Record<ApplicantPool, string> = {
 }
 export const POOL_LABELS = APPLICANT_POOL_LABELS
 
+/**
+ * Granular academic cohort levels for accurate peer-to-peer resume comparisons.
+ */
+export type GradeCohort =
+  | 'freshman'
+  | 'sophomore'
+  | 'junior'
+  | 'junior_transfer'
+  | 'senior'
+
+export const GRADE_COHORT_LABELS: Record<GradeCohort, string> = {
+  freshman: 'Freshman',
+  sophomore: 'Sophomore',
+  junior: 'Junior',
+  junior_transfer: 'Junior Transfer',
+  senior: 'Senior',
+}
+
+export function deriveGradeCohort(
+  standing?: Standing | string | null,
+  gradYear?: number | null,
+  referenceYear: number = new Date().getFullYear(),
+): GradeCohort {
+  if (standing === 'junior_transfer') return 'junior_transfer'
+  if (standing === 'freshman') {
+    // If attended 0-1 years at UCLA but graduating within 2 years, they are a Junior Transfer
+    if (gradYear && gradYear <= referenceYear + 2) {
+      return 'junior_transfer'
+    }
+    return 'freshman'
+  }
+  if (standing === 'sophomore') return 'sophomore'
+  if (standing === 'junior') return 'junior'
+  if (standing === 'senior') return 'senior'
+
+  // Fallback if standing was not recorded
+  if (gradYear) {
+    const diff = gradYear - referenceYear
+    if (diff >= 4) return 'freshman'
+    if (diff === 3) return 'sophomore'
+    if (diff === 2) return 'junior'
+    return 'senior'
+  }
+
+  return 'freshman'
+}
+
 // ---------------------------------------------------------------------------
 // Applications
 // ---------------------------------------------------------------------------
@@ -247,6 +294,8 @@ export interface PairwiseApplicationSummary {
   id: string
   display_code: string
   applicant_pool: ApplicantPool
+  standing?: Standing
+  cohort?: GradeCohort
   grad_year: number
   major: string
   gpa: number

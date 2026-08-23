@@ -3,14 +3,17 @@ import { getSignedDocumentUrls } from '../lib/documents'
 import type {
   ApplicantPool,
   EssayResponse,
+  GradeCohort,
   PairwiseApplicationSummary,
   PairwiseAssignmentSummary,
   PairwiseComparison,
   PairwiseComparisonQueueItem,
   PairwiseComparisonReason,
   Role,
+  Standing,
   User,
 } from '../types'
+import { deriveGradeCohort } from '../types'
 
 /**
  * Pairwise comparison reads and writes for the application (resume) round.
@@ -88,7 +91,7 @@ export async function listPairwiseQueue(
   // Query reviewer_applications (name-masked view)
   const { data: appRows, error: appErr } = await supabase
     .from('reviewer_applications')
-    .select('id, display_code, pool, grad_year, majors, gpa, submitted_at')
+    .select('id, display_code, pool, grad_year, standing, majors, gpa, submitted_at')
     .in('id', appIds)
   if (appErr) throw new Error(appErr.message)
 
@@ -131,10 +134,13 @@ export async function listPairwiseQueue(
 
   const appSummaries = new Map<string, PairwiseApplicationSummary>()
   for (const row of appRows ?? []) {
+    const cohort = deriveGradeCohort(row.standing, row.grad_year)
     appSummaries.set(row.id, {
       id: row.id,
       display_code: row.display_code || `Candidate ${row.id.slice(-4).toUpperCase()}`,
       applicant_pool: row.pool as ApplicantPool,
+      standing: row.standing as Standing | undefined,
+      cohort,
       grad_year: row.grad_year,
       major: row.majors || 'Undeclared',
       gpa: Number(row.gpa),
@@ -273,8 +279,26 @@ export async function getPairwiseSummary(
   }
 }
 
+const GRADE_RANK: Record<GradeCohort, number> = {
+  freshman: 1,
+  sophomore: 2,
+  junior_transfer: 3,
+  junior: 4,
+  senior: 5,
+}
+
 /**
  * Generates balanced pairwise comparison pairs and assigns them across active members.
+ *
+ * Peers are matched strictly within their academic grade cohort:
+ * - Freshmen vs Freshmen
+ * - Sophomores vs Sophomores
+ * - Juniors vs Juniors
+ * - Junior Transfers vs Junior Transfers
+ * - Seniors vs Seniors
+ *
+ * If a cohort has an odd number of candidates or lacks enough peers to fulfill
+ * the target comparisons, it seamlessly falls back to the next closest grade.
  */
 export async function generatePairwiseAssignments(input: {
   cycleId: string
@@ -283,10 +307,10 @@ export async function generatePairwiseAssignments(input: {
 }): Promise<PairwiseAssignmentSummary> {
   const { cycleId, pool, targetComparisonsPerApplicant } = input
 
-  // Fetch eligible candidates
+  // Fetch eligible candidates with standing and graduation year
   let appQuery = supabase
     .from('applications')
-    .select('id, pool')
+    .select('id, pool, standing, grad_year')
     .eq('cycle_id', cycleId)
     .eq('stage', 'application')
     .neq('status', 'withdrawn')
@@ -323,9 +347,33 @@ export async function generatePairwiseAssignments(input: {
     reviewerCounts.set(c.reviewer_id, (reviewerCounts.get(c.reviewer_id) ?? 0) + 1)
   }
 
-  // Separate applications by pool
-  const poolsToGenerate: ApplicantPool[] =
-    pool === 'all' ? ['freshman', 'sophomore_plus'] : [pool]
+  interface CandidateInfo {
+    id: string
+    pool: ApplicantPool
+    standing?: Standing
+    grad_year: number
+    cohort: GradeCohort
+  }
+
+  const candidateList: CandidateInfo[] = apps.map((a) => ({
+    id: a.id,
+    pool: a.pool as ApplicantPool,
+    standing: a.standing as Standing | undefined,
+    grad_year: a.grad_year,
+    cohort: deriveGradeCohort(a.standing, a.grad_year),
+  }))
+
+  const appPairCount = new Map<string, number>(candidateList.map((c) => [c.id, 0]))
+
+  // Count existing comparisons per applicant
+  for (const c of existing ?? []) {
+    if (appPairCount.has(c.application_a_id)) {
+      appPairCount.set(c.application_a_id, (appPairCount.get(c.application_a_id) ?? 0) + 1)
+    }
+    if (appPairCount.has(c.application_b_id)) {
+      appPairCount.set(c.application_b_id, (appPairCount.get(c.application_b_id) ?? 0) + 1)
+    }
+  }
 
   const newRows: {
     cycle_id: string
@@ -335,62 +383,70 @@ export async function generatePairwiseAssignments(input: {
     application_b_id: string
   }[] = []
 
-  for (const p of poolsToGenerate) {
-    const poolApps = apps.filter((a) => a.pool === p)
-    if (poolApps.length < 2) continue
+  // Generate pairs round by round until target coverage is met
+  for (let round = 0; round < targetComparisonsPerApplicant; round++) {
+    // Sort applicants by least number of existing comparisons
+    const sortedCandidates = [...candidateList].sort(
+      (a, b) => (appPairCount.get(a.id) ?? 0) - (appPairCount.get(b.id) ?? 0),
+    )
 
-    const appIds = poolApps.map((a) => a.id)
-    const appPairCount = new Map<string, number>(appIds.map((id) => [id, 0]))
+    for (let i = 0; i < sortedCandidates.length; i++) {
+      const candA = sortedCandidates[i]
+      if ((appPairCount.get(candA.id) ?? 0) >= targetComparisonsPerApplicant) continue
 
-    // Count existing pair coverage
-    for (const c of existing ?? []) {
-      if (appPairCount.has(c.application_a_id)) {
-        appPairCount.set(c.application_a_id, (appPairCount.get(c.application_a_id) ?? 0) + 1)
-      }
-      if (appPairCount.has(c.application_b_id)) {
-        appPairCount.set(c.application_b_id, (appPairCount.get(c.application_b_id) ?? 0) + 1)
-      }
-    }
+      // Rank all other candidates by:
+      // 1. Exact cohort distance (Sophomore vs Sophomore, Junior vs Junior, etc.)
+      // 2. Next closest grade if exact peers are exhausted
+      // 3. Lowest comparisons on candidate B
+      const eligiblePartners = sortedCandidates
+        .filter((candB) => candB.id !== candA.id)
+        .sort((candB1, candB2) => {
+          const dist1 = Math.abs(GRADE_RANK[candA.cohort] - GRADE_RANK[candB1.cohort])
+          const dist2 = Math.abs(GRADE_RANK[candA.cohort] - GRADE_RANK[candB2.cohort])
+          if (dist1 !== dist2) return dist1 - dist2
 
-    // Generate pairs until target coverage is met
-    for (let round = 0; round < targetComparisonsPerApplicant; round++) {
-      for (let i = 0; i < appIds.length; i++) {
-        const idA = appIds[i]
-        if ((appPairCount.get(idA) ?? 0) >= targetComparisonsPerApplicant) continue
+          const count1 = appPairCount.get(candB1.id) ?? 0
+          const count2 = appPairCount.get(candB2.id) ?? 0
+          if (count1 !== count2) return count1 - count2
 
-        // Find candidate B with lowest comparisons
-        for (let j = 0; j < appIds.length; j++) {
-          if (i === j) continue
-          const idB = appIds[j]
-          const [first, second] = idA < idB ? [idA, idB] : [idB, idA]
+          return candB1.id.localeCompare(candB2.id)
+        })
 
-          // Find member with lightest queue
-          const sortedReviewers = [...members].sort(
-            (r1, r2) => (reviewerCounts.get(r1.id) ?? 0) - (reviewerCounts.get(r2.id) ?? 0),
+      for (const candB of eligiblePartners) {
+        const [first, second] = candA.id < candB.id ? [candA.id, candB.id] : [candB.id, candA.id]
+
+        // Find member with lightest queue
+        const sortedReviewers = [...members].sort(
+          (r1, r2) => (reviewerCounts.get(r1.id) ?? 0) - (reviewerCounts.get(r2.id) ?? 0),
+        )
+
+        const chosenReviewer = sortedReviewers.find(
+          (r) => !existingPairs.has(`${r.id}__${first}__${second}`),
+        )
+
+        if (chosenReviewer) {
+          existingPairs.add(`${chosenReviewer.id}__${first}__${second}`)
+          reviewerCounts.set(
+            chosenReviewer.id,
+            (reviewerCounts.get(chosenReviewer.id) ?? 0) + 1,
           )
+          appPairCount.set(candA.id, (appPairCount.get(candA.id) ?? 0) + 1)
+          appPairCount.set(candB.id, (appPairCount.get(candB.id) ?? 0) + 1)
 
-          const chosenReviewer = sortedReviewers.find(
-            (r) => !existingPairs.has(`${r.id}__${first}__${second}`),
-          )
+          // Assign database applicant_pool ('freshman' vs 'sophomore_plus')
+          const assignedPool: ApplicantPool =
+            candA.cohort === 'freshman' && candB.cohort === 'freshman'
+              ? 'freshman'
+              : 'sophomore_plus'
 
-          if (chosenReviewer) {
-            existingPairs.add(`${chosenReviewer.id}__${first}__${second}`)
-            reviewerCounts.set(
-              chosenReviewer.id,
-              (reviewerCounts.get(chosenReviewer.id) ?? 0) + 1,
-            )
-            appPairCount.set(idA, (appPairCount.get(idA) ?? 0) + 1)
-            appPairCount.set(idB, (appPairCount.get(idB) ?? 0) + 1)
-
-            newRows.push({
-              cycle_id: cycleId,
-              reviewer_id: chosenReviewer.id,
-              pool: p,
-              application_a_id: first,
-              application_b_id: second,
-            })
-            break
-          }
+          newRows.push({
+            cycle_id: cycleId,
+            reviewer_id: chosenReviewer.id,
+            pool: assignedPool,
+            application_a_id: first,
+            application_b_id: second,
+          })
+          break
         }
       }
     }

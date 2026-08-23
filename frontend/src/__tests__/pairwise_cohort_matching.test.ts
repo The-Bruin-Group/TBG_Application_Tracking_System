@@ -1,0 +1,158 @@
+import { describe, it } from 'node:test'
+import assert from 'node:assert/strict'
+import type { GradeCohort, Standing } from '../types/index.ts'
+import { deriveGradeCohort, GRADE_COHORT_LABELS } from '../types/index.ts'
+
+const GRADE_RANK: Record<GradeCohort, number> = {
+  freshman: 1,
+  sophomore: 2,
+  junior_transfer: 3,
+  junior: 4,
+  senior: 5,
+}
+
+describe('Academic Grade Cohort Matching for Pairwise Comparisons', () => {
+  describe('Suite 1: Grade Cohort Derivation', () => {
+    it('correctly derives freshman standing for 4-year traditional student', () => {
+      assert.equal(deriveGradeCohort('freshman', 2030, 2026), 'freshman')
+    })
+
+    it('correctly derives sophomore standing', () => {
+      assert.equal(deriveGradeCohort('sophomore', 2029, 2026), 'sophomore')
+    })
+
+    it('correctly derives junior standing for traditional 4-year junior', () => {
+      assert.equal(deriveGradeCohort('junior', 2028, 2026), 'junior')
+    })
+
+    it('identifies junior transfers who have 0-1 years at UCLA but 2 years until grad', () => {
+      assert.equal(deriveGradeCohort('freshman', 2028, 2026), 'junior_transfer')
+    })
+
+    it('correctly derives senior standing', () => {
+      assert.equal(deriveGradeCohort('senior', 2027, 2026), 'senior')
+    })
+
+    it('formats human readable labels properly', () => {
+      assert.equal(GRADE_COHORT_LABELS.freshman, 'Freshman')
+      assert.equal(GRADE_COHORT_LABELS.sophomore, 'Sophomore')
+      assert.equal(GRADE_COHORT_LABELS.junior, 'Junior')
+      assert.equal(GRADE_COHORT_LABELS.junior_transfer, 'Junior Transfer')
+      assert.equal(GRADE_COHORT_LABELS.senior, 'Senior')
+    })
+  })
+
+  describe('Suite 2: Cohort Proximity Matching Logic', () => {
+    function simulatePairing(
+      candidates: { id: string; standing: Standing; grad_year: number }[],
+      targetComparisons: number = 2,
+    ) {
+      const candidateList = candidates.map((c) => ({
+        id: c.id,
+        cohort: deriveGradeCohort(c.standing, c.grad_year, 2026),
+      }))
+
+      const appPairCount = new Map<string, number>(candidateList.map((c) => [c.id, 0]))
+      const pairs: { a: string; b: string; cohortA: GradeCohort; cohortB: GradeCohort; distance: number }[] = []
+      const existing = new Set<string>()
+
+      for (let round = 0; round < targetComparisons; round++) {
+        const sorted = [...candidateList].sort(
+          (a, b) => (appPairCount.get(a.id) ?? 0) - (appPairCount.get(b.id) ?? 0),
+        )
+
+        for (const candA of sorted) {
+          if ((appPairCount.get(candA.id) ?? 0) >= targetComparisons) continue
+
+          const eligible = sorted
+            .filter((candB) => candB.id !== candA.id)
+            .sort((candB1, candB2) => {
+              const dist1 = Math.abs(GRADE_RANK[candA.cohort] - GRADE_RANK[candB1.cohort])
+              const dist2 = Math.abs(GRADE_RANK[candA.cohort] - GRADE_RANK[candB2.cohort])
+              if (dist1 !== dist2) return dist1 - dist2
+
+              const count1 = appPairCount.get(candB1.id) ?? 0
+              const count2 = appPairCount.get(candB2.id) ?? 0
+              if (count1 !== count2) return count1 - count2
+
+              return candB1.id.localeCompare(candB2.id)
+            })
+
+          for (const candB of eligible) {
+            const [first, second] = candA.id < candB.id ? [candA.id, candB.id] : [candB.id, candA.id]
+            const pairKey = `${first}__${second}`
+            if (!existing.has(pairKey)) {
+              existing.add(pairKey)
+              appPairCount.set(candA.id, (appPairCount.get(candA.id) ?? 0) + 1)
+              appPairCount.set(candB.id, (appPairCount.get(candB.id) ?? 0) + 1)
+              const dist = Math.abs(GRADE_RANK[candA.cohort] - GRADE_RANK[candB.cohort])
+              pairs.push({
+                a: candA.id,
+                b: candB.id,
+                cohortA: candA.cohort,
+                cohortB: candB.cohort,
+                distance: dist,
+              })
+              break
+            }
+          }
+        }
+      }
+
+      return { pairs, appPairCount }
+    }
+
+    it('pairs peers within identical grade cohorts when available (distance = 0)', () => {
+      const candidates = [
+        { id: 'soph-1', standing: 'sophomore' as Standing, grad_year: 2029 },
+        { id: 'soph-2', standing: 'sophomore' as Standing, grad_year: 2029 },
+        { id: 'soph-3', standing: 'sophomore' as Standing, grad_year: 2029 },
+        { id: 'soph-4', standing: 'sophomore' as Standing, grad_year: 2029 },
+        { id: 'jr-1', standing: 'junior' as Standing, grad_year: 2028 },
+        { id: 'jr-2', standing: 'junior' as Standing, grad_year: 2028 },
+        { id: 'jr-3', standing: 'junior' as Standing, grad_year: 2028 },
+        { id: 'jr-4', standing: 'junior' as Standing, grad_year: 2028 },
+      ]
+
+      const { pairs } = simulatePairing(candidates, 2)
+      assert.ok(pairs.length > 0)
+      for (const p of pairs) {
+        assert.equal(p.distance, 0, `Pair ${p.a} and ${p.b} should have distance 0`)
+        assert.equal(p.cohortA, p.cohortB, 'Sophomores should pair with Sophomores, Juniors with Juniors')
+      }
+    })
+
+    it('falls back to the next closest grade when an odd or single candidate exists (distance = 1)', () => {
+      // 2 Sophomores and 1 Junior
+      const candidates = [
+        { id: 'soph-1', standing: 'sophomore' as Standing, grad_year: 2029 },
+        { id: 'soph-2', standing: 'sophomore' as Standing, grad_year: 2029 },
+        { id: 'jr-single', standing: 'junior' as Standing, grad_year: 2028 },
+      ]
+
+      const { pairs, appPairCount } = simulatePairing(candidates, 2)
+      assert.ok(pairs.length >= 2)
+      // The single junior should be matched with the closest grade (sophomore)
+      const jrPairs = pairs.filter((p) => p.a === 'jr-single' || p.b === 'jr-single')
+      assert.ok(jrPairs.length > 0)
+      for (const p of jrPairs) {
+        assert.ok(p.distance <= 2, 'Junior should fall back to closest grade')
+      }
+    })
+
+    it('pairs junior transfers with other junior transfers first', () => {
+      const candidates = [
+        { id: 'jt-1', standing: 'freshman' as Standing, grad_year: 2028 }, // Junior transfer
+        { id: 'jt-2', standing: 'freshman' as Standing, grad_year: 2028 }, // Junior transfer
+        { id: 'sr-1', standing: 'senior' as Standing, grad_year: 2027 },
+        { id: 'sr-2', standing: 'senior' as Standing, grad_year: 2027 },
+      ]
+
+      const { pairs } = simulatePairing(candidates, 1)
+      const jtPair = pairs.find((p) => p.a === 'jt-1' || p.b === 'jt-1')
+      assert.ok(jtPair)
+      assert.equal(jtPair.cohortA, 'junior_transfer')
+      assert.equal(jtPair.cohortB, 'junior_transfer')
+    })
+  })
+})

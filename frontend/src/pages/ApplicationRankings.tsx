@@ -15,10 +15,15 @@ import { useCycle } from '../context/CycleContext'
 import type {
   ApplicantPool,
   Application,
+  GradeCohort,
   PairwiseAssignmentSummary,
   Stage,
 } from '../types'
-import { APPLICANT_POOL_LABELS } from '../types'
+import {
+  APPLICANT_POOL_LABELS,
+  GRADE_COHORT_LABELS,
+  deriveGradeCohort,
+} from '../types'
 import { toCohortStage } from '../api/deliberation'
 import { useAsync } from '../components/useAsync'
 import {
@@ -31,7 +36,7 @@ import {
   StatusBadge,
 } from '../components/ui'
 
-type PoolFilter = ApplicantPool | 'all'
+type CohortFilter = GradeCohort | 'all'
 
 /**
  * Admin ranking view across all recruitment stages.
@@ -75,19 +80,26 @@ export default function ApplicationRankings() {
     [cycle?.id],
   )
 
-  const [poolFilter, setPoolFilter] = useState<PoolFilter>('all')
+  const [cohortFilter, setCohortFilter] = useState<CohortFilter>('all')
   const [targetCoverage, setTargetCoverage] = useState(3)
   const [generating, setGenerating] = useState(false)
   const [lastSummary, setLastSummary] = useState<PairwiseAssignmentSummary | null>(null)
   const [genError, setGenError] = useState<string | null>(null)
+
+  const pairwisePool: ApplicantPool | 'all' =
+    cohortFilter === 'freshman'
+      ? 'freshman'
+      : cohortFilter === 'all'
+      ? 'all'
+      : 'sophomore_plus'
 
   const {
     data: assignmentSummary,
     loading: summaryLoading,
     refetch: refetchSummary,
   } = useAsync<PairwiseAssignmentSummary>(
-    () => (cycle ? getPairwiseSummary(cycle.id, poolFilter, targetCoverage) : Promise.resolve(null as any)),
-    [cycle?.id, poolFilter, targetCoverage],
+    () => (cycle ? getPairwiseSummary(cycle.id, pairwisePool, targetCoverage) : Promise.resolve(null as any)),
+    [cycle?.id, pairwisePool, targetCoverage],
   )
 
   const appById = useMemo(
@@ -98,13 +110,17 @@ export default function ApplicationRankings() {
   // Application Stage Pairwise Rows
   const applicationRows = useMemo(() => {
     return (rankings ?? [])
-      .filter((ranking) => poolFilter === 'all' || ranking.pool === poolFilter)
       .map((ranking) => ({
         ranking,
         app: appById.get(ranking.application_id) ?? null,
       }))
       .filter((row): row is { ranking: RankingRow; app: Application } => row.app !== null)
-  }, [rankings, appById, poolFilter])
+      .filter(({ app }) => {
+        if (cohortFilter === 'all') return true
+        const cohort = deriveGradeCohort(app.standing, app.grad_year)
+        return cohort === cohortFilter
+      })
+  }, [rankings, appById, cohortFilter])
 
   // Coffee Chat Rows
   const coffeeChatRows = useMemo(() => {
@@ -112,7 +128,11 @@ export default function ApplicationRankings() {
     const scoresByApp = new Map((appScores ?? []).filter((s) => s.stage === 'coffee_chat').map((s) => [s.application_id, s]))
 
     return stageApps
-      .filter((app) => poolFilter === 'all' || (app.pool ? app.pool === poolFilter : true))
+      .filter((app) => {
+        if (cohortFilter === 'all') return true
+        const cohort = deriveGradeCohort(app.standing, app.grad_year)
+        return cohort === cohortFilter
+      })
       .map((app) => {
         const score = scoresByApp.get(app.id)
         return {
@@ -127,7 +147,7 @@ export default function ApplicationRankings() {
         if (aVal !== bVal) return bVal - aVal
         return a.app.full_name.localeCompare(b.app.full_name)
       })
-  }, [apps, appScores, poolFilter])
+  }, [apps, appScores, cohortFilter])
 
   // Showcase & Final Round Combined Rows
   const finalRoundRows = useMemo(() => {
@@ -135,7 +155,11 @@ export default function ApplicationRankings() {
     const scoresList = (appScores ?? []).filter((s) => s.stage === 'group_showcase' || s.stage === 'final_round')
 
     return stageApps
-      .filter((app) => poolFilter === 'all' || (app.pool ? app.pool === poolFilter : true))
+      .filter((app) => {
+        if (cohortFilter === 'all') return true
+        const cohort = deriveGradeCohort(app.standing, app.grad_year)
+        return cohort === cohortFilter
+      })
       .map((app) => {
         const matchingScores = scoresList.filter((s) => s.application_id === app.id)
         const validMeans = matchingScores
@@ -157,7 +181,7 @@ export default function ApplicationRankings() {
         if (aVal !== bVal) return bVal - aVal
         return a.app.full_name.localeCompare(b.app.full_name)
       })
-  }, [apps, appScores, poolFilter])
+  }, [apps, appScores, cohortFilter])
 
   const loading = appsLoading || rankingsLoading || scoresLoading
 
@@ -172,7 +196,7 @@ export default function ApplicationRankings() {
     try {
       const summary = await generatePairwiseAssignments({
         cycleId: cycle.id,
-        pool: poolFilter,
+        pool: pairwisePool,
         targetComparisonsPerApplicant: targetCoverage,
       })
       setLastSummary(summary)
@@ -195,20 +219,23 @@ export default function ApplicationRankings() {
           </h1>
           <p className="mt-1 text-sm text-slate-500">
             {cycle
-              ? `Multi-stage candidate evaluation and consensus ranking (${cycle.name}).`
-              : 'Multi-stage candidate evaluation.'}
+              ? `Generate Resume Assignments Here For (${cycle.name}).`
+              : 'View Candidate Scores Here'}
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
           <select
-            value={poolFilter}
-            onChange={(event) => setPoolFilter(event.target.value as PoolFilter)}
-            className="rounded-md border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-bruin-500"
+            value={cohortFilter}
+            onChange={(event) => setCohortFilter(event.target.value as CohortFilter)}
+            className="rounded-md border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-bruin-500 shadow-xs"
           >
-            <option value="all">All pools</option>
+            <option value="all">All cohorts</option>
             <option value="freshman">Freshman</option>
-            <option value="sophomore_plus">Sophomore+</option>
+            <option value="sophomore">Sophomore</option>
+            <option value="junior">Junior</option>
+            <option value="junior_transfer">Junior Transfer</option>
+            <option value="senior">Senior</option>
           </select>
 
           {/* Primary Deliberation Mode Entry Button */}
@@ -417,7 +444,7 @@ export default function ApplicationRankings() {
                     <tr>
                       <th className="px-4 py-2.5">Rank</th>
                       <th className="px-4 py-2.5">Applicant</th>
-                      <th className="px-4 py-2.5">Pool</th>
+                      <th className="px-4 py-2.5">Cohort</th>
                       <th className="px-4 py-2.5">Status</th>
                       <th className="px-4 py-2.5 text-right">BT Score</th>
                       <th className="px-4 py-2.5 text-right">W-L</th>
@@ -446,7 +473,7 @@ export default function ApplicationRankings() {
                           </div>
                         </td>
                         <td className="px-4 py-3 text-slate-600">
-                          {APPLICANT_POOL_LABELS[ranking.pool as ApplicantPool]}
+                          {GRADE_COHORT_LABELS[deriveGradeCohort(app.standing, app.grad_year)]}
                         </td>
                         <td className="px-4 py-3">
                           <StatusBadge status={app.status} />

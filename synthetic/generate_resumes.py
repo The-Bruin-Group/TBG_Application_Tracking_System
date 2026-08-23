@@ -139,8 +139,8 @@ PROFILES = {
     "consulting": {
         "titles": ["Bachelor of Arts", "Bachelor of Science"],
         "majors": [
-            "Business Economics", "Economics", "Public Policy",
-            "Political Science", "Global Studies", "Business Administration",
+            "Business Economics", "Economics", "Public Affairs",
+            "Political Science", "Global Studies", "Sociology",
         ],
         "roles": [
             "Strategy Consulting Intern", "Business Analyst Intern",
@@ -176,8 +176,9 @@ PROFILES = {
     "finance": {
         "titles": ["Bachelor of Science", "Bachelor of Arts"],
         "majors": [
-            "Finance", "Economics", "Accounting", "Business Economics",
-            "Mathematics-Economics", "Financial Engineering",
+            "Business Economics", "Economics", "Mathematics/Economics",
+            "Financial Actuarial Mathematics", "Statistics and Data Science",
+            "Mathematics of Computation",
         ],
         "roles": [
             "Investment Banking Summer Analyst", "Equity Research Intern",
@@ -213,11 +214,11 @@ PROFILES = {
                   "Excel Expert Certification"],
     },
     "tech": {
-        "titles": ["Bachelor of Science", "Bachelor of Engineering"],
+        "titles": ["Bachelor of Science"],
         "majors": [
             "Computer Science", "Computer Engineering",
-            "Electrical Engineering", "Software Engineering",
-            "Computer Science and Engineering",
+            "Electrical Engineering", "Computer Science and Engineering",
+            "Mathematics of Computation",
         ],
         "roles": [
             "Software Engineering Intern", "Backend Engineering Intern",
@@ -258,7 +259,7 @@ PROFILES = {
     "data": {
         "titles": ["Bachelor of Science"],
         "majors": [
-            "Data Science", "Statistics", "Applied Mathematics",
+            "Statistics and Data Science", "Data Theory", "Applied Mathematics",
             "Computer Science", "Cognitive Science",
             "Mathematics of Computation",
         ],
@@ -298,8 +299,8 @@ PROFILES = {
     "general": {
         "titles": ["Bachelor of Arts", "Bachelor of Science"],
         "majors": [
-            "Communications", "Psychology", "Marketing", "Sociology",
-            "International Development", "Media Studies",
+            "Communication", "Psychology", "Anthropology", "Sociology",
+            "International Development Studies", "Political Science",
         ],
         "roles": [
             "Marketing Intern", "Operations Intern", "Product Marketing Intern",
@@ -490,6 +491,55 @@ def gpa(rng: random.Random) -> str:
 # their graduation year (grad window is June 2027 - June 2030).
 GRAD_TO_STANDING = {2027: "senior", 2028: "junior", 2029: "sophomore", 2030: "freshman"}
 
+# Fraction of the pool that transfers into UCLA as juniors (typically from a
+# California community college). The ATS has no separate "junior transfer"
+# standing enum -- a transfer is recorded as standing "freshman" (0-1 years at
+# UCLA) with a graduation year within two years, which the app's
+# deriveGradeCohort() reads as the Junior Transfer cohort. See
+# frontend/src/types/index.ts.
+TRANSFER_RATE = 0.20
+
+# Community colleges that feed the UC transfer pipeline, with their locations.
+COMMUNITY_COLLEGES = [
+    ("Santa Monica College", "Santa Monica, CA"),
+    ("Pasadena City College", "Pasadena, CA"),
+    ("De Anza College", "Cupertino, CA"),
+    ("Diablo Valley College", "Pleasant Hill, CA"),
+    ("Orange Coast College", "Costa Mesa, CA"),
+    ("El Camino College", "Torrance, CA"),
+    ("Irvine Valley College", "Irvine, CA"),
+    ("Foothill College", "Los Altos Hills, CA"),
+    ("Moorpark College", "Moorpark, CA"),
+    ("Mt. San Antonio College", "Walnut, CA"),
+    ("Santa Barbara City College", "Santa Barbara, CA"),
+    ("American River College", "Sacramento, CA"),
+]
+
+# Associate-for-transfer degrees a UCLA-bound transfer would hold.
+TRANSFER_DEGREES = [
+    "Associate of Arts for Transfer",
+    "Associate of Science for Transfer",
+]
+
+
+def transfer_grad_date(rng: random.Random) -> str:
+    """Graduation for a junior transfer: within two years of 'today' (Aug 2026)
+    so the app derives the Junior Transfer cohort. A transfer completes UCLA in
+    ~2 years, so they graduate spring/fall of the next two cycles."""
+    return rng.choice(["Jun 2027", "Dec 2027", "May 2028", "Jun 2028"])
+
+
+def community_college(rng: random.Random, grad_year: int) -> dict:
+    """The prior CCC record for a transfer: a two-year associate ending the
+    summer before UCLA entry (UCLA entry = grad_year - 2)."""
+    name, city = rng.choice(COMMUNITY_COLLEGES)
+    entry_year = grad_year - 2          # year they started at UCLA
+    return {
+        "name": name, "city": city,
+        "degree": rng.choice(TRANSFER_DEGREES),
+        "dates": f"Aug {entry_year - 2} -- Jun {entry_year}",
+    }
+
 
 def draw_identity(rng: random.Random, profile: str) -> dict:
     """Stable fields that do NOT change when content is trimmed for fit."""
@@ -497,14 +547,26 @@ def draw_identity(rng: random.Random, profile: str) -> dict:
     first, last = rng.choice(FIRST_NAMES), rng.choice(LAST_NAMES)
     # Every applicant attends UCLA.
     university, uni_city = "University of California, Los Angeles", "Los Angeles, CA"
-    grad = grad_date(rng)
-    grad_year = int(grad.split()[-1])
+    is_transfer = rng.random() < TRANSFER_RATE
+    if is_transfer:
+        grad = transfer_grad_date(rng)
+        grad_year = int(grad.split()[-1])
+        # Recorded as "freshman" (0-1 years at UCLA); grad within two years makes
+        # the app classify them as a Junior Transfer.
+        standing = "freshman"
+        cc = community_college(rng, grad_year)
+    else:
+        grad = grad_date(rng)
+        grad_year = int(grad.split()[-1])
+        standing = GRAD_TO_STANDING.get(grad_year, "junior")
+        cc = None
     return {
         "first": first, "last": last, "name": f"{first} {last}",
         "university": university, "uni_city": uni_city,
         "title": rng.choice(p["titles"]), "major": rng.choice(p["majors"]),
         "grad": grad, "grad_year": grad_year,
-        "standing": GRAD_TO_STANDING.get(grad_year, "junior"),
+        "standing": standing,
+        "transfer": is_transfer, "cc": cc,
         "gpa": gpa(rng),
         "phone": f"({rng.randint(200,989)}) {rng.randint(200,989)}-{rng.randint(1000,9999)}",
         "email": f"{slugify(first)}.{slugify(last)}@ucla.edu",
@@ -615,11 +677,17 @@ def tm_sections(p, e):
 def r_tech_minimal(p):
     e = latex_escape
     secs = tm_sections(p, e)
+    cc_item = ""
+    if p.transfer:
+        cc_item = (
+            f"    \\item \\textbf{{{e(p.cc['name'])}}} \\hfill {e(p.cc['city'])} \\\\\n"
+            f"    \\textit{{{e(p.cc['degree'])}, transferred to UCLA}} \\hfill \\textit{{{e(p.cc['dates'])}}}\n")
     edu = (
         "\\section{Education}\n\\begin{itemize}[leftmargin=0.15in, label={}]\n"
         f"    \\item \\textbf{{{e(p.university)}}} \\hfill {e(p.uni_city)} \\\\\n"
         f"    \\textit{{{e(p.title)} in {e(p.major)}}} \\hfill \\textit{{{e(p.grad)}}} \\\\\n"
         f"    \\small{{\\textbf{{GPA:}} {e(p.gpa)}/4.00 $|$ \\textbf{{Relevant Coursework:}} {e(', '.join(p.coursework))}}}\n"
+        f"{cc_item}"
         "\\end{itemize}")
     body = _stack(edu, [secs[k] for k in p.section_order()])
     return rf"""%------------------------- Compact Single-Column Minimalist Tech
@@ -688,6 +756,11 @@ def ex_sections(p, e):
 def r_executive(p):
     e = latex_escape
     secs = ex_sections(p, e)
+    cc_block = ""
+    if p.transfer:
+        cc_block = (
+            f"\n\\textbf{{{e(p.cc['name'].upper())}}} \\hfill \\textbf{{{e(p.cc['city'])}}} \\\\\n"
+            f"\\textit{{{e(p.cc['degree'])}, Transferred to UCLA}} \\hfill \\textit{{{e(p.cc['dates'])}}}")
     edu = (
         "\\section{Education}\n"
         f"\\textbf{{{e(p.university.upper())}}} \\hfill \\textbf{{{e(p.uni_city)}}} \\\\\n"
@@ -695,7 +768,8 @@ def r_executive(p):
         "\\begin{itemize}[leftmargin=1.5em, noitemsep, topsep=2pt]\n"
         f"    \\item \\textbf{{Academic Standing:}} GPA: {e(p.gpa)}/4.00; Dean's Honor List\n"
         f"    \\item \\textbf{{Selected Coursework:}} {e(', '.join(p.coursework))}\n"
-        "\\end{itemize}")
+        "\\end{itemize}"
+        f"{cc_block}")
     body = _stack(edu, [secs[k] for k in p.section_order()])
     return rf"""%------------------------- Consulting / Finance / Executive Clean
 \documentclass[10pt,letterpaper]{{article}}
@@ -760,10 +834,16 @@ def mc_sections(p, e):
 def r_moderncv(p):
     e = latex_escape
     secs = mc_sections(p, e)
+    cc_entry = ""
+    if p.transfer:
+        cc_entry = (
+            f"\n\\cventry{{{e(p.cc['dates'])}}}{{{e(p.cc['degree'])}}}{{{e(p.cc['name'])}}}"
+            f"{{{e(p.cc['city'])}}}{{}}{{Transferred to UCLA}}")
     edu = (
         "\\section{Education}\n"
         f"\\cventry{{{e(p.grad)}}}{{{e(p.title)} in {e(p.major)}}}{{{e(p.university)}}}"
-        f"{{{e(p.uni_city)}}}{{\\textit{{GPA: {e(p.gpa)}/4.00}}}}{{Relevant Coursework: {e(', '.join(p.coursework))}}}")
+        f"{{{e(p.uni_city)}}}{{\\textit{{GPA: {e(p.gpa)}/4.00}}}}{{Relevant Coursework: {e(', '.join(p.coursework))}}}"
+        f"{cc_entry}")
     body = _stack(edu, [secs[k] for k in p.section_order()])
     return rf"""%------------------------- Classic Academic / Corporate (moderncv)
 \documentclass[11pt,a4paper,sans]{{moderncv}}
@@ -905,11 +985,12 @@ def main():
             "profile": profile, "template": template,
             "university": person.university, "major": person.major,
             "gpa": person.gpa, "grad_year": person.grad_year,
-            "standing": person.standing,
+            "standing": person.standing, "transfer": person.transfer,
             "tex": f"{rid}_{slug}.tex",
             "pdf": f"{rid}_{slug}.pdf" if do_pdf else "",
         })
-        print(f"[{rid}] {person.name:26s} {profile:10s} {template}")
+        tag = " [transfer]" if person.transfer else ""
+        print(f"[{rid}] {person.name:26s} {profile:10s} {template}{tag}")
 
     with (OUT / "manifest.csv").open("w", newline="", encoding="utf-8") as f:
         w = csv.DictWriter(f, fieldnames=list(manifest[0].keys()))

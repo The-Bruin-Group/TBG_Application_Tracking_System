@@ -1,18 +1,25 @@
 #!/usr/bin/env python3
-"""
+r"""
 Name-blind resume generator for The Bruin Group ATS.
 
 Produces the `name_blocked_resume` copies members see during the resume round:
 the SAME resumes generate_resumes.py already made, with the identifying header
-stripped -- name, phone, email, LinkedIn, GitHub, and location gone, everything
-below the header (Education, Experience, Projects, Skills, ...) untouched.
+info -- name, phone, email, LinkedIn, GitHub, and location -- COVERED by solid
+black redaction bars, the way a censored document looks. Everything below the
+header (Education, Experience, Projects, Skills, ...) is untouched.
+
+The text under each bar is NOT kept in the PDF: each bar is sized with
+\settowidth (which measures the string in a discarded box) and the string never
+reaches the page or the PDF's text/metadata layer, so a reviewer cannot select,
+copy, or otherwise recover the name -- the resume is genuinely name-blind, it
+just reads as redacted rather than blank.
 
 Why redact the generated .tex instead of regenerating? Because the blocked copy
 must be the SAME candidate as the real resume -- same experience, same projects,
 same wording -- so a pairwise reviewer is comparing content, not noise. This
 script therefore reads output/tex/*.tex (the finished, already page-fit sources)
-and edits only the header, guaranteeing a byte-for-byte identical body. Removing
-the header only ever makes a resume shorter, so the one-page fit still holds.
+and edits only the header, guaranteeing a byte-for-byte identical body. The bars
+occupy the same header footprint the text did, so the one-page fit still holds.
 
 Run generate_resumes.py FIRST -- this consumes its output/tex + output/manifest.csv.
 
@@ -28,7 +35,6 @@ Usage:
     python3 generate_blocked_resumes.py                 # redact + compile all
     python3 generate_blocked_resumes.py --no-pdf        # .tex only
     python3 generate_blocked_resumes.py --limit 5       # first 5, for a smoke test
-    python3 generate_blocked_resumes.py --label "Applicant {id}"
 """
 
 import argparse
@@ -53,40 +59,64 @@ BLK_PDF = OUT / "pdf_blocked"
 # preamble commands that \makecvtitle renders.
 _CENTER_RE = re.compile(r"\\begin\{center\}.*?\\end\{center\}", re.DOTALL)
 _MODERNCV_NAME_RE = re.compile(r"\\name\{[^}]*\}\{[^}]*\}")
-# Preamble lines that carry contact info / location -- dropped wholesale.
+# Every preamble command that carries PII in moderncv. \makecvtitle would render
+# these; we empty/drop them and print our own black-bar header instead.
 _MODERNCV_DROP_RE = re.compile(r"(?m)^\\(?:address|phone|email|social)\b.*\n")
 
+# Injected once per file, right before \begin{document}. \piibar draws a solid
+# black rule exactly as wide as its argument would be if typeset in the current
+# font: \settowidth measures the string in a box that is then discarded, so the
+# string never reaches the page. \piibar is only ever used in the document BODY
+# (never in \name or any other command that feeds PDF-string metadata), so the
+# measured name cannot leak into the PDF text or metadata layer. The deferred
+# \hypersetup blanks the author/title/subject fields for good measure.
+_PII_MACRO = (
+    "\\newlength{\\piiw}%\n"
+    "\\newcommand{\\piibar}[1]{\\settowidth{\\piiw}{#1}\\rule[-0.25ex]{\\piiw}{1.5ex}}%\n"
+    "\\AtBeginDocument{\\hypersetup{pdfauthor={},pdftitle={},pdfsubject={}}}%\n"
+)
 
-def redact(tex: str, template: str, label: str) -> str:
-    """Strip identifying header info, leaving a neutral centered label and the
-    entire resume body intact."""
-    if template == "moderncv":
-        # moderncv prints the header from \name + optional contact commands.
-        # Replace the name with the neutral label and delete every contact line.
-        tex = _MODERNCV_NAME_RE.sub(lambda _: f"\\name{{{label}}}{{}}", tex, count=1)
-        tex = _MODERNCV_DROP_RE.sub("", tex)
-        return tex
 
-    # tech_minimal (\Huge) and executive (\LARGE, uppercase) both key off the
-    # first center block. Match the original's size command so the redacted
-    # header sits where the name did.
-    if template == "executive":
-        size, text = r"\LARGE", label.upper()
-    else:  # tech_minimal (and any other center-header template)
-        size, text = r"\Huge", label
-    replacement = (
+def _inject_macro(tex: str) -> str:
+    return tex.replace("\\begin{document}", _PII_MACRO + "\\begin{document}", 1)
+
+
+def _bar_header(name: str, size: str, upper: bool) -> str:
+    """A centered black-bar header: a name bar sized to the real name, over a
+    fixed-width contact bar."""
+    text = name.upper() if upper else name
+    return (
         "\\begin{center}\n"
-        f"    {{{size} \\textbf{{{text}}}}}\n"
+        f"    {{{size} \\textbf{{\\piibar{{{text}}}}}}} \\\\ \\vspace{{4pt}}\n"
+        "    \\rule{0.55\\linewidth}{1.1ex}\n"
         "\\end{center}"
     )
-    return _CENTER_RE.sub(lambda _: replacement, tex, count=1)
+
+
+def redact(tex: str, template: str, name: str) -> str:
+    """Cover the identifying header info with solid black bars, leaving the whole
+    resume body intact. `name` is used only to size the name bar (measured, never
+    printed) so the bar matches the width the real name occupied."""
+    tex = _inject_macro(tex)
+
+    if template == "moderncv":
+        # moderncv builds its header (and PDF author metadata) from \name + the
+        # contact commands. Empty them so no PII or macro reaches that machinery,
+        # then swap \makecvtitle for our own black-bar header printed in the body.
+        tex = _MODERNCV_NAME_RE.sub(lambda _: "\\name{}{}", tex, count=1)
+        tex = _MODERNCV_DROP_RE.sub("", tex)
+        return tex.replace(
+            "\\makecvtitle", _bar_header(name, r"\Huge", upper=False) + "\n\\bigskip", 1)
+
+    # tech_minimal (\Huge) and executive (\LARGE, uppercase) both key off the
+    # first center block: a name line and a contact line. Cover both with bars.
+    size, upper = (r"\LARGE", True) if template == "executive" else (r"\Huge", False)
+    return _CENTER_RE.sub(lambda _: _bar_header(name, size, upper), tex, count=1)
 
 
 def main() -> int:
     ap = argparse.ArgumentParser(description="Generate name-blocked resumes.")
     ap.add_argument("--manifest", type=Path, default=OUT / "manifest.csv")
-    ap.add_argument("--label", default="Candidate {id}",
-                    help="Header text for the redacted resume; {id} is the manifest id.")
     ap.add_argument("--limit", type=int, help="Process at most N resumes.")
     ap.add_argument("--no-pdf", action="store_true", help="Emit .tex only, skip compile.")
     args = ap.parse_args()
@@ -117,8 +147,7 @@ def main() -> int:
             failures.append(f"{rid} (missing {row['tex']})")
             continue
 
-        label = args.label.format(id=rid)
-        redacted = redact(src.read_text(encoding="utf-8"), template, label)
+        redacted = redact(src.read_text(encoding="utf-8"), template, row["name"])
 
         stem = f"{rid}_blocked"
         tex_out = BLK_TEX / f"{stem}.tex"
