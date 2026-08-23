@@ -6,6 +6,7 @@ node_modules/
 dist/
 *.local
 .vite/
+package-lock.json
 
 # Python / backend
 __pycache__/
