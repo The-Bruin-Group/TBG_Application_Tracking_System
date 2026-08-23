@@ -52,7 +52,7 @@ create policy documents_bucket_read on storage.objects for select
     and exists (
       select 1
       from public.documents d
-      join public.applications a on a.id = d.application_id
+      left join public.applications a on a.id = d.application_id
       where d.storage_path = storage.objects.name
         and (
           public.current_role_is('admin')
