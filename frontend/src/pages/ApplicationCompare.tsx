@@ -17,6 +17,7 @@ import { useTopBarActions } from '../components/topbar'
 import { Button, Card, EmptyState, SectionHeading, Spinner, formatDate } from '../components/ui'
 import PdfViewer from '../components/PdfViewer'
 import ConfettiCanvas from '../components/ConfettiCanvas'
+import { analytics } from '../lib/analytics'
 
 function getPairComparisonLabel(item: PairwiseComparisonQueueItem): string {
   const cohortA =
@@ -352,6 +353,9 @@ function ComparisonPane({
         reasonTags: item.comparison.reason_tags ?? [],
         notes: item.comparison.notes ?? '',
       })
+
+      // Track Vercel analytics event
+      analytics.submitComparison({ pool: item.comparison.pool })
 
       // Trigger celebratory UCLA Gold & Blue confetti and smooth transition
       setCelebrating(true)

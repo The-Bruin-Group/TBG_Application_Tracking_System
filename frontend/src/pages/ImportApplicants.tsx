@@ -9,6 +9,7 @@ import {
   testGoogleFormSync,
   type GoogleFormSyncConfig,
 } from '../api/applications'
+import { analytics } from '../lib/analytics'
 
 /**
  * Bulk import of the applicant roster — either from spreadsheet files or
@@ -425,6 +426,7 @@ export default function ImportApplicants() {
     const payload = data as ImportResult
     if (dryRun) setResult(payload)
     else {
+      analytics.importApplicants({ count: (payload.created || 0) + (payload.updated || 0), cycle_id: cycle.id })
       setDone(payload)
       setResult(null)
     }

@@ -30,6 +30,7 @@ import {
   Spinner,
   formatDate,
 } from '../components/ui'
+import { analytics } from '../lib/analytics'
 
 type StatusFilter = 'all' | 'undecided' | 'advancing' | 'rejected'
 type CohortFilter = GradeCohort | 'all'
@@ -175,6 +176,7 @@ export default function Deliberation() {
       } else {
         await advanceCandidate(appId)
       }
+      analytics.advanceCandidate({ stage: currentStage, candidate_id: appId })
       await refetch()
     } finally {
       setBusy(false)
@@ -185,6 +187,7 @@ export default function Deliberation() {
     setBusy(true)
     try {
       await setCandidateStatus(appId, 'rejected')
+      analytics.rejectCandidate({ stage: currentStage, candidate_id: appId })
       await refetch()
     } finally {
       setBusy(false)
@@ -211,6 +214,7 @@ export default function Deliberation() {
       } else if (nextCohortStage) {
         await batchAdvanceStage(ids, nextCohortStage)
       }
+      analytics.batchAdvance({ stage: currentStage, count: ids.length })
       setSelectedAppIds(new Set())
       await refetch()
     } finally {
