@@ -13,6 +13,7 @@ import type {
 } from '../types'
 import { GRADE_COHORT_LABELS, deriveGradeCohort } from '../types'
 import { useAsync } from '../components/useAsync'
+import { useTopBarActions } from '../components/topbar'
 import { Button, Card, EmptyState, SectionHeading, Spinner, formatDate } from '../components/ui'
 import PdfViewer from '../components/PdfViewer'
 
@@ -100,6 +101,34 @@ export default function ApplicationCompare() {
     const target = queue[selectedIndex + delta]
     if (target) setSelectedId(target.comparison.id)
   }
+
+  useTopBarActions(
+    () => (
+      <>
+        {queue.length > 0 && (
+          <>
+            <button
+              onClick={() => setQueueOpen(true)}
+              className="flex items-center gap-1.5 rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-50"
+            >
+              <span>Queue</span>
+              <span className="rounded bg-slate-100 px-1.5 py-0.2 text-xs font-semibold text-slate-600">
+                {queue.length}
+              </span>
+            </button>
+            <span
+              className="flex h-11 w-11 shrink-0 flex-col items-center justify-center rounded-full border-2 border-bruin-600 text-bruin-700"
+              title={`${completed} of ${queue.length} submitted`}
+            >
+              <span className="text-sm font-bold leading-none">{completed}</span>
+              <span className="text-[8px] font-semibold uppercase tracking-wide">done</span>
+            </span>
+          </>
+        )}
+      </>
+    ),
+    [completed, queue.length],
+  )
 
   if (loading) {
     return (
@@ -486,6 +515,7 @@ function CandidateCard({
         </div>
 
         <PdfViewer
+          key={candidate.id}
           url={candidate.name_blocked_resume_url}
           title={`${candidate.display_code} Redacted Resume`}
           className="h-[34rem] w-full shadow-inner"

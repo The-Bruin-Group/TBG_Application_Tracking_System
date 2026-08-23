@@ -37,6 +37,14 @@ export default function PdfViewer({
   const resolvedUrl = resolveDocumentUrl(url)
   const isGoogleDrive = resolvedUrl?.includes('drive.google.com')
 
+  // Reset state when resolved document URL changes
+  useEffect(() => {
+    setPageNumber(1)
+    setNumPages(0)
+    setLoadError(null)
+    setScale(1.0)
+  }, [resolvedUrl])
+
   // Measure container width for responsive scaling
   useEffect(() => {
     if (!containerRef.current) return
