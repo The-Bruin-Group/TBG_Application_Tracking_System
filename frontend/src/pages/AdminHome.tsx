@@ -81,9 +81,6 @@ export default function AdminHome() {
           <h1 className="font-display text-2xl font-bold tracking-tight text-slate-900">
             {cycle.name} Dashboard
           </h1>
-          <p className="mt-0.5 text-sm text-slate-500">
-            Live overview of candidate progression, reviewer coverage, and active blockers.
-          </p>
         </div>
         <div className="flex items-center gap-3">
           <Link
@@ -103,7 +100,7 @@ export default function AdminHome() {
 
       {/* Funnel Metrics */}
       <section>
-        <SectionLabel>Recruitment Funnel at a glance</SectionLabel>
+        <SectionLabel>Recruitment at a glance</SectionLabel>
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
           <Stat
             label="Total Applicants"

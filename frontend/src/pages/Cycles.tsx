@@ -216,11 +216,9 @@ export default function Cycles() {
 
             {cycle.current_stage === 'application' && (
               <p className="mt-4 rounded-lg bg-info-bg px-3 py-2 text-sm text-info-fg">
-                This cycle is at the resume round, so reviewers cannot see applicant names.{' '}
                 <Link to="/import" className="font-medium text-bruin-700 underline">
-                  Import the applicant roster
-                </Link>{' '}
-                to get started.
+                  Import the applicant roster once application closes
+                </Link>
               </p>
             )}
           </Card>
@@ -229,7 +227,7 @@ export default function Cycles() {
             <div className="border-b border-slate-200 px-5 py-4">
               <h3 className="text-base font-semibold text-slate-900">Rounds</h3>
               <p className="text-sm text-slate-500">
-                Jumping to a round is allowed in both directions.
+                Advance rounds here. Jumping to a round is allowed in both directions.
               </p>
             </div>
             <ul className="divide-y divide-slate-100">

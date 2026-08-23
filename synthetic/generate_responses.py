@@ -13,10 +13,17 @@ major and career profile, and vary in QUALITY (strong / solid / weak) so the
 pool looks like a real applicant round for testing scoring + deliberation.
 
 Output (alongside the resumes, keyed 1:1 by manifest id / email):
-    output/responses.csv    columns aligned to the ATS spreadsheet importer:
-                            email, first_name, last_name, majors, why_tbg,
-                            why_consulting (+ id, profile, quality, word counts)
-    output/responses.json   same data as a list of objects
+    output/responses.csv    Import-ready for the ATS spreadsheet importer. Column
+                            HEADERS are the human-readable application questions
+                            ("First Name", "Why The Bruin Group?", ...) so the
+                            importer's fuzzy header matcher auto-maps them. The
+                            per-essay word counts are diagnostic only and live in
+                            the JSON, NOT the CSV -- keeping a numeric column next
+                            to the essays is what previously let the importer map
+                            "Why The Bruin Group?" to a word count instead of the
+                            actual answer.
+    output/responses.json   Full data (incl. word counts, profile, transfer flag)
+                            as a list of objects, for inspection.
 
 Usage:
     python3 generate_responses.py                 # reads output/manifest.csv
@@ -248,6 +255,7 @@ def main():
             "gpa": r.get("gpa", ""),
             "majors": major,
             "standing": r.get("standing", ""),
+            "transfer": r.get("transfer", ""),
             "profile": profile,
             "quality": quality,
             "why_tbg": ans_tbg,
@@ -256,16 +264,30 @@ def main():
             "why_consulting_words": word_count(ans_cons),
         })
 
-    # CSV: identity columns match the ATS spreadsheet importer, followed by the
-    # two scored question keys -- this file is directly import-ready.
-    fields = ["id", "email", "first_name", "last_name", "grad_year", "gpa",
-              "majors", "standing", "why_tbg", "why_consulting",
-              "profile", "quality", "why_tbg_words", "why_consulting_words"]
+    # CSV headers are the human-readable application questions, so the ATS
+    # importer's fuzzy header matcher auto-maps every column. Crucially, the
+    # numeric word-count columns are NOT written here -- a number sitting next to
+    # the essays is what let the importer map "Why The Bruin Group?" to a word
+    # count. (header shown in CSV -> key in out_rows). "id" is a trailing
+    # diagnostic column the importer ignores.
+    CSV_COLUMNS = [
+        ("First Name", "first_name"),
+        ("Last Name", "last_name"),
+        ("Email", "email"),
+        ("Graduation Year", "grad_year"),
+        ("Standing", "standing"),
+        ("Major(s)", "majors"),
+        ("GPA", "gpa"),
+        ("Why The Bruin Group?", "why_tbg"),
+        ("Why Consulting?", "why_consulting"),
+        ("id", "id"),
+    ]
     csv_path = outdir / "responses.csv"
     with csv_path.open("w", newline="", encoding="utf-8") as f:
-        w = csv.DictWriter(f, fieldnames=fields)
-        w.writeheader()
-        w.writerows(out_rows)
+        w = csv.writer(f)
+        w.writerow([header for header, _ in CSV_COLUMNS])
+        for row in out_rows:
+            w.writerow([row.get(key, "") for _, key in CSV_COLUMNS])
 
     json_path = outdir / "responses.json"
     json_path.write_text(json.dumps(out_rows, indent=2), encoding="utf-8")

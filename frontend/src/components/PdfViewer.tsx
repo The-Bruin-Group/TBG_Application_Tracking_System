@@ -20,7 +20,7 @@ export default function PdfViewer({
   title = 'Resume',
   className = '',
   minHeight = 'min-h-[28rem]',
-  maxHeight = 'max-h-[38rem]',
+  maxHeight = '',
   onLoadSuccess,
 }: PdfViewerProps) {
   const [numPages, setNumPages] = useState<number>(0)
@@ -189,7 +189,9 @@ export default function PdfViewer({
   return (
     <div
       ref={containerRef}
-      className={`relative flex flex-col items-center overflow-auto rounded-lg border border-slate-200 bg-slate-100/90 ${minHeight} ${maxHeight} ${className}`}
+      className={`relative flex flex-col items-center rounded-lg border border-slate-200 bg-slate-100/90 ${
+        maxHeight ? `overflow-y-auto ${maxHeight}` : ''
+      } overflow-x-auto ${minHeight} ${className}`}
       aria-label={title}
     >
       {/* Floating control bar for multi-page or zooming */}

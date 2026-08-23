@@ -16,6 +16,7 @@ import { useAsync } from '../components/useAsync'
 import { useTopBarActions } from '../components/topbar'
 import { Button, Card, EmptyState, SectionHeading, Spinner, formatDate } from '../components/ui'
 import PdfViewer from '../components/PdfViewer'
+import ConfettiCanvas from '../components/ConfettiCanvas'
 
 function getPairComparisonLabel(item: PairwiseComparisonQueueItem): string {
   const cohortA =
@@ -61,6 +62,7 @@ export default function ApplicationCompare() {
   const queue = data ?? []
   const unfinished = queue.filter((item) => !item.comparison.submitted_at)
   const completed = queue.length - unfinished.length
+  const allCompleted = queue.length > 0 && unfinished.length === 0
 
   const [selectedId, setSelectedId] = useState<string | null>(null)
 
@@ -102,28 +104,18 @@ export default function ApplicationCompare() {
     if (target) setSelectedId(target.comparison.id)
   }
 
+  // TopBar progress indicator (single clean progress counter badge)
   useTopBarActions(
     () => (
       <>
         {queue.length > 0 && (
-          <>
-            <button
-              onClick={() => setQueueOpen(true)}
-              className="flex items-center gap-1.5 rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-50"
-            >
-              <span>Queue</span>
-              <span className="rounded bg-slate-100 px-1.5 py-0.2 text-xs font-semibold text-slate-600">
-                {queue.length}
-              </span>
-            </button>
-            <span
-              className="flex h-11 w-11 shrink-0 flex-col items-center justify-center rounded-full border-2 border-bruin-600 text-bruin-700"
-              title={`${completed} of ${queue.length} submitted`}
-            >
-              <span className="text-sm font-bold leading-none">{completed}</span>
-              <span className="text-[8px] font-semibold uppercase tracking-wide">done</span>
-            </span>
-          </>
+          <span
+            className="flex h-10 w-10 shrink-0 flex-col items-center justify-center rounded-full border-2 border-bruin-600 bg-white text-bruin-700 shadow-xs"
+            title={`${completed} of ${queue.length} submitted`}
+          >
+            <span className="text-xs font-bold leading-none">{completed}</span>
+            <span className="text-[7px] font-semibold uppercase tracking-wide text-slate-500">done</span>
+          </span>
         )}
       </>
     ),
@@ -183,7 +175,7 @@ export default function ApplicationCompare() {
     <div className="space-y-6">
       <SectionHeading
         title="Application comparison"
-        subtitle={`Pick the stronger name-blind candidate in each assigned pair (${cycle.name}).`}
+        subtitle={`Pick the stronger candidate in each assigned pair (${cycle.name}).`}
         action={
           <div className="flex flex-wrap items-center justify-end gap-3 sm:gap-4">
             {role === 'admin' && (
@@ -231,6 +223,44 @@ export default function ApplicationCompare() {
         }
       />
 
+      {/* Completion Milestone Card when all assigned pairs are submitted */}
+      {allCompleted && (
+        <Card className="relative overflow-hidden border-2 border-gold-400/80 bg-gradient-to-br from-amber-50/70 via-white to-blue-50/50 p-6 shadow-sm">
+          <div className="flex flex-col items-center text-center sm:flex-row sm:text-left sm:justify-between gap-4">
+            <div className="flex items-center gap-3.5">
+              <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-gold-400 text-2xl shadow-sm">
+                🏆
+              </div>
+              <div>
+                <h3 className="font-display text-base font-bold text-slate-900">
+                  All {queue.length} Comparisons Completed!
+                </h3>
+                <p className="text-xs text-slate-600">
+                  You have reviewed and submitted every candidate pair in your assigned queue.
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setQueueOpen(true)}
+                className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+              >
+                Review Submitted Queue
+              </button>
+              {role === 'admin' && (
+                <Link
+                  to="/rankings"
+                  className="rounded-lg bg-bruin-600 px-3 py-1.5 text-xs font-semibold text-white shadow-sm hover:bg-bruin-700"
+                >
+                  View Rankings →
+                </Link>
+              )}
+            </div>
+          </div>
+        </Card>
+      )}
+
       <ComparisonPane
         key={selected.comparison.id}
         item={selected}
@@ -241,7 +271,6 @@ export default function ApplicationCompare() {
         hasNext={selectedIndex < queue.length - 1}
         onPrev={() => step(-1)}
         onNextPair={() => step(1)}
-        onOpenQueue={() => setQueueOpen(true)}
         assignedReviewerName={
           userById.get(selected.comparison.reviewer_id)?.full_name ?? 'Unknown reviewer'
         }
@@ -280,7 +309,6 @@ function ComparisonPane({
   hasNext,
   onPrev,
   onNextPair,
-  onOpenQueue,
   assignedReviewerName,
   onSaved,
 }: {
@@ -292,7 +320,6 @@ function ComparisonPane({
   hasNext: boolean
   onPrev: () => void
   onNextPair: () => void
-  onOpenQueue: () => void
   assignedReviewerName: string
   onSaved: () => void
 }) {
@@ -300,16 +327,18 @@ function ComparisonPane({
     item.comparison.winner_application_id,
   )
   const [saving, setSaving] = useState(false)
+  const [celebrating, setCelebrating] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
   // Reset winner state if active comparison item changes
   useEffect(() => {
     setWinnerId(item.comparison.winner_application_id)
     setError(null)
+    setCelebrating(false)
   }, [item.comparison.id, item.comparison.winner_application_id])
 
   const submitted = item.comparison.submitted_at !== null
-  const canSubmit = winnerId !== null && !saving
+  const canSubmit = winnerId !== null && !saving && !celebrating
   const poolLabel = getPairComparisonLabel(item)
 
   async function save() {
@@ -323,16 +352,53 @@ function ComparisonPane({
         reasonTags: item.comparison.reason_tags ?? [],
         notes: item.comparison.notes ?? '',
       })
-      onSaved()
+
+      // Trigger celebratory UCLA Gold & Blue confetti and smooth transition
+      setCelebrating(true)
+
+      // Allow celebration animation to play before transitioning to next pair
+      setTimeout(() => {
+        setCelebrating(false)
+        onSaved()
+      }, 1400)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to submit this comparison.')
+      setCelebrating(false)
     } finally {
       setSaving(false)
     }
   }
 
   return (
-    <Card className="overflow-hidden shadow-sm">
+    <Card className="relative overflow-hidden shadow-sm">
+      {/* UCLA Gold and Blue Confetti Burst */}
+      {celebrating && (
+        <ConfettiCanvas
+          durationMs={1500}
+          particleCount={85}
+          onComplete={() => setCelebrating(false)}
+        />
+      )}
+
+      {/* Celebratory Transition Overlay */}
+      {celebrating && (
+        <div className="absolute inset-0 z-40 flex flex-col items-center justify-center bg-slate-900/40 backdrop-blur-xs transition-all duration-300">
+          <div className="flex scale-100 flex-col items-center gap-3 rounded-2xl border border-gold-300/40 bg-white/95 px-8 py-6 text-center shadow-2xl backdrop-blur-md">
+            <div className="flex h-14 w-14 items-center justify-center rounded-full bg-gradient-to-tr from-gold-400 to-amber-300 text-2xl font-bold text-bruin-900 shadow-md">
+              ✓
+            </div>
+            <div>
+              <h3 className="font-display text-lg font-bold text-slate-900">
+                Choice Recorded!
+              </h3>
+              <p className="mt-0.5 text-xs font-medium text-slate-500">
+                Prepping next candidate pair…
+              </p>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Top Banner with Navigation & Grade Cohort Context */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-slate-50/70 px-5 py-3.5">
         <div className="flex items-center gap-3">
@@ -341,7 +407,7 @@ function ComparisonPane({
             <button
               type="button"
               onClick={onPrev}
-              disabled={!hasPrev}
+              disabled={!hasPrev || celebrating}
               aria-label="Previous pair"
               className="flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 transition-colors hover:bg-slate-100 disabled:opacity-30"
             >
@@ -352,7 +418,7 @@ function ComparisonPane({
             <button
               type="button"
               onClick={onNextPair}
-              disabled={!hasNext}
+              disabled={!hasNext || celebrating}
               aria-label="Next pair"
               className="flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 transition-colors hover:bg-slate-100 disabled:opacity-30"
             >
@@ -361,27 +427,18 @@ function ComparisonPane({
               </svg>
             </button>
           </div>
-
-          <button
-            type="button"
-            onClick={onOpenQueue}
-            className="flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-100"
-          >
-            <span>Pair {currentIndex + 1}</span>
-            <span className="text-slate-400">/ {totalCount}</span>
-          </button>
-
-          <div>
-            <div className="flex items-center gap-2">
-              <span className="inline-flex items-center rounded bg-bruin-100 px-2 py-0.5 text-xs font-semibold text-bruin-800">
-                {poolLabel}
+          <div className="flex items-center gap-2">
+            <span className="text-xs font-semibold text-slate-700">
+              Pair {currentIndex + 1} <span className="font-normal text-slate-400">/ {totalCount}</span>
+            </span>
+            <span className="inline-flex items-center rounded bg-bruin-100 px-2 py-0.5 text-xs font-semibold text-bruin-800">
+              {poolLabel}
+            </span>
+            {role === 'admin' && (
+              <span className="text-xs text-slate-500">
+                · Assigned to <strong>{assignedReviewerName}</strong>
               </span>
-              {role === 'admin' && (
-                <span className="text-xs text-slate-500">
-                  Assigned to <strong>{assignedReviewerName}</strong>
-                </span>
-              )}
-            </div>
+            )}
           </div>
         </div>
 
@@ -404,11 +461,13 @@ function ComparisonPane({
       <div className="grid gap-0 border-b border-slate-200 lg:grid-cols-2 lg:divide-x lg:divide-slate-200">
         <CandidateCard
           candidate={item.application_a}
+          label="Candidate 1"
           selected={winnerId === item.application_a.id}
           onSelect={() => setWinnerId(item.application_a.id)}
         />
         <CandidateCard
           candidate={item.application_b}
+          label="Candidate 2"
           selected={winnerId === item.application_b.id}
           onSelect={() => setWinnerId(item.application_b.id)}
         />
@@ -421,29 +480,20 @@ function ComparisonPane({
             <p className="text-sm font-medium text-slate-700">
               Selected winner:{' '}
               <span className="font-semibold text-bruin-700">
-                {winnerId === item.application_a.id
-                  ? item.application_a.display_code
-                  : item.application_b.display_code}
+                {winnerId === item.application_a.id ? 'Candidate 1' : 'Candidate 2'}
               </span>
             </p>
           ) : (
             <p className="text-sm text-slate-500">
-              Click &quot;Choose as stronger&quot; on either candidate above to record your vote.
+              Click &quot;Choose as stronger&quot; on Candidate 1 or Candidate 2 above to record your vote.
             </p>
           )}
           {error && <p className="mt-1 text-sm font-medium text-red-600">{error}</p>}
         </div>
 
-        <div className="flex items-center gap-3">
-          <button
-            type="button"
-            onClick={onOpenQueue}
-            className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
-          >
-            Open Queue Drawer
-          </button>
+        <div className="flex items-center gap-3"> 
           <Button onClick={save} disabled={!canSubmit} className="min-w-36">
-            {saving ? 'Submitting…' : submitted ? 'Update Choice' : 'Submit & Next Pair →'}
+            {saving ? 'Submitting…' : celebrating ? 'Recorded! 🎉' : submitted ? 'Update Choice' : 'Submit & Next Pair →'}
           </Button>
         </div>
       </div>
@@ -453,10 +503,12 @@ function ComparisonPane({
 
 function CandidateCard({
   candidate,
+  label = 'Candidate 1',
   selected,
   onSelect,
 }: {
   candidate: PairwiseApplicationSummary
+  label?: string
   selected: boolean
   onSelect: () => void
 }) {
@@ -472,7 +524,7 @@ function CandidateCard({
         <div>
           <div className="flex items-center gap-2">
             <h2 className="font-display text-xl font-bold text-slate-900">
-              {candidate.display_code}
+              {label}
             </h2>
             {selected && (
               <span className="inline-flex items-center rounded-full bg-bruin-600 px-2 py-0.5 text-[10px] font-bold text-white uppercase tracking-wider">
@@ -481,7 +533,6 @@ function CandidateCard({
             )}
           </div>
           <p className="mt-0.5 text-xs text-slate-500">
-            Class of {candidate.grad_year} ·{' '}
             <span className="font-semibold text-slate-700">{cohortLabel}</span> ·{' '}
             {candidate.major} · GPA {candidate.gpa.toFixed(2)}
           </p>
@@ -500,7 +551,7 @@ function CandidateCard({
       <div>
         <div className="mb-2 flex items-center justify-between">
           <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-            Name-blocked resume ({cohortLabel})
+            Candidate resume ({cohortLabel})
           </span>
           {previewUrl && (
             <a
@@ -517,8 +568,8 @@ function CandidateCard({
         <PdfViewer
           key={candidate.id}
           url={candidate.name_blocked_resume_url}
-          title={`${candidate.display_code} Redacted Resume`}
-          className="h-[34rem] w-full shadow-inner"
+          title={`${label} Redacted Resume`}
+          className="w-full shadow-inner"
         />
       </div>
     </section>
@@ -665,50 +716,40 @@ function ComparisonQueueDrawer({
               className="w-full rounded-lg border border-slate-200 px-3 py-1.5 text-xs text-slate-800 placeholder-slate-400 focus:border-bruin-500 focus:outline-none focus:ring-1 focus:ring-bruin-500"
             />
 
-            <div className="flex flex-wrap items-center gap-1.5">
-              {(['all', 'open', 'submitted'] as const).map((st) => (
-                <button
-                  key={st}
-                  type="button"
-                  onClick={() => setStatusFilter(st)}
-                  className={`rounded-full px-2.5 py-0.5 text-[11px] font-medium capitalize transition-colors ${
-                    statusFilter === st
-                      ? 'bg-slate-900 text-white'
-                      : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                  }`}
+            {/* Filter Dropdowns */}
+            <div className="grid grid-cols-2 gap-2 pt-1">
+              <div>
+                <label className="block text-[10px] font-semibold text-slate-500 uppercase tracking-wider mb-1">
+                  Grade Cohort
+                </label>
+                <select
+                  value={selectedCohort}
+                  onChange={(e) => setSelectedCohort(e.target.value as GradeCohort | 'all')}
+                  className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-800 shadow-xs focus:border-bruin-500 focus:outline-none focus:ring-1 focus:ring-bruin-500"
                 >
-                  {st}
-                </button>
-              ))}
-            </div>
+                  <option value="all">All Grades</option>
+                  <option value="freshman">Freshman</option>
+                  <option value="sophomore">Sophomore</option>
+                  <option value="junior">Junior</option>
+                  <option value="junior_transfer">Junior Transfer</option>
+                  <option value="senior">Senior</option>
+                </select>
+              </div>
 
-            {/* Academic Grade Cohorts Filter */}
-            <div className="flex flex-wrap items-center gap-1.5 pt-1">
-              {(
-                [
-                  'all',
-                  'freshman',
-                  'sophomore',
-                  'junior',
-                  'junior_transfer',
-                  'senior',
-                ] as const
-              ).map((cohortKey) => (
-                <button
-                  key={cohortKey}
-                  type="button"
-                  onClick={() => setSelectedCohort(cohortKey)}
-                  className={`rounded-full px-2.5 py-0.5 text-[11px] font-medium transition-colors ${
-                    selectedCohort === cohortKey
-                      ? 'bg-bruin-600 text-white'
-                      : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                  }`}
+              <div>
+                <label className="block text-[10px] font-semibold text-slate-500 uppercase tracking-wider mb-1">
+                  Review Status
+                </label>
+                <select
+                  value={statusFilter}
+                  onChange={(e) => setStatusFilter(e.target.value as 'all' | 'open' | 'submitted')}
+                  className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-800 shadow-xs focus:border-bruin-500 focus:outline-none focus:ring-1 focus:ring-bruin-500"
                 >
-                  {cohortKey === 'all'
-                    ? 'All Grades'
-                    : GRADE_COHORT_LABELS[cohortKey]}
-                </button>
-              ))}
+                  <option value="all">All Statuses</option>
+                  <option value="open">Open (Awaiting)</option>
+                  <option value="submitted">Submitted</option>
+                </select>
+              </div>
             </div>
           </div>
         </div>
@@ -738,8 +779,8 @@ function ComparisonQueueDrawer({
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-2">
                       <span className="font-semibold text-xs text-slate-900">Pair {index + 1}</span>
-                      <span className="text-xs text-slate-600 font-medium">
-                        {item.application_a.display_code} vs {item.application_b.display_code}
+                      <span className="text-xs text-slate-500 font-normal">
+                        · Candidate 1 vs Candidate 2
                       </span>
                       {active && (
                         <span className="rounded bg-bruin-600 px-1.5 py-0.2 text-[9px] font-bold text-white uppercase">
@@ -774,9 +815,6 @@ function ComparisonQueueDrawer({
 
         {/* Footer */}
         <div className="border-t border-slate-200 bg-slate-50 px-6 py-3 text-right">
-          <Button variant="secondary" size="sm" onClick={onClose}>
-            Close Drawer
-          </Button>
         </div>
       </div>
     </div>

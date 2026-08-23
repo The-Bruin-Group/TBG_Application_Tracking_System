@@ -206,7 +206,7 @@ export default function Demographics() {
             {cycle && <StageBadge stage={cycle.current_stage} />}
           </div>
           <p className="mt-1 text-sm text-slate-500">
-            Self-reported candidate representation and stage-by-stage retention across the recruitment funnel.
+            Self-reported candidate demographic information.
           </p>
         </div>
 
@@ -240,18 +240,6 @@ export default function Demographics() {
               Export CSV
             </Button>
           )}
-        </div>
-      </div>
-
-      {/* Confidentiality Callout */}
-      <div className="flex items-start gap-3 rounded-lg border border-bruin-200 bg-bruin-50 p-4 text-bruin-900">
-        <div className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-bruin-200 text-bruin-800 text-xs font-bold">
-          i
-        </div>
-        <div className="text-xs leading-relaxed">
-          <span className="font-semibold">Confidential Administrator Data:</span> Candidate demographic responses
-          are self-reported and voluntary. In compliance with TBG recruitment policy, demographic fields are
-          strictly isolated to administrators and never displayed during blind application review or interview rounds.
         </div>
       </div>
 

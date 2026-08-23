@@ -88,3 +88,38 @@ export function PersonIcon(props: IconProps) {
     </Svg>
   )
 }
+
+export function RankingsIcon(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <path d="M3 20h18" />
+      <path d="M6 20v-7a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1v7" />
+      <path d="M11 20V5a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1v15" />
+      <path d="M16 20v-10a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1v10" />
+    </Svg>
+  )
+}
+
+export function DeliberationIcon(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <path d="M12 3v18" />
+      <path d="M4 7h16" />
+      <path d="m7 7-3.5 6a3.5 3.5 0 0 0 7 0L7 7Z" />
+      <path d="m17 7-3.5 6a3.5 3.5 0 0 0 7 0L17 7Z" />
+      <path d="M9 21h6" />
+    </Svg>
+  )
+}
+
+export function CompareIcon(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <rect x="3" y="4" width="7.5" height="16" rx="1.5" />
+      <rect x="13.5" y="4" width="7.5" height="16" rx="1.5" />
+      <path d="M5.5 8.5h2.5M5.5 12h2.5M16 8.5h2.5M16 12h2.5" />
+    </Svg>
+  )
+}
+
+

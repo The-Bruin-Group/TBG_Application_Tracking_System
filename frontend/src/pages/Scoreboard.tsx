@@ -45,7 +45,7 @@ export default function Scoreboard() {
         title="Scoreboard"
         subtitle={
           isResumeRound
-            ? 'Where every grader stands on their name-blind comparisons'
+            ? 'How many resumes each grader has completed'
             : "Where every grader stands, and how their scale compares to the club's"
         }
       />
@@ -258,18 +258,6 @@ function PairwiseBoard({
 
   return (
     <>
-      <Card className="border-info/30 bg-info-bg px-5 py-4">
-        <p className="text-sm text-info-fg">
-          The resume round is decided by name-blind <strong>pairwise comparison</strong>, so
-          reviewers pick the stronger of two applications rather than scoring them. Coverage
-          and the resulting ranking live on{' '}
-          <Link to="/rankings" className="font-semibold underline">
-            Application rankings
-          </Link>
-          .
-        </p>
-      </Card>
-
       <Card className="px-5 py-4">
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>

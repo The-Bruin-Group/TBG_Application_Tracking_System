@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Link, useSearchParams } from 'react-router-dom'
+import { useSearchParams } from 'react-router-dom'
 import {
   advanceCandidate,
   batchAdvanceStage,
@@ -10,14 +10,15 @@ import {
   toCohortStage,
 } from '../api/deliberation'
 import { useCycle } from '../context/CycleContext'
-import type { ApplicantPool, Stage } from '../types'
+import type { GradeCohort, Stage } from '../types'
 import {
-  APPLICANT_POOL_LABELS,
   COHORT_STAGES,
   GPA_TYPE_LABELS,
+  GRADE_COHORT_LABELS,
   ROUND_CONFIG,
   STAGE_LABELS,
   STANDING_LABELS,
+  deriveGradeCohort,
 } from '../types'
 import { useAsync } from '../components/useAsync'
 import {
@@ -31,7 +32,7 @@ import {
 } from '../components/ui'
 
 type StatusFilter = 'all' | 'undecided' | 'advancing' | 'rejected'
-type PoolFilter = ApplicantPool | 'all'
+type CohortFilter = GradeCohort | 'all'
 
 export default function Deliberation() {
   const { cycle } = useCycle()
@@ -48,7 +49,7 @@ export default function Deliberation() {
 
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [searchQuery, setSearchQuery] = useState('')
-  const [poolFilter, setPoolFilter] = useState<PoolFilter>('all')
+  const [cohortFilter, setCohortFilter] = useState<CohortFilter>('all')
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all')
   const [selectedAppIds, setSelectedAppIds] = useState<Set<string>>(new Set())
   const [busy, setBusy] = useState(false)
@@ -72,8 +73,11 @@ export default function Deliberation() {
   const filteredCandidates = useMemo(() => {
     const q = searchQuery.trim().toLowerCase()
     return candidates.filter((c) => {
-      if (poolFilter !== 'all' && (c.application.pool ? c.application.pool !== poolFilter : false)) {
-        return false
+      if (cohortFilter !== 'all') {
+        const cohort = deriveGradeCohort(c.application.standing, c.application.grad_year)
+        if (cohort !== cohortFilter) {
+          return false
+        }
       }
       if (statusFilter === 'undecided' && (c.application.status !== 'in_progress' || c.application.stage !== currentStage)) {
         return false
@@ -91,7 +95,7 @@ export default function Deliberation() {
         c.application.major.toLowerCase().includes(q)
       )
     })
-  }, [candidates, searchQuery, poolFilter, statusFilter, currentStage])
+  }, [candidates, searchQuery, cohortFilter, statusFilter, currentStage])
 
   // Selected candidate detail
   const activeCandidate = useMemo(
@@ -258,23 +262,14 @@ export default function Deliberation() {
       {/* Top Header Bar */}
       <div className="flex shrink-0 flex-wrap items-center justify-between gap-4 border-b border-slate-200 bg-white px-5 py-4 rounded-xl shadow-xs">
         <div className="flex flex-wrap items-center gap-4">
-          <Link
-            to="/rankings"
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-600 transition hover:bg-slate-50 hover:text-slate-900"
-          >
-            ← Applicant Rankings
-          </Link>
           <div>
             <div className="flex items-center gap-2">
               <h1 className="font-display text-xl font-bold tracking-tight text-bruin-900">
                 Deliberation Room
               </h1>
-              <span className="rounded-full bg-gold-100 px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wider text-gold-800">
-                Live Meeting Mode
-              </span>
             </div>
             <p className="text-xs text-slate-500">
-              {cycle?.name} · Stage deliberations & consensus decisioning
+              Advance Candidates Here
             </p>
           </div>
         </div>
@@ -353,18 +348,21 @@ export default function Deliberation() {
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <select
-                  value={poolFilter}
-                  onChange={(e) => setPoolFilter(e.target.value as PoolFilter)}
-                  className="rounded-md border border-slate-300 bg-white px-2 py-1 text-xs outline-none focus:border-bruin-500"
+                  value={cohortFilter}
+                  onChange={(e) => setCohortFilter(e.target.value as CohortFilter)}
+                  className="rounded-md border border-slate-300 bg-white px-2 py-1 text-xs outline-none focus:border-bruin-500 shadow-xs"
                 >
-                  <option value="all">All pools</option>
+                  <option value="all">All cohorts</option>
                   <option value="freshman">Freshman</option>
-                  <option value="sophomore_plus">Sophomore+</option>
+                  <option value="sophomore">Sophomore</option>
+                  <option value="junior">Junior</option>
+                  <option value="junior_transfer">Junior Transfer</option>
+                  <option value="senior">Senior</option>
                 </select>
                 <select
                   value={statusFilter}
                   onChange={(e) => setStatusFilter(e.target.value as StatusFilter)}
-                  className="rounded-md border border-slate-300 bg-white px-2 py-1 text-xs outline-none focus:border-bruin-500"
+                  className="rounded-md border border-slate-300 bg-white px-2 py-1 text-xs outline-none focus:border-bruin-500 shadow-xs"
                 >
                   <option value="all">All decisions</option>
                   <option value="undecided">Undecided</option>
@@ -427,10 +425,10 @@ export default function Deliberation() {
             ) : filteredCandidates.length === 0 ? (
               <EmptyState
                 title="No candidates match"
-                hint="Try resetting your search query or pool/decision filters."
+                hint="Try resetting your search query or cohort/decision filters."
               />
             ) : (
-              filteredCandidates.map((c, index) => {
+              filteredCandidates.map((c) => {
                 const isSelected = c.application.id === selectedId
                 const isChecked = selectedAppIds.has(c.application.id)
                 const isAdvancing =
@@ -457,11 +455,6 @@ export default function Deliberation() {
                       className="mt-1 h-3.5 w-3.5 rounded border-slate-300 text-bruin-600 focus:ring-bruin-500"
                     />
 
-                    {/* Rank Badge */}
-                    <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-slate-200 font-mono text-[11px] font-bold text-slate-700">
-                      {c.ranking?.rank ?? index + 1}
-                    </span>
-
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center justify-between gap-1">
                         <span className="truncate font-semibold text-sm text-slate-900">
@@ -480,71 +473,28 @@ export default function Deliberation() {
                       </div>
 
                       <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-500">
-                        <span>{c.application.pool ? APPLICANT_POOL_LABELS[c.application.pool] : '—'}</span>
+                        <span>
+                          {GRADE_COHORT_LABELS[deriveGradeCohort(c.application.standing, c.application.grad_year)]}
+                        </span>
                         <span>·</span>
                         <span className="truncate">{c.application.major}</span>
                       </div>
 
-                      {/* Status / Decision tags */}
-                      <div className="mt-2 flex items-center justify-between gap-2">
-                        <div>
-                          {isAdvancing ? (
-                            <span className="inline-flex items-center rounded-full bg-success-bg px-2 py-0.5 text-[11px] font-semibold text-success-fg">
-                              ✓ {isFinalStage ? 'Accepted' : 'Advancing'}
-                            </span>
-                          ) : isRejected ? (
-                            <span className="inline-flex items-center rounded-full bg-danger-bg px-2 py-0.5 text-[11px] font-semibold text-danger-fg">
-                              ✕ Not Selected
-                            </span>
-                          ) : (
-                            <span className="inline-flex items-center rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600">
-                              Undecided
-                            </span>
-                          )}
-                        </div>
-
-                        {/* Quick Action buttons */}
-                        <div className="flex items-center gap-1 opacity-90 group-hover:opacity-100">
-                          {!isAdvancing && (
-                            <button
-                              onClick={(e) => {
-                                e.stopPropagation()
-                                handleAdvanceSingle(c.application.id)
-                              }}
-                              disabled={busy}
-                              className="rounded bg-gold-400 px-2 py-1 text-[11px] font-bold text-bruin-900 hover:bg-gold-500"
-                              title={isFinalStage ? 'Accept candidate' : `Advance to next round`}
-                            >
-                              {isFinalStage ? 'Accept' : 'Advance'}
-                            </button>
-                          )}
-                          {!isRejected && (
-                            <button
-                              onClick={(e) => {
-                                e.stopPropagation()
-                                handleRejectSingle(c.application.id)
-                              }}
-                              disabled={busy}
-                              className="rounded bg-danger/10 px-2 py-1 text-[11px] font-semibold text-danger hover:bg-danger/20"
-                              title="Do not advance"
-                            >
-                              Reject
-                            </button>
-                          )}
-                          {(isAdvancing || isRejected) && (
-                            <button
-                              onClick={(e) => {
-                                e.stopPropagation()
-                                handleResetSingle(c.application.id)
-                              }}
-                              disabled={busy}
-                              className="rounded border border-slate-200 px-1.5 py-1 text-[11px] text-slate-500 hover:bg-slate-100"
-                              title="Reset status"
-                            >
-                              ↺
-                            </button>
-                          )}
-                        </div>
+                      {/* Status / Decision tag */}
+                      <div className="mt-2 flex items-center gap-2">
+                        {isAdvancing ? (
+                          <span className="inline-flex items-center rounded-full bg-success-bg px-2 py-0.5 text-[11px] font-semibold text-success-fg">
+                            ✓ {isFinalStage ? 'Accepted' : 'Advancing'}
+                          </span>
+                        ) : isRejected ? (
+                          <span className="inline-flex items-center rounded-full bg-danger-bg px-2 py-0.5 text-[11px] font-semibold text-danger-fg">
+                            ✕ Not Selected
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600">
+                            Undecided
+                          </span>
+                        )}
                       </div>
                     </div>
                   </div>
@@ -770,35 +720,6 @@ export default function Deliberation() {
                   ) : (
                     <p className="mt-2 text-xs text-slate-500 italic">No responses recorded.</p>
                   )}
-                </section>
-
-                {/* 3. Documents & Resumes */}
-                <section className="border-t border-slate-200 pt-5">
-                  <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400">
-                    Candidate Documents
-                  </h3>
-                  <div className="mt-3 flex flex-wrap gap-3">
-                    {activeCandidate.resumeUrl ? (
-                      <a
-                        href={activeCandidate.resumeUrl}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="inline-flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-bruin-700 shadow-2xs hover:bg-slate-50"
-                      >
-                        📄 View Original Resume
-                      </a>
-                    ) : null}
-                    {activeCandidate.nameBlockedResumeUrl ? (
-                      <a
-                        href={activeCandidate.nameBlockedResumeUrl}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="inline-flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 shadow-2xs hover:bg-slate-50"
-                      >
-                        🔒 View Name-Blocked Resume
-                      </a>
-                    ) : null}
-                  </div>
                 </section>
               </div>
             </div>
