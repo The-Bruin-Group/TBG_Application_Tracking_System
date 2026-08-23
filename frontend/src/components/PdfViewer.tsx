@@ -1,14 +1,10 @@
 import { useState, useRef, useEffect } from 'react'
-import { Document, Page, pdfjs } from 'react-pdf'
-import 'react-pdf/dist/Page/AnnotationLayer.css'
-import 'react-pdf/dist/Page/TextLayer.css'
+import * as pdfjsLib from 'pdfjs-dist'
+import pdfWorker from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
 import { resolveDocumentUrl } from '../lib/documents'
 
 // Configure worker for Vite bundling
-pdfjs.GlobalWorkerOptions.workerSrc = new URL(
-  'pdfjs-dist/build/pdf.worker.min.mjs',
-  import.meta.url,
-).toString()
+pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorker
 
 export interface PdfViewerProps {
   url?: string | null
@@ -30,50 +26,120 @@ export default function PdfViewer({
   const [numPages, setNumPages] = useState<number>(0)
   const [pageNumber, setPageNumber] = useState<number>(1)
   const [scale, setScale] = useState<number>(1.0)
-  const [containerWidth, setContainerWidth] = useState<number | null>(null)
+  const [loading, setLoading] = useState<boolean>(true)
   const [loadError, setLoadError] = useState<string | null>(null)
+
   const containerRef = useRef<HTMLDivElement>(null)
+  const canvasRef = useRef<HTMLCanvasElement>(null)
+  const pdfDocRef = useRef<pdfjsLib.PDFDocumentProxy | null>(null)
+  const renderTaskRef = useRef<pdfjsLib.RenderTask | null>(null)
 
   const resolvedUrl = resolveDocumentUrl(url)
   const isGoogleDrive = resolvedUrl?.includes('drive.google.com')
 
-  // Reset state when resolved document URL changes
+  // 1. Load the PDF Document
   useEffect(() => {
-    setPageNumber(1)
-    setNumPages(0)
-    setLoadError(null)
-    setScale(1.0)
-  }, [resolvedUrl])
-
-  // Measure container width for responsive scaling
-  useEffect(() => {
-    if (!containerRef.current) return
-    const el = containerRef.current
-
-    const updateWidth = () => {
-      const width = el.getBoundingClientRect().width
-      if (width > 0) {
-        setContainerWidth(width)
-      }
+    if (!resolvedUrl || isGoogleDrive) {
+      setLoading(false)
+      setNumPages(0)
+      setPageNumber(1)
+      setLoadError(null)
+      return
     }
 
-    updateWidth()
-    const observer = new ResizeObserver(updateWidth)
-    observer.observe(el)
-    return () => observer.disconnect()
-  }, [])
-
-  function onDocumentLoadSuccess({ numPages }: { numPages: number }) {
-    setNumPages(numPages)
-    setPageNumber(1)
+    let isMounted = true
+    setLoading(true)
     setLoadError(null)
-    onLoadSuccess?.(numPages)
-  }
+    setPageNumber(1)
 
-  function onDocumentLoadError(error: Error) {
-    console.error('Failed to load PDF document:', error)
-    setLoadError(error.message || 'Unable to render PDF document.')
-  }
+    const loadingTask = pdfjsLib.getDocument({ url: resolvedUrl })
+
+    loadingTask.promise
+      .then((pdf) => {
+        if (!isMounted) return
+        pdfDocRef.current = pdf
+        setNumPages(pdf.numPages)
+        setLoading(false)
+        onLoadSuccess?.(pdf.numPages)
+      })
+      .catch((err) => {
+        if (!isMounted) return
+        console.error('Failed to load PDF document:', err)
+        setLoadError(err.message || 'Unable to load PDF document.')
+        setLoading(false)
+      })
+
+    return () => {
+      isMounted = false
+      loadingTask.destroy()
+      pdfDocRef.current = null
+    }
+  }, [resolvedUrl, isGoogleDrive, onLoadSuccess])
+
+  // 2. Render the active page onto the HTML5 Canvas
+  useEffect(() => {
+    const pdf = pdfDocRef.current
+    const canvas = canvasRef.current
+    const container = containerRef.current
+    if (!pdf || !canvas || !container || loading) return
+
+    // Cancel any in-flight page render task
+    if (renderTaskRef.current) {
+      renderTaskRef.current.cancel()
+      renderTaskRef.current = null
+    }
+
+    let isCancelled = false
+
+    pdf.getPage(pageNumber).then((page) => {
+      if (isCancelled) return
+
+      const containerWidth = container.clientWidth || 600
+      const unscaledViewport = page.getViewport({ scale: 1.0 })
+
+      // Calculate fit-to-width ratio with user zoom scale
+      const fitScale = ((containerWidth - 32) / unscaledViewport.width) * scale
+      const dpr = window.devicePixelRatio || 1
+      const viewport = page.getViewport({ scale: fitScale * dpr })
+
+      canvas.width = viewport.width
+      canvas.height = viewport.height
+      canvas.style.width = `${viewport.width / dpr}px`
+      canvas.style.height = `${viewport.height / dpr}px`
+
+      const ctx = canvas.getContext('2d')
+      if (!ctx) return
+
+      const renderContext = {
+        canvas,
+        canvasContext: ctx,
+        viewport,
+      }
+
+      const task = page.render(renderContext)
+      renderTaskRef.current = task
+
+      task.promise
+        .catch((err) => {
+          if (err?.name !== 'RenderingCancelledException') {
+            console.error('PDF Page render error:', err)
+          }
+        })
+        .finally(() => {
+          if (renderTaskRef.current === task) {
+            renderTaskRef.current = null
+          }
+        })
+    })
+
+    return () => {
+      isCancelled = true
+      if (renderTaskRef.current) {
+        renderTaskRef.current.cancel()
+        renderTaskRef.current = null
+      }
+    }
+  }, [pageNumber, scale, numPages, loading])
 
   if (!resolvedUrl) {
     return (
@@ -171,7 +237,16 @@ export default function PdfViewer({
         </div>
       )}
 
-      {loadError ? (
+      {loading && (
+        <div className="flex h-96 w-full items-center justify-center text-sm text-slate-400">
+          <div className="flex flex-col items-center gap-2">
+            <div className="h-6 w-6 animate-spin rounded-full border-2 border-bruin-600 border-t-transparent" />
+            <span>Loading PDF…</span>
+          </div>
+        </div>
+      )}
+
+      {loadError && (
         <div className="flex flex-1 flex-col items-center justify-center p-6 text-center text-sm text-slate-500">
           <p className="font-semibold text-slate-700">Unable to preview document</p>
           <p className="mt-1 text-xs text-slate-400">{loadError}</p>
@@ -184,34 +259,18 @@ export default function PdfViewer({
             Open in new tab ↗
           </a>
         </div>
-      ) : (
-        <div className="w-full flex-1 flex justify-center p-2 sm:p-4">
-          <Document
-            file={resolvedUrl}
-            onLoadSuccess={onDocumentLoadSuccess}
-            onLoadError={onDocumentLoadError}
-            loading={
-              <div className="flex h-96 w-full items-center justify-center text-sm text-slate-400">
-                <div className="flex flex-col items-center gap-2">
-                  <div className="h-6 w-6 animate-spin rounded-full border-2 border-bruin-600 border-t-transparent" />
-                  <span>Loading PDF…</span>
-                </div>
-              </div>
-            }
-            className="flex flex-col items-center shadow-sm"
-          >
-            {containerWidth && (
-              <Page
-                pageNumber={pageNumber}
-                width={Math.max(200, (containerWidth - 32) * scale)}
-                className="bg-white shadow-md rounded-sm overflow-hidden"
-                renderAnnotationLayer={false}
-                renderTextLayer={true}
-              />
-            )}
-          </Document>
-        </div>
       )}
+
+      <div
+        className={`w-full flex-1 flex justify-center p-2 sm:p-4 ${
+          loading || loadError ? 'hidden' : ''
+        }`}
+      >
+        <canvas
+          ref={canvasRef}
+          className="bg-white shadow-md rounded-sm overflow-hidden max-w-full"
+        />
+      </div>
     </div>
   )
 }
