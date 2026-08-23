@@ -27,6 +27,7 @@ import {
   type School,
   type Standing,
 } from '../types'
+import { analytics } from '../lib/analytics'
 
 // Derived from the canonical label map in types, so the option values, labels,
 // and order have a single source of truth shared with anything that displays them.
@@ -333,6 +334,7 @@ export default function ApplicationForm() {
       } else {
         await createApplication(payload)
       }
+      analytics.submitApplication({ grad_year: form.grad_year })
       navigate('/progress')
     } catch (err) {
       setError(

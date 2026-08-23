@@ -11,6 +11,7 @@ import PdfViewer from '../components/PdfViewer'
 import { useAsync } from '../components/useAsync'
 import { useTopBarActions } from '../components/topbar'
 import { Avatar, Button, Card, EmptyState, Spinner, formatDate } from '../components/ui'
+import { analytics } from '../lib/analytics'
 
 export interface GradeCategory {
   id: string
@@ -694,7 +695,10 @@ function GradingPane({
     setSavedAt(saved.submitted_at)
     setSaving(null)
     onSaved()
-    if (submit) onNext()
+    if (submit) {
+      analytics.submitReview({ stage, score: running ?? undefined })
+      onNext()
+    }
   }
 
   const shown =
