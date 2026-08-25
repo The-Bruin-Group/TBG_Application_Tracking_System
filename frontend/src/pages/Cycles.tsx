@@ -25,11 +25,12 @@ export default function Cycles() {
     error,
     selectCycle,
     activateCycle,
+    closeCycle,
     setStage,
     advance,
   } = useCycle()
 
-  const [pending, setPending] = useState<Stage | 'advance' | 'activate' | null>(null)
+  const [pending, setPending] = useState<Stage | 'advance' | 'activate' | 'close' | null>(null)
   const [busy, setBusy] = useState(false)
   const [actionError, setActionError] = useState<string | null>(null)
   const [creating, setCreating] = useState(false)
@@ -197,8 +198,8 @@ export default function Cycles() {
                 </div>
               </div>
 
-              {nextStage &&
-                (pending === 'advance' ? (
+              {nextStage ? (
+                pending === 'advance' ? (
                   <div className="flex items-center gap-2">
                     <Button variant="gold" onClick={() => run(advance)} disabled={busy}>
                       {busy ? 'Working…' : `Move to ${STAGE_LABELS[nextStage]}`}
@@ -211,7 +212,31 @@ export default function Cycles() {
                   <Button variant="gold" onClick={() => setPending('advance')}>
                     Advance round
                   </Button>
-                ))}
+                )
+              ) : cycle.is_active ? (
+                pending === 'close' ? (
+                  <div className="flex items-center gap-2">
+                    <Button
+                      variant="danger"
+                      onClick={() => run(() => closeCycle(cycle.id))}
+                      disabled={busy}
+                    >
+                      {busy ? 'Closing…' : 'Confirm Close Cycle'}
+                    </Button>
+                    <Button variant="secondary" onClick={() => setPending(null)}>
+                      Cancel
+                    </Button>
+                  </div>
+                ) : (
+                  <Button variant="danger" onClick={() => setPending('close')}>
+                    Close Cycle
+                  </Button>
+                )
+              ) : (
+                <span className="rounded-full bg-slate-100 px-3 py-1.5 text-xs font-semibold uppercase tracking-wide text-slate-600">
+                  Cycle Concluded & Closed
+                </span>
+              )}
             </div>
 
             {cycle.current_stage === 'application' && (

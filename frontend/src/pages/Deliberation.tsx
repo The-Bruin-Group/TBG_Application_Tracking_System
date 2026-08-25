@@ -84,7 +84,11 @@ export default function Deliberation() {
         return false
       }
       if (statusFilter === 'advancing') {
-        const isAdv = c.application.stage !== currentStage || c.application.status === 'accepted' || c.application.status === 'advanced'
+        const isAdv =
+          c.application.status !== 'rejected' &&
+          (c.application.stage !== currentStage ||
+            c.application.status === 'accepted' ||
+            c.application.status === 'advanced')
         if (!isAdv) return false
       }
       if (statusFilter === 'rejected' && c.application.status !== 'rejected') return false
@@ -264,27 +268,27 @@ export default function Deliberation() {
   return (
     <div className="flex h-[calc(100vh-7.5rem)] flex-col space-y-4">
       {/* Top Header Bar */}
-      <div className="flex shrink-0 flex-wrap items-center justify-between gap-4 border-b border-slate-200 bg-white px-5 py-4 rounded-xl shadow-xs">
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-4 border border-slate-200/80 bg-white px-6 py-4 rounded-2xl shadow-sm">
         <div className="flex flex-wrap items-center gap-4">
           <div>
             <div className="flex items-center gap-2">
-              <h1 className="font-display text-xl font-bold tracking-tight text-bruin-900">
+              <h1 className="font-display text-xl font-bold tracking-tight text-slate-900">
                 Deliberation Room
               </h1>
             </div>
             <p className="text-xs text-slate-500">
-              Advance Candidates Here
+              Live ranking, candidate review calibration, and batch cohort advancement
             </p>
           </div>
         </div>
 
         {/* Stage Selector Tabs */}
-        <div className="flex items-center rounded-lg bg-slate-100 p-1">
+        <div className="flex items-center rounded-xl bg-slate-100 p-1 border border-slate-200/60">
           <button
             onClick={() => handleStageChange('application')}
-            className={`rounded-md px-3 py-1.5 text-xs font-semibold transition ${
+            className={`rounded-lg px-3.5 py-1.5 text-xs font-semibold transition cursor-pointer ${
               currentStage === 'application'
-                ? 'bg-white text-bruin-900 shadow-xs'
+                ? 'bg-bruin-800 text-white shadow-sm'
                 : 'text-slate-600 hover:text-slate-900'
             }`}
           >
@@ -292,9 +296,9 @@ export default function Deliberation() {
           </button>
           <button
             onClick={() => handleStageChange('coffee_chat')}
-            className={`rounded-md px-3 py-1.5 text-xs font-semibold transition ${
+            className={`rounded-lg px-3.5 py-1.5 text-xs font-semibold transition cursor-pointer ${
               currentStage === 'coffee_chat'
-                ? 'bg-white text-bruin-900 shadow-xs'
+                ? 'bg-bruin-800 text-white shadow-sm'
                 : 'text-slate-600 hover:text-slate-900'
             }`}
           >
@@ -302,9 +306,9 @@ export default function Deliberation() {
           </button>
           <button
             onClick={() => handleStageChange('group_showcase')}
-            className={`rounded-md px-3 py-1.5 text-xs font-semibold transition ${
+            className={`rounded-lg px-3.5 py-1.5 text-xs font-semibold transition cursor-pointer ${
               currentStage === 'group_showcase'
-                ? 'bg-white text-bruin-900 shadow-xs'
+                ? 'bg-bruin-800 text-white shadow-sm'
                 : 'text-slate-600 hover:text-slate-900'
             }`}
           >
@@ -436,9 +440,10 @@ export default function Deliberation() {
                 const isSelected = c.application.id === selectedId
                 const isChecked = selectedAppIds.has(c.application.id)
                 const isAdvancing =
-                  c.application.status === 'accepted' ||
-                  c.application.status === 'advanced' ||
-                  c.application.stage !== currentStage
+                  c.application.status !== 'rejected' &&
+                  (c.application.status === 'accepted' ||
+                    c.application.status === 'advanced' ||
+                    c.application.stage !== currentStage)
                 const isRejected = c.application.status === 'rejected'
 
                 return (

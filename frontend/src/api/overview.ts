@@ -36,6 +36,20 @@ export interface OverviewAttentionItem {
   to: string
 }
 
+export interface ReviewerProgressSummary {
+  id: string
+  name: string
+  assigned: number
+  completed: number
+}
+
+export interface DecisionBreakdown {
+  advanced: number
+  hold: number
+  rejected: number
+  pending: number
+}
+
 export interface AdminOverview {
   cycle?: Cycle
   applicants: number
@@ -51,6 +65,8 @@ export interface AdminOverview {
   drafts: number
   stage_counts: Record<string, number>
   attention: OverviewAttentionItem[]
+  decisions: DecisionBreakdown
+  reviewer_breakdown: ReviewerProgressSummary[]
 }
 
 /**
@@ -139,17 +155,20 @@ export async function getAdminOverview(cycleId: string): Promise<AdminOverview> 
   let reviewed = 0
   let awaiting_review = 0
   let unassignedCount = 0
+  let pwProg: any[] = []
+  let revProg: any[] = []
 
   if (currentStage === 'application') {
     // -------------------------------------------------------------------------
     // Round 1 Resume Screen: Pairwise Comparison Queue
     // -------------------------------------------------------------------------
     try {
-      const { data: pwProg, error: pwErr } = await supabase.rpc(
+      const { data, error: pwErr } = await supabase.rpc(
         'pairwise_reviewer_progress',
         { p_cycle: cycleId },
       )
-      if (!pwErr && pwProg) {
+      if (!pwErr && data) {
+        pwProg = data
         graders_total = pwProg.length
         graders_active = pwProg.filter((p: any) => (p.submitted || 0) > 0).length
         graders_not_started = pwProg.filter(
@@ -199,11 +218,12 @@ export async function getAdminOverview(cycleId: string): Promise<AdminOverview> 
     // Interview Rounds: 1-5 Rubric Reviews & Assignments
     // -------------------------------------------------------------------------
     try {
-      const { data: revProg, error: revErr } = await supabase.rpc(
+      const { data, error: revErr } = await supabase.rpc(
         'reviewer_progress',
         { p_cycle: cycleId },
       )
-      if (!revErr && revProg) {
+      if (!revErr && data) {
+        revProg = data
         graders_total = revProg.length
         graders_active = revProg.filter((p: any) => (p.complete || 0) > 0).length
         graders_not_started = revProg.filter(
@@ -382,6 +402,34 @@ export async function getAdminOverview(cycleId: string): Promise<AdminOverview> 
     })
   }
 
+  const decisions: DecisionBreakdown = {
+    advanced: activeApps.filter((a) => a.status === 'advanced' || a.status === 'accepted').length,
+    hold: activeApps.filter((a) => a.status === 'in_progress' && a.stage !== currentCohort).length,
+    rejected: activeApps.filter((a) => a.status === 'rejected').length,
+    pending: activeApps.filter((a) => a.status === 'in_progress' && a.stage === currentCohort).length,
+  }
+
+  const reviewer_breakdown: ReviewerProgressSummary[] = []
+  if (currentStage === 'application' && pwProg && Array.isArray(pwProg)) {
+    for (const p of pwProg) {
+      reviewer_breakdown.push({
+        id: p.reviewer_id || p.reviewer?.id || String(Math.random()),
+        name: p.full_name || p.reviewer?.full_name || 'Reviewer',
+        assigned: p.assigned || 0,
+        completed: p.submitted || 0,
+      })
+    }
+  } else if (revProg && Array.isArray(revProg)) {
+    for (const p of revProg) {
+      reviewer_breakdown.push({
+        id: p.reviewer_id || p.reviewer?.id || String(Math.random()),
+        name: p.full_name || p.reviewer?.full_name || 'Reviewer',
+        assigned: p.assigned || 0,
+        completed: p.complete || 0,
+      })
+    }
+  }
+
   return {
     cycle,
     applicants,
@@ -397,6 +445,8 @@ export async function getAdminOverview(cycleId: string): Promise<AdminOverview> 
     drafts,
     stage_counts,
     attention,
+    decisions,
+    reviewer_breakdown,
   }
 }
 
@@ -420,5 +470,12 @@ function createEmptyOverview(): AdminOverview {
       decision: 0,
     },
     attention: [],
+    decisions: {
+      advanced: 0,
+      hold: 0,
+      rejected: 0,
+      pending: 0,
+    },
+    reviewer_breakdown: [],
   }
 }

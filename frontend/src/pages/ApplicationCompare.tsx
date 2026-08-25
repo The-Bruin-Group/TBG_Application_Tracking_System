@@ -180,13 +180,13 @@ export default function ApplicationCompare() {
         action={
           <div className="flex flex-wrap items-center justify-end gap-3 sm:gap-4">
             {role === 'admin' && (
-              <div className="flex items-center rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-xs font-medium text-slate-600">
+              <div className="flex items-center rounded-xl border border-slate-200 bg-white p-1 text-xs font-medium text-slate-600 shadow-xs">
                 <button
                   type="button"
                   onClick={() => setShowOnlyMine(true)}
-                  className={`rounded-md px-3 py-1.5 transition-all ${
+                  className={`rounded-lg px-3 py-1.5 transition-all cursor-pointer ${
                     showOnlyMine
-                      ? 'bg-white font-semibold text-slate-900 shadow-sm'
+                      ? 'bg-bruin-800 font-semibold text-white shadow-sm'
                       : 'text-slate-500 hover:text-slate-900'
                   }`}
                 >
@@ -195,9 +195,9 @@ export default function ApplicationCompare() {
                 <button
                   type="button"
                   onClick={() => setShowOnlyMine(false)}
-                  className={`rounded-md px-3 py-1.5 transition-all ${
+                  className={`rounded-lg px-3 py-1.5 transition-all cursor-pointer ${
                     !showOnlyMine
-                      ? 'bg-white font-semibold text-slate-900 shadow-sm'
+                      ? 'bg-bruin-800 font-semibold text-white shadow-sm'
                       : 'text-slate-500 hover:text-slate-900'
                   }`}
                 >
@@ -210,13 +210,13 @@ export default function ApplicationCompare() {
             <button
               type="button"
               onClick={() => setQueueOpen(true)}
-              className="inline-flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 shadow-sm hover:bg-slate-50 hover:text-slate-900 focus:outline-none focus:ring-2 focus:ring-bruin-500"
+              className="inline-flex items-center gap-2 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 shadow-sm hover:bg-slate-50 hover:text-slate-900 cursor-pointer transition"
             >
               <svg className="h-4 w-4 text-slate-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 6h16M4 12h16M4 18h16" />
               </svg>
               <span>View Queue</span>
-              <span className="rounded-full bg-bruin-50 px-2 py-0.5 text-xs font-semibold text-bruin-700">
+              <span className="rounded-full bg-bruin-50 px-2 py-0.5 text-xs font-bold text-bruin-800 border border-bruin-200">
                 {completed}/{queue.length}
               </span>
             </button>

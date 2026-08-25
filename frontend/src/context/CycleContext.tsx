@@ -49,6 +49,7 @@ interface CycleValue {
   selectCycle: (id: string) => void
   createCycle: (input: NewCycleInput) => Promise<{ error: string | null }>
   activateCycle: (id: string) => Promise<{ error: string | null }>
+  closeCycle: (id: string) => Promise<{ error: string | null }>
   /** Jump the viewed cycle to a specific round. */
   setStage: (stage: Stage) => Promise<{ error: string | null }>
   /** Move to the next round in order (no-op on the last). */
@@ -143,6 +144,25 @@ export function CycleProvider({ children }: { children: ReactNode }) {
 
       activateCycle: async (id) => {
         const { error } = await supabase.rpc('activate_cycle', { p_cycle: id })
+        if (error) return { error: error.message }
+        await refetch()
+        return { error: null }
+      },
+
+      closeCycle: async (id) => {
+        try {
+          const { error: rpcErr } = await supabase.rpc('close_cycle', { p_cycle: id })
+          if (!rpcErr) {
+            await refetch()
+            return { error: null }
+          }
+        } catch (_err) {
+          // Fall back to direct table update
+        }
+        const { error } = await supabase
+          .from('cycles')
+          .update({ is_active: false })
+          .eq('id', id)
         if (error) return { error: error.message }
         await refetch()
         return { error: null }

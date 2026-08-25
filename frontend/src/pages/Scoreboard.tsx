@@ -42,7 +42,7 @@ export default function Scoreboard() {
   return (
     <div className="space-y-6">
       <SectionHeading
-        title="Scoreboard"
+        title="Graders"
         subtitle={
           isResumeRound
             ? 'How many resumes each grader has completed'
@@ -112,29 +112,29 @@ function RubricBoard({
 
   return (
     <>
-      <Card className="px-5 py-4">
+      <Card className="p-6">
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
-            <div className="font-mono text-3xl font-semibold tabular text-slate-900">
+            <div className="font-display text-3xl font-extrabold tabular text-bruin-800">
               {pctComplete}%
             </div>
-            <div className="text-sm text-slate-500">
+            <div className="text-xs text-slate-500 mt-0.5">
               {totals.complete} of {totals.assigned} assigned reviews submitted
             </div>
           </div>
-          <div className="flex gap-5 text-sm">
-            <Legend className="bg-success" label="Complete" value={totals.complete} />
-            <Legend className="bg-warning" label="Draft" value={totals.inProgress} />
-            <Legend className="bg-slate-300" label="Not started" value={totals.notStarted} />
+          <div className="flex gap-4 text-xs">
+            <Legend className="bg-bruin-800" label="Complete" value={totals.complete} />
+            <Legend className="bg-amber-400" label="Draft" value={totals.inProgress} />
+            <Legend className="bg-slate-200" label="Not started" value={totals.notStarted} />
           </div>
         </div>
         <div className="mt-3">
           <ProgressBar
             total={totals.assigned}
             segments={[
-              { value: totals.complete, className: 'bg-success', label: 'Complete' },
-              { value: totals.inProgress, className: 'bg-warning', label: 'Draft' },
-              { value: totals.notStarted, className: 'bg-slate-300', label: 'Not started' },
+              { value: totals.complete, className: 'bg-bruin-800', label: 'Complete' },
+              { value: totals.inProgress, className: 'bg-amber-400', label: 'Draft' },
+              { value: totals.notStarted, className: 'bg-slate-200', label: 'Not started' },
             ]}
           />
         </div>
@@ -258,27 +258,27 @@ function PairwiseBoard({
 
   return (
     <>
-      <Card className="px-5 py-4">
+      <Card className="p-6">
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
-            <div className="font-mono text-3xl font-semibold tabular text-slate-900">
+            <div className="font-display text-3xl font-extrabold tabular text-bruin-800">
               {pctSubmitted}%
             </div>
-            <div className="text-sm text-slate-500">
+            <div className="text-xs text-slate-500 mt-0.5">
               {totals.submitted} of {totals.assigned} assigned comparisons submitted
             </div>
           </div>
-          <div className="flex gap-5 text-sm">
-            <Legend className="bg-success" label="Submitted" value={totals.submitted} />
-            <Legend className="bg-slate-300" label="Open" value={totals.open} />
+          <div className="flex gap-4 text-xs">
+            <Legend className="bg-bruin-800" label="Submitted" value={totals.submitted} />
+            <Legend className="bg-slate-200" label="Open" value={totals.open} />
           </div>
         </div>
         <div className="mt-3">
           <ProgressBar
             total={totals.assigned}
             segments={[
-              { value: totals.submitted, className: 'bg-success', label: 'Submitted' },
-              { value: totals.open, className: 'bg-slate-300', label: 'Open' },
+              { value: totals.submitted, className: 'bg-bruin-800', label: 'Submitted' },
+              { value: totals.open, className: 'bg-slate-200', label: 'Open' },
             ]}
           />
         </div>

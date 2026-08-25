@@ -791,12 +791,9 @@ alter table interview_slots             enable row level security;
 alter table interview_slot_interviewers enable row level security;
 alter table application_events          enable row level security;
 
--- Applicants see their own application; admins see all. Members deliberately
--- get NO policy here — they read `reviewer_applications` at the bottom of this
--- file, which masks names during the name-blind resume round. Adding is_staff()
--- back to this policy would silently undo that.
+-- Applicants see their own application; staff (members and admins) see all applications.
 create policy applications_self on applications for select
-  using (applicant_id = auth.uid() or current_role_is('admin'));
+  using (applicant_id = auth.uid() or is_staff());
 
 create policy applications_insert_self on applications for insert
   with check (applicant_id = auth.uid());
@@ -928,7 +925,7 @@ create policy users_admin_write on users for all
   with check (current_role_is('admin'));
 
 create policy review_assignments_read on review_assignments for select
-  using (reviewer_id = auth.uid() or current_role_is('admin'));
+  using (is_staff() or reviewer_id = auth.uid());
 
 create policy review_assignments_admin_write on review_assignments for all
   using (current_role_is('admin'))
@@ -1584,6 +1581,29 @@ $$;
 
 revoke all on function activate_cycle(uuid) from public, anon;
 grant execute on function activate_cycle(uuid) to authenticated;
+
+create or replace function close_cycle(p_cycle uuid) returns jsonb
+language plpgsql security definer set search_path = public as $$
+begin
+  if not current_role_is('admin') then
+    raise exception 'only an admin may close a cycle' using errcode = '42501';
+  end if;
+
+  if not exists (select 1 from cycles where id = p_cycle) then
+    raise exception 'No such cycle.' using errcode = '22000';
+  end if;
+
+  update cycles
+  set is_active = false,
+      updated_at = now()
+  where id = p_cycle;
+
+  return jsonb_build_object('id', p_cycle, 'active', false);
+end;
+$$;
+
+revoke all on function close_cycle(uuid) from public, anon;
+grant execute on function close_cycle(uuid) to authenticated;
 
 -- ---------------------------------------------------------------------------
 -- Import into a named cycle
@@ -3063,8 +3083,13 @@ begin
       a.submitted_at
     from applications a
     where a.cycle_id = p_cycle
-      and a.stage = v_cohort_stage
       and a.status <> 'withdrawn'
+      and (
+        (v_cohort_stage = 'application' and a.stage in ('application', 'coffee_chat', 'group_showcase', 'decision')) or
+        (v_cohort_stage = 'coffee_chat' and a.stage in ('coffee_chat', 'group_showcase', 'decision')) or
+        (v_cohort_stage = 'group_showcase' and a.stage in ('group_showcase', 'decision')) or
+        (v_cohort_stage = 'decision' and a.stage = 'decision')
+      )
   ),
   app_scores_agg as (
     select

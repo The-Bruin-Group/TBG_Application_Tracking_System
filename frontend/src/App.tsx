@@ -44,7 +44,6 @@ const ADMIN_ONLY: { path: string; element: React.ReactNode }[] = [
   { path: '/rankings', element: <ApplicationRankings /> },
   { path: '/deliberation', element: <Deliberation /> },
   { path: '/scoreboard', element: <Scoreboard /> },
-  { path: '/applicants', element: <Applicants /> },
   { path: '/demographics', element: <Demographics /> },
   { path: '/import', element: <ImportApplicants /> },
   { path: '/cycles', element: <Cycles /> },
@@ -92,6 +91,14 @@ export default function App() {
           element={
             <RequireRole allow={['member']}>
               <MemberHome />
+            </RequireRole>
+          }
+        />
+        <Route
+          path="/applicants"
+          element={
+            <RequireRole allow={['admin', 'member']}>
+              <Applicants />
             </RequireRole>
           }
         />

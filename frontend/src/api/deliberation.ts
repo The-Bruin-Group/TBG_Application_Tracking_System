@@ -112,13 +112,17 @@ export async function getStageDeliberationData(
     .single()
   if (cycleErr) throw new Error(cycleErr.message)
 
+  const cohortStageIndex = COHORT_STAGES.indexOf(cohortStage)
+  const qualifyingStages =
+    cohortStageIndex >= 0 ? COHORT_STAGES.slice(cohortStageIndex) : [cohortStage]
+
   const { data: appRows, error: appErr } = await supabase
     .from('applications')
     .select(
       'id, applicant_id, full_name, first_name, middle_name, last_name, email, phone, grad_year, standing, pool, majors, minor, gpa, gpa_type, hear_about, stage, status, submitted_at',
     )
     .eq('cycle_id', cycleId)
-    .eq('stage', cohortStage)
+    .in('stage', qualifyingStages)
     .neq('status', 'withdrawn')
     .order('full_name')
   if (appErr) throw new Error(appErr.message)
@@ -547,26 +551,24 @@ export async function batchSetStatus(
 
   const decided = status === 'accepted' || status === 'rejected'
 
-  const { error: updateErr } = await supabase
-    .from('applications')
-    .update({
-      status,
-      ...(decided ? { stage: 'decision' } : {}),
-    })
-    .in('id', applicationIds)
-  if (updateErr) throw new Error(updateErr.message)
-
   await Promise.all(
-    (apps ?? []).map((app) =>
-      logEvent({
+    (apps ?? []).map(async (app) => {
+      const toStage = decided && app.stage === 'group_showcase' ? 'decision' : app.stage
+      const { error: updateErr } = await supabase
+        .from('applications')
+        .update({ status, stage: toStage })
+        .eq('id', app.id)
+      if (updateErr) throw new Error(updateErr.message)
+
+      await logEvent({
         applicationId: app.id,
         fromStage: app.stage,
-        toStage: decided ? 'decision' : app.stage,
+        toStage,
         fromStatus: app.status,
         toStatus: status,
         note: note ?? `Deliberation batch: status set to ${status}`,
-      }),
-    ),
+      })
+    }),
   )
 
   return applicationIds.length

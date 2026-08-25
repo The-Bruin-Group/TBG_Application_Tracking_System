@@ -17,6 +17,7 @@ interface SessionValue {
   role: Role | null
   /** True until we know whether someone is signed in. Avoids a login-page flash. */
   loading: boolean
+  isPasswordRecovery: boolean
   signIn: (email: string, password: string) => Promise<{ error: string | null }>
   signUp: (input: {
     email: string
@@ -24,6 +25,8 @@ interface SessionValue {
     firstName: string
     lastName: string
   }) => Promise<{ error: string | null; needsConfirmation: boolean }>
+  resetPassword: (email: string) => Promise<{ error: string | null }>
+  updatePassword: (password: string) => Promise<{ error: string | null }>
   signOut: () => Promise<void>
 }
 
@@ -54,6 +57,7 @@ async function loadProfile(session: Session, attempts = 3): Promise<User | null>
 export function SessionProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null)
   const [loading, setLoading] = useState(true)
+  const [isPasswordRecovery, setIsPasswordRecovery] = useState(false)
 
   useEffect(() => {
     let active = true
@@ -66,8 +70,11 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       setLoading(false)
     })
 
-    const { data: sub } = supabase.auth.onAuthStateChange(async (_event, session) => {
+    const { data: sub } = supabase.auth.onAuthStateChange(async (event, session) => {
       if (!active) return
+      if (event === 'PASSWORD_RECOVERY') {
+        setIsPasswordRecovery(true)
+      }
       setUser(session ? await loadProfile(session) : null)
       setLoading(false)
     })
@@ -83,6 +90,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       user,
       role: user?.role ?? null,
       loading,
+      isPasswordRecovery,
 
       signIn: async (email, password) => {
         const { error } = await supabase.auth.signInWithPassword({
@@ -104,12 +112,28 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         return { error: null, needsConfirmation: !data.session }
       },
 
+      resetPassword: async (email: string) => {
+        const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), {
+          redirectTo: typeof window !== 'undefined' ? window.location.origin : undefined,
+        })
+        return { error: error ? friendlyAuthError(error.message) : null }
+      },
+
+      updatePassword: async (password: string) => {
+        const { error } = await supabase.auth.updateUser({ password })
+        if (!error) {
+          setIsPasswordRecovery(false)
+        }
+        return { error: error ? friendlyAuthError(error.message) : null }
+      },
+
       signOut: async () => {
         await supabase.auth.signOut()
         setUser(null)
+        setIsPasswordRecovery(false)
       },
     }),
-    [user, loading],
+    [user, loading, isPasswordRecovery],
   )
 
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>
