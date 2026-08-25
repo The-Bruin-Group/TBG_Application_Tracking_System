@@ -233,7 +233,7 @@ export default function ApplicationCompare() {
                 🏆
               </div>
               <div>
-                <h3 className="font-display text-base font-bold text-slate-900">
+                <h3 className="text-base font-bold text-slate-900">
                   All {queue.length} Comparisons Completed!
                 </h3>
                 <p className="text-xs text-slate-600">

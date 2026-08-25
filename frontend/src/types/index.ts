@@ -65,6 +65,22 @@ export interface User {
   role: Role
 }
 
+/**
+ * A staff member's written endorsement of a single candidate. Each staff member
+ * (admin or club member) gets exactly one referral per cycle. Surfaced on the
+ * Applicants screen during the application round.
+ */
+export interface Referral {
+  id: string
+  cycle_id: string
+  application_id: string
+  author_id: string
+  /** Resolved from `users` for display — who wrote the referral. */
+  author_name: string
+  body: string
+  created_at: string
+}
+
 // ---------------------------------------------------------------------------
 // Demographics
 // ---------------------------------------------------------------------------

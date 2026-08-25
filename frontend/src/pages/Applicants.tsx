@@ -6,11 +6,13 @@ import {
   setStatus,
 } from '../api/applications'
 import { getApplicationScores, type ApplicationScore } from '../api/scoring'
+import { listReferrals } from '../api/referrals'
 import { useCycle } from '../context/CycleContext'
 import { useSession } from '../context/SessionContext'
-import type { Application, Stage } from '../types'
+import type { Application, Referral, Stage } from '../types'
 import { COHORT_STAGES, STAGE_LABELS } from '../types'
 import ApplicationDrawer from '../components/ApplicationDrawer'
+import ReferralCell from '../components/ReferralCell'
 import { useAsync } from '../components/useAsync'
 import {
   Avatar,
@@ -31,7 +33,7 @@ type StageFilter = Stage | 'all'
  */
 export default function Applicants() {
   const { cycle } = useCycle()
-  const { role } = useSession()
+  const { role, user } = useSession()
   const { data: apps, loading, refetch } = useAsync<Application[]>(
     () => (cycle ? listApplications(cycle.id) : Promise.resolve([])),
     [cycle?.id],
@@ -39,6 +41,10 @@ export default function Applicants() {
   const { data: users } = useAsync(listUsers, [])
   const { data: scores } = useAsync<ApplicationScore[]>(
     () => (cycle ? getApplicationScores(cycle.id) : Promise.resolve([])),
+    [cycle?.id],
+  )
+  const { data: referrals, refetch: refetchReferrals } = useAsync<Referral[]>(
+    () => (cycle ? listReferrals(cycle.id) : Promise.resolve([])),
     [cycle?.id],
   )
 
@@ -85,6 +91,16 @@ export default function Applicants() {
   }, [apps, query, stageFilter])
 
   const selected = (apps ?? []).find((a) => a.id === selectedId) ?? null
+
+  /** Reviewers are an admin-facing concern; members don't see the assignment column. */
+  const showReviewers = role === 'admin'
+
+  /**
+   * Referrals are only relevant while the cycle is in the application round —
+   * once it advances to Coffee Chat they drop off the Applicants screen. Shown
+   * to both admins and members.
+   */
+  const showReferrals = cycle?.current_stage === 'application'
 
   async function handleAdvance(id: string) {
     await advanceStage(id)
@@ -148,7 +164,8 @@ export default function Applicants() {
                   <th className="px-5 py-3.5">Round</th>
                   <th className="px-5 py-3.5">Status</th>
                   <th className="px-5 py-3.5">Score</th>
-                  <th className="px-5 py-3.5">Reviewers</th>
+                  {showReviewers && <th className="px-5 py-3.5">Reviewers</th>}
+                  {showReferrals && <th className="px-5 py-3.5">Referrals</th>}
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -192,18 +209,33 @@ export default function Applicants() {
                           <span className="text-xs text-slate-400">Not scored</span>
                         )}
                       </td>
-                      <td className="px-5 py-3.5">
-                        <div className="flex gap-1.5">
-                          {app.assigned_reviewer_ids.map((id) => {
-                            const name = userById.get(id)?.full_name
-                            return (
-                              <span key={id} title={name}>
-                                <Avatar name={name ?? '?'} size="sm" />
-                              </span>
-                            )
-                          })}
-                        </div>
-                      </td>
+                      {showReviewers && (
+                        <td className="px-5 py-3.5">
+                          <div className="flex gap-1.5">
+                            {app.assigned_reviewer_ids.map((id) => {
+                              const name = userById.get(id)?.full_name
+                              return (
+                                <span key={id} title={name}>
+                                  <Avatar name={name ?? '?'} size="sm" />
+                                </span>
+                              )
+                            })}
+                          </div>
+                        </td>
+                      )}
+                      {showReferrals && (
+                        <td className="px-5 py-3.5">
+                          {cycle && user && (
+                            <ReferralCell
+                              app={app}
+                              cycleId={cycle.id}
+                              currentUserId={user.id}
+                              referrals={referrals ?? []}
+                              onChanged={refetchReferrals}
+                            />
+                          )}
+                        </td>
+                      )}
                     </tr>
                   )
                 })}

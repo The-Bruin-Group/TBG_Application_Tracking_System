@@ -84,15 +84,15 @@ const NAV_BY_ROLE: Record<Role, NavGroup[]> = {
     {
       heading: 'Menu',
       items: [
-        { to: '/applicants', label: 'Applicants', icon: UsersIcon },
-        { 
-          to: '/compare', 
-          label: 'Application Review', 
-          icon: CompareIcon, 
-          stages: ['application'] 
-        },
         { to: '/member', label: 'Home', icon: HomeIcon },
-        { 
+        { to: '/applicants', label: 'Applicants', icon: UsersIcon },
+        {
+          to: '/compare',
+          label: 'Application Review',
+          icon: CompareIcon,
+          stages: ['application']
+        },
+        {
           to: '/grade', 
           label: 'Round Grading', 
           icon: DocIcon, 

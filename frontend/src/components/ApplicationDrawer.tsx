@@ -11,6 +11,7 @@ import {
   formatDateTime,
 } from './ui'
 import { useAsync } from './useAsync'
+import { useSession } from '../context/SessionContext'
 import { getApplicationDetail, listReviews, listSlots } from '../api/applications'
 import { getReviewScores } from '../api/scoring'
 import { resolveDocumentUrl } from '../lib/documents'
@@ -31,6 +32,7 @@ export default function ApplicationDrawer({
   onAdvance,
   onDecide,
 }: Props) {
+  const { role } = useSession()
   const { data: reviews } = useAsync<Review[]>(() => listReviews(app.id), [app.id])
   const { data: slots } = useAsync(() => listSlots(app.id), [app.id])
   // Responses and resume links are not carried on the list rows; load them when
@@ -115,25 +117,27 @@ export default function ApplicationDrawer({
         </div>
 
         <div className="flex-1 space-y-7 px-6 py-6">
-          <section>
-            <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500">
-              Assigned reviewers
-            </h3>
-            <div className="mt-2 flex flex-wrap gap-2">
-              {app.assigned_reviewer_ids.map((id) => {
-                const name = nameFor(id)
-                return (
-                  <span
-                    key={id}
-                    className="inline-flex items-center gap-1.5 rounded-full bg-slate-100 py-1 pl-1 pr-3 text-sm text-slate-700"
-                  >
-                    <Avatar name={name} size="sm" />
-                    {name}
-                  </span>
-                )
-              })}
-            </div>
-          </section>
+          {role === 'admin' && (
+            <section>
+              <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+                Assigned reviewers
+              </h3>
+              <div className="mt-2 flex flex-wrap gap-2">
+                {app.assigned_reviewer_ids.map((id) => {
+                  const name = nameFor(id)
+                  return (
+                    <span
+                      key={id}
+                      className="inline-flex items-center gap-1.5 rounded-full bg-slate-100 py-1 pl-1 pr-3 text-sm text-slate-700"
+                    >
+                      <Avatar name={name} size="sm" />
+                      {name}
+                    </span>
+                  )
+                })}
+              </div>
+            </section>
+          )}
 
           {slots && slots.length > 0 && (
             <section>

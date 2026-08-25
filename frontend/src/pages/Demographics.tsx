@@ -314,7 +314,7 @@ export default function Demographics() {
           {/* Recruitment Funnel Retention Progression Strip */}
           <Card className="overflow-hidden">
             <div className="border-b border-slate-200 bg-slate-50/75 px-5 py-3.5">
-              <h2 className="font-display text-sm font-semibold tracking-tight text-slate-800">
+              <h2 className="text-sm font-semibold text-slate-800">
                 Recruitment Funnel Stage Progression & Retention
               </h2>
             </div>
@@ -537,7 +537,7 @@ function VisualDimensionView({
       <Card className="p-6">
         <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <h3 className="font-display text-base font-semibold text-slate-900">
+            <h3 className="text-base font-semibold text-slate-900">
               {breakdown.dimension} Distribution Across Funnel Stages
             </h3>
             <p className="text-xs text-slate-500">
@@ -626,7 +626,7 @@ function VisualDimensionView({
               <div>
                 <div className="flex items-center gap-2">
                   <span className="h-3.5 w-3.5 rounded-sm shrink-0" style={{ backgroundColor: color }} />
-                  <h4 className="font-display text-sm font-semibold text-slate-900 truncate">
+                  <h4 className="text-sm font-semibold text-slate-900 truncate">
                     {cat.label}
                   </h4>
                 </div>
@@ -695,7 +695,7 @@ function RetentionMatrixView({
     <Card className="overflow-hidden">
       <div className="border-b border-slate-200 bg-slate-50/75 px-5 py-4 flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h3 className="font-display text-sm font-semibold text-slate-900">
+          <h3 className="text-sm font-semibold text-slate-900">
             {breakdown.dimension} Retention & Conversion Matrix
           </h3>
           <p className="text-xs text-slate-500">
@@ -803,7 +803,7 @@ function DimensionSummaryCard({
     <Card className="p-5 flex flex-col justify-between">
       <div>
         <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-          <h3 className="font-display text-sm font-semibold text-slate-900">
+          <h3 className="text-sm font-semibold text-slate-900">
             {breakdown.dimension}
           </h3>
           <span className="text-xs font-mono text-slate-400">
