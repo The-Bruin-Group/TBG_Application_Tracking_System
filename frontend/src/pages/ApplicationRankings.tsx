@@ -249,34 +249,34 @@ export default function ApplicationRankings() {
       </div>
 
       {/* Stage Navigation Tabs */}
-      <div className="flex border-b border-slate-200 bg-white px-4 pt-3 rounded-t-xl">
-        <div className="flex gap-2">
+      <div className="flex border border-slate-200/80 bg-white px-5 py-3 rounded-2xl shadow-sm">
+        <div className="flex flex-wrap items-center gap-2 rounded-xl bg-slate-100 p-1 border border-slate-200/60">
           <button
             onClick={() => handleTabChange('application')}
-            className={`border-b-2 px-4 py-2.5 text-sm font-semibold transition ${
+            className={`rounded-lg px-4 py-2 text-xs font-semibold transition cursor-pointer ${
               currentStage === 'application'
-                ? 'border-bruin-600 text-bruin-900'
-                : 'border-transparent text-slate-500 hover:border-slate-300 hover:text-slate-700'
+                ? 'bg-bruin-800 text-white shadow-sm'
+                : 'text-slate-600 hover:text-slate-900'
             }`}
           >
             1. Application Review ({applicationRows.length})
           </button>
           <button
             onClick={() => handleTabChange('coffee_chat')}
-            className={`border-b-2 px-4 py-2.5 text-sm font-semibold transition ${
+            className={`rounded-lg px-4 py-2 text-xs font-semibold transition cursor-pointer ${
               currentStage === 'coffee_chat'
-                ? 'border-bruin-600 text-bruin-900'
-                : 'border-transparent text-slate-500 hover:border-slate-300 hover:text-slate-700'
+                ? 'bg-bruin-800 text-white shadow-sm'
+                : 'text-slate-600 hover:text-slate-900'
             }`}
           >
             2. Coffee Chats ({coffeeChatRows.length})
           </button>
           <button
             onClick={() => handleTabChange('group_showcase')}
-            className={`border-b-2 px-4 py-2.5 text-sm font-semibold transition ${
+            className={`rounded-lg px-4 py-2 text-xs font-semibold transition cursor-pointer ${
               currentStage === 'group_showcase'
-                ? 'border-bruin-600 text-bruin-900'
-                : 'border-transparent text-slate-500 hover:border-slate-300 hover:text-slate-700'
+                ? 'bg-bruin-800 text-white shadow-sm'
+                : 'text-slate-600 hover:text-slate-900'
             }`}
           >
             3. Showcase & Final Round ({finalRoundRows.length})

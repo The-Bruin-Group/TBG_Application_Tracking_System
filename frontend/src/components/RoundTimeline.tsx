@@ -6,8 +6,8 @@ import { formatDate } from './ui'
 /**
  * Horizontal read of the whole cycle: every round in order, with the active one
  * marked "you are here". Shared by the admin and member home screens so both see
- * the club at the same place. `action` renders inside the box (e.g. the admin's
- * "Manage cycle" link) so it stays tied to the timeline it acts on.
+ * the club at the same place. `action` renders inside the box so it stays tied to
+ * the timeline it acts on.
  */
 export default function RoundTimeline({
   cycle,
@@ -17,68 +17,82 @@ export default function RoundTimeline({
   action?: ReactNode
 }) {
   return (
-    <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-      <div className="rounded-lg bg-bruin-50 px-4 py-3 ring-1 ring-inset ring-bruin-100">
-        <div className="text-sm font-semibold text-bruin-800">
-          Currently in {STAGE_LABELS[cycle.current_stage]}
+    <div className="rounded-2xl border border-slate-200/80 bg-white p-6 shadow-sm">
+      <div className="flex flex-col gap-4">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+          <div>
+            <div className="text-sm font-semibold text-slate-900">
+              Currently in {STAGE_LABELS[cycle.current_stage]}
+            </div>
+            <p className="text-xs text-slate-500">
+              Evaluations and candidate progression active for this phase
+              {cycle.round_ends_at && <> · Ends {formatDate(cycle.round_ends_at)}</>}.
+            </p>
+          </div>
+          {action && <div>{action}</div>}
         </div>
-        <p className="mt-0.5 text-xs text-bruin-700/80">
-          Grading and deliberation run against this round
-          {cycle.round_ends_at && <> · ends {formatDate(cycle.round_ends_at)}</>}.
-        </p>
+
+        <ol className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:gap-2 overflow-x-auto py-1">
+          {STAGE_ORDER.map((stage, i) => (
+            <li key={stage} className="flex min-w-[150px] flex-1 items-center gap-2">
+              <TimelineNode stage={stage} current={cycle.current_stage} />
+              {i < STAGE_ORDER.length - 1 && (
+                <span className="hidden text-slate-300 font-bold sm:inline-block select-none text-sm" aria-hidden>
+                  →
+                </span>
+              )}
+            </li>
+          ))}
+        </ol>
       </div>
-
-      <ol className="mt-4 flex items-stretch gap-2 overflow-x-auto">
-        {STAGE_ORDER.map((stage, i) => (
-          <li key={stage} className="flex min-w-34 flex-1 items-center gap-2">
-            <TimelineNode stage={stage} current={cycle.current_stage} />
-            {i < STAGE_ORDER.length - 1 && (
-              <span
-                className={`hidden h-px flex-1 sm:block ${
-                  stageState(STAGE_ORDER[i + 1], cycle.current_stage) === 'draft'
-                    ? 'bg-slate-200'
-                    : 'bg-bruin-300'
-                }`}
-                aria-hidden
-              />
-            )}
-          </li>
-        ))}
-      </ol>
-
-      {action && <div className="mt-4 flex justify-end">{action}</div>}
     </div>
   )
 }
 
 function TimelineNode({ stage, current }: { stage: Stage; current: Stage }) {
   const state = stageState(stage, current)
-  const box = {
-    complete: 'border-slate-200 bg-slate-50 text-slate-500',
-    active: 'border-bruin-500 bg-white text-bruin-800 ring-1 ring-bruin-500',
-    draft: 'border-slate-200 bg-white text-slate-500',
-  }[state]
-
-  const dot = {
-    complete: 'bg-emerald-500',
-    active: 'bg-bruin-600',
-    draft: 'bg-slate-300',
-  }[state]
+  const isCurrent = state === 'active'
+  const isComplete = state === 'complete'
 
   return (
-    <div className={`flex-1 rounded-lg border px-3 py-2.5 ${box}`}>
-      <div className="flex items-center gap-2">
-        <span className={`h-2 w-2 shrink-0 rounded-full ${dot}`} aria-hidden />
-        <span className="truncate text-sm font-medium">{STAGE_LABELS[stage]}</span>
-      </div>
-      <div className="mt-0.5 pl-4 text-[11px]">
-        {state === 'active' ? (
-          <span className="font-bold uppercase tracking-wide text-bruin-600">
+    <div
+      className={`flex-1 rounded-xl border p-3.5 transition-all ${
+        isCurrent
+          ? 'border-emerald-600/80 bg-emerald-50/40 shadow-xs ring-1 ring-emerald-500/20'
+          : isComplete
+          ? 'border-slate-200 bg-white text-slate-700'
+          : 'border-slate-200/80 bg-white text-slate-400'
+      }`}
+    >
+      <div className="flex items-center justify-between gap-1.5">
+        <div className="flex items-center gap-1.5 min-w-0">
+          {isCurrent ? (
+            <span className="h-2 w-2 shrink-0 rounded-full bg-emerald-600" aria-hidden />
+          ) : isComplete ? (
+            <span className="text-xs font-bold text-emerald-600" aria-hidden>
+              ✓
+            </span>
+          ) : (
+            <span className="text-xs text-slate-300" aria-hidden>
+              ○
+            </span>
+          )}
+          <span
+            className={`truncate text-xs font-semibold ${
+              isCurrent ? 'text-slate-900' : 'text-slate-700'
+            }`}
+          >
+            {STAGE_LABELS[stage]}
+          </span>
+        </div>
+        {isCurrent && (
+          <span className="shrink-0 rounded-full bg-emerald-600/10 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-emerald-700 border border-emerald-600/20">
             You are here
           </span>
-        ) : (
-          <span className="capitalize text-current opacity-70">{state}</span>
         )}
+      </div>
+      <div className="mt-1 text-[11px] text-slate-400 capitalize pl-3.5">
+        {isCurrent ? 'Active' : isComplete ? 'Closed' : 'Upcoming'}
       </div>
     </div>
   )

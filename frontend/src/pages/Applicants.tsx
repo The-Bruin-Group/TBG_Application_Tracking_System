@@ -7,6 +7,7 @@ import {
 } from '../api/applications'
 import { getApplicationScores, type ApplicationScore } from '../api/scoring'
 import { useCycle } from '../context/CycleContext'
+import { useSession } from '../context/SessionContext'
 import type { Application, Stage } from '../types'
 import { COHORT_STAGES, STAGE_LABELS } from '../types'
 import ApplicationDrawer from '../components/ApplicationDrawer'
@@ -30,6 +31,7 @@ type StageFilter = Stage | 'all'
  */
 export default function Applicants() {
   const { cycle } = useCycle()
+  const { role } = useSession()
   const { data: apps, loading, refetch } = useAsync<Application[]>(
     () => (cycle ? listApplications(cycle.id) : Promise.resolve([])),
     [cycle?.id],
@@ -98,23 +100,23 @@ export default function Applicants() {
     <div className="space-y-6">
       <SectionHeading
         title="Applicants"
-        subtitle="Open anyone to see their scores and move them through the funnel"
+        subtitle="Open anyone to see their scores, reviews, and move them through the funnel"
       />
 
-      <Card>
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-4 py-3">
-          <div className="flex flex-wrap items-center gap-2">
+      <Card className="overflow-hidden">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 bg-white px-5 py-4">
+          <div className="flex flex-wrap items-center gap-3">
             <input
               type="search"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search name, email, or major"
-              className="w-64 max-w-full rounded-md border border-slate-300 px-3 py-1.5 text-sm outline-none placeholder:text-slate-400 focus:border-bruin-500"
+              placeholder="Search name, email, or major..."
+              className="w-72 max-w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs outline-none placeholder:text-slate-400 focus:border-bruin-800 focus:ring-1 focus:ring-bruin-800 transition"
             />
             <select
               value={stageFilter}
               onChange={(e) => setStageFilter(e.target.value as StageFilter)}
-              className="rounded-md border border-slate-300 px-2.5 py-1.5 text-sm outline-none focus:border-bruin-500"
+              className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs outline-none focus:border-bruin-800 focus:ring-1 focus:ring-bruin-800 transition cursor-pointer font-medium text-slate-700"
             >
               <option value="all">All rounds</option>
               {COHORT_STAGES.map((stage) => (
@@ -124,13 +126,13 @@ export default function Applicants() {
               ))}
             </select>
           </div>
-          <span className="text-sm text-slate-500">
+          <span className="text-xs font-medium text-slate-500 font-mono">
             {visible.length} of {apps?.length ?? 0} applicants
           </span>
         </div>
 
         {loading ? (
-          <Spinner label="Loading applicants" />
+          <Spinner label="Loading applicants..." />
         ) : visible.length === 0 ? (
           <EmptyState
             title="No applicants match"
@@ -139,14 +141,14 @@ export default function Applicants() {
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left text-sm">
-              <thead className="border-b border-slate-200 bg-slate-50 text-[11px] font-semibold uppercase tracking-[0.05em] text-slate-500">
+              <thead className="border-b border-slate-100 bg-slate-50/80 text-[11px] font-bold uppercase tracking-wider text-slate-500">
                 <tr>
-                  <th className="px-4 py-[11px]">Applicant</th>
-                  <th className="px-4 py-[11px]">Year / Major</th>
-                  <th className="px-4 py-[11px]">Round</th>
-                  <th className="px-4 py-[11px]">Status</th>
-                  <th className="px-4 py-[11px]">Score</th>
-                  <th className="px-4 py-[11px]">Reviewers</th>
+                  <th className="px-5 py-3.5">Applicant</th>
+                  <th className="px-5 py-3.5">Year / Major</th>
+                  <th className="px-5 py-3.5">Round</th>
+                  <th className="px-5 py-3.5">Status</th>
+                  <th className="px-5 py-3.5">Score</th>
+                  <th className="px-5 py-3.5">Reviewers</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -156,33 +158,33 @@ export default function Applicants() {
                     <tr
                       key={app.id}
                       onClick={() => setSelectedId(app.id)}
-                      className="cursor-pointer hover:bg-slate-50"
+                      className="cursor-pointer transition-colors hover:bg-slate-50/80"
                     >
-                      <td className="px-4 py-3">
-                        <div className="flex items-center gap-2.5">
+                      <td className="px-5 py-3.5">
+                        <div className="flex items-center gap-3">
                           <Avatar name={app.full_name} size="sm" />
                           <div>
-                            <div className="text-[13px] font-semibold text-slate-800">
+                            <div className="text-xs font-semibold text-slate-900">
                               {app.full_name}
                             </div>
-                            <div className="text-xs text-slate-500">{app.email}</div>
+                            <div className="text-[11px] text-slate-400">{app.email}</div>
                           </div>
                         </div>
                       </td>
-                      <td className="px-4 py-3 text-slate-600">
+                      <td className="px-5 py-3.5 text-xs text-slate-600">
                         &rsquo;{String(app.grad_year).slice(2)} · {app.major}
                       </td>
-                      <td className="px-4 py-3">
+                      <td className="px-5 py-3.5">
                         <StagePill stage={app.stage} />
                       </td>
-                      <td className="px-4 py-3">
+                      <td className="px-5 py-3.5">
                         <StatusBadge status={app.status} />
                       </td>
-                      <td className="px-4 py-3">
+                      <td className="px-5 py-3.5">
                         {score ? (
                           <div>
                             <RatingStars value={score.mean} />
-                            <div className="text-[11px] text-slate-400">
+                            <div className="text-[10px] text-slate-400 font-mono mt-0.5">
                               {score.count} review{score.count === 1 ? '' : 's'}
                             </div>
                           </div>
@@ -190,7 +192,7 @@ export default function Applicants() {
                           <span className="text-xs text-slate-400">Not scored</span>
                         )}
                       </td>
-                      <td className="px-4 py-3">
+                      <td className="px-5 py-3.5">
                         <div className="flex gap-1.5">
                           {app.assigned_reviewer_ids.map((id) => {
                             const name = userById.get(id)?.full_name
@@ -216,8 +218,8 @@ export default function Applicants() {
           application={selected}
           users={users}
           onClose={() => setSelectedId(null)}
-          onAdvance={handleAdvance}
-          onDecide={handleDecide}
+          onAdvance={role === 'admin' ? handleAdvance : undefined}
+          onDecide={role === 'admin' ? handleDecide : undefined}
         />
       )}
     </div>
@@ -233,13 +235,13 @@ function StagePill({ stage }: { stage: Stage }) {
         {COHORT_STAGES.map((_, i) => (
           <span
             key={i}
-            className={`h-1.5 w-4 rounded-full ${
-              i <= index ? 'bg-bruin-500' : 'bg-slate-200'
+            className={`h-1.5 w-3.5 rounded-full ${
+              i <= index ? 'bg-bruin-800' : 'bg-slate-200'
             }`}
           />
         ))}
       </span>
-      <span className="whitespace-nowrap text-slate-700">{STAGE_LABELS[stage]}</span>
+      <span className="whitespace-nowrap text-xs font-medium text-slate-700">{STAGE_LABELS[stage]}</span>
     </div>
   )
 }

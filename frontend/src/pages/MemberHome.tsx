@@ -97,14 +97,14 @@ export default function MemberHome() {
   const percentComplete = assigned > 0 ? Math.round((done / assigned) * 100) : 0
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-7">
       {/* Welcome Banner */}
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="font-display text-2xl font-bold tracking-tight text-slate-900">
             Welcome back, {firstName}
           </h1>
-          <p className="mt-0.5 text-sm text-slate-500">
+          <p className="mt-0.5 text-xs text-slate-500">
             Here's where {cycle.name} stands and what's on your plate for{' '}
             <span className="font-semibold text-slate-700">{STAGE_LABELS[cycle.current_stage]}</span>.
           </p>
@@ -112,14 +112,14 @@ export default function MemberHome() {
         {isPairwise ? (
           <Link
             to="/compare"
-            className="rounded-lg bg-bruin-600 px-4 py-2.5 text-sm font-medium text-white shadow-sm hover:bg-bruin-700"
+            className="rounded-lg bg-bruin-800 px-4 py-2 text-xs font-semibold text-white shadow-sm hover:bg-bruin-900 transition"
           >
             {remaining > 0 ? 'Resume Comparisons →' : 'View Comparisons →'}
           </Link>
         ) : !isDecision ? (
           <Link
             to={usesGroups ? '/groups' : '/grade'}
-            className="rounded-lg bg-bruin-600 px-4 py-2.5 text-sm font-medium text-white shadow-sm hover:bg-bruin-700"
+            className="rounded-lg bg-bruin-800 px-4 py-2 text-xs font-semibold text-white shadow-sm hover:bg-bruin-900 transition"
           >
             {usesGroups
               ? 'Choose a group →'
@@ -130,37 +130,79 @@ export default function MemberHome() {
         ) : null}
       </div>
 
-      {/* Cycle Round Timeline */}
-      <section>
-        <SectionLabel>Recruitment Timeline</SectionLabel>
-        <RoundTimeline cycle={cycle} />
-      </section>
+      {/* Hero Queue Summary Card */}
+      {!isDecision && (
+        <div className="flex flex-col justify-between gap-6 rounded-2xl border border-slate-200/80 bg-white p-6 shadow-sm md:flex-row md:items-center">
+          <div className="max-w-xl space-y-1.5">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-bruin-800">
+              Your Review Queue
+            </span>
+            <h2 className="font-display text-2xl font-bold tracking-tight text-slate-900">
+              {remaining > 0 ? `${remaining} evaluations remaining` : 'All assigned reviews submitted'}
+            </h2>
+            <p className="text-xs text-slate-500">
+              {isPairwise
+                ? 'Name-blind pairwise comparisons calibrate candidates across standardized essay and resume dimensions.'
+                : `1–5 rubric evaluations calibrate candidate competency for ${STAGE_LABELS[cycle.current_stage]}.`}
+            </p>
+          </div>
 
-      {/* Member Assignment Queue */}
+          <div className="flex flex-col items-start gap-3 border-t border-slate-100 pt-4 md:items-end md:border-t-0 md:pt-0">
+            <div className="text-left md:text-right">
+              <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                Queue Progress
+              </div>
+              <div className="font-display text-3xl font-extrabold text-bruin-800">
+                {percentComplete}%
+              </div>
+              <div className="text-xs text-slate-500">
+                {done} of {assigned} completed
+              </div>
+            </div>
+            {isPairwise ? (
+              <Link
+                to="/compare"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-bruin-800 px-4 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-bruin-900"
+              >
+                {remaining > 0 ? 'Start Evaluating →' : 'Review Queue →'}
+              </Link>
+            ) : (
+              <Link
+                to={usesGroups ? '/groups' : '/grade'}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-bruin-800 px-4 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-bruin-900"
+              >
+                {remaining > 0 ? 'Start Evaluating →' : 'Review Queue →'}
+              </Link>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Member Assignment Queue Details */}
       <section>
-        <SectionLabel>Your Review Assignments</SectionLabel>
-        <Card className="px-6 py-6">
+        <SectionLabel>Assignment Breakdown</SectionLabel>
+        <Card className="p-6">
           {isDecision ? (
             <div className="py-2">
               <div className="flex items-center gap-2">
-                <span className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-blue-100 text-xs font-bold text-blue-700">
+                <span className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-blue-100 text-xs font-bold text-bruin-800">
                   ℹ
                 </span>
-                <p className="text-base font-semibold text-slate-900">
+                <p className="text-sm font-semibold text-slate-900">
                   Deliberation Round — No Active Grading
                 </p>
               </div>
-              <p className="mt-1 text-sm text-slate-500 pl-8">
+              <p className="mt-1 text-xs text-slate-500 pl-8">
                 The club is currently reviewing consensus scores and finalizing cohort decisions.
                 Sit tight — interview or application assignments will show up when the next cycle or round opens.
               </p>
             </div>
           ) : assigned === 0 ? (
             <div className="py-2">
-              <p className="text-base font-semibold text-slate-900">
+              <p className="text-sm font-semibold text-slate-900">
                 Nothing assigned to you yet in {STAGE_LABELS[cycle.current_stage]}
               </p>
-              <p className="mt-1 text-sm text-slate-500">
+              <p className="mt-1 text-xs text-slate-500">
                 {isPairwise
                   ? 'Pairwise comparison pairs will appear here once assignments are distributed by club leadership.'
                   : `Candidates for ${STAGE_LABELS[cycle.current_stage]} will appear here once interview slots or review assignments are allocated.`}
@@ -186,31 +228,6 @@ export default function MemberHome() {
                     muted
                   />
                 </div>
-
-                <div className="flex flex-col items-end gap-1.5">
-                  <div className="text-xs font-semibold text-slate-500">
-                    {percentComplete}% Complete ({done}/{assigned})
-                  </div>
-                  {isPairwise ? (
-                    <Link
-                      to="/compare"
-                      className="rounded-lg bg-bruin-600 px-4 py-2 text-sm font-medium text-white shadow-sm hover:bg-bruin-700"
-                    >
-                      {remaining > 0 ? 'Compare Resumes →' : 'View Submitted Comparisons →'}
-                    </Link>
-                  ) : (
-                    <Link
-                      to={usesGroups ? '/groups' : '/grade'}
-                      className="rounded-lg bg-bruin-600 px-4 py-2 text-sm font-medium text-white shadow-sm hover:bg-bruin-700"
-                    >
-                      {usesGroups
-                        ? 'Choose or open group →'
-                        : remaining > 0
-                        ? `Grade ${STAGE_LABELS[cycle.current_stage].toLowerCase()} →`
-                        : 'Review Your Submissions →'}
-                    </Link>
-                  )}
-                </div>
               </div>
 
               {/* Progress Bar */}
@@ -230,14 +247,14 @@ export default function MemberHome() {
                     },
                   ]}
                 />
-                <div className="flex justify-between text-[11px] text-slate-400">
+                <div className="flex justify-between text-[11px] text-slate-400 font-mono">
                   <span>{done} completed</span>
                   <span>{remaining} remaining</span>
                 </div>
               </div>
 
               {/* Contextual guidance */}
-              <div className="rounded-lg bg-slate-50 p-3.5 text-xs text-slate-600 border border-slate-200">
+              <div className="rounded-xl bg-slate-50 p-4 text-xs text-slate-600 border border-slate-200">
                 {isPairwise ? (
                   <p>
                     <span className="font-semibold text-slate-800">Name-Blind Pairwise Screen:</span>{' '}
@@ -248,13 +265,18 @@ export default function MemberHome() {
                   <p>
                     <span className="font-semibold text-slate-800">{STAGE_LABELS[cycle.current_stage]} Evaluation:</span>{' '}
                     Score candidates on the 1–5 rubric across case analysis, communication, and club fit.
-                    All category scores are required before submission.
                   </p>
                 )}
               </div>
             </div>
           )}
         </Card>
+      </section>
+
+      {/* Cycle Round Timeline */}
+      <section>
+        <SectionLabel>Recruitment Timeline</SectionLabel>
+        <RoundTimeline cycle={cycle} />
       </section>
     </div>
   )

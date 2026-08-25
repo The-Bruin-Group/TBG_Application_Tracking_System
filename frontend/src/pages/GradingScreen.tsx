@@ -150,7 +150,11 @@ export default function GradingScreen() {
   const queue = useMemo(() => {
     if (!stage) return []
     return (apps ?? [])
-      .filter((app) => app.stage === stage)
+      .filter((app) =>
+        stage === 'final_round'
+          ? app.stage === 'group_showcase' || app.stage === 'final_round'
+          : app.stage === stage,
+      )
       .map((app) => {
         const review = reviewFor.get(app.id) ?? null
         const done = review
@@ -245,14 +249,16 @@ export default function GradingScreen() {
         <EmptyState
           title={`No candidates to grade in ${STAGE_LABELS[stage]}`}
           hint={
-            role === 'admin'
-              ? 'No candidates are sitting in this stage right now. Advance candidates from the previous round on the Applicants screen.'
-              : isLiveRound(stage)
-                ? 'Choose a group from the Groups screen to load its applicants here.'
-                : 'Candidates will appear here once an admin assigns them to your interview queue.'
+            stage === 'final_round'
+              ? 'No candidates are in the final round gate. Advance candidates in Deliberation to grade them here.'
+              : role === 'admin'
+                ? 'No candidates are sitting in this stage right now. Advance candidates from the previous round on the Applicants screen.'
+                : stage === 'coffee_chat' || stage === 'group_showcase'
+                  ? 'Choose a group from the Groups screen to load its applicants here.'
+                  : 'Candidates will appear here once an admin assigns them to your interview queue.'
           }
         />
-        {role === 'member' && isLiveRound(stage) && (
+        {role === 'member' && (stage === 'coffee_chat' || stage === 'group_showcase') && (
           <div className="mt-4 flex justify-center">
             <Link to="/groups">
               <Button>Choose a group →</Button>
@@ -266,7 +272,7 @@ export default function GradingScreen() {
   const selected = queue.find((q) => q.app.id === selectedId) ?? queue[0]
   const selectedIndex = queue.findIndex((q) => q.app.id === selected.app.id)
 
-  const grouped = isLiveRound(stage)
+  const grouped = stage === 'coffee_chat' || stage === 'group_showcase'
   const groupStart = grouped ? Math.floor(selectedIndex / GROUP_SIZE) * GROUP_SIZE : 0
   const groupEnd = grouped ? Math.min(groupStart + GROUP_SIZE, queue.length) : queue.length
   const groupNumber = Math.floor(selectedIndex / GROUP_SIZE) + 1
@@ -318,7 +324,8 @@ export default function GradingScreen() {
       {queueOpen && (
         <QueuePanel
           queue={queue}
-          grouped={isLiveRound(stage)}
+          stage={stage}
+          grouped={grouped}
           selectedId={selected.app.id}
           onSelect={(id) => {
             setSelectedId(id)
@@ -422,11 +429,12 @@ function CandidateIdentity({ app, size = 'lg' }: { app: Application; size?: 'lg'
 }
 
 function isLiveRound(stage: Stage | null): boolean {
-  return stage === 'coffee_chat' || stage === 'group_showcase'
+  return stage === 'coffee_chat' || stage === 'group_showcase' || stage === 'final_round'
 }
 
 function LiveRoundBanner({
   app,
+  stage,
   onOpenQueue,
   onQueuePrev,
   onQueueNext,
@@ -434,8 +442,11 @@ function LiveRoundBanner({
   hasNext,
   groupNumber,
   groupCount,
+  queuePosition,
+  queueLength,
 }: {
   app: Application
+  stage: Stage
   onOpenQueue: () => void
   onQueuePrev: () => void
   onQueueNext: () => void
@@ -443,19 +454,34 @@ function LiveRoundBanner({
   hasNext: boolean
   groupNumber: number
   groupCount: number
+  queuePosition: number
+  queueLength: number
 }) {
+  const isFinal = stage === 'final_round'
+
   return (
     <div className="flex flex-wrap items-center gap-3 rounded-xl bg-bruin-800 px-6 py-4 text-white">
       <CandidateIdentity app={app} size="sm" />
 
-      {groupCount > 0 && (
-        <div className="ml-auto flex items-center gap-2">
-          <NavArrows
-            onPrev={onQueuePrev}
-            onNext={onQueueNext}
-            hasPrev={hasPrev}
-            hasNext={hasNext}
-          />
+      <div className="ml-auto flex items-center gap-2">
+        <NavArrows
+          onPrev={onQueuePrev}
+          onNext={onQueueNext}
+          hasPrev={hasPrev}
+          hasNext={hasNext}
+        />
+        {isFinal ? (
+          <button
+            type="button"
+            onClick={onOpenQueue}
+            className="flex items-center gap-1.5 rounded-lg border border-white/25 px-3.5 py-1.5 text-sm font-medium text-white transition-colors hover:bg-white/10"
+          >
+            <span>Candidates</span>
+            <span className="rounded bg-white/20 px-1.5 py-0.5 text-xs font-semibold text-bruin-100">
+              {queuePosition} / {queueLength}
+            </span>
+          </button>
+        ) : groupCount > 0 ? (
           <button
             type="button"
             onClick={onOpenQueue}
@@ -464,8 +490,8 @@ function LiveRoundBanner({
             Group {groupNumber}
             <span className="ml-1.5 text-bruin-200">/ {groupCount}</span>
           </button>
-        </div>
-      )}
+        ) : null}
+      </div>
     </div>
   )
 }
@@ -490,23 +516,33 @@ function QueueRowButton({
   onSelect: (id: string) => void
 }) {
   const { app, review, done } = row
+  const score = review ? overallScore(review) : null
+
   return (
     <button
       onClick={() => onSelect(app.id)}
       className={`flex w-full items-center gap-2.5 px-4 py-3 text-left transition-colors ${
-        app.id === selectedId ? 'bg-bruin-50' : 'hover:bg-slate-50'
+        app.id === selectedId ? 'bg-bruin-50/80 font-medium' : 'hover:bg-slate-50'
       }`}
     >
       <span
-        className={`h-1.5 w-1.5 shrink-0 rounded-full ${done ? 'bg-emerald-500' : 'bg-amber-400'}`}
+        className={`h-2 w-2 shrink-0 rounded-full ${done ? 'bg-emerald-500' : 'bg-amber-400'}`}
+        title={done ? 'Evaluated' : 'Pending evaluation'}
         aria-hidden
       />
       <Avatar name={app.full_name} size="sm" />
       <span className="min-w-0 flex-1">
-        <span className="block truncate text-sm font-medium text-slate-900">{app.full_name}</span>
+        <span className="flex items-center justify-between gap-1">
+          <span className="truncate text-sm font-medium text-slate-900">{app.full_name}</span>
+          {done && score !== null && (
+            <span className="shrink-0 font-mono text-xs font-semibold text-emerald-700">
+              ★ {score.toFixed(1)}
+            </span>
+          )}
+        </span>
         <span className="block truncate text-xs text-slate-500">
-          {STAGE_LABELS[app.stage]}
-          {done && review && ` · ${overallScore(review)?.toFixed(1)}`}
+          {app.major || STAGE_LABELS[app.stage]}
+          {app.standing ? ` · ${STANDING_LABELS[app.standing] ?? ''}` : ''}
         </span>
       </span>
     </button>
@@ -518,33 +554,48 @@ function QueuePanel({
   selectedId,
   onSelect,
   onClose,
+  stage,
   grouped = false,
 }: {
   queue: QueueRow[]
   selectedId: string
   onSelect: (id: string) => void
   onClose: () => void
+  stage?: Stage | null
   grouped?: boolean
 }) {
+  const [query, setQuery] = useState('')
   const groups = grouped ? chunk(queue, GROUP_SIZE) : null
   const doneCount = queue.filter((q) => q.done).length
+  const isFinal = stage === 'final_round'
+
+  const filteredQueue = useMemo(() => {
+    const q = query.trim().toLowerCase()
+    if (!q) return queue
+    return queue.filter(
+      (r) =>
+        r.app.full_name.toLowerCase().includes(q) ||
+        r.app.major?.toLowerCase().includes(q) ||
+        r.app.email?.toLowerCase().includes(q),
+    )
+  }, [queue, query])
 
   return (
     <div className="fixed inset-0 z-30 flex justify-end">
       <button
         className="absolute inset-0 bg-slate-900/20"
         onClick={onClose}
-        aria-label={grouped ? 'Close groups' : 'Close queue'}
+        aria-label={grouped ? 'Close groups' : isFinal ? 'Close candidates' : 'Close queue'}
       />
       <div className="relative flex h-full w-full max-w-sm flex-col bg-white shadow-xl">
         <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4">
           <div>
             <h2 className="text-sm font-semibold text-slate-900">
-              {grouped ? 'Groups' : 'Your queue'}
+              {grouped ? 'Groups' : isFinal ? 'Candidates' : 'Your queue'}
             </h2>
             <p className="text-xs text-slate-500">
               {groups && `${groups.length} group${groups.length === 1 ? '' : 's'} · `}
-              {doneCount} of {queue.length} submitted
+              {doneCount} of {queue.length} evaluated
             </p>
           </div>
           <button
@@ -554,6 +605,18 @@ function QueuePanel({
             Close
           </button>
         </div>
+
+        {!grouped && (
+          <div className="border-b border-slate-100 p-3">
+            <input
+              type="text"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Search candidate..."
+              className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs text-slate-900 placeholder:text-slate-400 focus:border-bruin-500 focus:bg-white focus:outline-none focus:ring-1 focus:ring-bruin-500"
+            />
+          </div>
+        )}
 
         {groups ? (
           <div className="flex-1 overflow-y-auto">
@@ -597,11 +660,17 @@ function QueuePanel({
           </div>
         ) : (
           <ul className="flex-1 divide-y divide-slate-100 overflow-y-auto">
-            {queue.map((row) => (
-              <li key={row.app.id}>
-                <QueueRowButton row={row} selectedId={selectedId} onSelect={onSelect} />
+            {filteredQueue.length === 0 ? (
+              <li className="p-6 text-center text-xs text-slate-400">
+                No candidates match &quot;{query}&quot;
               </li>
-            ))}
+            ) : (
+              filteredQueue.map((row) => (
+                <li key={row.app.id}>
+                  <QueueRowButton row={row} selectedId={selectedId} onSelect={onSelect} />
+                </li>
+              ))
+            )}
           </ul>
         )}
       </div>
@@ -740,6 +809,7 @@ function GradingPane({
       {isLiveRound(stage) ? (
         <LiveRoundBanner
           app={app}
+          stage={stage}
           onOpenQueue={onOpenQueue}
           onQueuePrev={onQueuePrev}
           onQueueNext={onQueueNext}
@@ -747,6 +817,8 @@ function GradingPane({
           hasNext={hasNext}
           groupNumber={groupNumber}
           groupCount={groupCount}
+          queuePosition={queuePosition}
+          queueLength={queueLength}
         />
       ) : isMember ? (
         <div className="flex flex-wrap items-center gap-3 rounded-xl bg-bruin-800 px-6 py-4 text-white">
@@ -909,10 +981,10 @@ function ScoreRow({
             onClick={() => onChange(n)}
             aria-label={`${label}: ${n} of 5`}
             aria-pressed={value === n}
-            className={`h-9 w-9 rounded-lg border text-sm font-medium transition-colors ${
+            className={`h-9 w-9 rounded-lg border text-sm font-semibold transition-all cursor-pointer ${
               value !== null && n <= value
-                ? 'border-bruin-500 bg-bruin-500 text-white'
-                : 'border-slate-300 text-slate-500 hover:border-slate-400'
+                ? 'border-bruin-800 bg-bruin-800 text-white shadow-xs'
+                : 'border-slate-300 text-slate-500 hover:border-slate-400 hover:bg-slate-50'
             }`}
           >
             {n}

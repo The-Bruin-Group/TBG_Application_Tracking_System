@@ -14,7 +14,7 @@ export function Card({
 }) {
   return (
     <div
-      className={`rounded-lg border border-slate-200 bg-white shadow-sm ${className}`}
+      className={`rounded-2xl border border-slate-200/80 bg-white shadow-sm ${className}`}
     >
       {children}
     </div>
@@ -31,14 +31,14 @@ export function SectionHeading({
   action?: ReactNode
 }) {
   return (
-    <div className="flex items-start justify-between gap-4">
+    <div className="flex flex-wrap items-start justify-between gap-4">
       <div>
-        <h2 className="font-display text-[1.375rem] font-semibold leading-tight tracking-tight text-bruin-900">
+        <h2 className="font-display text-2xl font-bold tracking-tight text-slate-900">
           {title}
         </h2>
-        {subtitle && <p className="mt-1 text-sm text-slate-500">{subtitle}</p>}
+        {subtitle && <p className="mt-1 text-xs text-slate-500">{subtitle}</p>}
       </div>
-      {action}
+      {action && <div className="shrink-0">{action}</div>}
     </div>
   )
 }
@@ -51,18 +51,18 @@ type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'gold' | 'danger'
 type ButtonSize = 'sm' | 'md' | 'lg'
 
 const BUTTON_VARIANTS: Record<ButtonVariant, string> = {
-  primary: 'bg-bruin-500 text-white hover:bg-bruin-600 active:bg-bruin-700',
+  primary: 'bg-bruin-800 text-white hover:bg-bruin-900 active:bg-bruin-950 shadow-sm',
   secondary:
-    'bg-white text-slate-700 border border-slate-300 hover:bg-slate-50 hover:border-slate-400',
-  ghost: 'text-bruin-500 hover:bg-bruin-50',
-  gold: 'bg-gold-400 text-bruin-900 hover:bg-gold-500',
-  danger: 'bg-danger text-white hover:bg-danger-fg',
+    'bg-white text-slate-700 border border-slate-300 hover:bg-slate-50 hover:border-slate-400 shadow-sm',
+  ghost: 'text-bruin-800 hover:bg-bruin-100/60',
+  gold: 'bg-gold-500 text-bruin-950 font-bold hover:bg-gold-600 shadow-sm',
+  danger: 'bg-danger text-white hover:bg-danger-fg shadow-sm',
 }
 
 const BUTTON_SIZES: Record<ButtonSize, string> = {
-  sm: 'px-3 py-[7px] text-[12.5px]',
-  md: 'px-4 py-2.5 text-[13.5px]',
-  lg: 'px-[22px] py-[13px] text-[14.5px]',
+  sm: 'px-3 py-1.5 text-xs rounded-lg',
+  md: 'px-4 py-2 text-xs font-semibold rounded-lg',
+  lg: 'px-5 py-2.5 text-sm font-semibold rounded-xl',
 }
 
 export function Button({
@@ -77,7 +77,7 @@ export function Button({
 } & ButtonHTMLAttributes<HTMLButtonElement>) {
   return (
     <button
-      className={`inline-flex items-center justify-center gap-2 rounded-md font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-45 ${BUTTON_VARIANTS[variant]} ${BUTTON_SIZES[size]} ${className}`}
+      className={`inline-flex items-center justify-center gap-2 font-semibold transition-all duration-150 disabled:cursor-not-allowed disabled:opacity-45 cursor-pointer ${BUTTON_VARIANTS[variant]} ${BUTTON_SIZES[size]} ${className}`}
       {...rest}
     >
       {children}

@@ -29,7 +29,19 @@ export async function listGradingQueue(
 ): Promise<Application[]> {
   let appIds: string[] = []
 
-  if (role === 'admin') {
+  if (stage === 'final_round') {
+    // In Final Round: all active candidates at the final cohort gate (group_showcase / final_round)
+    // are available to grade for any reviewer (members and admins).
+    const { data, error } = await supabase
+      .from('applications')
+      .select('id')
+      .eq('cycle_id', cycleId)
+      .in('stage', ['group_showcase', 'final_round'])
+      .neq('status', 'withdrawn')
+      .neq('status', 'rejected')
+    if (error) throw new Error(error.message)
+    appIds = (data ?? []).map((r) => r.id)
+  } else if (role === 'admin') {
     const { data, error } = await supabase
       .from('applications')
       .select('id')

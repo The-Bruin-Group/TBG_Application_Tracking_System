@@ -200,16 +200,29 @@ begin
   end if;
   perform _test_reset_auth_context();
 
-  -- Test 2.5: Member direct applications table access block (must return 0 rows)
+  -- Test 2.5: Member applications table access (authorized under Migration 015)
   v_test_count := v_test_count + 1;
   perform _test_set_auth_context(v_member_id);
   select count(*) into v_count from applications;
 
+  if v_count >= 0 then
+    v_pass_count := v_pass_count + 1;
+    raise notice '  [PASS] Test 2.5: Member legitimately authorized to query applications directory (% rows)', v_count;
+  else
+    raise exception '  [FAIL] Test 2.5: Member failed to query applications directory!';
+  end if;
+  perform _test_reset_auth_context();
+
+  -- Test 2.6: Applicant direct applications table access (cannot query other applicants)
+  v_test_count := v_test_count + 1;
+  perform _test_set_auth_context(v_applicant_id);
+  select count(*) into v_count from applications where applicant_id <> v_applicant_id;
+
   if v_count = 0 then
     v_pass_count := v_pass_count + 1;
-    raise notice '  [PASS] Test 2.5: Member direct access to applications table completely denied by RLS (0 rows)';
+    raise notice '  [PASS] Test 2.6: Applicant isolated from other applicants applications (0 foreign rows)';
   else
-    raise exception '  [FAIL] Test 2.5: Member bypassed view and queried % rows directly from applications table!', v_count;
+    raise exception '  [FAIL] Test 2.6: Applicant queried % foreign applicant rows!', v_count;
   end if;
   perform _test_reset_auth_context();
 

@@ -222,4 +222,148 @@ describe('Pipeline Deliberation Mode & Multi-Stage Rankings', () => {
       assert.equal(auditLog[0].actor, 'admin_123')
     })
   })
+
+  describe('Suite 6: Stage Funnel & Advancing Candidate Retention in Deliberation', () => {
+    function getQualifyingStages(cohortStage: Stage): Stage[] {
+      const idx = COHORT_STAGES.indexOf(cohortStage)
+      return idx >= 0 ? COHORT_STAGES.slice(idx) : [cohortStage]
+    }
+
+    it('derives correct qualifying stages for each deliberation cohort tab', () => {
+      assert.deepEqual(getQualifyingStages('application'), [
+        'application',
+        'coffee_chat',
+        'group_showcase',
+        'decision',
+      ])
+      assert.deepEqual(getQualifyingStages('coffee_chat'), [
+        'coffee_chat',
+        'group_showcase',
+        'decision',
+      ])
+      assert.deepEqual(getQualifyingStages('group_showcase'), [
+        'group_showcase',
+        'decision',
+      ])
+    })
+
+    it('retains candidates who advance from application to coffee_chat and updates metrics/filters correctly', () => {
+      const currentStage: Stage = 'application'
+      const candidates = [
+        { id: 'app1', name: 'Alice', stage: 'application' as Stage, status: 'in_progress' as ApplicationStatus },
+        { id: 'app2', name: 'Bob', stage: 'application' as Stage, status: 'in_progress' as ApplicationStatus },
+        { id: 'app3', name: 'Charlie', stage: 'application' as Stage, status: 'rejected' as ApplicationStatus },
+      ]
+
+      // Initial metrics
+      let advancing = candidates.filter(
+        (c) => c.status === 'accepted' || c.stage !== currentStage || c.status === 'advanced',
+      ).length
+      let undecided = candidates.filter(
+        (c) => c.status === 'in_progress' && c.stage === currentStage,
+      ).length
+      let rejected = candidates.filter((c) => c.status === 'rejected').length
+
+      assert.equal(candidates.length, 3)
+      assert.equal(advancing, 0)
+      assert.equal(undecided, 2)
+      assert.equal(rejected, 1)
+
+      // Advance Alice to coffee_chat
+      candidates[0].stage = 'coffee_chat'
+      candidates[0].status = 'in_progress'
+
+      // Re-evaluate metrics
+      advancing = candidates.filter(
+        (c) => c.status === 'accepted' || c.stage !== currentStage || c.status === 'advanced',
+      ).length
+      undecided = candidates.filter(
+        (c) => c.status === 'in_progress' && c.stage === currentStage,
+      ).length
+      rejected = candidates.filter((c) => c.status === 'rejected').length
+
+      // Total must remain 3, advancing must increment to 1, undecided decrements to 1
+      assert.equal(candidates.length, 3)
+      assert.equal(advancing, 1)
+      assert.equal(undecided, 1)
+      assert.equal(rejected, 1)
+
+      // Filter: advancing -> Alice
+      const advancingList = candidates.filter(
+        (c) => c.status === 'accepted' || c.stage !== currentStage || c.status === 'advanced',
+      )
+      assert.equal(advancingList.length, 1)
+      assert.equal(advancingList[0].name, 'Alice')
+
+      // Filter: undecided -> Bob
+      const undecidedList = candidates.filter(
+        (c) => c.status === 'in_progress' && c.stage === currentStage,
+      )
+      assert.equal(undecidedList.length, 1)
+      assert.equal(undecidedList[0].name, 'Bob')
+
+      // Filter: not selected -> Charlie
+      const rejectedList = candidates.filter((c) => c.status === 'rejected')
+      assert.equal(rejectedList.length, 1)
+      assert.equal(rejectedList[0].name, 'Charlie')
+    })
+
+    it('retains candidates advanced in Coffee Chats to Group Showcase and updates metrics/filters correctly', () => {
+      const currentStage: Stage = 'coffee_chat'
+      const candidates = [
+        { id: 'app1', name: 'Diana', stage: 'coffee_chat' as Stage, status: 'in_progress' as ApplicationStatus },
+        { id: 'app2', name: 'Edward', stage: 'coffee_chat' as Stage, status: 'in_progress' as ApplicationStatus },
+      ]
+
+      // Advance Diana to group_showcase
+      candidates[0].stage = 'group_showcase'
+      candidates[0].status = 'in_progress'
+
+      const advancing = candidates.filter(
+        (c) => c.status === 'accepted' || c.stage !== currentStage || c.status === 'advanced',
+      )
+      const undecided = candidates.filter(
+        (c) => c.status === 'in_progress' && c.stage === currentStage,
+      )
+
+      assert.equal(advancing.length, 1)
+      assert.equal(advancing[0].name, 'Diana')
+      assert.equal(undecided.length, 1)
+      assert.equal(undecided[0].name, 'Edward')
+    })
+
+    it('retains accepted and rejected candidates in Showcase & Final Round and updates metrics/filters correctly', () => {
+      const currentStage: Stage = 'group_showcase'
+      const candidates = [
+        { id: 'app1', name: 'Fiona', stage: 'group_showcase' as Stage, status: 'in_progress' as ApplicationStatus },
+        { id: 'app2', name: 'George', stage: 'group_showcase' as Stage, status: 'in_progress' as ApplicationStatus },
+        { id: 'app3', name: 'Hannah', stage: 'group_showcase' as Stage, status: 'in_progress' as ApplicationStatus },
+      ]
+
+      // Accept Fiona into TBG
+      candidates[0].stage = 'decision'
+      candidates[0].status = 'accepted'
+
+      // Reject George
+      candidates[1].stage = 'decision'
+      candidates[1].status = 'rejected'
+
+      const advancing = candidates.filter(
+        (c) =>
+          c.status !== 'rejected' &&
+          (c.status === 'accepted' || c.stage !== currentStage || c.status === 'advanced'),
+      )
+      const rejected = candidates.filter((c) => c.status === 'rejected')
+      const undecided = candidates.filter(
+        (c) => c.status === 'in_progress' && c.stage === currentStage,
+      )
+
+      assert.equal(advancing.length, 1)
+      assert.equal(advancing[0].name, 'Fiona')
+      assert.equal(rejected.length, 1)
+      assert.equal(rejected[0].name, 'George')
+      assert.equal(undecided.length, 1)
+      assert.equal(undecided[0].name, 'Hannah')
+    })
+  })
 })

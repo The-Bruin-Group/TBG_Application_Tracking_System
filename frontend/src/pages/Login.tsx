@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { useSession } from '../context/SessionContext'
 import { Button } from '../components/ui'
 
@@ -10,10 +10,10 @@ import { Button } from '../components/ui'
  * finds this page and registers sees nothing but their own application.
  */
 
-type Mode = 'signin' | 'signup'
+type Mode = 'signin' | 'signup' | 'forgot' | 'recovery'
 
 export default function Login() {
-  const { signIn, signUp } = useSession()
+  const { signIn, signUp, resetPassword, updatePassword, isPasswordRecovery } = useSession()
   const [mode, setMode] = useState<Mode>('signin')
   const [form, setForm] = useState({
     email: '',
@@ -24,6 +24,15 @@ export default function Login() {
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+
+  // Switch to recovery mode automatically if coming from a password reset link
+  useEffect(() => {
+    if (isPasswordRecovery) {
+      setMode('recovery')
+      setError(null)
+      setNotice(null)
+    }
+  }, [isPasswordRecovery])
 
   const set = (key: keyof typeof form) => (event: React.ChangeEvent<HTMLInputElement>) =>
     setForm((prev) => ({ ...prev, [key]: event.target.value }))
@@ -37,7 +46,7 @@ export default function Login() {
     if (mode === 'signin') {
       const { error } = await signIn(form.email, form.password)
       if (error) setError(error)
-    } else {
+    } else if (mode === 'signup') {
       const { error, needsConfirmation } = await signUp({
         email: form.email,
         password: form.password,
@@ -49,102 +58,219 @@ export default function Login() {
         setNotice(`Check ${form.email.trim()} for a confirmation link, then sign in.`)
         setMode('signin')
       }
+    } else if (mode === 'forgot') {
+      const { error } = await resetPassword(form.email)
+      if (error) {
+        setError(error)
+      } else {
+        setNotice(`Password reset link sent to ${form.email.trim()} if an account exists.`)
+      }
+    } else if (mode === 'recovery') {
+      const { error } = await updatePassword(form.password)
+      if (error) {
+        setError(error)
+      } else {
+        setNotice('Password updated successfully. You can now sign in with your new password.')
+        setMode('signin')
+      }
     }
 
     setBusy(false)
   }
 
   const field =
-    'w-full rounded-md border border-slate-300 px-3 py-2 text-sm outline-none placeholder:text-slate-400 focus:border-bruin-500'
+    'w-full rounded-md border border-slate-300 bg-white px-3.5 py-2 text-sm text-slate-800 outline-none placeholder:text-slate-400 focus:border-bruin-500 transition-colors'
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-slate-50 px-4 py-12">
-      <div className="w-full max-w-sm">
-        <div className="mb-6 flex flex-col items-center gap-3 text-center">
-          <img src="/tbg-bear.png" alt="" className="h-12 w-12" />
-          <div>
-            <h1 className="text-lg font-semibold text-slate-900">The Bruin Group</h1>
-            <p className="text-sm text-slate-500">Applicant Tracking System</p>
+    <div className="flex min-h-screen items-center justify-center bg-bruin-50 px-4 py-12">
+      <div className="w-full max-w-sm rounded-2xl border border-slate-200 bg-white p-7 shadow-sm">
+        {/* Centered TBG Logo on dark blue background in a box per style guide */}
+        <div className="mb-6 flex flex-col items-center text-center">
+          <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-xl bg-bruin-800 shadow-sm">
+            <img src="/tbg-bear.png" alt="The Bruin Group" className="h-8 w-8 object-contain" />
           </div>
+          <h1 className="font-display text-2xl font-bold tracking-tight text-black">
+            {mode === 'signin'
+              ? 'Sign In'
+              : mode === 'signup'
+              ? 'New User'
+              : mode === 'forgot'
+              ? 'Reset Password'
+              : 'Set New Password'}
+          </h1>
+          <p className="mt-1.5 text-xs text-slate-500">
+            {mode === 'signin'
+              ? 'Log into your account to continue to the TBG recruitment platform.'
+              : mode === 'signup'
+              ? 'Create an account to submit and track your application.'
+              : mode === 'forgot'
+              ? 'Enter your email to receive password reset instructions.'
+              : 'Enter a new password for your account.'}
+          </p>
         </div>
 
-        <form
-          onSubmit={handleSubmit}
-          className="flex flex-col gap-4 rounded-xl border border-slate-200 bg-white p-6 shadow-sm"
-        >
-          <div className="flex rounded-lg bg-slate-100 p-0.5 text-sm font-medium">
-            {(['signin', 'signup'] as Mode[]).map((m) => (
-              <button
-                key={m}
-                type="button"
-                onClick={() => {
-                  setMode(m)
-                  setError(null)
-                  setNotice(null)
-                }}
-                className={`flex-1 rounded-md px-3 py-1.5 transition ${
-                  mode === m ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500'
-                }`}
-              >
-                {m === 'signin' ? 'Sign in' : 'Create account'}
-              </button>
-            ))}
-          </div>
-
+        <form onSubmit={handleSubmit} className="flex flex-col gap-4">
           {mode === 'signup' && (
             <div className="grid grid-cols-2 gap-3">
               <label className="flex flex-col gap-1.5">
-                <span className="text-xs font-medium text-slate-600">First name</span>
-                <input required value={form.firstName} onChange={set('firstName')} className={field} />
+                <span className="text-[12.5px] font-semibold text-slate-700">First name</span>
+                <input
+                  required
+                  value={form.firstName}
+                  onChange={set('firstName')}
+                  placeholder="First"
+                  className={field}
+                />
               </label>
               <label className="flex flex-col gap-1.5">
-                <span className="text-xs font-medium text-slate-600">Last name</span>
-                <input required value={form.lastName} onChange={set('lastName')} className={field} />
+                <span className="text-[12.5px] font-semibold text-slate-700">Last name</span>
+                <input
+                  required
+                  value={form.lastName}
+                  onChange={set('lastName')}
+                  placeholder="Last"
+                  className={field}
+                />
               </label>
             </div>
           )}
 
-          <label className="flex flex-col gap-1.5">
-            <span className="text-xs font-medium text-slate-600">Email</span>
-            <input
-              required
-              type="email"
-              autoComplete="email"
-              value={form.email}
-              onChange={set('email')}
-              placeholder="you@ucla.edu"
-              className={field}
-            />
-          </label>
+          {mode !== 'recovery' && (
+            <label className="flex flex-col gap-1.5">
+              <span className="text-[12.5px] font-semibold text-slate-700">Email</span>
+              <input
+                required
+                type="email"
+                autoComplete="email"
+                value={form.email}
+                onChange={set('email')}
+                placeholder="you@ucla.edu"
+                className={field}
+              />
+            </label>
+          )}
 
-          <label className="flex flex-col gap-1.5">
-            <span className="text-xs font-medium text-slate-600">Password</span>
-            <input
-              required
-              type="password"
-              autoComplete={mode === 'signin' ? 'current-password' : 'new-password'}
-              value={form.password}
-              onChange={set('password')}
-              className={field}
-            />
-          </label>
+          {mode !== 'forgot' && (
+            <label className="flex flex-col gap-1.5">
+              <span className="text-[12.5px] font-semibold text-slate-700">
+                {mode === 'recovery' ? 'New password' : 'Password'}
+              </span>
+              <input
+                required
+                type="password"
+                autoComplete={mode === 'signin' ? 'current-password' : 'new-password'}
+                value={form.password}
+                onChange={set('password')}
+                placeholder="Password"
+                className={field}
+              />
+            </label>
+          )}
 
           {error && (
-            <p className="rounded-lg bg-danger-bg px-3 py-2 text-sm text-danger-fg">{error}</p>
+            <div className="rounded-lg border border-danger/30 bg-danger-bg px-3 py-2 text-xs font-medium text-danger-fg">
+              {error}
+            </div>
           )}
           {notice && (
-            <p className="rounded-lg bg-info-bg px-3 py-2 text-sm text-info-fg">{notice}</p>
+            <div className="rounded-lg border border-info/30 bg-info-bg px-3 py-2 text-xs font-medium text-info-fg">
+              {notice}
+            </div>
           )}
 
-          <Button type="submit" disabled={busy} className="w-full">
-            {busy ? 'Working…' : mode === 'signin' ? 'Sign in' : 'Create account'}
+          <Button type="submit" disabled={busy} className="w-full mt-1">
+            {busy
+              ? 'Working…'
+              : mode === 'signin'
+              ? 'Sign in'
+              : mode === 'signup'
+              ? 'Create account'
+              : mode === 'forgot'
+              ? 'Send reset link'
+              : 'Update password'}
           </Button>
 
+          {/* Under-button navigation options */}
+          {mode === 'signin' && (
+            <div className="mt-1 flex flex-col items-center gap-2 pt-1 text-center">
+              <button
+                type="button"
+                onClick={() => {
+                  setMode('forgot')
+                  setError(null)
+                  setNotice(null)
+                }}
+                className="text-xs font-medium text-slate-500 transition hover:text-slate-800"
+              >
+                Forgot password?
+              </button>
+              <div className="text-xs text-slate-600">
+                <span>New user? </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMode('signup')
+                    setError(null)
+                    setNotice(null)
+                  }}
+                  className="font-semibold text-bruin-700 transition hover:text-bruin-900 hover:underline"
+                >
+                  Create an account
+                </button>
+              </div>
+            </div>
+          )}
+
           {mode === 'signup' && (
-            <p className="text-xs leading-relaxed text-slate-500">
-              Creating an account here lets you submit and track an application. Club
-              access is granted separately by an admin.
-            </p>
+            <div className="mt-1 flex flex-col items-center gap-2 pt-1 text-center">
+              <div className="text-xs text-slate-600">
+                <span>Already have an account? </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMode('signin')
+                    setError(null)
+                    setNotice(null)
+                  }}
+                  className="font-semibold text-bruin-700 transition hover:text-bruin-900 hover:underline"
+                >
+                  Sign in
+                </button>
+              </div>
+            </div>
+          )}
+
+          {mode === 'forgot' && (
+            <div className="mt-1 text-center text-xs text-slate-600 pt-1">
+              <span>Remember your password? </span>
+              <button
+                type="button"
+                onClick={() => {
+                  setMode('signin')
+                  setError(null)
+                  setNotice(null)
+                }}
+                className="font-semibold text-bruin-700 transition hover:text-bruin-900 hover:underline"
+              >
+                Back to sign in
+              </button>
+            </div>
+          )}
+
+          {mode === 'recovery' && (
+            <div className="mt-1 text-center text-xs text-slate-600 pt-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setMode('signin')
+                  setError(null)
+                  setNotice(null)
+                }}
+                className="font-semibold text-bruin-700 transition hover:text-bruin-900 hover:underline"
+              >
+                Back to sign in
+              </button>
+            </div>
           )}
         </form>
       </div>

@@ -37,6 +37,7 @@ const NAV_BY_ROLE: Record<Role, NavGroup[]> = {
       heading: 'Menu',
       items: [
         { to: '/home', label: 'Admin Home', icon: HomeIcon },
+        { to: '/applicants', label: 'Applicants', icon: UsersIcon },
         { 
           to: '/compare', 
           label: 'Application Review', 
@@ -44,38 +45,37 @@ const NAV_BY_ROLE: Record<Role, NavGroup[]> = {
           stages: ['application'] 
         },
         { 
-          to: '/rankings', 
-          label: 'Applicant Rankings', 
-          icon: RankingsIcon, 
-        },
-        { 
           to: '/grade', 
           label: 'Round Grading', 
           icon: DocIcon, 
           stages: ['coffee_chat', 'group_showcase', 'final_round'] 
-        },
-        {
-          to: '/groups',
-          label: 'Groups',
-          icon: UsersIcon,
-          stages: ['coffee_chat', 'group_showcase'],
-        },
-        {
-          to: '/scoreboard',
-          label: 'Scoreboard',
-          icon: BoardIcon,
-          stages: ['application', 'group_showcase', 'final_round', 'decision']
         },
       ],
     },
     {
       heading: 'Admin',
       items: [
-        { to: '/deliberation', label: 'Deliberation', icon: DeliberationIcon },
-        { to: '/applicants', label: 'Applicants', icon: UsersIcon },
-        { to: '/demographics', label: 'Demographics', icon: ChartIcon },
-        { to: '/import', label: 'Import applicants', icon: DocIcon, stages: ['application'] },
+        { 
+          to: '/rankings', 
+          label: 'Applicant Rankings', 
+          icon: RankingsIcon, 
+        },
         { to: '/cycles', label: 'Cycles', icon: ClockIcon },
+        { to: '/deliberation', label: 'Deliberation', icon: DeliberationIcon },
+        { to: '/demographics', label: 'Demographics', icon: ChartIcon },
+        {
+          to: '/scoreboard',
+          label: 'Graders',
+          icon: BoardIcon,
+          stages: ['application', 'group_showcase', 'final_round', 'decision']
+        },
+        {
+          to: '/groups',
+          label: 'Groups',
+          icon: UsersIcon,
+          stages: ['coffee_chat', 'group_showcase', 'final_round', 'decision'],
+        },
+        { to: '/import', label: 'Import applicants', icon: DocIcon, stages: ['application'] },
         { to: '/team', label: 'Team', icon: PersonIcon },
       ],
     },
@@ -84,24 +84,19 @@ const NAV_BY_ROLE: Record<Role, NavGroup[]> = {
     {
       heading: 'Menu',
       items: [
-        { to: '/member', label: 'Home', icon: HomeIcon },
+        { to: '/applicants', label: 'Applicants', icon: UsersIcon },
         { 
           to: '/compare', 
           label: 'Application Review', 
           icon: CompareIcon, 
           stages: ['application'] 
         },
+        { to: '/member', label: 'Home', icon: HomeIcon },
         { 
           to: '/grade', 
           label: 'Round Grading', 
           icon: DocIcon, 
           stages: ['coffee_chat', 'group_showcase', 'final_round'] 
-        },
-        {
-          to: '/groups',
-          label: 'Groups',
-          icon: UsersIcon,
-          stages: ['coffee_chat', 'group_showcase'],
         },
       ],
     },
@@ -268,10 +263,10 @@ export default function AppLayout() {
   if (!role) return null
 
   return (
-    <div className="flex h-screen bg-slate-50">
+    <div className="flex h-screen bg-bruin-50">
       <Sidebar cycle={cycle} />
 
-      <div className="flex min-w-0 flex-1 flex-col">
+      <div className="flex min-w-0 flex-1 flex-col bg-bruin-50">
         <header className="flex h-16 shrink-0 items-center gap-3 border-b border-slate-200 bg-white px-6">
           <CyclePicker cycle={cycle} />
           <span className="inline-flex items-center gap-1.5 rounded-full bg-slate-100 px-3 py-1 text-xs font-medium text-slate-600">
@@ -281,7 +276,7 @@ export default function AppLayout() {
           <div className="ml-auto flex items-center gap-3">{actions}</div>
         </header>
 
-        <main className="min-h-0 flex-1 overflow-y-auto px-6 py-6">
+        <main className="min-h-0 flex-1 overflow-y-auto px-6 py-6 bg-bruin-50">
           <TopBarContext.Provider value={setActions}>
             <Outlet />
           </TopBarContext.Provider>

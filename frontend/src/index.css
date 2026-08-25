@@ -94,7 +94,7 @@ body,
 }
 
 body {
-  @apply bg-slate-50 text-slate-800 antialiased;
+  @apply bg-bruin-50 text-slate-800 antialiased;
   font-size: 14px;
   line-height: 1.5;
 }
