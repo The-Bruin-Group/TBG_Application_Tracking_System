@@ -419,7 +419,7 @@ function CandidateIdentity({ app, size = 'lg' }: { app: Application; size?: 'lg'
         {initials}
       </span>
       <div className="min-w-0">
-        <h1 className={`font-semibold tracking-tight ${lg ? 'text-2xl' : 'text-xl'}`}>
+        <h1 className={`font-display font-semibold tracking-tight ${lg ? 'text-2xl' : 'text-xl'}`}>
           {app.full_name}
         </h1>
         <p className="truncate text-sm text-bruin-100">{meta}</p>
