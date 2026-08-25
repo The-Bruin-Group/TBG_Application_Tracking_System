@@ -390,6 +390,27 @@ $$;
 create trigger reviews_score_range before insert or update on reviews
   for each row execute function check_review_scores();
 
+-- A staff member's written endorsement of one candidate. Each staff member gets
+-- exactly one referral per cycle (the unique constraint below); surfaced on the
+-- Applicants screen during the application round. See migration 018.
+create table referrals (
+  id             uuid primary key default gen_random_uuid(),
+  cycle_id       uuid not null references cycles(id) on delete cascade,
+  application_id uuid not null references applications(id) on delete cascade,
+  author_id      uuid not null references users(id) on delete cascade,
+  body           text not null,
+  created_at     timestamptz not null default now(),
+  updated_at     timestamptz not null default now(),
+  unique (cycle_id, author_id),
+  check (length(btrim(body)) > 0)
+);
+
+create index referrals_by_application_idx on referrals (application_id);
+create index referrals_by_cycle_idx       on referrals (cycle_id);
+
+create trigger referrals_updated_at before update on referrals
+  for each row execute function set_updated_at();
+
 -- Which members are responsible for which applications, per round. The
 -- application-stage assignments are generated as pairwise comparisons below;
 -- this table covers the interview rounds.
@@ -781,6 +802,7 @@ alter table application_responses       enable row level security;
 alter table documents                   enable row level security;
 alter table demographics                enable row level security;
 alter table reviews                     enable row level security;
+alter table referrals                   enable row level security;
 alter table review_assignments          enable row level security;
 alter table pairwise_comparisons        enable row level security;
 alter table pnm_groups                  enable row level security;
@@ -836,6 +858,20 @@ create policy reviews_write_own on reviews for all
   with check (reviewer_id = auth.uid() and is_staff());
 
 create policy reviews_admin_write on reviews for all
+  using (current_role_is('admin'))
+  with check (current_role_is('admin'));
+
+-- Referrals. Every staff member reads all of them (the "who referred this
+-- candidate" view); each writes/edits/deletes only their own, and the unique
+-- (cycle_id, author_id) constraint caps that at one per cycle. Admins moderate.
+create policy referrals_read_staff on referrals for select
+  using (is_staff());
+
+create policy referrals_write_own on referrals for all
+  using (author_id = auth.uid() and is_staff())
+  with check (author_id = auth.uid() and is_staff());
+
+create policy referrals_admin_all on referrals for all
   using (current_role_is('admin'))
   with check (current_role_is('admin'));
 
