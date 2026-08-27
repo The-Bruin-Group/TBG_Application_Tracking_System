@@ -10,6 +10,8 @@ export interface PnmGroupMember {
   status: string
   grad_year: number
   majors: string | null
+  /** Raw headshot URL (Drive link); the Avatar thumbnails it. */
+  headshot_url?: string
 }
 
 export interface PnmGroupHost {
@@ -62,7 +64,8 @@ export async function listPnmGroups(cycleId: string, stage: Stage): Promise<PnmG
           pool,
           status,
           grad_year,
-          majors
+          majors,
+          documents ( kind, storage_path )
         )
       ),
       pnm_group_hosts (
@@ -90,6 +93,7 @@ export async function listPnmGroups(cycleId: string, stage: Stage): Promise<PnmG
     location: row.location ?? null,
     members: (row.pnm_group_members ?? []).map((member: any) => {
       const app = member.applications ?? {}
+      const headshot = (app.documents ?? []).find((d: any) => d.kind === 'headshot')
       return {
         application_id: member.application_id,
         full_name: app.full_name ?? 'Applicant',
@@ -97,6 +101,7 @@ export async function listPnmGroups(cycleId: string, stage: Stage): Promise<PnmG
         status: app.status ?? 'in_progress',
         grad_year: app.grad_year ?? 0,
         majors: app.majors ?? null,
+        headshot_url: headshot?.storage_path ?? undefined,
       }
     }),
     hosts: (row.pnm_group_hosts ?? []).map((host: any) => {

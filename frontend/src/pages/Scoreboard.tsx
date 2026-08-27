@@ -204,7 +204,7 @@ function RubricRow({
       />
 
       <div className="flex flex-col justify-center text-right">
-        <div className="font-mono text-lg font-semibold tabular text-slate-900">
+        <div className="tabular text-lg font-semibold text-slate-900">
           {row.mean_score === null ? '—' : row.mean_score.toFixed(2)}
         </div>
         <div className="text-[11px] uppercase tracking-wide text-slate-500">mean score</div>

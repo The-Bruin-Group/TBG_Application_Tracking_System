@@ -143,8 +143,8 @@ describe('Sign In Page & Auth Redesign Tests', () => {
         'Must contain Round Progress metric label',
       )
       assert.ok(
-        adminHomeSource.includes('Review now →'),
-        'Must contain "Review now →" primary action button',
+        adminHomeSource.includes('Review now'),
+        'Must contain "Review now" primary action button',
       )
     })
 
@@ -184,7 +184,7 @@ describe('Sign In Page & Auth Redesign Tests', () => {
         'Must contain Grader Progress & Velocity breakdown',
       )
       assert.ok(
-        adminHomeSource.includes('Open full graders dashboard →') || adminHomeSource.includes('Open full reviewer scoreboard →'),
+        adminHomeSource.includes('Open full graders dashboard') || adminHomeSource.includes('Open full reviewer scoreboard'),
         'Must contain link to full graders dashboard',
       )
     })

@@ -11,6 +11,7 @@ import PdfViewer from '../components/PdfViewer'
 import { useAsync } from '../components/useAsync'
 import { useTopBarActions } from '../components/topbar'
 import { Avatar, Button, Card, EmptyState, Spinner, formatDate } from '../components/ui'
+import { ArrowRightIcon, ExternalLinkIcon } from '../components/icons'
 import { analytics } from '../lib/analytics'
 
 export interface GradeCategory {
@@ -220,7 +221,7 @@ export default function GradingScreen() {
         />
         <div className="mt-4 flex justify-center">
           <Link to="/applicants">
-            <Button>Go to Applicants List →</Button>
+            <Button>Go to Applicants List <ArrowRightIcon /></Button>
           </Link>
         </div>
       </Card>
@@ -236,7 +237,7 @@ export default function GradingScreen() {
         />
         <div className="mt-4 flex justify-center">
           <Link to="/compare">
-            <Button>Go to Application Compare →</Button>
+            <Button>Go to Application Compare <ArrowRightIcon /></Button>
           </Link>
         </div>
       </Card>
@@ -261,7 +262,7 @@ export default function GradingScreen() {
         {role === 'member' && (stage === 'coffee_chat' || stage === 'group_showcase') && (
           <div className="mt-4 flex justify-center">
             <Link to="/groups">
-              <Button>Choose a group →</Button>
+              <Button>Choose a group <ArrowRightIcon /></Button>
             </Link>
           </div>
         )}
@@ -530,12 +531,12 @@ function QueueRowButton({
         title={done ? 'Evaluated' : 'Pending evaluation'}
         aria-hidden
       />
-      <Avatar name={app.full_name} size="sm" />
+      <Avatar name={app.full_name} size="sm" headshotUrl={app.headshot_url} />
       <span className="min-w-0 flex-1">
         <span className="flex items-center justify-between gap-1">
           <span className="truncate text-sm font-medium text-slate-900">{app.full_name}</span>
           {done && score !== null && (
-            <span className="shrink-0 font-mono text-xs font-semibold text-emerald-700">
+            <span className="shrink-0 tabular text-xs font-semibold text-emerald-700">
               ★ {score.toFixed(1)}
             </span>
           )}
@@ -1049,9 +1050,10 @@ function PdfPreview({ previewUrl, label }: { previewUrl: string; label: string }
         href={resolvedUrl}
         target="_blank"
         rel="noreferrer"
-        className="rounded-lg bg-bruin-600 px-3.5 py-2 text-sm font-medium text-white hover:bg-bruin-700"
+        className="inline-flex items-center gap-1.5 rounded-lg bg-bruin-600 px-3.5 py-2 text-sm font-medium text-white hover:bg-bruin-700"
       >
-        Open Resume (Drive) ↗
+        Open Resume (Drive)
+        <ExternalLinkIcon />
       </a>
     )
   }

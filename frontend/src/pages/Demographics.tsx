@@ -6,7 +6,7 @@ import { useSession } from "../context/SessionContext"
 import type { DemographicBreakdown, Stage } from "../types"
 import { COHORT_STAGES, STAGE_LABELS } from "../types"
 import { Card, Spinner, Button, StageBadge } from "../components/ui"
-import { ChartIcon } from "../components/icons"
+import { ArrowRightIcon, ChartIcon } from "../components/icons"
 
 type ViewMode = "visual" | "table" | "all"
 type ActiveTab = "gender" | "race" | "first_gen" | "school" | "all"
@@ -255,7 +255,7 @@ export default function Demographics() {
           <div className="mt-6">
             <Link to="/applicants">
               <Button variant="secondary" size="sm">
-                View Applicants List →
+                View Applicants List <ArrowRightIcon />
               </Button>
             </Link>
           </div>
@@ -266,7 +266,7 @@ export default function Demographics() {
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             <Card className="p-5">
               <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">Total Applicants</p>
-              <p className="mt-2 font-mono text-3xl font-bold tracking-tight text-bruin-900">
+              <p className="mt-2 tabular text-3xl font-bold tracking-tight text-bruin-900">
                 {data.totalApplicants}
               </p>
               <p className="mt-1 text-xs text-slate-500">
@@ -276,7 +276,7 @@ export default function Demographics() {
 
             <Card className="p-5">
               <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">Funnel Retention</p>
-              <p className="mt-2 font-mono text-3xl font-bold tracking-tight text-emerald-600">
+              <p className="mt-2 tabular text-3xl font-bold tracking-tight text-emerald-600">
                 {data.retentionRates.decision.toFixed(1)}%
               </p>
               <p className="mt-1 text-xs text-slate-500">
@@ -286,7 +286,7 @@ export default function Demographics() {
 
             <Card className="p-5">
               <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">First-Gen Representation</p>
-              <p className="mt-2 font-mono text-3xl font-bold tracking-tight text-bruin-600">
+              <p className="mt-2 tabular text-3xl font-bold tracking-tight text-bruin-600">
                 {(() => {
                   const fgApp = firstGenBreakdown?.by_stage.application["yes"] ?? 0
                   const fgTotal = data.stageDemographicCounts.application || 1
@@ -348,19 +348,19 @@ export default function Demographics() {
                     </div>
 
                     <div className="mt-2 flex items-baseline gap-2">
-                      <span className="font-mono text-2xl font-bold text-slate-900">{count}</span>
+                      <span className="tabular text-2xl font-bold text-slate-900">{count}</span>
                       <span className="text-xs text-slate-400">candidates</span>
                     </div>
 
                     <div className="mt-3 space-y-1.5 text-[11px]">
                       <div className="flex justify-between text-slate-600">
                         <span>Cohort retention:</span>
-                        <span className="font-mono font-medium">{retention.toFixed(1)}%</span>
+                        <span className="tabular font-medium">{retention.toFixed(1)}%</span>
                       </div>
                       {idx > 0 && (
                         <div className="flex justify-between text-slate-600">
                           <span>Stage pass rate:</span>
-                          <span className="font-mono font-medium text-emerald-600">
+                          <span className="tabular font-medium text-emerald-600">
                             {passThrough.toFixed(1)}%
                           </span>
                         </div>
@@ -577,7 +577,7 @@ function VisualDimensionView({
               <div key={stage} className="space-y-1.5">
                 <div className="flex items-center justify-between text-xs">
                   <span className="font-medium text-slate-800">{STAGE_LABELS[stage]}</span>
-                  <span className="font-mono text-slate-500">
+                  <span className="tabular text-slate-500">
                     {stageTotal} respondents
                   </span>
                 </div>
@@ -634,11 +634,11 @@ function VisualDimensionView({
                 <div className="mt-4 grid grid-cols-2 gap-2 text-xs border-y border-slate-100 py-3">
                   <div>
                     <span className="text-slate-400 text-[11px] uppercase">Initial Applicants</span>
-                    <p className="font-mono text-base font-bold text-slate-800 mt-0.5">{appCount}</p>
+                    <p className="tabular text-base font-bold text-slate-800 mt-0.5">{appCount}</p>
                   </div>
                   <div>
                     <span className="text-slate-400 text-[11px] uppercase">Final Retention</span>
-                    <p className="font-mono text-base font-bold text-emerald-600 mt-0.5">
+                    <p className="tabular text-base font-bold text-emerald-600 mt-0.5">
                       {retentionRate.toFixed(1)}%
                     </p>
                   </div>
@@ -664,7 +664,7 @@ function VisualDimensionView({
                                     ? "Final"
                                     : "Dec"}
                           </div>
-                          <div className="font-mono font-semibold text-slate-800">{count}</div>
+                          <div className="tabular font-semibold text-slate-800">{count}</div>
                         </div>
                       )
                     })}
@@ -739,29 +739,29 @@ function RetentionMatrixView({
                     />
                     {cat.label}
                   </td>
-                  <td className="px-3 py-3 text-right font-mono text-slate-700">{appCount}</td>
-                  <td className="px-3 py-3 text-right font-mono text-slate-700">
+                  <td className="px-3 py-3 text-right tabular text-slate-700">{appCount}</td>
+                  <td className="px-3 py-3 text-right tabular text-slate-700">
                     {chatCount}
                     <span className="ml-1 text-[10px] text-slate-400">
                       ({appCount > 0 ? ((chatCount / appCount) * 100).toFixed(0) : 0}%)
                     </span>
                   </td>
-                  <td className="px-3 py-3 text-right font-mono text-slate-700">
+                  <td className="px-3 py-3 text-right tabular text-slate-700">
                     {groupCount}
                     <span className="ml-1 text-[10px] text-slate-400">
                       ({chatCount > 0 ? ((groupCount / chatCount) * 100).toFixed(0) : 0}%)
                     </span>
                   </td>
-                  <td className="px-3 py-3 text-right font-mono text-slate-700">
+                  <td className="px-3 py-3 text-right tabular text-slate-700">
                     {finalCount}
                     <span className="ml-1 text-[10px] text-slate-400">
                       ({groupCount > 0 ? ((finalCount / groupCount) * 100).toFixed(0) : 0}%)
                     </span>
                   </td>
-                  <td className="px-3 py-3 text-right font-mono font-semibold text-slate-900">
+                  <td className="px-3 py-3 text-right tabular font-semibold text-slate-900">
                     {decisionCount}
                   </td>
-                  <td className="px-3 py-3 text-right font-mono font-bold text-emerald-600">
+                  <td className="px-3 py-3 text-right tabular font-bold text-emerald-600">
                     {retention.toFixed(1)}%
                   </td>
                   <td className="py-3 pl-3 pr-5 text-center">
@@ -806,7 +806,7 @@ function DimensionSummaryCard({
           <h3 className="text-sm font-semibold text-slate-900">
             {breakdown.dimension}
           </h3>
-          <span className="text-xs font-mono text-slate-400">
+          <span className="text-xs tabular text-slate-400">
             {breakdown.categories.length} categories
           </span>
         </div>
@@ -829,11 +829,11 @@ function DimensionSummaryCard({
                     />
                     <span className="truncate font-medium">{cat.label}</span>
                   </div>
-                  <div className="flex items-center gap-2 font-mono text-[11px] shrink-0">
+                  <div className="flex items-center gap-2 tabular text-[11px] shrink-0">
                     <span className="text-slate-500">
                       {appCount} ({shareOfApp.toFixed(0)}%)
                     </span>
-                    <span className="text-slate-300">→</span>
+                    <span className="text-slate-300"><ArrowRightIcon /></span>
                     <span className="font-semibold text-slate-900">{decisionCount}</span>
                     <span className="text-emerald-600 font-bold">({retention.toFixed(0)}%)</span>
                   </div>

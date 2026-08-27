@@ -108,7 +108,7 @@ export async function getStageDeliberationData(
     )
 
     if (!rpcErr && rpcData && typeof rpcData === 'object') {
-      return rpcData as DeliberationStageData
+      return attachHeadshots(rpcData as DeliberationStageData)
     }
   } catch (_err) {
     // Fall back to client-side assembly if RPC not present in environment
@@ -304,12 +304,42 @@ export async function getStageDeliberationData(
     })
   }
 
-  return {
+  return attachHeadshots({
     stage: cohortStage,
     cycleId,
     candidates,
     targetClassSize: cycleData.target_class_size ?? 12,
+  })
+}
+
+/**
+ * Fills each candidate's `application.headshot_url` from the documents table in
+ * one batch query. Runs after both the RPC and the fallback so the roster stays
+ * lean (the RPC returns only a string per candidate here, not an image). The
+ * Deliberation page decides whether to actually render the face, gating on the
+ * cycle stage — see stageRevealsIdentity.
+ */
+async function attachHeadshots(data: DeliberationStageData): Promise<DeliberationStageData> {
+  const appIds = data.candidates.map((c) => c.application.id)
+  if (appIds.length === 0) return data
+
+  const { data: docs } = await supabase
+    .from('documents')
+    .select('application_id, storage_path')
+    .eq('kind', 'headshot')
+    .in('application_id', appIds)
+
+  if (!docs || docs.length === 0) return data
+
+  const byApp = new Map<string, string>()
+  for (const d of docs) {
+    if (d.storage_path) byApp.set(d.application_id, d.storage_path)
   }
+
+  for (const c of data.candidates) {
+    c.application.headshot_url = byApp.get(c.application.id)
+  }
+  return data
 }
 
 /**

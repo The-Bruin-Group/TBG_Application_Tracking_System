@@ -15,6 +15,7 @@ import { GRADE_COHORT_LABELS, deriveGradeCohort } from '../types'
 import { useAsync } from '../components/useAsync'
 import { useTopBarActions } from '../components/topbar'
 import { Button, Card, EmptyState, SectionHeading, Spinner, formatDate } from '../components/ui'
+import { ArrowRightIcon, CheckIcon, ExternalLinkIcon } from '../components/icons'
 import PdfViewer from '../components/PdfViewer'
 import ConfettiCanvas from '../components/ConfettiCanvas'
 import { analytics } from '../lib/analytics'
@@ -164,7 +165,7 @@ export default function ApplicationCompare() {
               </Button>
             )}
             <Link to="/rankings">
-              <Button>Go to Application Rankings →</Button>
+              <Button>Go to Application Rankings <ArrowRightIcon /></Button>
             </Link>
           </div>
         )}
@@ -252,9 +253,10 @@ export default function ApplicationCompare() {
               {role === 'admin' && (
                 <Link
                   to="/rankings"
-                  className="rounded-lg bg-bruin-600 px-3 py-1.5 text-xs font-semibold text-white shadow-sm hover:bg-bruin-700"
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-bruin-600 px-3 py-1.5 text-xs font-semibold text-white shadow-sm hover:bg-bruin-700"
                 >
-                  View Rankings →
+                  View Rankings
+                  <ArrowRightIcon />
                 </Link>
               )}
             </div>
@@ -388,8 +390,8 @@ function ComparisonPane({
       {celebrating && (
         <div className="absolute inset-0 z-40 flex flex-col items-center justify-center bg-slate-900/40 backdrop-blur-xs transition-all duration-300">
           <div className="flex scale-100 flex-col items-center gap-3 rounded-2xl border border-gold-300/40 bg-white/95 px-8 py-6 text-center shadow-2xl backdrop-blur-md">
-            <div className="flex h-14 w-14 items-center justify-center rounded-full bg-gradient-to-tr from-gold-400 to-amber-300 text-2xl font-bold text-bruin-900 shadow-md">
-              ✓
+            <div className="flex h-14 w-14 items-center justify-center rounded-full bg-gradient-to-tr from-gold-400 to-amber-300 text-bruin-900 shadow-md">
+              <CheckIcon className="h-7 w-7" />
             </div>
             <div>
               <h3 className="font-display text-lg font-bold text-slate-900">
@@ -497,7 +499,19 @@ function ComparisonPane({
 
         <div className="flex items-center gap-3"> 
           <Button onClick={save} disabled={!canSubmit} className="min-w-36">
-            {saving ? 'Submitting…' : celebrating ? 'Recorded! 🎉' : submitted ? 'Update Choice' : 'Submit & Next Pair →'}
+            {saving ? (
+              'Submitting…'
+            ) : celebrating ? (
+              <>
+                <CheckIcon /> Recorded!
+              </>
+            ) : submitted ? (
+              'Update Choice'
+            ) : (
+              <>
+                Submit &amp; Next Pair <ArrowRightIcon />
+              </>
+            )}
           </Button>
         </div>
       </div>
@@ -547,7 +561,13 @@ function CandidateCard({
           onClick={onSelect}
           className={selected ? 'bg-bruin-600 text-white hover:bg-bruin-700' : ''}
         >
-          {selected ? '✓ Stronger Candidate' : 'Choose as stronger'}
+          {selected ? (
+            <>
+              <CheckIcon /> Stronger Candidate
+            </>
+          ) : (
+            'Choose as stronger'
+          )}
         </Button>
       </div>
 
@@ -562,9 +582,10 @@ function CandidateCard({
               href={previewUrl}
               target="_blank"
               rel="noreferrer"
-              className="text-xs font-medium text-bruin-600 hover:underline"
+              className="inline-flex items-center gap-1 text-xs font-medium text-bruin-600 hover:underline"
             >
-              {isGoogleDrive ? 'Open in Google Drive ↗' : 'Open in new tab ↗'}
+              {isGoogleDrive ? 'Open in Google Drive' : 'Open in new tab'}
+              <ExternalLinkIcon />
             </a>
           )}
         </div>
@@ -777,7 +798,7 @@ function ComparisonQueueDrawer({
                   type="button"
                   onClick={() => onSelect(item.comparison.id)}
                   className={`flex w-full items-center justify-between gap-3 px-6 py-3.5 text-left transition-colors ${
-                    active ? 'bg-bruin-50/80 border-l-4 border-bruin-600 pl-5' : 'hover:bg-slate-50'
+                    active ? 'bg-bruin-50 ring-1 ring-inset ring-bruin-300/70' : 'hover:bg-slate-50'
                   }`}
                 >
                   <div className="min-w-0 flex-1">

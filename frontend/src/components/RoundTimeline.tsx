@@ -2,6 +2,7 @@ import type { ReactNode } from 'react'
 import type { Cycle, Stage } from '../types'
 import { STAGE_LABELS, STAGE_ORDER, stageState } from '../types'
 import { formatDate } from './ui'
+import { ArrowRightIcon, CheckIcon } from './icons'
 
 /**
  * Horizontal read of the whole cycle: every round in order, with the active one
@@ -37,8 +38,8 @@ export default function RoundTimeline({
             <li key={stage} className="flex min-w-[150px] flex-1 items-center gap-2">
               <TimelineNode stage={stage} current={cycle.current_stage} />
               {i < STAGE_ORDER.length - 1 && (
-                <span className="hidden text-slate-300 font-bold sm:inline-block select-none text-sm" aria-hidden>
-                  →
+                <span className="hidden text-slate-300 sm:inline-block select-none text-sm" aria-hidden>
+                  <ArrowRightIcon />
                 </span>
               )}
             </li>
@@ -69,13 +70,9 @@ function TimelineNode({ stage, current }: { stage: Stage; current: Stage }) {
           {isCurrent ? (
             <span className="h-2 w-2 shrink-0 rounded-full bg-emerald-600" aria-hidden />
           ) : isComplete ? (
-            <span className="text-xs font-bold text-emerald-600" aria-hidden>
-              ✓
-            </span>
+            <CheckIcon className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
           ) : (
-            <span className="text-xs text-slate-300" aria-hidden>
-              ○
-            </span>
+            <span className="h-2 w-2 shrink-0 rounded-full border border-slate-300" aria-hidden />
           )}
           <span
             className={`truncate text-xs font-semibold ${

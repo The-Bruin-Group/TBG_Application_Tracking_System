@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 import type { Application, Referral } from '../types'
 import { saveReferral, deleteReferral } from '../api/referrals'
 import { Avatar, Button } from './ui'
+import { XIcon } from './icons'
 
 interface Props {
   app: Application
@@ -114,7 +115,7 @@ function ModalShell({
             className="rounded-md p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
             aria-label="Close"
           >
-            ✕
+            <XIcon className="h-4 w-4" />
           </button>
         </div>
         {children}
