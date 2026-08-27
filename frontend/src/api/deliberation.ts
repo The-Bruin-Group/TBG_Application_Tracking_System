@@ -12,6 +12,7 @@ import type {
 } from '../types'
 import { COHORT_STAGES } from '../types'
 import { getApplicationRankings, type RankingRow } from './scoring'
+import { getSignedDocumentUrls } from '../lib/documents'
 
 export interface DeliberationCandidate {
   application: Application
@@ -20,11 +21,7 @@ export interface DeliberationCandidate {
   lowScore: number | null
   highScore: number | null
   reviewsCount: number
-  reviews: (Review & { reviewer_name?: string })[]
   slots: InterviewSlot[]
-  responses: EssayResponse[]
-  resumeUrl: string | null
-  nameBlockedResumeUrl: string | null
 }
 
 export interface DeliberationStageData {
@@ -32,6 +29,19 @@ export interface DeliberationStageData {
   cycleId: string
   candidates: DeliberationCandidate[]
   targetClassSize: number
+}
+
+/**
+ * The heavy, one-candidate-at-a-time payload for the Deliberation detail panel:
+ * reviewer feedback, essay responses, and a signed resume link. Loaded lazily
+ * when a candidate is selected so the cohort roster stays lightweight — see
+ * getCandidateDeliberationDetail.
+ */
+export interface DeliberationCandidateDetail {
+  reviews: (Review & { reviewer_name?: string })[]
+  responses: EssayResponse[]
+  resumeUrl: string | null
+  nameBlockedResumeUrl: string | null
 }
 
 /** The signed-in staff member, for the audit trail's actor. */
@@ -140,28 +150,11 @@ export async function getStageDeliberationData(
   }
 
   const [
-    usersRes,
-    reviewsRes,
-    responsesRes,
-    docsRes,
     slotsRes,
     assignmentsRes,
     scoresRes,
     rankingsRes,
   ] = await Promise.all([
-    supabase.from('users').select('id, full_name'),
-    supabase
-      .from('reviews')
-      .select('id, application_id, reviewer_id, stage, scores, note_fields, submitted_at')
-      .in('application_id', appIds),
-    supabase
-      .from('application_responses')
-      .select('application_id, answer, question:questions(id, prompt, position)')
-      .in('application_id', appIds),
-    supabase
-      .from('documents')
-      .select('application_id, kind, storage_path')
-      .in('application_id', appIds),
     supabase
       .from('interview_slots')
       .select(
@@ -182,57 +175,7 @@ export async function getStageDeliberationData(
       : Promise.resolve([] as RankingRow[]),
   ])
 
-  if (reviewsRes.error) throw new Error(reviewsRes.error.message)
-  if (responsesRes.error) throw new Error(responsesRes.error.message)
-  if (docsRes.error) throw new Error(docsRes.error.message)
   if (slotsRes.error) throw new Error(slotsRes.error.message)
-
-  const userMap = new Map((usersRes.data ?? []).map((u) => [u.id, u.full_name]))
-
-  const reviewsByApp = new Map<string, (Review & { reviewer_name?: string })[]>()
-  for (const r of reviewsRes.data ?? []) {
-    const list = reviewsByApp.get(r.application_id) ?? []
-    list.push({
-      id: r.id,
-      application_id: r.application_id,
-      reviewer_id: r.reviewer_id,
-      reviewer_name: userMap.get(r.reviewer_id) ?? 'Reviewer',
-      stage: r.stage as Stage,
-      scores: (r.scores ?? {}) as Record<string, number | null>,
-      note_fields: (r.note_fields ?? {}) as Record<string, string>,
-      submitted_at: r.submitted_at,
-    })
-    reviewsByApp.set(r.application_id, list)
-  }
-
-  const rawResponsesByApp = new Map<string, Array<EssayResponse & { position?: number }>>()
-  for (const resp of (responsesRes.data ?? []) as any[]) {
-    const list = rawResponsesByApp.get(resp.application_id) ?? []
-    list.push({
-      prompt_id: resp.question.id,
-      prompt: resp.question.prompt,
-      answer: resp.answer,
-      position: resp.question.position,
-    })
-    rawResponsesByApp.set(resp.application_id, list)
-  }
-
-  const responsesByApp = new Map<string, EssayResponse[]>()
-  for (const [id, list] of rawResponsesByApp.entries()) {
-    list.sort((a, b) => (a.position ?? 0) - (b.position ?? 0))
-    responsesByApp.set(
-      id,
-      list.map(({ prompt_id, prompt, answer }) => ({ prompt_id, prompt, answer })),
-    )
-  }
-
-  const docsByApp = new Map<string, { resume?: string; nameBlocked?: string }>()
-  for (const d of docsRes.data ?? []) {
-    const current = docsByApp.get(d.application_id) ?? {}
-    if (d.kind === 'resume') current.resume = d.storage_path
-    if (d.kind === 'name_blocked_resume') current.nameBlocked = d.storage_path
-    docsByApp.set(d.application_id, current)
-  }
 
   const slotsByApp = new Map<string, InterviewSlot[]>()
   for (const s of (slotsRes.data ?? []) as any[]) {
@@ -270,7 +213,6 @@ export async function getStageDeliberationData(
   }
 
   const candidates: DeliberationCandidate[] = rows.map((row) => {
-    const docs = docsByApp.get(row.id) ?? {}
     const appScores = scoresByApp.get(row.id) ?? []
     
     let meanScore: number | null = null
@@ -328,9 +270,10 @@ export async function getStageDeliberationData(
       submitted_at: row.submitted_at,
       stage: row.stage as Stage,
       status: row.status as ApplicationStatus,
-      resume_url: docs.resume ?? '',
-      name_blocked_resume_url: docs.nameBlocked ?? undefined,
-      responses: responsesByApp.get(row.id) ?? [],
+      // Essays, reviews, and resume links load lazily per candidate — the roster
+      // deliberately omits them. See getCandidateDeliberationDetail.
+      resume_url: '',
+      responses: [],
       assigned_reviewer_ids: assignedByApp.get(row.id) ?? [],
     }
 
@@ -341,11 +284,7 @@ export async function getStageDeliberationData(
       lowScore,
       highScore,
       reviewsCount,
-      reviews: reviewsByApp.get(row.id) ?? [],
       slots: slotsByApp.get(row.id) ?? [],
-      responses: responsesByApp.get(row.id) ?? [],
-      resumeUrl: docs.resume ?? null,
-      nameBlockedResumeUrl: docs.nameBlocked ?? null,
     }
   })
 
@@ -371,6 +310,116 @@ export async function getStageDeliberationData(
     candidates,
     targetClassSize: cycleData.target_class_size ?? 12,
   }
+}
+
+/**
+ * Loads the heavy, one-candidate-at-a-time deliberation detail: reviewer
+ * feedback, essay responses, and a signed resume link. Called when a candidate
+ * is selected so the cohort roster (getStageDeliberationData) stays lightweight.
+ *
+ * Resume storage paths are signed here — Postgres can't mint Storage signed
+ * URLs, so the RPC (and the fallback) return raw paths that we sign client-side.
+ */
+export async function getCandidateDeliberationDetail(
+  applicationId: string,
+): Promise<DeliberationCandidateDetail> {
+  // 1. High-performance RPC (single aggregation, admin-gated)
+  try {
+    const { data, error } = await supabase.rpc('get_candidate_deliberation_detail', {
+      p_app: applicationId,
+    })
+    if (!error && data && typeof data === 'object') {
+      const d = data as {
+        reviews?: (Review & { reviewer_name?: string })[]
+        responses?: EssayResponse[]
+        resumePath?: string | null
+        nameBlockedResumePath?: string | null
+      }
+      const [resumeUrl, nameBlockedResumeUrl] = await signResumePaths(
+        d.resumePath,
+        d.nameBlockedResumePath,
+      )
+      return {
+        reviews: d.reviews ?? [],
+        responses: d.responses ?? [],
+        resumeUrl,
+        nameBlockedResumeUrl,
+      }
+    }
+  } catch (_err) {
+    // Fall back to client-side assembly if RPC not present in environment
+  }
+
+  // 2. Client-side fallback
+  const [reviewsRes, responsesRes, docsRes] = await Promise.all([
+    supabase
+      .from('reviews')
+      .select('id, application_id, reviewer_id, stage, scores, note_fields, submitted_at')
+      .eq('application_id', applicationId),
+    supabase
+      .from('application_responses')
+      .select('answer, question:questions(id, prompt, position)')
+      .eq('application_id', applicationId),
+    supabase
+      .from('documents')
+      .select('kind, storage_path')
+      .eq('application_id', applicationId),
+  ])
+
+  if (reviewsRes.error) throw new Error(reviewsRes.error.message)
+  if (responsesRes.error) throw new Error(responsesRes.error.message)
+  if (docsRes.error) throw new Error(docsRes.error.message)
+
+  const reviewerIds = Array.from(
+    new Set((reviewsRes.data ?? []).map((r) => r.reviewer_id)),
+  )
+  const nameById = new Map<string, string>()
+  if (reviewerIds.length) {
+    const { data: users } = await supabase
+      .from('users')
+      .select('id, full_name')
+      .in('id', reviewerIds)
+    for (const u of users ?? []) nameById.set(u.id, u.full_name)
+  }
+
+  const reviews = (reviewsRes.data ?? []).map((r) => ({
+    id: r.id,
+    application_id: r.application_id,
+    reviewer_id: r.reviewer_id,
+    reviewer_name: nameById.get(r.reviewer_id) ?? 'Reviewer',
+    stage: r.stage as Stage,
+    scores: (r.scores ?? {}) as Record<string, number | null>,
+    note_fields: (r.note_fields ?? {}) as Record<string, string>,
+    submitted_at: r.submitted_at,
+  }))
+
+  const responses: EssayResponse[] = (responsesRes.data ?? [])
+    .map((r: any) => ({
+      prompt_id: r.question.id as string,
+      prompt: r.question.prompt as string,
+      answer: r.answer as string,
+      position: r.question.position as number,
+    }))
+    .sort((a, b) => a.position - b.position)
+    .map(({ position: _position, ...rest }) => rest)
+
+  const docsByKind = new Map((docsRes.data ?? []).map((d) => [d.kind, d.storage_path]))
+  const [resumeUrl, nameBlockedResumeUrl] = await signResumePaths(
+    docsByKind.get('resume'),
+    docsByKind.get('name_blocked_resume'),
+  )
+
+  return { reviews, responses, resumeUrl, nameBlockedResumeUrl }
+}
+
+/** Mints Storage signed URLs for a candidate's resume paths (null-safe). */
+async function signResumePaths(
+  resumePath?: string | null,
+  nameBlockedPath?: string | null,
+): Promise<[string | null, string | null]> {
+  const signedMap = await getSignedDocumentUrls([resumePath, nameBlockedPath])
+  const resolve = (p?: string | null) => (p ? signedMap.get(p) ?? null : null)
+  return [resolve(resumePath), resolve(nameBlockedPath)]
 }
 
 /**
