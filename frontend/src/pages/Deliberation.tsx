@@ -4,10 +4,12 @@ import {
   advanceCandidate,
   batchAdvanceStage,
   batchSetStatus,
+  getCandidateDeliberationDetail,
   getStageDeliberationData,
   resetCandidateStageStatus,
   setCandidateStatus,
   toCohortStage,
+  type DeliberationCandidateDetail,
 } from '../api/deliberation'
 import { useCycle } from '../context/CycleContext'
 import type { GradeCohort, Stage } from '../types'
@@ -107,6 +109,35 @@ export default function Deliberation() {
     () => candidates.find((c) => c.application.id === selectedId) ?? null,
     [candidates, selectedId],
   )
+
+  // Reviews, essay responses, and the signed resume link are loaded lazily per
+  // candidate (the roster stays lightweight), and cached by application id so
+  // arrowing back to a candidate doesn't refetch.
+  const [detailCache, setDetailCache] = useState<Map<string, DeliberationCandidateDetail>>(
+    new Map(),
+  )
+  const [detailLoading, setDetailLoading] = useState(false)
+  const activeDetail = selectedId ? detailCache.get(selectedId) ?? null : null
+
+  useEffect(() => {
+    if (!selectedId || detailCache.has(selectedId)) return
+    let cancelled = false
+    setDetailLoading(true)
+    getCandidateDeliberationDetail(selectedId)
+      .then((detail) => {
+        if (cancelled) return
+        setDetailCache((prev) => new Map(prev).set(selectedId, detail))
+      })
+      .catch(() => {
+        // Leave uncached; the panel renders its empty states.
+      })
+      .finally(() => {
+        if (!cancelled) setDetailLoading(false)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [selectedId, detailCache])
 
   // Keyboard navigation for meeting walkthrough
   useEffect(() => {
@@ -542,6 +573,16 @@ export default function Deliberation() {
                           .join(' · ')}
                       </p>
                       <p className="text-xs text-slate-400">{activeCandidate.application.email}</p>
+                      {(activeDetail?.resumeUrl || activeDetail?.nameBlockedResumeUrl) && (
+                        <a
+                          href={(activeDetail.resumeUrl ?? activeDetail.nameBlockedResumeUrl)!}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="mt-1 inline-flex items-center gap-1 text-xs font-medium text-bruin-600 hover:underline"
+                        >
+                          View resume PDF ↗
+                        </a>
+                      )}
                     </div>
                   </div>
 
@@ -647,9 +688,9 @@ export default function Deliberation() {
                   )}
 
                   {/* Individual Reviewer Feedback Cards */}
-                  {activeCandidate.reviews.length > 0 && (
+                  {activeDetail && activeDetail.reviews.length > 0 && (
                     <div className="mt-4 space-y-3">
-                      {activeCandidate.reviews.map((rev) => (
+                      {activeDetail.reviews.map((rev) => (
                         <div
                           key={rev.id}
                           className="rounded-lg border border-slate-200 bg-white p-4 shadow-2xs"
@@ -713,9 +754,13 @@ export default function Deliberation() {
                   <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400">
                     Application Essay Responses
                   </h3>
-                  {activeCandidate.responses.length > 0 ? (
+                  {!activeDetail && detailLoading ? (
+                    <div className="mt-3 flex items-center gap-2 text-xs text-slate-400">
+                      <Spinner label="Loading responses" />
+                    </div>
+                  ) : activeDetail && activeDetail.responses.length > 0 ? (
                     <div className="mt-3 space-y-4">
-                      {activeCandidate.responses.map((resp, i) => (
+                      {activeDetail.responses.map((resp, i) => (
                         <div key={resp.prompt_id || i} className="rounded-lg border border-slate-200 bg-white p-4">
                           <h4 className="font-semibold text-xs text-slate-700">
                             {resp.prompt}
