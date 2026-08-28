@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import {
   advanceStage,
   listApplications,
@@ -48,8 +49,16 @@ export default function Applicants() {
     [cycle?.id],
   )
 
+  // A `?stage=` param (e.g. from the dashboard's Stage Breakdown cards) preselects
+  // the round filter; anything unrecognized falls back to showing all.
+  const [searchParams] = useSearchParams()
   const [query, setQuery] = useState('')
-  const [stageFilter, setStageFilter] = useState<StageFilter>('all')
+  const [stageFilter, setStageFilter] = useState<StageFilter>(() => {
+    const param = searchParams.get('stage')
+    return param && (COHORT_STAGES as readonly string[]).includes(param)
+      ? (param as Stage)
+      : 'all'
+  })
   const [selectedId, setSelectedId] = useState<string | null>(null)
 
   /** id → user, so reviewer avatars resolve without rescanning the roster per cell. */
