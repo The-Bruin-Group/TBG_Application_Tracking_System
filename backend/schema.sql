@@ -559,10 +559,11 @@ create table coffee_chat_preferences (
   unique (application_id, rank)
 );
 
--- p_size is the target group size (default 5). Each pool is chunked into groups
--- of p_size; leftovers from both pools coalesce into mixed groups of up to
--- p_size. Capacity is stored per group so check_group_capacity() keeps enforcing
--- whatever size the round was drawn at.
+-- p_size is the target group size (default 5). Each pool is partitioned into
+-- balanced groups of size p_size ± 1 (G = max(1, round(N / p_size))), guaranteeing
+-- pure Freshman and pure Sophomore+ groups without cross-pool mixing. Capacity is
+-- stored per group so check_group_capacity() keeps enforcing whatever size the
+-- group was drawn at.
 create or replace function generate_pnm_groups(
   p_cycle uuid,
   p_stage stage,
@@ -576,13 +577,25 @@ as $$
 declare
   freshman_ids uuid[] := '{}';
   sophomore_ids uuid[] := '{}';
-  mixed_ids uuid[] := '{}';
   batch uuid[];
   group_id uuid;
   group_n integer := 0;
   created_n integer := 0;
   assigned_n integer := 0;
   label_prefix text;
+  
+  n_fresh integer;
+  g_fresh integer;
+  base_fresh integer;
+  extra_fresh integer;
+  take_fresh integer;
+  i integer;
+
+  n_soph integer;
+  g_soph integer;
+  base_soph integer;
+  extra_soph integer;
+  take_soph integer;
 begin
   if not current_role_is('admin') then
     raise exception 'only admins can generate PNM groups';
@@ -621,77 +634,55 @@ begin
     and status <> 'withdrawn'
     and pool = 'sophomore_plus';
 
-  while coalesce(array_length(freshman_ids, 1), 0) >= p_size loop
-    batch := freshman_ids[1:p_size];
-    freshman_ids := freshman_ids[p_size + 1:coalesce(array_length(freshman_ids, 1), 0)];
-    group_n := group_n + 1;
+  -- 1. Balanced partitioning for pure Freshman groups
+  n_fresh := coalesce(array_length(freshman_ids, 1), 0);
+  if n_fresh > 0 then
+    g_fresh := greatest(1, round(n_fresh::numeric / p_size::numeric)::integer);
+    base_fresh := n_fresh / g_fresh;
+    extra_fresh := n_fresh % g_fresh;
 
-    insert into pnm_groups (cycle_id, stage, label, pool, capacity)
-    values (p_cycle, p_stage, label_prefix || group_n, 'freshman', p_size)
-    returning id into group_id;
+    for i in 1..g_fresh loop
+      take_fresh := case when i <= extra_fresh then base_fresh + 1 else base_fresh end;
+      batch := freshman_ids[1:take_fresh];
+      freshman_ids := freshman_ids[take_fresh + 1:coalesce(array_length(freshman_ids, 1), 0)];
+      group_n := group_n + 1;
 
-    insert into pnm_group_members (group_id, stage, application_id)
-    select group_id, p_stage, unnest(batch);
+      insert into pnm_groups (cycle_id, stage, label, pool, capacity)
+      values (p_cycle, p_stage, label_prefix || group_n, 'freshman', greatest(p_size, take_fresh))
+      returning id into group_id;
 
-    created_n := created_n + 1;
-    assigned_n := assigned_n + coalesce(array_length(batch, 1), 0);
-  end loop;
+      insert into pnm_group_members (group_id, stage, application_id)
+      select group_id, p_stage, unnest(batch);
 
-  while coalesce(array_length(sophomore_ids, 1), 0) >= p_size loop
-    batch := sophomore_ids[1:p_size];
-    sophomore_ids := sophomore_ids[p_size + 1:coalesce(array_length(sophomore_ids, 1), 0)];
-    group_n := group_n + 1;
+      created_n := created_n + 1;
+      assigned_n := assigned_n + coalesce(array_length(batch, 1), 0);
+    end loop;
+  end if;
 
-    insert into pnm_groups (cycle_id, stage, label, pool, capacity)
-    values (p_cycle, p_stage, label_prefix || group_n, 'sophomore_plus', p_size)
-    returning id into group_id;
+  -- 2. Balanced partitioning for pure Sophomore+ groups
+  n_soph := coalesce(array_length(sophomore_ids, 1), 0);
+  if n_soph > 0 then
+    g_soph := greatest(1, round(n_soph::numeric / p_size::numeric)::integer);
+    base_soph := n_soph / g_soph;
+    extra_soph := n_soph % g_soph;
 
-    insert into pnm_group_members (group_id, stage, application_id)
-    select group_id, p_stage, unnest(batch);
+    for i in 1..g_soph loop
+      take_soph := case when i <= extra_soph then base_soph + 1 else base_soph end;
+      batch := sophomore_ids[1:take_soph];
+      sophomore_ids := sophomore_ids[take_soph + 1:coalesce(array_length(sophomore_ids, 1), 0)];
+      group_n := group_n + 1;
 
-    created_n := created_n + 1;
-    assigned_n := assigned_n + coalesce(array_length(batch, 1), 0);
-  end loop;
+      insert into pnm_groups (cycle_id, stage, label, pool, capacity)
+      values (p_cycle, p_stage, label_prefix || group_n, 'sophomore_plus', greatest(p_size, take_soph))
+      returning id into group_id;
 
-  mixed_ids := coalesce(freshman_ids, '{}') || coalesce(sophomore_ids, '{}');
+      insert into pnm_group_members (group_id, stage, application_id)
+      select group_id, p_stage, unnest(batch);
 
-  while coalesce(array_length(mixed_ids, 1), 0) > 0 loop
-    batch := mixed_ids[1:p_size];
-    mixed_ids := mixed_ids[p_size + 1:coalesce(array_length(mixed_ids, 1), 0)];
-    group_n := group_n + 1;
-
-    insert into pnm_groups (cycle_id, stage, label, pool, capacity)
-    values (
-      p_cycle,
-      p_stage,
-      label_prefix || group_n,
-      case
-        when exists (
-          select 1
-          from applications
-          where id = any(batch) and pool = 'freshman'
-        ) and exists (
-          select 1
-          from applications
-          where id = any(batch) and pool = 'sophomore_plus'
-        ) then 'mixed'::group_pool
-        when exists (
-          select 1
-          from applications
-          where id = any(batch) and pool = 'freshman'
-        ) then 'freshman'::group_pool
-        else 'sophomore_plus'::group_pool
-      end,
-      p_size
-    )
-    returning id into group_id;
-
-    insert into pnm_group_members (group_id, stage, application_id)
-    select group_id, p_stage, unnest(batch);
-
-    created_n := created_n + 1;
-    assigned_n := assigned_n + coalesce(array_length(batch, 1), 0);
-  end loop;
+      created_n := created_n + 1;
+      assigned_n := assigned_n + coalesce(array_length(batch, 1), 0);
+    end loop;
+  end if;
 
   return jsonb_build_object(
     'groups_created', created_n,

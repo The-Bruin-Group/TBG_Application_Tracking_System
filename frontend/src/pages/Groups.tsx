@@ -15,7 +15,13 @@ import { useAsync } from '../components/useAsync'
 import { Avatar, Button, Card, EmptyState, Spinner } from '../components/ui'
 import { useCycle } from '../context/CycleContext'
 import { useAuthedSession } from '../context/SessionContext'
-import { APPLICANT_POOL_LABELS, STAGE_LABELS, stageRevealsIdentity, type Stage } from '../types'
+import {
+  GRADE_COHORT_LABELS,
+  STAGE_LABELS,
+  deriveGradeCohort,
+  stageRevealsIdentity,
+  type Stage,
+} from '../types'
 
 const GROUP_POOL_LABELS: Record<GroupPool, string> = {
   freshman: 'Freshman',
@@ -130,7 +136,7 @@ export default function Groups() {
             {STAGE_LABELS[stage]} Groups
           </h1>
           <p className="mt-1 text-sm text-slate-500">
-            Groups target {groupSize} applicants, keep pools separate first, and use a mixed group only for leftovers.
+            Groups target {groupSize} applicants and balance pool sizes evenly to ensure pure Freshman and Sophomore+ groups.
           </p>
         </div>
         {isAdmin && (
@@ -283,7 +289,7 @@ function GroupCard({
               </p>
             </div>
             <span className="shrink-0 rounded-full bg-bruin-50 px-2 py-0.5 text-[11px] font-semibold text-bruin-700">
-              {APPLICANT_POOL_LABELS[member.pool]}
+              {GRADE_COHORT_LABELS[deriveGradeCohort(member.standing, member.grad_year)]}
             </span>
           </li>
         ))}
