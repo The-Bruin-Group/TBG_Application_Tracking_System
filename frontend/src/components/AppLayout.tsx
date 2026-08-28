@@ -8,6 +8,7 @@ import { TopBarContext } from './topbar'
 import {
   BoardIcon,
   ChartIcon,
+  ClipboardIcon,
   ClockIcon,
   CompareIcon,
   DeliberationIcon,
@@ -38,45 +39,61 @@ const NAV_BY_ROLE: Record<Role, NavGroup[]> = {
       items: [
         { to: '/home', label: 'Admin Home', icon: HomeIcon },
         { to: '/applicants', label: 'Applicants', icon: UsersIcon },
-        { 
-          to: '/compare', 
-          label: 'Application Review', 
-          icon: CompareIcon, 
-          stages: ['application'] 
+        {
+          to: '/compare',
+          label: 'Application Review',
+          icon: CompareIcon,
+          stages: ['application']
         },
-        { 
-          to: '/grade', 
-          label: 'Round Grading', 
-          icon: DocIcon, 
-          stages: ['coffee_chat', 'group_showcase', 'final_round'] 
+        {
+          to: '/grade',
+          label: 'Round Grading',
+          icon: DocIcon,
+          stages: ['coffee_chat', 'group_showcase', 'final_round']
         },
       ],
     },
     {
-      heading: 'Admin',
+      heading: 'Admin Management',
       items: [
-        { 
-          to: '/rankings', 
-          label: 'Applicant Rankings', 
-          icon: RankingsIcon, 
+        {
+          to: '/rankings',
+          label: 'Applicant Rankings',
+          icon: RankingsIcon,
         },
-        { to: '/cycles', label: 'Cycles', icon: ClockIcon },
         { to: '/deliberation', label: 'Deliberation', icon: DeliberationIcon },
-        { to: '/demographics', label: 'Demographics', icon: ChartIcon },
         {
           to: '/scoreboard',
           label: 'Graders',
           icon: BoardIcon,
           stages: ['application', 'group_showcase', 'final_round', 'decision']
         },
+        { to: '/demographics', label: 'Demographics', icon: ChartIcon },
+        { to: '/team', label: 'Team', icon: PersonIcon },
+      ],
+    },
+    {
+      heading: 'Round Specific',
+      items: [
         {
           to: '/groups',
           label: 'Groups',
           icon: UsersIcon,
           stages: ['coffee_chat', 'group_showcase', 'final_round', 'decision'],
         },
-        { to: '/import', label: 'Import applicants', icon: DocIcon, stages: ['application'] },
-        { to: '/team', label: 'Team', icon: PersonIcon },
+        {
+          to: '/check-in',
+          label: 'Check-In',
+          icon: ClipboardIcon,
+          stages: ['coffee_chat', 'group_showcase', 'final_round', 'decision'],
+        },
+      ],
+    },
+    {
+      heading: 'Cycle Management',
+      items: [
+        { to: '/cycles', label: 'Cycles', icon: ClockIcon },
+        { to: '/import', label: 'Import Applicants', icon: DocIcon, stages: ['application'] },
       ],
     },
   ],

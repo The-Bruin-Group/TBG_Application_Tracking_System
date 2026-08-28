@@ -4,6 +4,7 @@ import { useSession } from './context/SessionContext'
 import type { Role } from './types'
 import AdminHome from './pages/AdminHome'
 import Applicants from './pages/Applicants'
+import CheckIn from './pages/CheckIn'
 import ImportApplicants from './pages/ImportApplicants'
 import Login from './pages/Login'
 import { Spinner } from './components/ui'
@@ -46,6 +47,7 @@ const ADMIN_ONLY: { path: string; element: React.ReactNode }[] = [
   { path: '/scoreboard', element: <Scoreboard /> },
   { path: '/demographics', element: <Demographics /> },
   { path: '/import', element: <ImportApplicants /> },
+  { path: '/check-in', element: <CheckIn /> },
   { path: '/cycles', element: <Cycles /> },
   { path: '/team', element: <Team /> },
 ]
