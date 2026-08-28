@@ -84,7 +84,7 @@ export default function Team() {
           <Card key={role.value} className="px-5 py-4">
             <div className="flex items-baseline justify-between">
               <span className="text-sm font-semibold text-slate-900">{role.label}</span>
-              <span className="font-mono text-2xl font-semibold tabular text-slate-900">
+              <span className="tabular text-2xl font-semibold text-slate-900">
                 {rows.filter((r) => r.user.role === role.value).length}
               </span>
             </div>
@@ -94,7 +94,7 @@ export default function Team() {
         <Card className="px-5 py-4">
           <div className="flex items-baseline justify-between">
             <span className="text-sm font-semibold text-slate-900">Invited</span>
-            <span className="font-mono text-2xl font-semibold tabular text-slate-900">
+            <span className="tabular text-2xl font-semibold text-slate-900">
               {invites.filter((i) => !i.claimed_at).length}
             </span>
           </div>
@@ -143,7 +143,7 @@ export default function Team() {
                   </div>
 
                   <div className="text-right text-sm text-slate-600">
-                    <div className="font-mono tabular text-slate-800">
+                    <div className="tabular text-slate-800">
                       {row.complete}/{row.assigned}
                     </div>
                     <div className="text-xs text-slate-500">reviews done</div>

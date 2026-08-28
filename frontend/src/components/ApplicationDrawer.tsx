@@ -10,6 +10,7 @@ import {
   formatDate,
   formatDateTime,
 } from './ui'
+import { ExternalLinkIcon, XIcon } from './icons'
 import { useAsync } from './useAsync'
 import { useSession } from '../context/SessionContext'
 import { getApplicationDetail, listReviews, listSlots } from '../api/applications'
@@ -103,7 +104,7 @@ export default function ApplicationDrawer({
               className="rounded-md p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
               aria-label="Close"
             >
-              ✕
+              <XIcon className="h-4 w-4" />
             </button>
           </div>
 
@@ -178,7 +179,8 @@ export default function ApplicationDrawer({
                       rel="noreferrer"
                       className="inline-flex items-center gap-1.5 font-medium text-bruin-600 hover:underline"
                     >
-                      <span>{resumeUrl.includes('drive.google.com') ? 'Open Resume (Google Drive) ↗' : 'View resume PDF ↗'}</span>
+                      <span>{resumeUrl.includes('drive.google.com') ? 'Open Resume (Google Drive)' : 'View resume PDF'}</span>
+                      <ExternalLinkIcon />
                     </a>
                   ) : (
                     <span className="text-slate-400">Not uploaded</span>
@@ -190,7 +192,8 @@ export default function ApplicationDrawer({
                       rel="noreferrer"
                       className="inline-flex items-center gap-1.5 font-medium text-bruin-600 hover:underline"
                     >
-                      <span>{nameBlockedUrl.includes('drive.google.com') ? 'Open Redacted Resume (Google Drive) ↗' : 'View name-blocked resume ↗'}</span>
+                      <span>{nameBlockedUrl.includes('drive.google.com') ? 'Open Redacted Resume (Google Drive)' : 'View name-blocked resume'}</span>
+                      <ExternalLinkIcon />
                     </a>
                   )}
                 </div>

@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { supabase, supabaseAnonKey, supabaseUrl } from '../lib/supabase'
 import { useCycle } from '../context/CycleContext'
 import { Button, Card, SectionHeading, Spinner } from '../components/ui'
+import { CheckIcon, ClipboardIcon } from '../components/icons'
 import {
   getGoogleFormSyncConfig,
   rotateWebhookSecret,
@@ -836,7 +837,15 @@ export default function ImportApplicants() {
                           setTimeout(() => setCopiedScript(false), 2500)
                         }}
                       >
-                        {copiedScript ? '✓ Copied to Clipboard!' : '📋 Copy Pre-Filled Apps Script'}
+                        {copiedScript ? (
+                          <>
+                            <CheckIcon /> Copied to Clipboard!
+                          </>
+                        ) : (
+                          <>
+                            <ClipboardIcon /> Copy Pre-Filled Apps Script
+                          </>
+                        )}
                       </Button>
                     </div>
 

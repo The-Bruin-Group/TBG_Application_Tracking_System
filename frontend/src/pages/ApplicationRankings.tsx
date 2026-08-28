@@ -35,6 +35,7 @@ import {
   Spinner,
   StatusBadge,
 } from '../components/ui'
+import { CheckIcon } from '../components/icons'
 
 type CohortFilter = GradeCohort | 'all'
 
@@ -358,8 +359,8 @@ export default function ApplicationRankings() {
                 )}
 
                 {lastSummary && (
-                  <p className="mt-3 text-center text-sm font-medium text-success-fg">
-                    ✓ Created {lastSummary.created} new comparison
+                  <p className="mt-3 flex items-center justify-center gap-1.5 text-sm font-medium text-success-fg">
+                    <CheckIcon /> Created {lastSummary.created} new comparison
                     {lastSummary.created === 1 ? '' : 's'}.
                   </p>
                 )}
@@ -393,13 +394,13 @@ export default function ApplicationRankings() {
                           <td className="px-3 py-2 font-medium text-slate-800">
                             {row.reviewer.full_name}
                           </td>
-                          <td className="px-3 py-2 text-right font-mono tabular text-slate-600">
+                          <td className="px-3 py-2 text-right tabular text-slate-600">
                             {row.assigned}
                           </td>
-                          <td className="px-3 py-2 text-right font-mono tabular text-slate-600">
+                          <td className="px-3 py-2 text-right tabular text-slate-600">
                             {row.open}
                           </td>
-                          <td className="px-3 py-2 text-right font-mono tabular text-emerald-600">
+                          <td className="px-3 py-2 text-right tabular text-emerald-600">
                             {row.submitted}
                           </td>
                         </tr>
@@ -455,13 +456,13 @@ export default function ApplicationRankings() {
                     {applicationRows.map(({ ranking, app }) => (
                       <tr key={ranking.application_id} className="hover:bg-slate-50">
                         <td className="px-4 py-3">
-                          <span className="inline-flex h-7 min-w-7 items-center justify-center rounded-full bg-slate-100 px-2 font-mono text-sm font-semibold tabular text-slate-700">
+                          <span className="inline-flex h-7 min-w-7 items-center justify-center rounded-full bg-slate-100 px-2 tabular text-sm font-semibold text-slate-700">
                             {ranking.rank}
                           </span>
                         </td>
                         <td className="px-4 py-3">
                           <div className="flex items-center gap-2.5">
-                            <Avatar name={app.full_name} size="sm" />
+                            <Avatar name={app.full_name} size="sm" headshotUrl={app.headshot_url} />
                             <div>
                               <div className="font-semibold text-slate-800">
                                 {app.full_name}
@@ -479,12 +480,12 @@ export default function ApplicationRankings() {
                           <StatusBadge status={app.status} />
                         </td>
                         <td className="px-4 py-3 text-right">
-                          <div className="font-mono text-sm font-semibold tabular text-slate-900">
+                          <div className="tabular text-sm font-semibold text-slate-900">
                             {(ranking.score * 100).toFixed(1)}
                           </div>
                           <div className="text-[11px] text-slate-400">BT strength</div>
                         </td>
-                        <td className="px-4 py-3 text-right font-mono tabular text-slate-600">
+                        <td className="px-4 py-3 text-right tabular text-slate-600">
                           {ranking.wins}-{ranking.losses}
                         </td>
                         <td className="px-4 py-3 text-right">
@@ -563,13 +564,13 @@ export default function ApplicationRankings() {
                     {coffeeChatRows.map(({ app, score, mean }, idx) => (
                       <tr key={app.id} className="hover:bg-slate-50">
                         <td className="px-4 py-3">
-                          <span className="inline-flex h-7 min-w-7 items-center justify-center rounded-full bg-slate-100 px-2 font-mono text-sm font-semibold tabular text-slate-700">
+                          <span className="inline-flex h-7 min-w-7 items-center justify-center rounded-full bg-slate-100 px-2 tabular text-sm font-semibold text-slate-700">
                             {idx + 1}
                           </span>
                         </td>
                         <td className="px-4 py-3">
                           <div className="flex items-center gap-2.5">
-                            <Avatar name={app.full_name} size="sm" />
+                            <Avatar name={app.full_name} size="sm" headshotUrl={app.headshot_url} />
                             <div>
                               <div className="font-semibold text-slate-800">
                                 {app.full_name}
@@ -589,7 +590,7 @@ export default function ApplicationRankings() {
                         <td className="px-4 py-3 text-right">
                           {mean !== null ? (
                             <div>
-                              <div className="font-mono text-sm font-bold tabular text-emerald-600">
+                              <div className="tabular text-sm font-bold text-emerald-600">
                                 {mean.toFixed(2)}
                               </div>
                               <RatingStars value={mean} />
@@ -598,10 +599,10 @@ export default function ApplicationRankings() {
                             <span className="text-xs text-slate-400">Not scored</span>
                           )}
                         </td>
-                        <td className="px-4 py-3 text-right font-mono tabular text-slate-600">
+                        <td className="px-4 py-3 text-right tabular text-slate-600">
                           {score?.complete_reviews ?? 0}
                         </td>
-                        <td className="px-4 py-3 text-right font-mono tabular text-xs text-slate-500">
+                        <td className="px-4 py-3 text-right tabular text-xs text-slate-500">
                           {score && score.low_score !== null && score.high_score !== null
                             ? `${score.low_score.toFixed(1)} – ${score.high_score.toFixed(1)}`
                             : '—'}
@@ -682,13 +683,13 @@ export default function ApplicationRankings() {
                       return (
                         <tr key={app.id} className="hover:bg-slate-50">
                           <td className="px-4 py-3">
-                            <span className="inline-flex h-7 min-w-7 items-center justify-center rounded-full bg-slate-100 px-2 font-mono text-sm font-semibold tabular text-slate-700">
+                            <span className="inline-flex h-7 min-w-7 items-center justify-center rounded-full bg-slate-100 px-2 tabular text-sm font-semibold text-slate-700">
                               {idx + 1}
                             </span>
                           </td>
                           <td className="px-4 py-3">
                             <div className="flex items-center gap-2.5">
-                              <Avatar name={app.full_name} size="sm" />
+                              <Avatar name={app.full_name} size="sm" headshotUrl={app.headshot_url} />
                               <div>
                                 <div className="font-semibold text-slate-800">
                                   {app.full_name}
@@ -708,7 +709,7 @@ export default function ApplicationRankings() {
                           <td className="px-4 py-3 text-right">
                             {mean !== null ? (
                               <div>
-                                <div className="font-mono text-sm font-bold tabular text-emerald-600">
+                                <div className="tabular text-sm font-bold text-emerald-600">
                                   {mean.toFixed(2)}
                                 </div>
                                 <RatingStars value={mean} />
@@ -717,7 +718,7 @@ export default function ApplicationRankings() {
                               <span className="text-xs text-slate-400">Not scored</span>
                             )}
                           </td>
-                          <td className="px-4 py-3 text-right font-mono tabular text-slate-600">
+                          <td className="px-4 py-3 text-right tabular text-slate-600">
                             {totalReviews}
                           </td>
                           <td className="px-4 py-3 text-right">
@@ -754,7 +755,7 @@ function MiniStat({
 }) {
   return (
     <div>
-      <div className={`font-mono text-2xl font-semibold tabular ${warn ? 'text-warning-fg' : 'text-slate-900'}`}>
+      <div className={`tabular text-2xl font-semibold ${warn ? 'text-warning-fg' : 'text-slate-900'}`}>
         {value}
       </div>
       <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
@@ -770,7 +771,7 @@ function Metric({ label, value }: { label: string; value: number }) {
       <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
         {label}
       </div>
-      <div className="mt-1 font-mono text-3xl font-semibold tabular text-slate-900">
+      <div className="mt-1 tabular text-3xl font-semibold text-slate-900">
         {Number.isInteger(value) ? value : value.toFixed(0)}
       </div>
     </Card>

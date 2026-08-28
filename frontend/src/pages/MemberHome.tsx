@@ -8,6 +8,7 @@ import type { Application, PairwiseComparisonQueueItem, Review, Role, Stage } fr
 import { STAGE_LABELS, isComplete } from '../types'
 import { useAsync } from '../components/useAsync'
 import RoundTimeline from '../components/RoundTimeline'
+import { ArrowRightIcon } from '../components/icons'
 import { Button, Card, EmptyState, ProgressBar, Spinner } from '../components/ui'
 
 interface MemberQueueStats {
@@ -112,20 +113,22 @@ export default function MemberHome() {
         {isPairwise ? (
           <Link
             to="/compare"
-            className="rounded-lg bg-bruin-800 px-4 py-2 text-xs font-semibold text-white shadow-sm hover:bg-bruin-900 transition"
+            className="inline-flex items-center gap-1.5 rounded-lg bg-bruin-800 px-4 py-2 text-xs font-semibold text-white shadow-sm hover:bg-bruin-900 transition"
           >
-            {remaining > 0 ? 'Resume Comparisons →' : 'View Comparisons →'}
+            {remaining > 0 ? 'Resume Comparisons' : 'View Comparisons'}
+            <ArrowRightIcon />
           </Link>
         ) : !isDecision ? (
           <Link
             to={usesGroups ? '/groups' : '/grade'}
-            className="rounded-lg bg-bruin-800 px-4 py-2 text-xs font-semibold text-white shadow-sm hover:bg-bruin-900 transition"
+            className="inline-flex items-center gap-1.5 rounded-lg bg-bruin-800 px-4 py-2 text-xs font-semibold text-white shadow-sm hover:bg-bruin-900 transition"
           >
             {usesGroups
-              ? 'Choose a group →'
+              ? 'Choose a group'
               : remaining > 0
-              ? `Grade ${STAGE_LABELS[cycle.current_stage].toLowerCase()} →`
-              : 'Review submissions →'}
+              ? `Grade ${STAGE_LABELS[cycle.current_stage].toLowerCase()}`
+              : 'Review submissions'}
+            <ArrowRightIcon />
           </Link>
         ) : null}
       </div>
@@ -164,14 +167,16 @@ export default function MemberHome() {
                 to="/compare"
                 className="inline-flex items-center gap-1.5 rounded-lg bg-bruin-800 px-4 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-bruin-900"
               >
-                {remaining > 0 ? 'Start Evaluating →' : 'Review Queue →'}
+                {remaining > 0 ? 'Start Evaluating' : 'Review Queue'}
+                <ArrowRightIcon />
               </Link>
             ) : (
               <Link
                 to={usesGroups ? '/groups' : '/grade'}
                 className="inline-flex items-center gap-1.5 rounded-lg bg-bruin-800 px-4 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-bruin-900"
               >
-                {remaining > 0 ? 'Start Evaluating →' : 'Review Queue →'}
+                {remaining > 0 ? 'Start Evaluating' : 'Review Queue'}
+                <ArrowRightIcon />
               </Link>
             )}
           </div>
@@ -247,26 +252,10 @@ export default function MemberHome() {
                     },
                   ]}
                 />
-                <div className="flex justify-between text-[11px] text-slate-400 font-mono">
+                <div className="flex justify-between text-[11px] text-slate-400 tabular">
                   <span>{done} completed</span>
                   <span>{remaining} remaining</span>
                 </div>
-              </div>
-
-              {/* Contextual guidance */}
-              <div className="rounded-xl bg-slate-50 p-4 text-xs text-slate-600 border border-slate-200">
-                {isPairwise ? (
-                  <p>
-                    <span className="font-semibold text-slate-800">Name-Blind Pairwise Screen:</span>{' '}
-                    Evaluate candidate pairs side-by-side on resume strength and short essay responses.
-                    Candidate identifying information is masked to ensure impartial calibration.
-                  </p>
-                ) : (
-                  <p>
-                    <span className="font-semibold text-slate-800">{STAGE_LABELS[cycle.current_stage]} Evaluation:</span>{' '}
-                    Score candidates on the 1–5 rubric across case analysis, communication, and club fit.
-                  </p>
-                )}
               </div>
             </div>
           )}

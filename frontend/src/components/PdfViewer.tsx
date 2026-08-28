@@ -2,6 +2,7 @@ import { useState, useRef, useEffect } from 'react'
 import * as pdfjsLib from 'pdfjs-dist'
 import pdfWorker from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
 import { resolveDocumentUrl } from '../lib/documents'
+import { ChevronLeftIcon, ChevronRightIcon, ExternalLinkIcon } from './icons'
 
 // Configure worker for Vite bundling
 pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorker
@@ -180,7 +181,8 @@ export default function PdfViewer({
           rel="noreferrer"
           className="mt-2 inline-flex items-center gap-1.5 rounded-lg bg-bruin-600 px-4 py-2 text-sm font-medium text-white shadow-sm hover:bg-bruin-700"
         >
-          Open in Google Drive ↗
+          Open in Google Drive
+          <ExternalLinkIcon />
         </a>
       </div>
     )
@@ -203,8 +205,9 @@ export default function PdfViewer({
             disabled={pageNumber <= 1}
             className="rounded p-1 hover:bg-slate-100 disabled:opacity-30"
             title="Previous page"
+            aria-label="Previous page"
           >
-            ←
+            <ChevronLeftIcon />
           </button>
           <span>
             {pageNumber} / {numPages}
@@ -215,8 +218,9 @@ export default function PdfViewer({
             disabled={pageNumber >= numPages}
             className="rounded p-1 hover:bg-slate-100 disabled:opacity-30"
             title="Next page"
+            aria-label="Next page"
           >
-            →
+            <ChevronRightIcon />
           </button>
           <div className="h-3 w-px bg-slate-300 mx-1" />
           <button
@@ -258,7 +262,8 @@ export default function PdfViewer({
             rel="noreferrer"
             className="mt-3 inline-flex items-center gap-1 text-xs font-medium text-bruin-600 hover:underline"
           >
-            Open in new tab ↗
+            Open in new tab
+            <ExternalLinkIcon />
           </a>
         </div>
       )}

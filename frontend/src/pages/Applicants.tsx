@@ -142,7 +142,7 @@ export default function Applicants() {
               ))}
             </select>
           </div>
-          <span className="text-xs font-medium text-slate-500 font-mono">
+          <span className="text-xs font-medium text-slate-500 tabular">
             {visible.length} of {apps?.length ?? 0} applicants
           </span>
         </div>
@@ -179,7 +179,7 @@ export default function Applicants() {
                     >
                       <td className="px-5 py-3.5">
                         <div className="flex items-center gap-3">
-                          <Avatar name={app.full_name} size="sm" />
+                          <Avatar name={app.full_name} size="sm" headshotUrl={app.headshot_url} />
                           <div>
                             <div className="text-xs font-semibold text-slate-900">
                               {app.full_name}
@@ -201,7 +201,7 @@ export default function Applicants() {
                         {score ? (
                           <div>
                             <RatingStars value={score.mean} />
-                            <div className="text-[10px] text-slate-400 font-mono mt-0.5">
+                            <div className="text-[10px] text-slate-400 tabular mt-0.5">
                               {score.count} review{score.count === 1 ? '' : 's'}
                             </div>
                           </div>

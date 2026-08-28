@@ -14,6 +14,7 @@ import {
   formatDate,
   formatDateTime,
 } from '../components/ui'
+import { CheckIcon } from '../components/icons'
 
 /**
  * Applicant-facing progress view: where they stand in the funnel and what is
@@ -121,7 +122,7 @@ function Timeline({ applicationId, cycleId }: { applicationId: string; cycleId?:
               }`}
               aria-hidden
             >
-              {event.state === 'complete' ? '✓' : i + 1}
+              {event.state === 'complete' ? <CheckIcon className="h-4 w-4" /> : i + 1}
             </span>
 
             <div className="min-w-0 flex-1">

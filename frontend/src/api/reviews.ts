@@ -136,12 +136,17 @@ export async function listGradingQueue(
   const docPaths = (docRows ?? []).map((d) => d.storage_path).filter(Boolean)
   const signedUrlMap = await getSignedDocumentUrls(docPaths)
 
-  const docsByApp = new Map<string, { resume?: string; nameBlocked?: string }>()
+  const docsByApp = new Map<
+    string,
+    { resume?: string; nameBlocked?: string; headshot?: string }
+  >()
   for (const doc of docRows ?? []) {
     const current = docsByApp.get(doc.application_id) ?? {}
     const resolved = signedUrlMap.get(doc.storage_path) ?? doc.storage_path
     if (doc.kind === 'resume') current.resume = resolved
     if (doc.kind === 'name_blocked_resume') current.nameBlocked = resolved
+    // Raw headshot URL (Drive link passes through unsigned); the Avatar thumbnails it.
+    if (doc.kind === 'headshot') current.headshot = doc.storage_path
     docsByApp.set(doc.application_id, current)
   }
 
@@ -170,6 +175,8 @@ export async function listGradingQueue(
       status: r.status,
       resume_url: isBlind ? (docs.nameBlocked ?? docs.resume ?? '') : (docs.resume ?? docs.nameBlocked ?? ''),
       name_blocked_resume_url: docs.nameBlocked,
+      // Never expose a face in name-blind mode.
+      headshot_url: isBlind ? undefined : docs.headshot,
       responses: responsesByApp.get(r.id) ?? [],
       assigned_reviewer_ids: assignedByApp.get(r.id) ?? [],
     }

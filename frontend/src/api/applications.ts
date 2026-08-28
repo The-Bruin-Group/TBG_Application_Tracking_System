@@ -40,7 +40,11 @@ const num = (v: unknown): number => Number(v)
 const APPLICATION_COLUMNS =
   'id, applicant_id, full_name, first_name, middle_name, last_name, email, phone, grad_year, standing, pool, majors, minor, gpa, gpa_type, hear_about, stage, status, submitted_at'
 
-function toApplication(row: any, assignedReviewerIds: string[]): Application {
+function toApplication(
+  row: any,
+  assignedReviewerIds: string[],
+  headshotUrl?: string,
+): Application {
   return {
     id: row.id,
     applicant_id: row.applicant_id,
@@ -67,6 +71,7 @@ function toApplication(row: any, assignedReviewerIds: string[]): Application {
     // does not need them, and loading every essay for every row is wasteful.
     resume_url: '',
     responses: [],
+    headshot_url: headshotUrl,
     assigned_reviewer_ids: assignedReviewerIds,
   }
 }
@@ -90,20 +95,35 @@ export async function listApplications(cycleId: string): Promise<Application[]> 
   const ids = rows.map((r) => r.id)
 
   const assignedByApp = new Map<string, string[]>()
+  const headshotByApp = new Map<string, string>()
   if (ids.length) {
-    const { data: assignments, error: aErr } = await supabase
-      .from('review_assignments')
-      .select('application_id, reviewer_id')
-      .in('application_id', ids)
-    if (aErr) throw new Error(aErr.message)
-    for (const a of assignments ?? []) {
+    const [assignmentsRes, headshotsRes] = await Promise.all([
+      supabase
+        .from('review_assignments')
+        .select('application_id, reviewer_id')
+        .in('application_id', ids),
+      // Just the headshot's stored URL (a Drive link) — the Avatar derives a
+      // small thumbnail from it, so this is a cheap string, not an image.
+      supabase
+        .from('documents')
+        .select('application_id, storage_path')
+        .eq('kind', 'headshot')
+        .in('application_id', ids),
+    ])
+    if (assignmentsRes.error) throw new Error(assignmentsRes.error.message)
+    for (const a of assignmentsRes.data ?? []) {
       const list = assignedByApp.get(a.application_id) ?? []
       list.push(a.reviewer_id)
       assignedByApp.set(a.application_id, list)
     }
+    for (const d of headshotsRes.data ?? []) {
+      if (d.storage_path) headshotByApp.set(d.application_id, d.storage_path)
+    }
   }
 
-  return rows.map((r) => toApplication(r, assignedByApp.get(r.id) ?? []))
+  return rows.map((r) =>
+    toApplication(r, assignedByApp.get(r.id) ?? [], headshotByApp.get(r.id)),
+  )
 }
 
 /**
