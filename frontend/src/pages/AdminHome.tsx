@@ -416,7 +416,7 @@ export default function AdminHome() {
             return (
               <Link
                 key={stage}
-                to="/applicants"
+                to={`/applicants?stage=${stage}`}
                 className={`flex flex-col justify-between rounded-xl border p-4 transition-all hover:shadow-md ${
                   isCurrent
                     ? 'border-bruin-800 bg-bruin-800 text-white shadow-sm ring-1 ring-bruin-800'

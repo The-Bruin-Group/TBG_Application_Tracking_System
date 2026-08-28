@@ -4,6 +4,7 @@ import type { Season, Stage } from '../types'
 import { SEASON_LABELS, STAGE_LABELS, STAGE_ORDER, stageState } from '../types'
 import { useCycle, type NewCycleInput } from '../context/CycleContext'
 import { Button, Card, SectionHeading, Spinner, formatDate } from '../components/ui'
+import { TrashIcon } from '../components/icons'
 
 /**
  * Cycle management — admin only.
@@ -15,6 +16,10 @@ import { Button, Card, SectionHeading, Spinner, formatDate } from '../components
  *
  * Advancing the round is also two-step, and moving backward is allowed — a round
  * opened by mistake otherwise strands everyone in it.
+ *
+ * Deleting a cycle is permanent and takes its whole cohort down with it, so it
+ * asks the admin to type the cycle's name — a heavier gate than any other action
+ * here — and is offered only for cycles that are not live.
  */
 export default function Cycles() {
   const {
@@ -26,14 +31,19 @@ export default function Cycles() {
     selectCycle,
     activateCycle,
     closeCycle,
+    deleteCycle,
     setStage,
     advance,
   } = useCycle()
 
-  const [pending, setPending] = useState<Stage | 'advance' | 'activate' | 'close' | null>(null)
+  const [pending, setPending] = useState<
+    Stage | 'advance' | 'activate' | 'close' | 'delete' | null
+  >(null)
   const [busy, setBusy] = useState(false)
   const [actionError, setActionError] = useState<string | null>(null)
   const [creating, setCreating] = useState(false)
+  // Text typed into the delete confirmation; must match the cycle's name.
+  const [confirmName, setConfirmName] = useState('')
 
   if (loading) {
     return (
@@ -49,7 +59,14 @@ export default function Cycles() {
     const { error } = await action()
     if (error) setActionError(error)
     setPending(null)
+    setConfirmName('')
     setBusy(false)
+  }
+
+  // Reset both the pending action and the delete-confirmation text.
+  function cancel() {
+    setPending(null)
+    setConfirmName('')
   }
 
   const currentIndex = cycle ? STAGE_ORDER.indexOf(cycle.current_stage) : -1
@@ -127,38 +144,83 @@ export default function Cycles() {
                     </p>
                   </div>
 
-                  <div className="flex items-center gap-2">
-                    {!selected && (
-                      <Button variant="secondary" size="sm" onClick={() => selectCycle(c.id)}>
-                        View
-                      </Button>
-                    )}
-                    {!c.is_active &&
-                      (pending === 'activate' && selected ? (
-                        <>
-                          <Button
-                            size="sm"
-                            onClick={() => run(() => activateCycle(c.id))}
-                            disabled={busy}
-                          >
-                            {busy ? 'Working…' : 'Confirm'}
-                          </Button>
-                          <Button variant="secondary" size="sm" onClick={() => setPending(null)}>
-                            Cancel
-                          </Button>
-                        </>
-                      ) : (
+                  <div className="flex flex-wrap items-center justify-end gap-2">
+                    {pending === 'delete' && selected ? (
+                      // Irreversible: make the admin type the name back before we arm Confirm.
+                      <>
+                        <input
+                          autoFocus
+                          value={confirmName}
+                          onChange={(e) => setConfirmName(e.target.value)}
+                          placeholder={`Type “${c.name}” to confirm`}
+                          className="min-w-[14rem] rounded-lg border border-danger/40 px-3 py-1.5 text-sm text-slate-800 outline-none focus:border-danger"
+                        />
                         <Button
-                          variant="secondary"
+                          variant="danger"
                           size="sm"
-                          onClick={() => {
-                            selectCycle(c.id)
-                            setPending('activate')
-                          }}
+                          onClick={() => run(() => deleteCycle(c.id))}
+                          disabled={busy || confirmName !== c.name}
                         >
-                          Make live
+                          {busy ? 'Deleting…' : (
+                            <>
+                              <TrashIcon /> Confirm delete
+                            </>
+                          )}
                         </Button>
-                      ))}
+                        <Button variant="secondary" size="sm" onClick={cancel}>
+                          Cancel
+                        </Button>
+                      </>
+                    ) : (
+                      <>
+                        {!selected && (
+                          <Button variant="secondary" size="sm" onClick={() => selectCycle(c.id)}>
+                            View
+                          </Button>
+                        )}
+                        {!c.is_active &&
+                          (pending === 'activate' && selected ? (
+                            <>
+                              <Button
+                                size="sm"
+                                onClick={() => run(() => activateCycle(c.id))}
+                                disabled={busy}
+                              >
+                                {busy ? 'Working…' : 'Confirm'}
+                              </Button>
+                              <Button variant="secondary" size="sm" onClick={cancel}>
+                                Cancel
+                              </Button>
+                            </>
+                          ) : (
+                            <Button
+                              variant="secondary"
+                              size="sm"
+                              onClick={() => {
+                                selectCycle(c.id)
+                                setPending('activate')
+                              }}
+                            >
+                              Make live
+                            </Button>
+                          ))}
+                        {/* Delete: never the live cycle, and out of the way while activating. */}
+                        {!c.is_active && !(pending === 'activate' && selected) && (
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            className="text-danger hover:bg-danger-bg"
+                            onClick={() => {
+                              selectCycle(c.id)
+                              setConfirmName('')
+                              setPending('delete')
+                            }}
+                          >
+                            <TrashIcon /> Delete
+                          </Button>
+                        )}
+                      </>
+                    )}
                   </div>
                 </li>
               )
