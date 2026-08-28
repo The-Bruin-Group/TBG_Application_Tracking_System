@@ -1,60 +1,297 @@
+import { useEffect, useMemo, useState } from 'react'
+import { listApplications } from '../api/applications'
+import { listPnmGroups } from '../api/groups'
+import { checkIn, listAttendance, undoCheckIn } from '../api/attendance'
 import { useCycle } from '../context/CycleContext'
 import { useSession } from '../context/SessionContext'
-import { STAGE_LABELS } from '../types'
-import { Card, StageBadge } from '../components/ui'
-import { ClipboardIcon } from '../components/icons'
+import type { Application, Stage } from '../types'
+import { STAGE_LABELS, stageRevealsIdentity } from '../types'
+import { useAsync } from '../components/useAsync'
+import {
+  Avatar,
+  Button,
+  Card,
+  EmptyState,
+  SectionHeading,
+  Spinner,
+  StageBadge,
+} from '../components/ui'
+import { CheckIcon, ClipboardIcon } from '../components/icons'
 
 /**
  * Round-day check-in.
  *
- * Placeholder for now — the attendance data model, API, and roster live in a
- * follow-up. This ships the route and nav entry so the Round Specific group is
- * complete and the screen has a home to grow into.
+ * Same shape as the Applicants table, narrowed to the people expected at the
+ * in-person round and traded down to one job: confirm each candidate has
+ * arrived. Every row carries the group the candidate was assigned to (so the
+ * admin at the door can point them the right way) and a single check-in button
+ * that records their arrival.
+ *
+ * Check-in only makes sense for the two rounds where candidates gather in
+ * person — Coffee Chat and Group Showcase — which are exactly the stages that
+ * have groups. Outside those, the screen says so rather than showing an empty
+ * table.
  */
+const CHECKIN_STAGES: Stage[] = ['coffee_chat', 'group_showcase']
+
 export default function CheckIn() {
   const { role } = useSession()
   const { cycle } = useCycle()
+  const stage = cycle?.current_stage ?? null
+  const active = stage ? CHECKIN_STAGES.includes(stage) : false
+
+  const { data: apps, loading: appsLoading } = useAsync<Application[]>(
+    () => (cycle && active ? listApplications(cycle.id) : Promise.resolve([])),
+    [cycle?.id, active],
+  )
+  const { data: groups } = useAsync(
+    () => (cycle && active && stage ? listPnmGroups(cycle.id, stage) : Promise.resolve([])),
+    [cycle?.id, stage, active],
+  )
+  const { data: attendance } = useAsync(
+    () => (cycle && active && stage ? listAttendance(cycle.id, stage) : Promise.resolve([])),
+    [cycle?.id, stage, active],
+  )
+
+  const [query, setQuery] = useState('')
+  const [busyId, setBusyId] = useState<string | null>(null)
+  const [error, setError] = useState<string | null>(null)
+
+  // Presence lives in local state so a tap updates the row instantly; the
+  // fetched attendance seeds it, and a failed write rolls the row back.
+  const [present, setPresent] = useState<Map<string, string>>(new Map())
+  useEffect(() => {
+    setPresent(new Map((attendance ?? []).map((a) => [a.application_id, a.checked_in_at])))
+  }, [attendance])
+
+  // application_id → assigned group, so the roster can name it in one lookup.
+  const groupByApp = useMemo(() => {
+    const map = new Map<string, { label: string; hosts: string[] }>()
+    for (const group of groups ?? []) {
+      for (const member of group.members) {
+        map.set(member.application_id, {
+          label: group.label,
+          hosts: group.hosts.map((h) => h.full_name),
+        })
+      }
+    }
+    return map
+  }, [groups])
+
+  // Only the cohort actually attending this round belongs on the check-in list.
+  const roster = useMemo(
+    () => (apps ?? []).filter((app) => app.stage === stage),
+    [apps, stage],
+  )
+
+  const visible = useMemo(() => {
+    const q = query.trim().toLowerCase()
+    if (!q) return roster
+    return roster.filter(
+      (app) =>
+        app.full_name.toLowerCase().includes(q) ||
+        app.email.toLowerCase().includes(q) ||
+        app.major.toLowerCase().includes(q),
+    )
+  }, [roster, query])
+
+  const checkedInCount = useMemo(
+    () => roster.filter((app) => present.has(app.id)).length,
+    [roster, present],
+  )
+
+  const revealName = stage ? stageRevealsIdentity(stage) : false
+
+  async function toggle(app: Application) {
+    if (!cycle || !stage) return
+    const wasPresent = present.has(app.id)
+    const prev = present
+    setError(null)
+
+    // Optimistic: reflect the tap before the round-trip.
+    setPresent((curr) => {
+      const next = new Map(curr)
+      if (wasPresent) next.delete(app.id)
+      else next.set(app.id, new Date().toISOString())
+      return next
+    })
+    setBusyId(app.id)
+
+    try {
+      if (wasPresent) {
+        await undoCheckIn({ applicationId: app.id, stage })
+      } else {
+        await checkIn({ cycleId: cycle.id, applicationId: app.id, stage })
+      }
+    } catch (err) {
+      setPresent(prev) // roll the row back to what the server last confirmed
+      setError(err instanceof Error ? err.message : 'Could not update check-in. Try again.')
+    } finally {
+      setBusyId(null)
+    }
+  }
 
   if (role !== 'admin') {
     return (
       <Card className="p-8 text-center">
         <p className="font-display text-lg font-semibold text-slate-800">Access Restricted</p>
-        <p className="mt-2 text-sm text-slate-500">
-          Check-in is restricted to club administrators.
-        </p>
+        <p className="mt-2 text-sm text-slate-500">Check-in is restricted to club administrators.</p>
       </Card>
     )
   }
 
-  return (
-    <div className="space-y-8">
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <div className="flex items-center gap-3">
-            <h1 className="font-display text-2xl font-bold tracking-tight text-bruin-900">
-              Check-In
-            </h1>
-            {cycle && <StageBadge stage={cycle.current_stage} />}
-          </div>
-          <p className="mt-1 text-sm text-slate-500">
-            Mark applicants present as they arrive for {cycle ? STAGE_LABELS[cycle.current_stage] : 'the round'}.
-          </p>
-        </div>
+  if (!cycle || !stage || !active) {
+    return (
+      <div className="space-y-6">
+        <SectionHeading title="Check-In" subtitle="Confirm candidates as they arrive for the round" />
+        <EmptyState
+          title="Check-in runs during Coffee Chat and Group Showcase"
+          hint={
+            stage
+              ? `This cycle is in ${STAGE_LABELS[stage]}. Check-in opens once the cycle reaches an in-person round.`
+              : 'Select a cycle in an in-person round to start checking candidates in.'
+          }
+        />
       </div>
+    )
+  }
 
-      <Card className="p-12 text-center">
-        <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-slate-100 text-slate-400">
-          <ClipboardIcon className="h-6 w-6" />
+  return (
+    <div className="space-y-6">
+      <SectionHeading
+        title="Check-In"
+        subtitle={`Confirm each candidate has arrived for ${STAGE_LABELS[stage]}`}
+      />
+
+      {error && (
+        <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+          {error}
         </div>
-        <p className="mt-4 font-display text-base font-semibold text-slate-800">
-          Attendance tracking is coming soon
-        </p>
-        <p className="mx-auto mt-1 max-w-md text-sm text-slate-500">
-          This is where admins will run day-of check-in for the active round — pull up the
-          roster, mark who showed up, and see live attendance counts. The roster and controls
-          land in an upcoming update.
-        </p>
+      )}
+
+      <Card className="overflow-hidden">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 bg-white px-5 py-4">
+          <div className="flex flex-wrap items-center gap-3">
+            <input
+              type="search"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Search name, email, or major..."
+              className="w-72 max-w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs outline-none placeholder:text-slate-400 focus:border-bruin-800 focus:ring-1 focus:ring-bruin-800 transition"
+            />
+            <StageBadge stage={stage} />
+          </div>
+          <span className="text-xs font-medium text-slate-500 tabular">
+            {checkedInCount} of {roster.length} checked in
+          </span>
+        </div>
+
+        {appsLoading ? (
+          <Spinner label="Loading roster..." />
+        ) : roster.length === 0 ? (
+          <EmptyState
+            title="No candidates in this round"
+            hint="Once applicants advance into this round, they'll appear here to check in."
+          />
+        ) : visible.length === 0 ? (
+          <EmptyState title="No candidates match" hint="Try clearing the search." />
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-sm">
+              <thead className="border-b border-slate-100 bg-slate-50/80 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                <tr>
+                  <th className="px-5 py-3.5">Candidate</th>
+                  <th className="px-5 py-3.5">Year / Major</th>
+                  <th className="px-5 py-3.5">Group</th>
+                  <th className="px-5 py-3.5 text-right">Check-in</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {visible.map((app) => {
+                  const group = groupByApp.get(app.id)
+                  const checkedInAt = present.get(app.id)
+                  const isPresent = checkedInAt !== undefined
+                  const busy = busyId === app.id
+
+                  return (
+                    <tr key={app.id} className="transition-colors hover:bg-slate-50/60">
+                      <td className="px-5 py-3.5">
+                        <div className="flex items-center gap-3">
+                          <Avatar
+                            name={app.full_name}
+                            size="sm"
+                            headshotUrl={revealName ? app.headshot_url : undefined}
+                          />
+                          <div>
+                            <div className="text-xs font-semibold text-slate-900">{app.full_name}</div>
+                            <div className="text-[11px] text-slate-400">{app.email}</div>
+                          </div>
+                        </div>
+                      </td>
+                      <td className="px-5 py-3.5 text-xs text-slate-600">
+                        &rsquo;{String(app.grad_year).slice(2)} · {app.major}
+                      </td>
+                      <td className="px-5 py-3.5">
+                        {group ? (
+                          <div>
+                            <span className="inline-flex items-center rounded-full bg-bruin-50 px-2.5 py-1 text-[11px] font-semibold text-bruin-700 ring-1 ring-inset ring-bruin-100">
+                              {group.label}
+                            </span>
+                            {group.hosts.length > 0 && (
+                              <div className="mt-1 text-[11px] text-slate-400">
+                                with {group.hosts.join(', ')}
+                              </div>
+                            )}
+                          </div>
+                        ) : (
+                          <span className="text-xs text-slate-400">Unassigned</span>
+                        )}
+                      </td>
+                      <td className="px-5 py-3.5">
+                        <div className="flex items-center justify-end gap-2">
+                          {isPresent ? (
+                            <>
+                              <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-700 ring-1 ring-inset ring-emerald-200">
+                                <CheckIcon className="h-3.5 w-3.5" />
+                                Checked in
+                              </span>
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                disabled={busy}
+                                onClick={() => toggle(app)}
+                              >
+                                Undo
+                              </Button>
+                            </>
+                          ) : (
+                            <Button
+                              variant="primary"
+                              size="sm"
+                              disabled={busy}
+                              onClick={() => toggle(app)}
+                            >
+                              <CheckIcon className="h-4 w-4" />
+                              Check in
+                            </Button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
       </Card>
+
+      {roster.length > 0 && (
+        <div className="flex items-center gap-2 text-xs text-slate-400">
+          <ClipboardIcon className="h-4 w-4" />
+          Tap Check in as each candidate arrives — arrivals are saved for every admin to see.
+        </div>
+      )}
     </div>
   )
 }

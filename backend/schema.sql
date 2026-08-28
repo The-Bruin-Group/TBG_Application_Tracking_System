@@ -505,6 +505,26 @@ create table pnm_group_hosts (
   primary key (group_id, member_id)
 );
 
+-- Round-day attendance. A row means an applicant arrived for the in-person
+-- round (Coffee Chat or Group Showcase); presence is the signal, so undoing a
+-- check-in deletes the row. One record per applicant per round.
+create table round_attendance (
+  id             uuid primary key default gen_random_uuid(),
+  cycle_id       uuid not null references cycles(id) on delete cascade,
+  application_id uuid not null references applications(id) on delete cascade,
+  stage          stage not null check (stage in ('coffee_chat', 'group_showcase')),
+  checked_in_at  timestamptz not null default now(),
+  -- Kept even if that admin is later removed, so the timestamp keeps its meaning.
+  checked_in_by  uuid references users(id) on delete set null,
+  updated_at     timestamptz not null default now(),
+  unique (application_id, stage)
+);
+
+create index round_attendance_by_cycle_stage_idx on round_attendance (cycle_id, stage);
+
+create trigger round_attendance_updated_at before update on round_attendance
+  for each row execute function set_updated_at();
+
 create or replace function check_group_capacity() returns trigger
 language plpgsql as $$
 declare
@@ -808,6 +828,7 @@ alter table pairwise_comparisons        enable row level security;
 alter table pnm_groups                  enable row level security;
 alter table pnm_group_members           enable row level security;
 alter table pnm_group_hosts             enable row level security;
+alter table round_attendance            enable row level security;
 alter table coffee_chat_preferences     enable row level security;
 alter table interview_slots             enable row level security;
 alter table interview_slot_interviewers enable row level security;
@@ -872,6 +893,12 @@ create policy referrals_write_own on referrals for all
   with check (author_id = auth.uid() and is_staff());
 
 create policy referrals_admin_all on referrals for all
+  using (current_role_is('admin'))
+  with check (current_role_is('admin'));
+
+-- Round-day attendance is admin-only, matching the check-in screen: one policy
+-- covers both reading the roster's check-in state and recording arrivals.
+create policy round_attendance_admin_all on round_attendance for all
   using (current_role_is('admin'))
   with check (current_role_is('admin'));
 

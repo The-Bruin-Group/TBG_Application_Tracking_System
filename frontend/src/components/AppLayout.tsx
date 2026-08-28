@@ -85,7 +85,7 @@ const NAV_BY_ROLE: Record<Role, NavGroup[]> = {
           to: '/check-in',
           label: 'Check-In',
           icon: ClipboardIcon,
-          stages: ['coffee_chat', 'group_showcase', 'final_round', 'decision'],
+          stages: ['coffee_chat', 'group_showcase'],
         },
       ],
     },
