@@ -78,9 +78,19 @@ export default function CheckIn() {
     return map
   }, [groups])
 
-  // Only the cohort actually attending this round belongs on the check-in list.
+  // Only candidates who actually made it to this round belong on the list:
+  // their current stage IS this round (so they cleared the earlier one), and
+  // they're still in it. Rejected candidates move to the decision stage and so
+  // fall out of `app.stage === stage` already; withdrawn ones linger on their
+  // stage, so exclude them explicitly.
   const roster = useMemo(
-    () => (apps ?? []).filter((app) => app.stage === stage),
+    () =>
+      (apps ?? []).filter(
+        (app) =>
+          app.stage === stage &&
+          app.status !== 'withdrawn' &&
+          app.status !== 'rejected',
+      ),
     [apps, stage],
   )
 
