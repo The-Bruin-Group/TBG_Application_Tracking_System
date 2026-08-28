@@ -1642,6 +1642,58 @@ revoke all on function close_cycle(uuid) from public, anon;
 grant execute on function close_cycle(uuid) to authenticated;
 
 -- ---------------------------------------------------------------------------
+-- Permanently delete a cycle (identical to db/migrations/020)
+-- ---------------------------------------------------------------------------
+
+-- Hard delete. The FK graph cascades every cycle-scoped row, but two things need
+-- doing by hand: storage.objects for the cohort's documents (no FK reaches them),
+-- and deleting applications before the cycle so application_responses cascade off
+-- before the cycle cascade hits questions (question_id is ON DELETE RESTRICT).
+-- The live cycle is refused; close it first. One transaction, so it is all-or-nothing.
+create or replace function delete_cycle(p_cycle uuid) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare
+  v_paths text[];
+begin
+  if not current_role_is('admin') then
+    raise exception 'only an admin may delete a cycle' using errcode = '42501';
+  end if;
+
+  if not exists (select 1 from cycles where id = p_cycle) then
+    raise exception 'No such cycle.' using errcode = '22000';
+  end if;
+
+  if exists (select 1 from cycles where id = p_cycle and is_active) then
+    raise exception 'Close the cycle before deleting it.' using errcode = '42501';
+  end if;
+
+  -- Gather storage object paths BEFORE any rows are deleted; the FK cascade will
+  -- not touch storage.objects, so this is the only chance to find them.
+  select coalesce(array_agg(d.storage_path), '{}')
+    into v_paths
+    from documents d
+    join applications a on a.id = d.application_id
+   where a.cycle_id = p_cycle;
+
+  delete from storage.objects
+   where bucket_id = 'documents' and name = any(v_paths);
+
+  -- Delete applications first so application_responses cascade away before the
+  -- cycle cascade reaches questions (question_id is ON DELETE RESTRICT).
+  delete from applications where cycle_id = p_cycle;
+
+  -- Cascades questions, referrals, pairwise_comparisons, pnm_groups,
+  -- interview_slots, round_categories, rubric_bands (all ON DELETE CASCADE).
+  delete from cycles where id = p_cycle;
+
+  return jsonb_build_object('id', p_cycle, 'deleted', true);
+end;
+$$;
+
+revoke all on function delete_cycle(uuid) from public, anon;
+grant execute on function delete_cycle(uuid) to authenticated;
+
+-- ---------------------------------------------------------------------------
 -- Import into a named cycle
 -- ---------------------------------------------------------------------------
 

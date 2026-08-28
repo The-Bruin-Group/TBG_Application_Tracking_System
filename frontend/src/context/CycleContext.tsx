@@ -50,6 +50,8 @@ interface CycleValue {
   createCycle: (input: NewCycleInput) => Promise<{ error: string | null }>
   activateCycle: (id: string) => Promise<{ error: string | null }>
   closeCycle: (id: string) => Promise<{ error: string | null }>
+  /** Permanently delete a cycle and everything scoped to it. Admin, non-live only. */
+  deleteCycle: (id: string) => Promise<{ error: string | null }>
   /** Jump the viewed cycle to a specific round. */
   setStage: (stage: Stage) => Promise<{ error: string | null }>
   /** Move to the next round in order (no-op on the last). */
@@ -163,6 +165,15 @@ export function CycleProvider({ children }: { children: ReactNode }) {
           .from('cycles')
           .update({ is_active: false })
           .eq('id', id)
+        if (error) return { error: error.message }
+        await refetch()
+        return { error: null }
+      },
+
+      // Hard delete. Always through the RPC — it also purges storage and orders
+      // the cascade safely — so there is no direct-table fallback like closeCycle.
+      deleteCycle: async (id) => {
+        const { error } = await supabase.rpc('delete_cycle', { p_cycle: id })
         if (error) return { error: error.message }
         await refetch()
         return { error: null }
