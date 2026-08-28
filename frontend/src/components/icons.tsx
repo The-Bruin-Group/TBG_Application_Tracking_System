@@ -122,4 +122,70 @@ export function CompareIcon(props: IconProps) {
   )
 }
 
+/*
+ * Inline UI glyphs. Same stroke system as the nav icons above, sized to sit on
+ * the text baseline (default 1em) so they replace the unicode arrows and ticks
+ * that used to stand in for real icons inside buttons, links, and status pills.
+ */
+
+export function ArrowRightIcon(props: IconProps) {
+  return (
+    <Svg className="h-[1em] w-[1em]" {...props}>
+      <path d="M5 12h14" />
+      <path d="m13 6 6 6-6 6" />
+    </Svg>
+  )
+}
+
+export function ExternalLinkIcon(props: IconProps) {
+  return (
+    <Svg className="h-[1em] w-[1em]" {...props}>
+      <path d="M14 4h6v6" />
+      <path d="M20 4 10 14" />
+      <path d="M18 13.5V19a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5.5" />
+    </Svg>
+  )
+}
+
+export function CheckIcon(props: IconProps) {
+  return (
+    <Svg className="h-[1em] w-[1em]" {...props}>
+      <path d="M4 12.5 9 17.5 20 6.5" />
+    </Svg>
+  )
+}
+
+export function XIcon(props: IconProps) {
+  return (
+    <Svg className="h-[1em] w-[1em]" {...props}>
+      <path d="M6 6 18 18M18 6 6 18" />
+    </Svg>
+  )
+}
+
+export function ChevronLeftIcon(props: IconProps) {
+  return (
+    <Svg className="h-[1em] w-[1em]" {...props}>
+      <path d="m15 6-6 6 6 6" />
+    </Svg>
+  )
+}
+
+export function ChevronRightIcon(props: IconProps) {
+  return (
+    <Svg className="h-[1em] w-[1em]" {...props}>
+      <path d="m9 6 6 6-6 6" />
+    </Svg>
+  )
+}
+
+export function ClipboardIcon(props: IconProps) {
+  return (
+    <Svg className="h-[1em] w-[1em]" {...props}>
+      <rect x="8" y="4" width="8" height="4" rx="1" />
+      <path d="M9 6H6a1 1 0 0 0-1 1v13a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V7a1 1 0 0 0-1-1h-3" />
+    </Svg>
+  )
+}
+
 

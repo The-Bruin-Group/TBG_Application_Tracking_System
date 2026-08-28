@@ -61,10 +61,19 @@
   --color-info-bg: #eff6fc;
   --color-info-fg: #1a4f78;
 
-  /* Type — three faces, one job each */
-  --font-sans: 'Inter', system-ui, sans-serif;
-  --font-display: 'Bricolage Grotesque', system-ui, sans-serif;
-  --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+  /*
+   * Type — three faces, one job each.
+   * - display (Fraunces): an old-style serif with optical sizing. Titles,
+   *   section headings, and hero metrics. Its editorial authority is what keeps
+   *   the app from reading as a default SaaS template.
+   * - sans (IBM Plex Sans): the engineered workhorse. All UI, labels, table
+   *   text, prose, and — with tabular figures — dense numeric data.
+   * - mono (IBM Plex Mono): genuine code and identifiers only (the Apps Script
+   *   block, display codes). Never decoration for "technical" numbers.
+   */
+  --font-sans: 'IBM Plex Sans', system-ui, sans-serif;
+  --font-display: 'Fraunces', Georgia, 'Times New Roman', serif;
+  --font-mono: 'IBM Plex Mono', ui-monospace, monospace;
 
   /* Focus ring */
   --tbg-ring: 0 0 0 3px rgba(39, 116, 174, 0.35);

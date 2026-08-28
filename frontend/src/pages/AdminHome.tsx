@@ -6,6 +6,7 @@ import { useCycle } from '../context/CycleContext'
 import { useAsync } from '../components/useAsync'
 import RoundTimeline from '../components/RoundTimeline'
 import { Button, Card, EmptyState, Spinner } from '../components/ui'
+import { ArrowRightIcon, CheckIcon } from '../components/icons'
 
 /**
  * The admin landing screen: recruitment funnel status, grading progress,
@@ -50,9 +51,10 @@ export default function AdminHome() {
         <div className="mt-4 flex justify-center">
           <Link
             to="/cycles"
-            className="rounded-lg bg-bruin-600 px-4 py-2 text-sm font-medium text-white hover:bg-bruin-700"
+            className="inline-flex items-center gap-1.5 rounded-lg bg-bruin-600 px-4 py-2 text-sm font-medium text-white hover:bg-bruin-700"
           >
-            Go to Cycle Management →
+            Go to Cycle Management
+            <ArrowRightIcon />
           </Link>
         </div>
       </Card>
@@ -114,9 +116,10 @@ export default function AdminHome() {
           </Link>
           <Link
             to="/scoreboard"
-            className="rounded-lg bg-bruin-800 px-3.5 py-2 text-sm font-medium text-white shadow-sm hover:bg-bruin-900 transition"
+            className="inline-flex items-center gap-1.5 rounded-lg bg-bruin-800 px-3.5 py-2 text-sm font-medium text-white shadow-sm hover:bg-bruin-900 transition"
           >
-            Graders →
+            Graders
+            <ArrowRightIcon />
           </Link>
         </div>
       </div>
@@ -155,7 +158,8 @@ export default function AdminHome() {
             }
             className="inline-flex items-center gap-1.5 rounded-lg bg-bruin-800 px-4 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-bruin-900"
           >
-            Review now →
+            Review now
+            <ArrowRightIcon />
           </Link>
         </div>
       </div>
@@ -168,17 +172,18 @@ export default function AdminHome() {
             <button
               type="button"
               onClick={() => setShowAttentionModal(true)}
-              className="text-xs font-semibold text-bruin-800 hover:text-bruin-900 transition hover:underline cursor-pointer"
+              className="inline-flex items-center gap-1 text-xs font-semibold text-bruin-800 hover:text-bruin-900 transition hover:underline cursor-pointer"
             >
-              View all {overview.attention.length} items →
+              View all {overview.attention.length} items
+              <ArrowRightIcon />
             </button>
           )}
         </div>
 
         {overview.attention.length === 0 ? (
-          <Card className="flex items-center gap-3 border-l-4 border-l-emerald-500 bg-emerald-50/40 px-5 py-4">
-            <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-emerald-100 text-sm font-bold text-emerald-700">
-              ✓
+          <Card className="flex items-center gap-3 border-emerald-200 bg-emerald-50/40 px-5 py-4">
+            <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-emerald-100 text-emerald-700">
+              <CheckIcon className="h-4 w-4" />
             </span>
             <div>
               <p className="text-sm font-semibold text-emerald-900">
@@ -239,7 +244,7 @@ export default function AdminHome() {
             <SectionLabel className="mb-2">Pipeline</SectionLabel>
             <div className="flex items-center justify-between">
               <span className="text-sm font-semibold text-slate-900">Review progress</span>
-              <span className="text-sm font-bold text-bruin-800 font-mono">
+              <span className="text-sm font-bold text-bruin-800 tabular">
                 {overview.reviewed} / {overview.in_round} ({reviewedPercent}%)
               </span>
             </div>
@@ -294,7 +299,7 @@ export default function AdminHome() {
               </div>
               <div className="mt-0.5 text-base font-bold text-slate-900">
                 {decisions.advanced}{' '}
-                <span className="text-[11px] font-normal text-slate-400 font-mono">
+                <span className="text-[11px] font-normal text-slate-400 tabular">
                   {advancedPct}%
                 </span>
               </div>
@@ -306,7 +311,7 @@ export default function AdminHome() {
               </div>
               <div className="mt-0.5 text-base font-bold text-slate-900">
                 {decisions.hold}{' '}
-                <span className="text-[11px] font-normal text-slate-400 font-mono">
+                <span className="text-[11px] font-normal text-slate-400 tabular">
                   {holdPct}%
                 </span>
               </div>
@@ -318,7 +323,7 @@ export default function AdminHome() {
               </div>
               <div className="mt-0.5 text-base font-bold text-slate-900">
                 {decisions.rejected}{' '}
-                <span className="text-[11px] font-normal text-slate-400 font-mono">
+                <span className="text-[11px] font-normal text-slate-400 tabular">
                   {rejectedPct}%
                 </span>
               </div>
@@ -330,7 +335,7 @@ export default function AdminHome() {
               </div>
               <div className="mt-0.5 text-base font-bold text-slate-900">
                 {decisions.pending}{' '}
-                <span className="text-[11px] font-normal text-slate-400 font-mono">
+                <span className="text-[11px] font-normal text-slate-400 tabular">
                   {pendingPct}%
                 </span>
               </div>
@@ -365,7 +370,7 @@ export default function AdminHome() {
                     <div key={r.id} className="space-y-1">
                       <div className="flex items-center justify-between text-xs">
                         <span className="font-medium text-slate-800 truncate pr-2">{r.name}</span>
-                        <span className="font-mono text-slate-600 shrink-0">
+                        <span className="tabular text-slate-600 shrink-0">
                           {r.completed} / {r.assigned}
                         </span>
                       </div>
@@ -390,9 +395,10 @@ export default function AdminHome() {
           <div className="mt-4 pt-3 border-t border-slate-100 flex justify-end">
             <Link
               to="/scoreboard"
-              className="text-xs font-semibold text-bruin-800 hover:text-bruin-900 transition hover:underline"
+              className="inline-flex items-center gap-1 text-xs font-semibold text-bruin-800 hover:text-bruin-900 transition hover:underline"
             >
-              Open full graders dashboard →
+              Open full graders dashboard
+              <ArrowRightIcon />
             </Link>
           </div>
         </div>
@@ -461,9 +467,10 @@ export default function AdminHome() {
           action={
             <Link
               to="/cycles"
-              className="text-xs font-semibold text-bruin-800 hover:text-bruin-900 transition hover:underline"
+              className="inline-flex items-center gap-1 text-xs font-semibold text-bruin-800 hover:text-bruin-900 transition hover:underline"
             >
-              Manage cycle & advance round →
+              Manage cycle & advance round
+              <ArrowRightIcon />
             </Link>
           }
         />

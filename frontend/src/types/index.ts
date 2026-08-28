@@ -50,6 +50,15 @@ export const STAGE_LABELS: Record<Stage, string> = {
   decision: 'Decision',
 }
 
+/**
+ * Whether a stage reveals candidate identity. The application round is
+ * name-blind; every later round (coffee chat onward) reveals names — and, per
+ * the headshot rules, faces in the candidate avatar. See Avatar.
+ */
+export function stageRevealsIdentity(stage: Stage): boolean {
+  return stage !== 'application'
+}
+
 /** Where an applicant stands inside their current stage. */
 export type ApplicationStatus =
   | 'in_progress'
@@ -282,6 +291,9 @@ export interface Application {
   name_blocked_resume_filename?: string
   name_blocked_resume_url?: string
   headshot_filename?: string
+  /** Raw headshot URL (usually a Google Drive link). The Avatar derives a small
+   *  thumbnail from it — the full image is never streamed. */
+  headshot_url?: string
   submitted_at: string
   stage: Stage
   status: ApplicationStatus

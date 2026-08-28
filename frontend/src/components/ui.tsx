@@ -1,7 +1,8 @@
-import type { ButtonHTMLAttributes, ReactNode } from 'react'
+import { useState, type ButtonHTMLAttributes, type ReactNode } from 'react'
 import type { ApplicationStatus, Stage } from '../types'
 import { STAGE_LABELS } from '../types'
 import { useCycle } from '../context/CycleContext'
+import { headshotThumbUrl } from '../lib/headshots'
 
 /** Small shared primitives. Kept in one file until any of them earns its own. */
 
@@ -144,7 +145,25 @@ export function StatusBadge({ status }: { status: ApplicationStatus }) {
   )
 }
 
-export function Avatar({ name, size = 'md' }: { name: string; size?: 'sm' | 'md' }) {
+/**
+ * Candidate/person avatar. Shows initials by default; when `headshotUrl` is
+ * provided it renders a small thumbnail sized to the avatar (never the full
+ * image — see headshotThumbUrl) and falls back to initials if the image is
+ * missing or fails to load. Headshots are gated by the caller: they appear on
+ * the admin Rankings page and, for candidates, once the round reaches
+ * coffee_chat — never in the name-blind reviewer flows.
+ */
+export function Avatar({
+  name,
+  size = 'md',
+  headshotUrl,
+}: {
+  name: string
+  size?: 'sm' | 'md'
+  headshotUrl?: string | null
+}) {
+  const [imgFailed, setImgFailed] = useState(false)
+
   const initials = name
     .split(' ')
     .map((part) => part[0])
@@ -153,13 +172,24 @@ export function Avatar({ name, size = 'md' }: { name: string; size?: 'sm' | 'md'
     .toUpperCase()
 
   const dims = size === 'sm' ? 'h-7 w-7 text-[11px]' : 'h-9 w-9 text-xs'
+  const thumb = headshotUrl ? headshotThumbUrl(headshotUrl, size === 'sm' ? 64 : 96) : null
 
   return (
     <span
-      className={`inline-flex shrink-0 items-center justify-center rounded-full bg-bruin-100 font-semibold text-bruin-700 ${dims}`}
+      className={`relative inline-flex shrink-0 items-center justify-center overflow-hidden rounded-full bg-bruin-100 font-semibold text-bruin-700 ${dims}`}
       aria-hidden
     >
-      {initials}
+      {thumb && !imgFailed ? (
+        <img
+          src={thumb}
+          alt=""
+          loading="lazy"
+          onError={() => setImgFailed(true)}
+          className="h-full w-full object-cover"
+        />
+      ) : (
+        initials
+      )}
     </span>
   )
 }

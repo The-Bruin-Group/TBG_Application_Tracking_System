@@ -32,6 +32,7 @@ import {
   Spinner,
   formatDate,
 } from '../components/ui'
+import { CheckIcon, ExternalLinkIcon, XIcon } from '../components/icons'
 import { analytics } from '../lib/analytics'
 
 type StatusFilter = 'all' | 'undecided' | 'advancing' | 'rejected'
@@ -483,7 +484,7 @@ export default function Deliberation() {
                     onClick={() => setSelectedId(c.application.id)}
                     className={`group relative flex cursor-pointer items-start gap-3 p-3.5 transition ${
                       isSelected
-                        ? 'bg-bruin-50/90 border-l-4 border-bruin-600 pl-2.5'
+                        ? 'bg-bruin-50 ring-1 ring-inset ring-bruin-300/70'
                         : 'hover:bg-slate-50'
                     }`}
                   >
@@ -502,11 +503,11 @@ export default function Deliberation() {
                         </span>
                         {/* Score Indicator */}
                         {currentStage === 'application' && c.ranking ? (
-                          <span className="shrink-0 font-mono text-xs font-bold text-bruin-700 bg-bruin-100/70 px-1.5 py-0.5 rounded">
+                          <span className="shrink-0 tabular text-xs font-bold text-bruin-700 bg-bruin-100/70 px-1.5 py-0.5 rounded">
                             BT: {(c.ranking.score * 100).toFixed(1)}
                           </span>
                         ) : c.meanScore !== null ? (
-                          <span className="shrink-0 font-mono text-xs font-bold text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded">
+                          <span className="shrink-0 tabular text-xs font-bold text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded">
                             ★ {c.meanScore.toFixed(2)}
                           </span>
                         ) : null}
@@ -523,12 +524,12 @@ export default function Deliberation() {
                       {/* Status / Decision tag */}
                       <div className="mt-2 flex items-center gap-2">
                         {isAdvancing ? (
-                          <span className="inline-flex items-center rounded-full bg-success-bg px-2 py-0.5 text-[11px] font-semibold text-success-fg">
-                            ✓ {isFinalStage ? 'Accepted' : 'Advancing'}
+                          <span className="inline-flex items-center gap-1 rounded-full bg-success-bg px-2 py-0.5 text-[11px] font-semibold text-success-fg">
+                            <CheckIcon /> {isFinalStage ? 'Accepted' : 'Advancing'}
                           </span>
                         ) : isRejected ? (
-                          <span className="inline-flex items-center rounded-full bg-danger-bg px-2 py-0.5 text-[11px] font-semibold text-danger-fg">
-                            ✕ Not Selected
+                          <span className="inline-flex items-center gap-1 rounded-full bg-danger-bg px-2 py-0.5 text-[11px] font-semibold text-danger-fg">
+                            <XIcon /> Not Selected
                           </span>
                         ) : (
                           <span className="inline-flex items-center rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600">
@@ -552,7 +553,11 @@ export default function Deliberation() {
               <div className="sticky top-0 z-10 border-b border-slate-200 bg-white px-6 py-4 shadow-xs">
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div className="flex items-start gap-3">
-                    <Avatar name={activeCandidate.application.full_name} size="md" />
+                    <Avatar
+                      name={activeCandidate.application.full_name}
+                      size="md"
+                      headshotUrl={activeCandidate.application.headshot_url}
+                    />
                     <div>
                       <h2 className="font-display text-xl font-bold text-bruin-900">
                         {activeCandidate.application.full_name}
@@ -580,7 +585,8 @@ export default function Deliberation() {
                           rel="noreferrer"
                           className="mt-1 inline-flex items-center gap-1 text-xs font-medium text-bruin-600 hover:underline"
                         >
-                          View resume PDF ↗
+                          View resume PDF
+                          <ExternalLinkIcon />
                         </a>
                       )}
                     </div>
@@ -594,7 +600,13 @@ export default function Deliberation() {
                       onClick={() => handleAdvanceSingle(activeCandidate.application.id)}
                       disabled={busy}
                     >
-                      {isFinalStage ? '✓ Accept into TBG' : `Advance to ${STAGE_LABELS[nextCohortStage ?? 'decision']}`}
+                      {isFinalStage ? (
+                        <>
+                          <CheckIcon /> Accept into TBG
+                        </>
+                      ) : (
+                        `Advance to ${STAGE_LABELS[nextCohortStage ?? 'decision']}`
+                      )}
                     </Button>
                     <Button
                       variant="danger"
@@ -602,7 +614,7 @@ export default function Deliberation() {
                       onClick={() => handleRejectSingle(activeCandidate.application.id)}
                       disabled={busy}
                     >
-                      ✕ Reject
+                      <XIcon /> Reject
                     </Button>
                     <Button
                       variant="secondary"
@@ -627,7 +639,7 @@ export default function Deliberation() {
                   {currentStage === 'application' && activeCandidate.ranking ? (
                     <div className="mt-3 grid grid-cols-3 gap-3 rounded-lg border border-slate-200 bg-slate-50 p-4">
                       <div>
-                        <div className="font-mono text-2xl font-bold text-bruin-900">
+                        <div className="tabular text-2xl font-bold text-bruin-900">
                           {(activeCandidate.ranking.score * 100).toFixed(1)}
                         </div>
                         <div className="text-[11px] font-semibold text-slate-500 uppercase">
@@ -635,7 +647,7 @@ export default function Deliberation() {
                         </div>
                       </div>
                       <div>
-                        <div className="font-mono text-2xl font-bold text-slate-800">
+                        <div className="tabular text-2xl font-bold text-slate-800">
                           {activeCandidate.ranking.wins} - {activeCandidate.ranking.losses}
                         </div>
                         <div className="text-[11px] font-semibold text-slate-500 uppercase">
@@ -643,7 +655,7 @@ export default function Deliberation() {
                         </div>
                       </div>
                       <div>
-                        <div className="font-mono text-2xl font-bold text-slate-800">
+                        <div className="tabular text-2xl font-bold text-slate-800">
                           {activeCandidate.ranking.comparison_count}
                         </div>
                         <div className="text-[11px] font-semibold text-slate-500 uppercase">
@@ -655,7 +667,7 @@ export default function Deliberation() {
                     <div className="mt-3 grid grid-cols-3 gap-3 rounded-lg border border-slate-200 bg-slate-50 p-4">
                       <div>
                         <div className="flex items-center gap-2">
-                          <span className="font-mono text-2xl font-bold text-emerald-600">
+                          <span className="tabular text-2xl font-bold text-emerald-600">
                             {activeCandidate.meanScore.toFixed(2)}
                           </span>
                           <RatingStars value={activeCandidate.meanScore} />
@@ -665,7 +677,7 @@ export default function Deliberation() {
                         </div>
                       </div>
                       <div>
-                        <div className="font-mono text-xl font-semibold text-slate-800">
+                        <div className="tabular text-xl font-semibold text-slate-800">
                           {activeCandidate.lowScore?.toFixed(1) ?? '—'} - {activeCandidate.highScore?.toFixed(1) ?? '—'}
                         </div>
                         <div className="text-[11px] font-semibold text-slate-500 uppercase">
@@ -673,7 +685,7 @@ export default function Deliberation() {
                         </div>
                       </div>
                       <div>
-                        <div className="font-mono text-xl font-semibold text-slate-800">
+                        <div className="tabular text-xl font-semibold text-slate-800">
                           {activeCandidate.reviewsCount} completed
                         </div>
                         <div className="text-[11px] font-semibold text-slate-500 uppercase">
@@ -809,7 +821,7 @@ export default function Deliberation() {
                 max={filteredCandidates.length || 1}
                 value={cutoffCount}
                 onChange={(e) => setCutoffCount(Math.max(1, Number(e.target.value)))}
-                className="w-full rounded-md border border-slate-300 px-3 py-1.5 text-sm outline-none focus:border-bruin-500 font-mono"
+                className="w-full rounded-md border border-slate-300 px-3 py-1.5 text-sm outline-none focus:border-bruin-500 tabular"
               />
               <p className="text-[11px] text-slate-400">
                 Available in view: {filteredCandidates.length} candidates
@@ -863,7 +875,7 @@ function MetricCard({
       <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
         {label}
       </div>
-      <div className={`mt-1 font-mono text-2xl font-bold tabular ${toneClasses[tone]}`}>
+      <div className={`mt-1 tabular text-2xl font-bold ${toneClasses[tone]}`}>
         {value}
       </div>
       {subtext && <div className="mt-0.5 text-[11px] text-slate-400">{subtext}</div>}

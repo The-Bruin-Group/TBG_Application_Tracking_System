@@ -5,7 +5,7 @@ import { useAsync } from '../components/useAsync'
 import { Avatar, Button, Card, EmptyState, Spinner } from '../components/ui'
 import { useCycle } from '../context/CycleContext'
 import { useAuthedSession } from '../context/SessionContext'
-import { APPLICANT_POOL_LABELS, STAGE_LABELS, type Stage } from '../types'
+import { APPLICANT_POOL_LABELS, STAGE_LABELS, stageRevealsIdentity, type Stage } from '../types'
 
 const GROUP_POOL_LABELS: Record<GroupPool, string> = {
   freshman: 'Freshman',
@@ -181,7 +181,13 @@ function GroupCard({
       <ul className="divide-y divide-slate-100">
         {group.members.map((member) => (
           <li key={member.application_id} className="flex items-center gap-3 px-5 py-3">
-            <Avatar name={member.full_name} size="sm" />
+            <Avatar
+              name={member.full_name}
+              size="sm"
+              headshotUrl={
+                stageRevealsIdentity(group.stage) ? member.headshot_url : undefined
+              }
+            />
             <div className="min-w-0 flex-1">
               <p className="truncate text-sm font-medium text-slate-900">{member.full_name}</p>
               <p className="truncate text-xs text-slate-500">
