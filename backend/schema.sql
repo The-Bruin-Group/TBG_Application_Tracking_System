@@ -559,7 +559,15 @@ create table coffee_chat_preferences (
   unique (application_id, rank)
 );
 
-create or replace function generate_pnm_groups(p_cycle uuid, p_stage stage)
+-- p_size is the target group size (default 5). Each pool is chunked into groups
+-- of p_size; leftovers from both pools coalesce into mixed groups of up to
+-- p_size. Capacity is stored per group so check_group_capacity() keeps enforcing
+-- whatever size the round was drawn at.
+create or replace function generate_pnm_groups(
+  p_cycle uuid,
+  p_stage stage,
+  p_size integer default 5
+)
 returns jsonb
 language plpgsql
 security definer
@@ -582,6 +590,10 @@ begin
 
   if p_stage not in ('coffee_chat', 'group_showcase') then
     raise exception 'PNM groups can only be generated for coffee_chat or group_showcase';
+  end if;
+
+  if p_size < 2 or p_size > 12 then
+    raise exception 'group size must be between 2 and 12, got %', p_size;
   end if;
 
   if exists (select 1 from pnm_groups where cycle_id = p_cycle and stage = p_stage) then
@@ -609,13 +621,13 @@ begin
     and status <> 'withdrawn'
     and pool = 'sophomore_plus';
 
-  while coalesce(array_length(freshman_ids, 1), 0) >= 5 loop
-    batch := freshman_ids[1:5];
-    freshman_ids := freshman_ids[6:coalesce(array_length(freshman_ids, 1), 0)];
+  while coalesce(array_length(freshman_ids, 1), 0) >= p_size loop
+    batch := freshman_ids[1:p_size];
+    freshman_ids := freshman_ids[p_size + 1:coalesce(array_length(freshman_ids, 1), 0)];
     group_n := group_n + 1;
 
     insert into pnm_groups (cycle_id, stage, label, pool, capacity)
-    values (p_cycle, p_stage, label_prefix || group_n, 'freshman', 5)
+    values (p_cycle, p_stage, label_prefix || group_n, 'freshman', p_size)
     returning id into group_id;
 
     insert into pnm_group_members (group_id, stage, application_id)
@@ -625,13 +637,13 @@ begin
     assigned_n := assigned_n + coalesce(array_length(batch, 1), 0);
   end loop;
 
-  while coalesce(array_length(sophomore_ids, 1), 0) >= 5 loop
-    batch := sophomore_ids[1:5];
-    sophomore_ids := sophomore_ids[6:coalesce(array_length(sophomore_ids, 1), 0)];
+  while coalesce(array_length(sophomore_ids, 1), 0) >= p_size loop
+    batch := sophomore_ids[1:p_size];
+    sophomore_ids := sophomore_ids[p_size + 1:coalesce(array_length(sophomore_ids, 1), 0)];
     group_n := group_n + 1;
 
     insert into pnm_groups (cycle_id, stage, label, pool, capacity)
-    values (p_cycle, p_stage, label_prefix || group_n, 'sophomore_plus', 5)
+    values (p_cycle, p_stage, label_prefix || group_n, 'sophomore_plus', p_size)
     returning id into group_id;
 
     insert into pnm_group_members (group_id, stage, application_id)
@@ -644,8 +656,8 @@ begin
   mixed_ids := coalesce(freshman_ids, '{}') || coalesce(sophomore_ids, '{}');
 
   while coalesce(array_length(mixed_ids, 1), 0) > 0 loop
-    batch := mixed_ids[1:5];
-    mixed_ids := mixed_ids[6:coalesce(array_length(mixed_ids, 1), 0)];
+    batch := mixed_ids[1:p_size];
+    mixed_ids := mixed_ids[p_size + 1:coalesce(array_length(mixed_ids, 1), 0)];
     group_n := group_n + 1;
 
     insert into pnm_groups (cycle_id, stage, label, pool, capacity)
@@ -670,7 +682,7 @@ begin
         ) then 'freshman'::group_pool
         else 'sophomore_plus'::group_pool
       end,
-      5
+      p_size
     )
     returning id into group_id;
 
@@ -730,8 +742,49 @@ begin
 end;
 $$;
 
-grant execute on function generate_pnm_groups(uuid, stage) to authenticated;
+-- Clear a round's groups so an admin can regenerate from scratch — the way to
+-- pull newly-advanced candidates in, since generate_pnm_groups refuses to run
+-- when groups already exist. Deleting the groups cascades their members and
+-- hosts; the grading claims those hosts created (review_assignments for this
+-- stage) are cleared too, so the reshuffle starts clean. Submitted grades live
+-- in `reviews` and are left untouched.
+create or replace function reset_pnm_groups(p_cycle uuid, p_stage stage)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  removed_n integer := 0;
+begin
+  if not current_role_is('admin') then
+    raise exception 'only admins can reset PNM groups';
+  end if;
+
+  if p_stage not in ('coffee_chat', 'group_showcase') then
+    raise exception 'PNM groups only exist for coffee_chat or group_showcase';
+  end if;
+
+  delete from review_assignments ra
+  using applications a
+  where ra.application_id = a.id
+    and a.cycle_id = p_cycle
+    and ra.stage = p_stage;
+
+  with deleted as (
+    delete from pnm_groups
+    where cycle_id = p_cycle and stage = p_stage
+    returning 1
+  )
+  select count(*) into removed_n from deleted;
+
+  return jsonb_build_object('groups_removed', removed_n);
+end;
+$$;
+
+grant execute on function generate_pnm_groups(uuid, stage, integer) to authenticated;
 grant execute on function claim_pnm_group_reviews(uuid) to authenticated;
+grant execute on function reset_pnm_groups(uuid, stage) to authenticated;
 
 -- ---------------------------------------------------------------------------
 -- Final round scheduling (1:1, so slots rather than groups)
