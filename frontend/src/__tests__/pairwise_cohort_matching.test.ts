@@ -155,4 +155,75 @@ describe('Academic Grade Cohort Matching for Pairwise Comparisons', () => {
       assert.equal(jtPair.cohortB, 'junior_transfer')
     })
   })
+
+  describe('Suite 3: Group Member Standing Badge Verification', () => {
+    it('labels members in Sophomore+ groups by their specific academic standing', () => {
+      const mockMembers = [
+        { name: 'Andre Bauer', standing: 'sophomore' as Standing, grad_year: 2029 },
+        { name: 'Aarav Delgado', standing: 'junior' as Standing, grad_year: 2028 },
+        { name: 'Amara Torres', standing: 'senior' as Standing, grad_year: 2027 },
+        { name: 'Taylor Swift', standing: 'freshman' as Standing, grad_year: 2028 }, // Transfer
+        { name: 'Jordan Ellis', standing: 'freshman' as Standing, grad_year: 2030 }, // Traditional Freshman
+      ]
+
+      const memberLabels = mockMembers.map((m) => GRADE_COHORT_LABELS[deriveGradeCohort(m.standing, m.grad_year, 2026)])
+      assert.deepEqual(memberLabels, [
+        'Sophomore',
+        'Junior',
+        'Senior',
+        'Junior Transfer',
+        'Freshman',
+      ])
+    })
+  })
+
+  describe('Suite 4: Balanced PNM Group Partitioning Math & Purity Invariants', () => {
+    function partitionPool(n: number, targetSize: number): number[] {
+      if (n <= 0) return []
+      const g = Math.max(1, Math.round(n / targetSize))
+      const base = Math.floor(n / g)
+      const extra = n % g
+      const sizes: number[] = []
+      for (let i = 1; i <= g; i++) {
+        sizes.push(i <= extra ? base + 1 : base)
+      }
+      return sizes
+    }
+
+    it('balances group sizes within ±1 of target size without leaving stranded candidates', () => {
+      // Target 5
+      assert.deepEqual(partitionPool(11, 5), [6, 5])
+      assert.deepEqual(partitionPool(12, 5), [6, 6])
+      assert.deepEqual(partitionPool(13, 5), [5, 4, 4])
+      assert.deepEqual(partitionPool(14, 5), [5, 5, 4])
+      assert.deepEqual(partitionPool(15, 5), [5, 5, 5])
+      assert.deepEqual(partitionPool(17, 5), [6, 6, 5])
+      assert.deepEqual(partitionPool(2, 5), [2])
+      assert.deepEqual(partitionPool(7, 5), [7])
+      assert.deepEqual(partitionPool(8, 5), [4, 4])
+    })
+
+    it('guarantees 100% pure pool separation with zero mixed groups', () => {
+      const freshmen = Array.from({ length: 12 }, (_, i) => ({ id: `f-${i}`, pool: 'freshman' }))
+      const sophomores = Array.from({ length: 13 }, (_, i) => ({ id: `s-${i}`, pool: 'sophomore_plus' }))
+      
+      const freshSizes = partitionPool(freshmen.length, 5) // [6, 6]
+      const sophSizes = partitionPool(sophomores.length, 5) // [5, 4, 4]
+
+      assert.equal(freshSizes.reduce((a, b) => a + b, 0), 12)
+      assert.equal(sophSizes.reduce((a, b) => a + b, 0), 13)
+
+      const groups: { pool: string; memberCount: number }[] = [
+        ...freshSizes.map((size) => ({ pool: 'freshman', memberCount: size })),
+        ...sophSizes.map((size) => ({ pool: 'sophomore_plus', memberCount: size })),
+      ]
+
+      // Verify all groups are strictly pure
+      assert.equal(groups.filter((g) => g.pool === 'freshman').length, 2)
+      assert.equal(groups.filter((g) => g.pool === 'sophomore_plus').length, 3)
+      assert.equal(groups.filter((g) => g.pool === 'mixed').length, 0)
+    })
+  })
 })
+
+

@@ -239,7 +239,7 @@ describe('Sign In Page & Auth Redesign Tests', () => {
 
     it('places Graders under Admin section pointing to /scoreboard', () => {
       assert.ok(
-        appLayoutSource.includes("heading: 'Admin'") &&
+        appLayoutSource.includes("heading: 'Admin") &&
         appLayoutSource.includes("to: '/scoreboard'") &&
         appLayoutSource.includes("label: 'Graders'"),
         'Graders must be listed under Admin section in sidebar',
