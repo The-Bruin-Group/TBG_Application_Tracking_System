@@ -115,13 +115,20 @@ export async function listPnmGroups(cycleId: string, stage: Stage): Promise<PnmG
   }))
 }
 
+/** Allowed target group sizes, mirroring the DB check in generate_pnm_groups. */
+export const MIN_GROUP_SIZE = 2
+export const MAX_GROUP_SIZE = 12
+export const DEFAULT_GROUP_SIZE = 5
+
 export async function generatePnmGroups(
   cycleId: string,
   stage: Stage,
+  size: number = DEFAULT_GROUP_SIZE,
 ): Promise<GenerateGroupsResult> {
   const { data, error } = await supabase.rpc('generate_pnm_groups', {
     p_cycle: cycleId,
     p_stage: stage,
+    p_size: size,
   })
 
   if (error) throw new Error(error.message)

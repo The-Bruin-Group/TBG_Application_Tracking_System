@@ -1,6 +1,16 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { claimPnmGroupReviews, generatePnmGroups, listPnmGroups, resetPnmGroups, type GroupPool, type PnmGroup } from '../api/groups'
+import {
+  claimPnmGroupReviews,
+  DEFAULT_GROUP_SIZE,
+  generatePnmGroups,
+  listPnmGroups,
+  MAX_GROUP_SIZE,
+  MIN_GROUP_SIZE,
+  resetPnmGroups,
+  type GroupPool,
+  type PnmGroup,
+} from '../api/groups'
 import { useAsync } from '../components/useAsync'
 import { Avatar, Button, Card, EmptyState, Spinner } from '../components/ui'
 import { useCycle } from '../context/CycleContext'
@@ -24,6 +34,7 @@ export default function Groups() {
   const [busyGroup, setBusyGroup] = useState<string | null>(null)
   const [generating, setGenerating] = useState(false)
   const [confirmingReset, setConfirmingReset] = useState(false)
+  const [groupSize, setGroupSize] = useState(DEFAULT_GROUP_SIZE)
   const [message, setMessage] = useState<string | null>(null)
 
   const { data: groups, loading, error, refetch } = useAsync<PnmGroup[]>(
@@ -36,7 +47,7 @@ export default function Groups() {
     setGenerating(true)
     setMessage(null)
     try {
-      const result = await generatePnmGroups(cycle.id, stage)
+      const result = await generatePnmGroups(cycle.id, stage, groupSize)
       setMessage(`Created ${result.groups_created} groups for ${result.applicants_assigned} applicants.`)
       await refetch()
     } catch (err) {
@@ -56,7 +67,7 @@ export default function Groups() {
     setMessage(null)
     try {
       await resetPnmGroups(cycle.id, stage)
-      const result = await generatePnmGroups(cycle.id, stage)
+      const result = await generatePnmGroups(cycle.id, stage, groupSize)
       setMessage(
         `Regenerated ${result.groups_created} groups for ${result.applicants_assigned} applicants.`,
       )
@@ -119,38 +130,56 @@ export default function Groups() {
             {STAGE_LABELS[stage]} Groups
           </h1>
           <p className="mt-1 text-sm text-slate-500">
-            Groups target 5 applicants, keep pools separate first, and use a mixed group only for leftovers.
+            Groups target {groupSize} applicants, keep pools separate first, and use a mixed group only for leftovers.
           </p>
         </div>
-        {isAdmin && groupRows.length === 0 && (
-          <Button onClick={handleGenerate} disabled={generating}>
-            {generating ? 'Generating...' : 'Generate groups'}
-          </Button>
-        )}
-        {isAdmin && groupRows.length > 0 && (
-          confirmingReset ? (
-            <div className="flex flex-wrap items-center justify-end gap-2">
-              <Button variant="danger" size="sm" onClick={handleRegenerate} disabled={generating}>
-                {generating ? 'Regenerating…' : 'Confirm reshuffle'}
+        {isAdmin && (
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            <label className="flex items-center gap-2 text-xs font-medium text-slate-600">
+              Group size
+              <input
+                type="number"
+                min={MIN_GROUP_SIZE}
+                max={MAX_GROUP_SIZE}
+                value={groupSize}
+                onChange={(e) => {
+                  const n = Number(e.target.value)
+                  if (Number.isNaN(n)) return
+                  setGroupSize(Math.max(MIN_GROUP_SIZE, Math.min(MAX_GROUP_SIZE, Math.round(n))))
+                }}
+                disabled={generating}
+                aria-label="Target group size"
+                className="w-16 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm text-slate-800 outline-none transition focus:border-bruin-800 focus:ring-1 focus:ring-bruin-800"
+              />
+            </label>
+            {groupRows.length === 0 ? (
+              <Button onClick={handleGenerate} disabled={generating}>
+                {generating ? 'Generating...' : 'Generate groups'}
               </Button>
+            ) : confirmingReset ? (
+              <>
+                <Button variant="danger" size="sm" onClick={handleRegenerate} disabled={generating}>
+                  {generating ? 'Regenerating…' : 'Confirm reshuffle'}
+                </Button>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => setConfirmingReset(false)}
+                  disabled={generating}
+                >
+                  Cancel
+                </Button>
+              </>
+            ) : (
               <Button
                 variant="secondary"
-                size="sm"
-                onClick={() => setConfirmingReset(false)}
+                onClick={() => setConfirmingReset(true)}
                 disabled={generating}
               >
-                Cancel
+                Regenerate groups
               </Button>
-            </div>
-          ) : (
-            <Button
-              variant="secondary"
-              onClick={() => setConfirmingReset(true)}
-              disabled={generating}
-            >
-              Regenerate groups
-            </Button>
-          )
+            )}
+          </div>
         )}
       </div>
 
