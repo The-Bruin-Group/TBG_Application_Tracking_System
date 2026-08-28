@@ -4,6 +4,7 @@ import type { Season, Stage } from '../types'
 import { SEASON_LABELS, STAGE_LABELS, STAGE_ORDER, stageState } from '../types'
 import { useCycle, type NewCycleInput } from '../context/CycleContext'
 import { Button, Card, SectionHeading, Spinner, formatDate } from '../components/ui'
+import { TrashIcon } from '../components/icons'
 
 /**
  * Cycle management — admin only.
@@ -152,7 +153,7 @@ export default function Cycles() {
                           value={confirmName}
                           onChange={(e) => setConfirmName(e.target.value)}
                           placeholder={`Type “${c.name}” to confirm`}
-                          className="min-w-[14rem] rounded-md border border-danger/40 px-3 py-1.5 text-sm outline-none focus:border-danger"
+                          className="min-w-[14rem] rounded-lg border border-danger/40 px-3 py-1.5 text-sm text-slate-800 outline-none focus:border-danger"
                         />
                         <Button
                           variant="danger"
@@ -160,7 +161,11 @@ export default function Cycles() {
                           onClick={() => run(() => deleteCycle(c.id))}
                           disabled={busy || confirmName !== c.name}
                         >
-                          {busy ? 'Deleting…' : 'Confirm delete'}
+                          {busy ? 'Deleting…' : (
+                            <>
+                              <TrashIcon /> Confirm delete
+                            </>
+                          )}
                         </Button>
                         <Button variant="secondary" size="sm" onClick={cancel}>
                           Cancel
@@ -211,7 +216,7 @@ export default function Cycles() {
                               setPending('delete')
                             }}
                           >
-                            Delete
+                            <TrashIcon /> Delete
                           </Button>
                         )}
                       </>
