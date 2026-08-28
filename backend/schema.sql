@@ -730,8 +730,49 @@ begin
 end;
 $$;
 
+-- Clear a round's groups so an admin can regenerate from scratch — the way to
+-- pull newly-advanced candidates in, since generate_pnm_groups refuses to run
+-- when groups already exist. Deleting the groups cascades their members and
+-- hosts; the grading claims those hosts created (review_assignments for this
+-- stage) are cleared too, so the reshuffle starts clean. Submitted grades live
+-- in `reviews` and are left untouched.
+create or replace function reset_pnm_groups(p_cycle uuid, p_stage stage)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  removed_n integer := 0;
+begin
+  if not current_role_is('admin') then
+    raise exception 'only admins can reset PNM groups';
+  end if;
+
+  if p_stage not in ('coffee_chat', 'group_showcase') then
+    raise exception 'PNM groups only exist for coffee_chat or group_showcase';
+  end if;
+
+  delete from review_assignments ra
+  using applications a
+  where ra.application_id = a.id
+    and a.cycle_id = p_cycle
+    and ra.stage = p_stage;
+
+  with deleted as (
+    delete from pnm_groups
+    where cycle_id = p_cycle and stage = p_stage
+    returning 1
+  )
+  select count(*) into removed_n from deleted;
+
+  return jsonb_build_object('groups_removed', removed_n);
+end;
+$$;
+
 grant execute on function generate_pnm_groups(uuid, stage) to authenticated;
 grant execute on function claim_pnm_group_reviews(uuid) to authenticated;
+grant execute on function reset_pnm_groups(uuid, stage) to authenticated;
 
 -- ---------------------------------------------------------------------------
 -- Final round scheduling (1:1, so slots rather than groups)

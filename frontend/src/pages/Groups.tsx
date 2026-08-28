@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { claimPnmGroupReviews, generatePnmGroups, listPnmGroups, type GroupPool, type PnmGroup } from '../api/groups'
+import { claimPnmGroupReviews, generatePnmGroups, listPnmGroups, resetPnmGroups, type GroupPool, type PnmGroup } from '../api/groups'
 import { useAsync } from '../components/useAsync'
 import { Avatar, Button, Card, EmptyState, Spinner } from '../components/ui'
 import { useCycle } from '../context/CycleContext'
@@ -23,6 +23,7 @@ export default function Groups() {
   const canGroup = stage ? GROUPABLE_STAGES.includes(stage) : false
   const [busyGroup, setBusyGroup] = useState<string | null>(null)
   const [generating, setGenerating] = useState(false)
+  const [confirmingReset, setConfirmingReset] = useState(false)
   const [message, setMessage] = useState<string | null>(null)
 
   const { data: groups, loading, error, refetch } = useAsync<PnmGroup[]>(
@@ -40,6 +41,28 @@ export default function Groups() {
       await refetch()
     } catch (err) {
       setMessage(err instanceof Error ? err.message : 'Failed to generate groups.')
+    } finally {
+      setGenerating(false)
+    }
+  }
+
+  // Regenerate = wipe this round's groups, then draw fresh. The only way to pull
+  // newly-advanced candidates in, and it re-pools freshmen and sophomore+ cleanly
+  // across the whole roster rather than stranding late arrivals in leftover groups.
+  async function handleRegenerate() {
+    if (!cycle || !stage) return
+    setConfirmingReset(false)
+    setGenerating(true)
+    setMessage(null)
+    try {
+      await resetPnmGroups(cycle.id, stage)
+      const result = await generatePnmGroups(cycle.id, stage)
+      setMessage(
+        `Regenerated ${result.groups_created} groups for ${result.applicants_assigned} applicants.`,
+      )
+      await refetch()
+    } catch (err) {
+      setMessage(err instanceof Error ? err.message : 'Failed to regenerate groups.')
     } finally {
       setGenerating(false)
     }
@@ -99,12 +122,48 @@ export default function Groups() {
             Groups target 5 applicants, keep pools separate first, and use a mixed group only for leftovers.
           </p>
         </div>
-        {isAdmin && (
-          <Button onClick={handleGenerate} disabled={generating || groupRows.length > 0}>
+        {isAdmin && groupRows.length === 0 && (
+          <Button onClick={handleGenerate} disabled={generating}>
             {generating ? 'Generating...' : 'Generate groups'}
           </Button>
         )}
+        {isAdmin && groupRows.length > 0 && (
+          confirmingReset ? (
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              <Button variant="danger" size="sm" onClick={handleRegenerate} disabled={generating}>
+                {generating ? 'Regenerating…' : 'Confirm reshuffle'}
+              </Button>
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => setConfirmingReset(false)}
+                disabled={generating}
+              >
+                Cancel
+              </Button>
+            </div>
+          ) : (
+            <Button
+              variant="secondary"
+              onClick={() => setConfirmingReset(true)}
+              disabled={generating}
+            >
+              Regenerate groups
+            </Button>
+          )
+        )}
       </div>
+
+      {confirmingReset && (
+        <Card className="border-danger/30 bg-danger-bg/40 px-4 py-3">
+          <p className="text-sm text-slate-700">
+            This deletes the current {STAGE_LABELS[stage]} groups and reshuffles everyone,
+            including candidates who advanced since they were last drawn. Members who claimed
+            groups will need to re-claim, and their grading assignments are cleared —{' '}
+            <span className="font-semibold">already-submitted grades are kept.</span>
+          </p>
+        </Card>
+      )}
 
       {(message || error) && (
         <Card className="px-4 py-3">

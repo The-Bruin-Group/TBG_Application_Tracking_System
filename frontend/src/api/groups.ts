@@ -136,3 +136,26 @@ export async function claimPnmGroupReviews(groupId: string): Promise<ClaimGroupR
   if (error) throw new Error(error.message)
   return data as ClaimGroupResult
 }
+
+export interface ResetGroupsResult {
+  groups_removed: number
+}
+
+/**
+ * Clear a round's groups so they can be regenerated from scratch. generate is
+ * one-shot, so this is the only way to reshuffle after more candidates advance.
+ * Wipes the groups, their host claims, and this stage's grading assignments;
+ * submitted grades are kept.
+ */
+export async function resetPnmGroups(
+  cycleId: string,
+  stage: Stage,
+): Promise<ResetGroupsResult> {
+  const { data, error } = await supabase.rpc('reset_pnm_groups', {
+    p_cycle: cycleId,
+    p_stage: stage,
+  })
+
+  if (error) throw new Error(error.message)
+  return data as ResetGroupsResult
+}
