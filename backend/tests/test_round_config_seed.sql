@@ -37,7 +37,7 @@ begin
   select count(*) into v_bands from rubric_bands     where cycle_id = v_cycle;
 
   if v_cats = 0 then
-    raise exception '[FAIL] first cycle auto-seeded 0 round_categories', v_cats;
+    raise exception '[FAIL] first cycle auto-seeded 0 round_categories';
   end if;
   if v_bands = 0 then
     raise exception '[FAIL] first cycle auto-seeded 0 rubric_bands';
