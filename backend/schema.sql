@@ -2664,7 +2664,21 @@ begin
     return new;
   end if;
 
-  perform copy_round_config(source, new.id);
+  -- Copy the sibling cycle's config inline. This trigger is itself the
+  -- authorization boundary (SECURITY DEFINER, and only an admin can insert a
+  -- cycle), so it must NOT route through copy_round_config(), whose admin gate
+  -- rejects any non-JWT insert path the comment above promises to serve — the
+  -- SQL editor, an import, a test fixture.
+  insert into round_categories (cycle_id, stage, key, label, position)
+  select new.id, stage, key, label, position
+  from round_categories where cycle_id = source
+  on conflict do nothing;
+
+  insert into rubric_bands (cycle_id, stage, category_key, score, title, detail)
+  select new.id, stage, category_key, score, title, detail
+  from rubric_bands where cycle_id = source
+  on conflict do nothing;
+
   return new;
 end;
 $$;
