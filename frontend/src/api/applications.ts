@@ -574,20 +574,27 @@ export async function createApplication(
   // Persist documents
   const docInserts: any[] = []
   if (payload.resume_filename) {
+    const raw = payload.resume_url?.trim()
+    const clean = raw && !raw.startsWith('http') && !raw.startsWith('blob:') ? raw : `${appId}/resume.pdf`
     docInserts.push({
       application_id: appId,
       kind: 'resume',
-      storage_path: payload.resume_url || `${appId}/resume.pdf`,
+      storage_path: clean,
       filename: payload.resume_filename,
       content_type: 'application/pdf',
       byte_size: 184320,
     })
   }
   if (payload.name_blocked_resume_filename) {
+    const raw = payload.name_blocked_resume_url?.trim()
+    const clean =
+      raw && !raw.startsWith('http') && !raw.startsWith('blob:')
+        ? raw
+        : `${appId}/name_blocked_resume.pdf`
     docInserts.push({
       application_id: appId,
       kind: 'name_blocked_resume',
-      storage_path: payload.name_blocked_resume_url || `${appId}/name_blocked_resume.pdf`,
+      storage_path: clean,
       filename: payload.name_blocked_resume_filename,
       content_type: 'application/pdf',
       byte_size: 181248,
@@ -701,20 +708,30 @@ export async function updateApplication(
   // Upsert documents
   const docInserts: any[] = []
   if (payload.resume_filename) {
+    const raw = payload.resume_url?.trim()
+    const clean =
+      raw && !raw.startsWith('http') && !raw.startsWith('blob:')
+        ? raw
+        : `${applicationId}/resume.pdf`
     docInserts.push({
       application_id: applicationId,
       kind: 'resume',
-      storage_path: payload.resume_url || `${applicationId}/resume.pdf`,
+      storage_path: clean,
       filename: payload.resume_filename,
       content_type: 'application/pdf',
       byte_size: 184320,
     })
   }
   if (payload.name_blocked_resume_filename) {
+    const raw = payload.name_blocked_resume_url?.trim()
+    const clean =
+      raw && !raw.startsWith('http') && !raw.startsWith('blob:')
+        ? raw
+        : `${applicationId}/name_blocked_resume.pdf`
     docInserts.push({
       application_id: applicationId,
       kind: 'name_blocked_resume',
-      storage_path: payload.name_blocked_resume_url || `${applicationId}/name_blocked_resume.pdf`,
+      storage_path: clean,
       filename: payload.name_blocked_resume_filename,
       content_type: 'application/pdf',
       byte_size: 181248,

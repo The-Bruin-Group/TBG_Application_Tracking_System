@@ -310,7 +310,7 @@ create table documents (
   id             uuid primary key default gen_random_uuid(),
   application_id uuid not null references applications(id) on delete cascade,
   kind           document_kind not null,
-  storage_path   text not null unique,
+  storage_path   text not null,
   filename       text not null,
   content_type   text not null,
   byte_size      integer not null check (byte_size > 0),
