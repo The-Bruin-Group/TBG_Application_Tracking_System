@@ -248,3 +248,58 @@ export async function getRubricBands(cycleId: string, stage?: Stage): Promise<Ru
   if (error) throw new Error(error.message)
   return (data ?? []) as RubricBand[]
 }
+
+/** One candidate's round score, plain and reviewer-bias-adjusted. */
+export interface AdjustedScore {
+  application_id: string
+  raw_mean: number | null
+  adjusted_mean: number | null
+  adjustment: number | null
+  n_reviews: number
+}
+
+/**
+ * Reviewer-bias-adjusted round scores from the two-way additive model
+ * (see migration 028). Staff-only; computed in Postgres so the UI and an export
+ * can never disagree.
+ */
+export async function getAdjustedScores(
+  cycleId: string,
+  stage: Stage,
+): Promise<AdjustedScore[]> {
+  const { data, error } = await supabase.rpc('application_scores_adjusted', {
+    p_cycle: cycleId,
+    p_stage: stage,
+  })
+  if (error) throw new Error(error.message)
+  return ((data ?? []) as AdjustedScore[]).map((r) => ({
+    ...r,
+    raw_mean: num(r.raw_mean),
+    adjusted_mean: num(r.adjusted_mean),
+    adjustment: num(r.adjustment),
+  }))
+}
+
+/** Aggregated note text per candidate for a round — the word-cloud corpus. */
+export interface RoundNote {
+  application_id: string
+  notes: string
+}
+
+/**
+ * Every candidate's submitted note text for a round, one row each. The drawer
+ * uses the target candidate's row as the document and the rest as the TF-IDF
+ * corpus. Staff-only (security-definer), since a member can otherwise read only
+ * their own reviews.
+ */
+export async function getRoundReviewNotes(
+  cycleId: string,
+  stage: Stage,
+): Promise<RoundNote[]> {
+  const { data, error } = await supabase.rpc('round_review_notes', {
+    p_cycle: cycleId,
+    p_stage: stage,
+  })
+  if (error) throw new Error(error.message)
+  return (data ?? []) as RoundNote[]
+}

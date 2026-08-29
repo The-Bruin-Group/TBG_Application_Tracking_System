@@ -190,6 +190,31 @@ export async function getApplicationDetail(
   }
 }
 
+/**
+ * Just the written responses for one application (no documents/signed URLs).
+ * Used by the applicant drawer, which shows essays but not resume links, and is
+ * called for members too — so it stays clear of the documents table.
+ */
+export async function getApplicationResponses(
+  applicationId: string,
+): Promise<EssayResponse[]> {
+  const { data, error } = await supabase
+    .from('application_responses')
+    .select('answer, question:questions(id, prompt, position)')
+    .eq('application_id', applicationId)
+  if (error) throw new Error(error.message)
+
+  return (data ?? [])
+    .map((r: any) => ({
+      prompt_id: r.question.id as string,
+      prompt: r.question.prompt as string,
+      answer: r.answer as string,
+      position: r.question.position as number,
+    }))
+    .sort((a, b) => a.position - b.position)
+    .map(({ position: _position, ...rest }) => rest)
+}
+
 /** Everything written about one application. jsonb columns map straight over. */
 export async function listReviews(applicationId: string): Promise<Review[]> {
   const { data, error } = await supabase

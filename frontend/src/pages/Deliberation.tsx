@@ -34,11 +34,44 @@ import {
 } from '../components/ui'
 import { CheckIcon, XIcon } from '../components/icons'
 import { WordCloud } from '../components/WordCloud'
-import { extractKeywords } from '../lib/wordCloud'
+import { extractKeywords, type WordFrequency } from '../lib/wordCloud'
 import { analytics } from '../lib/analytics'
 
 type StatusFilter = 'all' | 'undecided' | 'advancing' | 'rejected'
 type CohortFilter = GradeCohort | 'all'
+
+type DeliberationReview = DeliberationCandidateDetail['reviews'][number]
+
+/** Reviews belonging to the active deliberation round for a candidate detail. */
+function reviewsForStage(
+  detail: DeliberationCandidateDetail,
+  stage: Stage,
+): DeliberationReview[] {
+  if (stage === 'application') {
+    return detail.reviews.filter((r) => r.stage === 'application')
+  }
+  if (stage === 'coffee_chat') {
+    return detail.reviews.filter((r) => r.stage === 'coffee_chat')
+  }
+  if (stage === 'group_showcase') {
+    return detail.reviews.filter(
+      (r) => r.stage === 'group_showcase' || r.stage === 'final_round',
+    )
+  }
+  // decision or fallback
+  return detail.reviews.filter((r) => r.stage !== 'application')
+}
+
+/** Flattens all non-empty note field values across a set of reviews. */
+function noteTextsFrom(reviews: DeliberationReview[]): string[] {
+  const texts: string[] = []
+  for (const r of reviews) {
+    for (const val of Object.values(r.note_fields ?? {})) {
+      if (val) texts.push(val)
+    }
+  }
+  return texts
+}
 
 export default function Deliberation() {
   const { cycle } = useCycle()
@@ -120,52 +153,51 @@ export default function Deliberation() {
     new Map(),
   )
   const [detailLoading, setDetailLoading] = useState(false)
-  const [selectedKeyword, setSelectedKeyword] = useState<string | null>(null)
+  const [selectedTerm, setSelectedTerm] = useState<WordFrequency | null>(null)
   const activeDetail = selectedId ? detailCache.get(selectedId) ?? null : null
 
   // Reset keyword filter when switching candidate or stage
   useEffect(() => {
-    setSelectedKeyword(null)
+    setSelectedTerm(null)
   }, [selectedId, currentStage])
 
   // Reviews filtered for the active deliberation round
-  const stageReviews = useMemo(() => {
-    if (!activeDetail) return []
-    if (currentStage === 'application') {
-      return activeDetail.reviews.filter((r) => r.stage === 'application')
-    }
-    if (currentStage === 'coffee_chat') {
-      return activeDetail.reviews.filter((r) => r.stage === 'coffee_chat')
-    }
-    if (currentStage === 'group_showcase') {
-      return activeDetail.reviews.filter(
-        (r) => r.stage === 'group_showcase' || r.stage === 'final_round',
-      )
-    }
-    // decision or fallback
-    return activeDetail.reviews.filter((r) => r.stage !== 'application')
-  }, [activeDetail, currentStage])
+  const stageReviews = useMemo(
+    () => (activeDetail ? reviewsForStage(activeDetail, currentStage) : []),
+    [activeDetail, currentStage],
+  )
 
-  // Extract frequent descriptive keywords from member notes in this round
+  // Other cached candidates' notes for this stage, used as the TF-IDF corpus so
+  // terms distinctive to this candidate outrank pool-wide filler. The corpus
+  // grows opportunistically as members browse candidates (no extra fetching).
+  const corpus = useMemo(() => {
+    const docs: string[][] = []
+    for (const [id, detail] of detailCache) {
+      if (id === selectedId) continue
+      const texts = noteTextsFrom(reviewsForStage(detail, currentStage))
+      if (texts.length) docs.push(texts)
+    }
+    return docs
+  }, [detailCache, selectedId, currentStage])
+
+  // Extract descriptive keywords (TF-IDF weighted, with phrases) from member notes
   const candidateKeywords = useMemo(() => {
-    if (!stageReviews || stageReviews.length === 0) return []
-    const texts: string[] = []
-    for (const r of stageReviews) {
-      for (const val of Object.values(r.note_fields ?? {})) {
-        if (val) texts.push(val)
-      }
-    }
-    return extractKeywords(texts)
-  }, [stageReviews])
+    const texts = noteTextsFrom(stageReviews)
+    if (texts.length === 0) return []
+    return extractKeywords(texts, { corpus, pos: true, sentiment: true })
+  }, [stageReviews, corpus])
 
-  // Reviews optionally filtered by selected keyword in word cloud
+  // Reviews optionally filtered by the selected keyword's surface forms
   const displayedReviews = useMemo(() => {
-    if (!selectedKeyword) return stageReviews
-    const q = selectedKeyword.toLowerCase()
+    if (!selectedTerm) return stageReviews
+    const forms = selectedTerm.surfaceForms.map((f) => f.toLowerCase())
     return stageReviews.filter((r) =>
-      Object.values(r.note_fields ?? {}).some((text) => text?.toLowerCase().includes(q)),
+      Object.values(r.note_fields ?? {}).some((text) => {
+        const lower = text?.toLowerCase() ?? ''
+        return forms.some((f) => lower.includes(f))
+      }),
     )
-  }, [stageReviews, selectedKeyword])
+  }, [stageReviews, selectedTerm])
 
   useEffect(() => {
     if (!selectedId || detailCache.has(selectedId)) return
@@ -829,8 +861,8 @@ export default function Deliberation() {
                     {/* Word Cloud of Member Notes */}
                     <WordCloud
                       words={candidateKeywords}
-                      selectedWord={selectedKeyword}
-                      onSelectWord={setSelectedKeyword}
+                      selectedWord={selectedTerm}
+                      onSelectWord={setSelectedTerm}
                     />
 
                     {/* Member Notes & Feedback for this Stage */}
@@ -842,7 +874,7 @@ export default function Deliberation() {
                         {stageReviews.length > 0 && (
                           <span className="text-xs text-slate-500 tabular">
                             {displayedReviews.length} of {stageReviews.length} review{stageReviews.length === 1 ? '' : 's'}
-                            {selectedKeyword ? ` matching "${selectedKeyword}"` : ''}
+                            {selectedTerm ? ` matching "${selectedTerm.word}"` : ''}
                           </span>
                         )}
                       </div>
@@ -901,7 +933,7 @@ export default function Deliberation() {
                                       {field.label}
                                     </div>
                                     <p className="mt-1 text-xs text-slate-700 leading-relaxed whitespace-pre-wrap">
-                                      <HighlightedText text={text} keyword={selectedKeyword} />
+                                      <HighlightedText text={text} terms={selectedTerm?.surfaceForms ?? null} />
                                     </p>
                                   </div>
                                 )
@@ -912,13 +944,13 @@ export default function Deliberation() {
                       ) : (
                         <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50/50 p-6 text-center">
                           <p className="text-xs text-slate-400 italic">
-                            {selectedKeyword
-                              ? `No member notes containing "${selectedKeyword}" found.`
+                            {selectedTerm
+                              ? `No member notes containing "${selectedTerm.word}" found.`
                               : `No member notes recorded yet for ${STAGE_LABELS[currentStage]}.`}
                           </p>
-                          {selectedKeyword && (
+                          {selectedTerm && (
                             <button
-                              onClick={() => setSelectedKeyword(null)}
+                              onClick={() => setSelectedTerm(null)}
                               className="mt-2 text-xs font-medium text-bruin-600 hover:underline cursor-pointer"
                             >
                               Clear keyword filter
@@ -1025,15 +1057,20 @@ function MetricCard({
   )
 }
 
-function HighlightedText({ text, keyword }: { text: string; keyword: string | null }) {
-  if (!keyword || !text) return <>{text}</>
-  const escaped = keyword.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+function HighlightedText({ text, terms }: { text: string; terms: string[] | null }) {
+  if (!terms || terms.length === 0 || !text) return <>{text}</>
+  // Match any surface form; longest first so phrases win over their component words.
+  const lookup = new Set(terms.map((t) => t.toLowerCase()))
+  const escaped = [...terms]
+    .sort((a, b) => b.length - a.length)
+    .map((t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+    .join('|')
   const regex = new RegExp(`(${escaped})`, 'gi')
   const parts = text.split(regex)
   return (
     <>
       {parts.map((part, i) =>
-        part.toLowerCase() === keyword.toLowerCase() ? (
+        lookup.has(part.toLowerCase()) ? (
           <mark key={i} className="bg-gold-200 text-gold-900 font-semibold px-0.5 rounded">
             {part}
           </mark>
