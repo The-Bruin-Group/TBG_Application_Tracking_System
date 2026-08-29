@@ -48,3 +48,15 @@ create or replace function auth.uid() returns uuid
 language sql stable as $$
   select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid;
 $$;
+
+-- The `storage` schema and the slice of storage.objects that delete_cycle() and
+-- delete_my_account() clean up by (bucket_id, name). Supabase's Storage
+-- extension owns this table on a real project.
+create schema if not exists storage;
+grant usage on schema storage to anon, authenticated, service_role;
+
+create table if not exists storage.objects (
+  id        uuid primary key default gen_random_uuid(),
+  bucket_id text,
+  name      text
+);
