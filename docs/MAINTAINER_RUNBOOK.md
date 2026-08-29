@@ -40,6 +40,18 @@ npm test
 DATABASE_URL="postgresql://postgres:password@localhost:5432/tbg_ats_test" npm run db:test
 ```
 
+> [!NOTE]
+> The SQL suites seed their own accounts, cycles, and applications — they need no
+> external seed data. Against a real Supabase test project they run as-is. Against
+> a **bare** PostgreSQL (no Supabase), first stand up the platform objects the
+> schema assumes — the `auth`/`storage` schemas, PostgREST roles, and base grants:
+> ```bash
+> psql "$DATABASE_URL" -f backend/tests/ci/00_auth_shim.sql   # before schema.sql
+> npm run db:schema
+> psql "$DATABASE_URL" -f backend/tests/ci/01_grants.sql      # after schema.sql
+> ```
+> This mirrors exactly what `.github/workflows/ci.yml` does.
+
 ---
 
 ## 3. Schema Governance & Migration Workflow

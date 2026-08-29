@@ -41,6 +41,39 @@ end;
 $$;
 
 -- ---------------------------------------------------------------------------
+-- Test Fixtures
+--
+-- Seeds the three accounts this suite impersonates and one live (active) cycle,
+-- inside this transaction, so the suite depends on no external seed data and the
+-- closing ROLLBACK discards it. The disposable non-live cycle under deletion is
+-- built inside the runner below. Roles flow through staff_allowlist +
+-- handle_new_user(). The live cycle guarantees Test 4 runs instead of skipping.
+-- ---------------------------------------------------------------------------
+
+insert into staff_allowlist (email, role, full_name) values
+  ('priya.raman@bruingroup.org', 'admin',  'Priya Raman'),
+  ('marcus.webb@bruingroup.org', 'member', 'Marcus Webb')
+on conflict (email) do nothing;
+
+insert into auth.users (id, email, raw_user_meta_data) values
+  ('0077ee7a-934a-9566-24ff-30e69dad8fbd', 'priya.raman@bruingroup.org',
+     '{"first_name":"Priya","last_name":"Raman"}'::jsonb),
+  ('92f73694-3e5b-cc8a-2b34-ab3f398adf95', 'marcus.webb@bruingroup.org',
+     '{"first_name":"Marcus","last_name":"Webb"}'::jsonb),
+  ('553ac317-f9ba-be33-1016-91e2ad3c9423', 'jordan.ellis@uclabruin.test',
+     '{"first_name":"Jordan","last_name":"Ellis"}'::jsonb)
+on conflict (id) do nothing;
+
+-- A live cycle so the "cannot delete the live cycle" guard is actually exercised.
+insert into cycles (
+  id, name, season, year, current_stage,
+  applications_open_at, applications_close_at, target_class_size, is_active
+) values (
+  '2e046f99-f56b-fd28-a968-da1be7685957', 'Active Fall 2026 Cycle', 'fall', 2026,
+  'application', now() - interval '7 days', now() + interval '7 days', 20, true
+) on conflict (id) do nothing;
+
+-- ---------------------------------------------------------------------------
 -- Main Test Runner
 -- ---------------------------------------------------------------------------
 
@@ -169,8 +202,8 @@ begin
 
   -- -------------------------------------------------------------------------
   -- TEST 4: The live cycle cannot be deleted (must be closed first).
-  -- Uses the real active cycle if one exists; skipped otherwise (the
-  -- single-active unique index prevents synthesizing a second live cycle).
+  -- The fixtures seed exactly one active cycle for this; its absence is a
+  -- fixture failure, not a skip (the single-active unique index still holds).
   -- -------------------------------------------------------------------------
   select id into v_live_cycle_id from cycles where is_active limit 1;
   if v_live_cycle_id is not null then
@@ -190,7 +223,7 @@ begin
       raise exception '  [FAIL] Test 4: The live cycle was deleted!';
     end if;
   else
-    raise notice '  [SKIP] Test 4: no active cycle present to exercise the live-cycle guard';
+    raise exception '  [FAIL] Test 4: fixtures missing a live cycle to exercise the live-cycle guard';
   end if;
 
   -- -------------------------------------------------------------------------
