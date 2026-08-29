@@ -138,6 +138,7 @@ export default function ApplicationForm() {
   const [error, setError] = useState<string | null>(null)
   const [lastSaved, setLastSaved] = useState<Date | null>(null)
   const [restoredDraft, setRestoredDraft] = useState(false)
+  const [reviewConfirmed, setReviewConfirmed] = useState(false)
 
   const draftKey = useMemo(() => {
     return cycle?.id ? `tbg_app_draft_${user.id}_${cycle.id}` : null
@@ -603,7 +604,15 @@ export default function ApplicationForm() {
       </div>
 
       <Card className="px-6 py-6">
-        <form onSubmit={handleSubmit} className="space-y-6">
+        <form
+          onSubmit={handleSubmit}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && (e.target as HTMLElement).tagName === 'INPUT') {
+              e.preventDefault()
+            }
+          }}
+          className="space-y-6"
+        >
           {/* STEP 1: Background & Academics */}
           {currentStep === 1 && (
             <div className="space-y-6">
@@ -963,17 +972,180 @@ export default function ApplicationForm() {
             </div>
           )}
 
-          {/* STEP 4: Demographics & Review */}
+          {/* STEP 4: Review & Submit */}
           {currentStep === 4 && (
             <div className="space-y-6">
               <div className="border-b border-slate-100 pb-3">
-                <h3 className="text-base font-semibold text-slate-900">Step 4: Optional Demographics & Final Review</h3>
+                <h3 className="text-base font-semibold text-slate-900">Step 4: Final Review & Submission</h3>
                 <p className="text-xs text-slate-500">
-                  Review your information and complete optional demographic questions before final submission.
+                  Carefully review your answers, academic info, and uploaded documents below before submitting.
                 </p>
               </div>
 
-              {/* Optional Demographics Box */}
+              {/* Review Section 1: Academic & Contact Profile */}
+              <div className="rounded-xl border border-slate-200 bg-white p-5 space-y-3">
+                <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
+                  <h4 className="text-xs font-bold uppercase tracking-wider text-slate-700">
+                    1. Academic & Personal Information
+                  </h4>
+                  <button
+                    type="button"
+                    onClick={() => setCurrentStep(1)}
+                    className="text-xs font-semibold text-bruin-700 hover:text-bruin-900 hover:underline"
+                  >
+                    Edit Step 1 ↗
+                  </button>
+                </div>
+                <div className="grid gap-3 text-xs sm:grid-cols-3">
+                  <div>
+                    <span className="text-slate-400 block text-[11px]">Full Name</span>
+                    <span className="font-semibold text-slate-800">
+                      {form.first_name} {form.middle_name ? `${form.middle_name} ` : ''}
+                      {form.last_name}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-slate-400 block text-[11px]">Email Address</span>
+                    <span className="font-semibold text-slate-800">{form.email}</span>
+                  </div>
+                  <div>
+                    <span className="text-slate-400 block text-[11px]">Phone Number</span>
+                    <span className="font-semibold text-slate-800">{form.phone || '—'}</span>
+                  </div>
+                  <div>
+                    <span className="text-slate-400 block text-[11px]">Years at UCLA</span>
+                    <span className="font-semibold text-slate-800">
+                      {form.standing ? STANDING_LABELS[form.standing] : '—'}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-slate-400 block text-[11px]">Graduation Year</span>
+                    <span className="font-semibold text-slate-800">{form.grad_year}</span>
+                  </div>
+                  <div>
+                    <span className="text-slate-400 block text-[11px]">
+                      {isHsGpa ? 'High School GPA' : 'College GPA'}
+                    </span>
+                    <span className="font-semibold text-slate-800">{form.gpa.toFixed(2)}</span>
+                  </div>
+                  <div>
+                    <span className="text-slate-400 block text-[11px]">Primary Major</span>
+                    <span className="font-semibold text-slate-800">
+                      {form.primary_major || form.majors || '—'}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-slate-400 block text-[11px]">Double Major</span>
+                    <span className="font-semibold text-slate-800">
+                      {form.secondary_major && form.secondary_major !== 'None'
+                        ? form.secondary_major
+                        : 'None'}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-slate-400 block text-[11px]">Minor</span>
+                    <span className="font-semibold text-slate-800">
+                      {form.minor && form.minor !== 'None' ? form.minor : 'None'}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Review Section 2: Written Essays */}
+              <div className="rounded-xl border border-slate-200 bg-white p-5 space-y-4">
+                <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
+                  <h4 className="text-xs font-bold uppercase tracking-wider text-slate-700">
+                    2. Written Essay Responses
+                  </h4>
+                  <button
+                    type="button"
+                    onClick={() => setCurrentStep(2)}
+                    className="text-xs font-semibold text-bruin-700 hover:text-bruin-900 hover:underline"
+                  >
+                    Edit Step 2 ↗
+                  </button>
+                </div>
+                <div className="space-y-4">
+                  {effectiveQuestions.map((q, idx) => {
+                    const answer = responses[q.id] ?? responses[q.key] ?? ''
+                    const words = countWords(answer)
+                    return (
+                      <div key={q.id || idx} className="space-y-1.5 rounded-lg border border-slate-100 bg-slate-50/60 p-3.5">
+                        <div className="flex items-baseline justify-between gap-2">
+                          <span className="text-xs font-semibold text-slate-900">{q.prompt}</span>
+                          <span className="text-[11px] font-mono text-slate-500 shrink-0">
+                            {words} / {q.word_limit || 250} words
+                          </span>
+                        </div>
+                        <p className="text-xs leading-relaxed text-slate-700 whitespace-pre-wrap">
+                          {answer || <span className="italic text-slate-400">No response provided</span>}
+                        </p>
+                      </div>
+                    )
+                  })}
+                </div>
+              </div>
+
+              {/* Review Section 3: Uploaded Documents */}
+              <div className="rounded-xl border border-slate-200 bg-white p-5 space-y-3">
+                <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
+                  <h4 className="text-xs font-bold uppercase tracking-wider text-slate-700">
+                    3. Document Attachments
+                  </h4>
+                  <button
+                    type="button"
+                    onClick={() => setCurrentStep(3)}
+                    className="text-xs font-semibold text-bruin-700 hover:text-bruin-900 hover:underline"
+                  >
+                    Edit Step 3 ↗
+                  </button>
+                </div>
+                <div className="grid gap-3 text-xs sm:grid-cols-3">
+                  <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-3 flex flex-col justify-between">
+                    <div>
+                      <span className="text-slate-400 block text-[10px] uppercase font-bold tracking-wider">
+                        Standard Resume (PDF)
+                      </span>
+                      <p className="font-semibold text-slate-800 truncate mt-0.5">
+                        {form.resume_filename || 'Missing'}
+                      </p>
+                    </div>
+                    <span className="mt-2 inline-flex items-center text-[10px] font-bold text-emerald-600 uppercase">
+                      ✓ Attached
+                    </span>
+                  </div>
+
+                  <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-3 flex flex-col justify-between">
+                    <div>
+                      <span className="text-slate-400 block text-[10px] uppercase font-bold tracking-wider">
+                        Name-Blocked Resume
+                      </span>
+                      <p className="font-semibold text-slate-800 truncate mt-0.5">
+                        {form.name_blocked_resume_filename || 'Missing'}
+                      </p>
+                    </div>
+                    <span className="mt-2 inline-flex items-center text-[10px] font-bold text-emerald-600 uppercase">
+                      ✓ Attached
+                    </span>
+                  </div>
+
+                  <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-3 flex flex-col justify-between">
+                    <div>
+                      <span className="text-slate-400 block text-[10px] uppercase font-bold tracking-wider">
+                        Headshot Photo
+                      </span>
+                      <p className="font-semibold text-slate-800 truncate mt-0.5">
+                        {form.headshot_filename || 'Missing'}
+                      </p>
+                    </div>
+                    <span className="mt-2 inline-flex items-center text-[10px] font-bold text-emerald-600 uppercase">
+                      ✓ Attached
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Review Section 4: Demographics & Comments */}
               <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-5 space-y-4">
                 <div>
                   <h4 className="text-sm font-semibold text-slate-900">
@@ -1047,7 +1219,10 @@ export default function ApplicationForm() {
                               if (opt.value === 'undisclosed') {
                                 updated = checked ? ['undisclosed'] : []
                               } else if (checked) {
-                                updated = [...prev.race_ethnicity.filter((r) => r !== 'undisclosed'), opt.value]
+                                updated = [
+                                  ...prev.race_ethnicity.filter((r) => r !== 'undisclosed'),
+                                  opt.value,
+                                ]
                               } else {
                                 updated = prev.race_ethnicity.filter((r) => r !== opt.value)
                               }
@@ -1064,40 +1239,36 @@ export default function ApplicationForm() {
                     ))}
                   </div>
                 </div>
+
+                <label className="block space-y-1 text-sm font-medium text-slate-700 pt-2">
+                  <span>
+                    Any additional comments or extenuating circumstances?{' '}
+                    <span className="font-normal text-slate-400">(optional)</span>
+                  </span>
+                  <textarea
+                    value={form.additional_comments}
+                    onChange={(e) => updateField('additional_comments', e.target.value)}
+                    rows={3}
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:ring-1 focus:ring-bruin-500"
+                  />
+                </label>
               </div>
 
-              <label className="block space-y-1 text-sm font-medium text-slate-700">
-                <span>Any additional comments or extenuating circumstances? <span className="font-normal text-slate-400">(optional)</span></span>
-                <textarea
-                  value={form.additional_comments}
-                  onChange={(e) => updateField('additional_comments', e.target.value)}
-                  rows={3}
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:ring-1 focus:ring-bruin-500"
+              {/* Review Section 5: Review Confirmation Checkbox */}
+              <label className="flex items-start gap-3 rounded-xl border border-bruin-200 bg-bruin-50/70 p-4 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={reviewConfirmed}
+                  onChange={(e) => setReviewConfirmed(e.target.checked)}
+                  className="mt-0.5 h-4 w-4 rounded border-slate-300 text-bruin-600 focus:ring-bruin-500"
                 />
-              </label>
-
-              {/* Submission Summary Checklist */}
-              <div className="rounded-xl border border-slate-200 bg-slate-50/50 p-4 space-y-2 text-xs">
-                <span className="font-semibold text-slate-800 uppercase tracking-wider text-[10px]">Submission Checklist</span>
-                <div className="grid gap-2 sm:grid-cols-2">
-                  <div className="flex items-center gap-2">
-                    <span className={`h-2 w-2 rounded-full ${step1Valid ? 'bg-emerald-500' : 'bg-rose-500'}`} />
-                    <span>Candidate & Academic Info: {step1Valid ? 'Complete' : 'Missing required fields'}</span>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <span className={`h-2 w-2 rounded-full ${step2Valid ? 'bg-emerald-500' : 'bg-rose-500'}`} />
-                    <span>Written Essays: {step2Valid ? 'All completed within limits' : 'Incomplete or over limit'}</span>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <span className={`h-2 w-2 rounded-full ${step3Valid ? 'bg-emerald-500' : 'bg-rose-500'}`} />
-                    <span>Document Uploads: {step3Valid ? 'All files attached' : 'Missing files'}</span>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <span className="h-2 w-2 rounded-full bg-emerald-500" />
-                    <span>Demographics & Comments: Ready</span>
-                  </div>
+                <div className="text-xs text-slate-800 leading-relaxed">
+                  <span className="font-bold text-bruin-950 block text-xs">
+                    I confirm that I have reviewed my application
+                  </span>
+                  All information and responses provided above are accurate and my own work. I am ready to submit my application for this recruitment cycle.
                 </div>
-              </div>
+              </label>
             </div>
           )}
 
@@ -1108,6 +1279,7 @@ export default function ApplicationForm() {
             <div>
               {currentStep > 1 && (
                 <button
+                  key="nav-back-btn"
                   type="button"
                   onClick={() => setCurrentStep((prev) => prev - 1)}
                   className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
@@ -1128,14 +1300,19 @@ export default function ApplicationForm() {
 
               {currentStep < 4 ? (
                 <button
+                  key={`btn-continue-${currentStep}`}
                   type="button"
                   onClick={() => {
                     if (currentStep === 1 && !step1Valid) {
-                      setError('Please fill out all required academic and personal details, including your primary major.')
+                      setError(
+                        'Please fill out all required academic and personal details, including your primary major.',
+                      )
                       return
                     }
                     if (currentStep === 2 && !step2Valid) {
-                      setError('Please make sure all required essay questions are filled within word limits.')
+                      setError(
+                        'Please make sure all required essay questions are filled within word limits.',
+                      )
                       return
                     }
                     if (currentStep === 3 && !step3Valid) {
@@ -1145,18 +1322,19 @@ export default function ApplicationForm() {
                     setError(null)
                     setCurrentStep((prev) => prev + 1)
                   }}
-                  className="rounded-lg bg-bruin-800 px-4 py-2 text-xs font-semibold text-white shadow-xs hover:bg-bruin-900"
+                  className="rounded-lg bg-bruin-800 px-5 py-2 text-xs font-semibold text-white shadow-xs hover:bg-bruin-900"
                 >
                   Continue →
                 </button>
               ) : (
                 <button
+                  key="btn-final-submit"
                   type="submit"
-                  disabled={submitting || !allStepsValid}
-                  className="rounded-lg bg-bruin-600 px-5 py-2 text-xs font-semibold text-white shadow-xs hover:bg-bruin-700 disabled:cursor-not-allowed disabled:opacity-60"
+                  disabled={submitting || !allStepsValid || !reviewConfirmed}
+                  className="rounded-lg bg-emerald-600 px-6 py-2.5 text-xs font-bold text-white shadow-xs hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-40 transition"
                 >
                   {submitting
-                    ? 'Saving…'
+                    ? 'Submitting Application…'
                     : editing
                       ? 'Save Changes'
                       : 'Submit Application'}
