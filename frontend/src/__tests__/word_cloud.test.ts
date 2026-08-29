@@ -79,4 +79,48 @@ describe('Word Cloud & NLP Keyword Extraction', () => {
       assert.equal(keywords.length, 5)
     })
   })
+
+  describe('Suite 4: Contextual Sentiment', () => {
+    const find = (kw: ReturnType<typeof extractKeywords>, word: string) =>
+      kw.find((k) => k.word === word)
+
+    it('defaults to neutral sentiment when not requested', () => {
+      const keywords = extractKeywords(['Excellent communication and a natural leader.'])
+      assert.ok(keywords.length > 0)
+      for (const k of keywords) {
+        assert.equal(k.sentiment, 0)
+        assert.equal(k.sentimentLabel, 'neutral')
+      }
+    })
+
+    it('flips valence under negation', () => {
+      const kw = extractKeywords(['Not organized.'], { pos: true, sentiment: true })
+      const organized = find(kw, 'organized')
+      assert.ok(organized, 'expected "organized" keyword')
+      assert.ok(organized.sentiment < 0, `expected negative, got ${organized.sentiment}`)
+      assert.equal(organized.sentimentLabel, 'negative')
+    })
+
+    it('attributes sentiment per aspect, not per note', () => {
+      const kw = extractKeywords(['Strong analytical skills but poor communication.'], {
+        pos: true,
+        sentiment: true,
+      })
+      const communication = find(kw, 'communication')
+      const analytical = find(kw, 'analytical')
+      assert.ok(communication && analytical)
+      assert.equal(communication.sentimentLabel, 'negative')
+      assert.equal(analytical.sentimentLabel, 'positive')
+    })
+
+    it('flags divisive terms as mixed', () => {
+      const kw = extractKeywords(['Excellent communication.', 'Poor communication.'], {
+        pos: true,
+        sentiment: true,
+      })
+      const communication = find(kw, 'communication')
+      assert.ok(communication)
+      assert.equal(communication.sentimentLabel, 'mixed')
+    })
+  })
 })
