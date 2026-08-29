@@ -20,7 +20,7 @@ set search_path = public, auth, storage
 as $$
 declare
   v_user_id uuid := auth.uid();
-  v_role user_role;
+  v_role role;
 begin
   if v_user_id is null then
     raise exception 'not authenticated' using errcode = '42501';
