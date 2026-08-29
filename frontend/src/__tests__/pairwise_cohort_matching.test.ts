@@ -331,7 +331,100 @@ describe('Academic Grade Cohort Matching for Pairwise Comparisons', () => {
       assert.equal(isGroupCompleted, true)
     })
   })
+
+  describe('Suite 7: Active Group Grader Presence & Latest Group Tracking', () => {
+    it('transitions active host presence to the latest chosen group per reviewer and stage', () => {
+      // Simulate database state for pnm_group_hosts
+      let pnmGroupHosts: { group_id: string; member_id: string; stage: string }[] = []
+
+      const claimGroup = (
+        groupId: string,
+        memberId: string,
+        stage: string,
+        allGroups: { id: string; stage: string }[],
+      ) => {
+        // Delete previous host entries for this reviewer in this stage
+        const targetStageGroups = new Set(
+          allGroups.filter((g) => g.stage === stage).map((g) => g.id),
+        )
+        pnmGroupHosts = pnmGroupHosts.filter(
+          (h) => !(h.member_id === memberId && targetStageGroups.has(h.group_id)),
+        )
+
+        // Insert new active host entry
+        pnmGroupHosts.push({ group_id: groupId, member_id: memberId, stage })
+      }
+
+      const groups = [
+        { id: 'grp-1', stage: 'coffee_chat' },
+        { id: 'grp-2', stage: 'coffee_chat' },
+        { id: 'grp-3', stage: 'coffee_chat' },
+      ]
+
+      // Member A and Member B join Group 1
+      claimGroup('grp-1', 'member-A', 'coffee_chat', groups)
+      claimGroup('grp-1', 'member-B', 'coffee_chat', groups)
+
+      assert.deepEqual(
+        pnmGroupHosts.filter((h) => h.group_id === 'grp-1').map((h) => h.member_id),
+        ['member-A', 'member-B'],
+      )
+      assert.equal(pnmGroupHosts.filter((h) => h.group_id === 'grp-2').length, 0)
+
+      // Member A moves to Group 2
+      claimGroup('grp-2', 'member-A', 'coffee_chat', groups)
+
+      // Group 1 now only has Member B actively grading
+      assert.deepEqual(
+        pnmGroupHosts.filter((h) => h.group_id === 'grp-1').map((h) => h.member_id),
+        ['member-B'],
+      )
+
+      // Group 2 now has Member A actively grading
+      assert.deepEqual(
+        pnmGroupHosts.filter((h) => h.group_id === 'grp-2').map((h) => h.member_id),
+        ['member-A'],
+      )
+    })
+
+    it('preserves review assignments across all previously visited groups when moving to a new group', () => {
+      let reviewAssignments: { application_id: string; reviewer_id: string; stage: string }[] = []
+
+      const groupMembers: Record<string, string[]> = {
+        'grp-1': ['app-1', 'app-2', 'app-3'],
+        'grp-2': ['app-4', 'app-5', 'app-6'],
+      }
+
+      const assignGroupMembers = (groupId: string, memberId: string, stage: string) => {
+        const apps = groupMembers[groupId] ?? []
+        for (const appId of apps) {
+          if (
+            !reviewAssignments.some(
+              (r) =>
+                r.application_id === appId &&
+                r.reviewer_id === memberId &&
+                r.stage === stage,
+            )
+          ) {
+            reviewAssignments.push({ application_id: appId, reviewer_id: memberId, stage })
+          }
+        }
+      }
+
+      // Member A visits Group 1
+      assignGroupMembers('grp-1', 'member-A', 'coffee_chat')
+      assert.equal(reviewAssignments.length, 3)
+
+      // Member A moves to Group 2
+      assignGroupMembers('grp-2', 'member-A', 'coffee_chat')
+      // Both Group 1 and Group 2 candidates remain assigned!
+      assert.equal(reviewAssignments.length, 6)
+      assert.ok(reviewAssignments.some((r) => r.application_id === 'app-1'))
+      assert.ok(reviewAssignments.some((r) => r.application_id === 'app-4'))
+    })
+  })
 })
+
 
 
 
