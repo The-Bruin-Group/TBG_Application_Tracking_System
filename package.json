@@ -22,6 +22,6 @@
     "supabase": "^2.115.0"
   },
   "dependencies": {
-    "@vercel/analytics": "^2.0.1"
+    "@vercel/analytics": "^1.5.0"
   }
 }

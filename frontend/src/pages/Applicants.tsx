@@ -99,6 +99,21 @@ export default function Applicants() {
     })
   }, [apps, query, stageFilter])
 
+  /** Precompute referrals grouped by application and current user's referral for O(1) lookup. */
+  const { referralsByApp, myReferral } = useMemo(() => {
+    const map = new Map<string, Referral[]>()
+    let mine: Referral | null = null
+    for (const r of referrals ?? []) {
+      const list = map.get(r.application_id) ?? []
+      list.push(r)
+      map.set(r.application_id, list)
+      if (r.author_id === user?.id) {
+        mine = r
+      }
+    }
+    return { referralsByApp: map, myReferral: mine }
+  }, [referrals, user?.id])
+
   const selected = (apps ?? []).find((a) => a.id === selectedId) ?? null
 
   /** Reviewers are an admin-facing concern; members don't see the assignment column. */
@@ -240,6 +255,8 @@ export default function Applicants() {
                               cycleId={cycle.id}
                               currentUserId={user.id}
                               referrals={referrals ?? []}
+                              forApp={referralsByApp.get(app.id) ?? []}
+                              mine={myReferral}
                               onChanged={refetchReferrals}
                             />
                           )}

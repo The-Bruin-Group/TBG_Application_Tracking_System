@@ -2209,6 +2209,15 @@ on conflict do nothing;
 -- frontend did. `is_complete` is stricter: every category the round defines must
 -- carry a number, so a review with three of four filled in is still in progress.
 create or replace view review_scores with (security_barrier = true) as
+with cat_counts as (
+  select
+    cycle_id,
+    stage,
+    count(*) as category_count,
+    array_agg(key) as category_keys
+  from round_categories
+  group by cycle_id, stage
+)
 select
   r.id                as review_id,
   r.application_id,
@@ -2216,29 +2225,27 @@ select
   r.stage,
   r.submitted_at,
   a.cycle_id,
+  s.overall_score,
+  s.scored_count,
+  coalesce(cc.category_count, 0) as category_count,
   (
-    select avg((e.value)::numeric)
-    from jsonb_each(r.scores) e
-    where jsonb_typeof(e.value) = 'number'
-  ) as overall_score,
-  (
-    select count(*)
-    from jsonb_each(r.scores) e
-    where jsonb_typeof(e.value) = 'number'
-  ) as scored_count,
-  (select count(*) from round_categories rc
-    where rc.cycle_id = a.cycle_id and rc.stage = r.stage) as category_count,
-  (
-    (select count(*) from round_categories rc
-      where rc.cycle_id = a.cycle_id and rc.stage = r.stage) > 0
+    coalesce(cc.category_count, 0) > 0
     and not exists (
-      select 1 from round_categories rc
-      where rc.cycle_id = a.cycle_id and rc.stage = r.stage
-        and jsonb_typeof(r.scores -> rc.key) is distinct from 'number'
+      select 1
+      from unnest(cc.category_keys) k
+      where jsonb_typeof(r.scores -> k) is distinct from 'number'
     )
   ) as is_complete
 from reviews r
 join applications a on a.id = r.application_id
+left join cat_counts cc on cc.cycle_id = a.cycle_id and cc.stage = r.stage
+left join lateral (
+  select
+    avg((e.value)::numeric) as overall_score,
+    count(*) as scored_count
+  from jsonb_each(r.scores) e
+  where jsonb_typeof(e.value) = 'number'
+) s on true
 where is_staff();
 
 comment on view review_scores is
@@ -2554,7 +2561,12 @@ grant execute on function funnel_counts(uuid) to authenticated;
 -- ---------------------------------------------------------------------------
 
 create or replace function copy_round_config(p_from uuid, p_to uuid) returns void
-language sql security definer set search_path = public as $$
+language plpgsql security definer set search_path = public as $$
+begin
+  if not current_role_is('admin') then
+    raise exception 'only an admin may copy round configuration' using errcode = '42501';
+  end if;
+
   insert into round_categories (cycle_id, stage, key, label, position)
   select p_to, stage, key, label, position from round_categories where cycle_id = p_from
   on conflict do nothing;
@@ -2562,7 +2574,14 @@ language sql security definer set search_path = public as $$
   insert into rubric_bands (cycle_id, stage, category_key, score, title, detail)
   select p_to, stage, category_key, score, title, detail from rubric_bands where cycle_id = p_from
   on conflict do nothing;
+end;
 $$;
+
+revoke all on function copy_round_config(uuid, uuid) from public, anon;
+grant execute on function copy_round_config(uuid, uuid) to authenticated;
+
+comment on function copy_round_config(uuid, uuid) is
+  'Copies round categories and rubric bands from one cycle to another. Restricted to administrators.';
 
 
 
@@ -2647,8 +2666,8 @@ language plpgsql stable security definer set search_path = public as $$
 declare
   target_cycle record;
 begin
-  if not is_staff() then
-    raise exception 'only club staff may view sync configuration' using errcode = '42501';
+  if not current_role_is('admin') then
+    raise exception 'only administrators may view sync configuration' using errcode = '42501';
   end if;
 
   if p_cycle is not null then
@@ -3628,6 +3647,14 @@ begin
   where id = p_app_id;
 
   insert into application_events (
+    application_id,
+    actor_id,
+    from_stage,
+    to_stage,
+    from_status,
+    to_status,
+    note
+  ) values (
     p_app_id,
     v_actor_id,
     v_rec.stage,
@@ -3643,5 +3670,16 @@ $$;
 
 revoke all on function reset_candidate_stage_status(uuid, stage) from public, anon;
 grant execute on function reset_candidate_stage_status(uuid, stage) to authenticated;
+
+-- Foreign Key B-Tree Indexes (Performance & Integrity)
+create index if not exists idx_pnm_group_hosts_member on pnm_group_hosts(member_id);
+create index if not exists idx_round_attendance_checked_in_by on round_attendance(checked_in_by);
+create index if not exists idx_coffee_chat_preferences_member on coffee_chat_preferences(member_id);
+create index if not exists idx_interview_slot_interviewers_user on interview_slot_interviewers(user_id);
+create index if not exists idx_application_events_actor on application_events(actor_id);
+create index if not exists idx_staff_allowlist_invited_by on staff_allowlist(invited_by);
+create index if not exists idx_pairwise_comparisons_winner on pairwise_comparisons(winner_application_id);
+create index if not exists idx_application_responses_question on application_responses(question_id);
+
 
 
