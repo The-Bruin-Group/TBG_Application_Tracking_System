@@ -236,7 +236,7 @@ export default function Groups() {
               key={group.id}
               group={group}
               currentUserId={user.id}
-              canChoose={role === 'member'}
+              canChoose={role === 'member' || role === 'admin'}
               busy={busyGroup === group.id}
               onChoose={() => handleChoose(group)}
               checkedInAppIds={checkedInAppIds}

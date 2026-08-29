@@ -104,16 +104,22 @@ const NAV_BY_ROLE: Record<Role, NavGroup[]> = {
         { to: '/member', label: 'Home', icon: HomeIcon },
         { to: '/applicants', label: 'Applicants', icon: UsersIcon },
         {
+          to: '/groups',
+          label: 'Groups',
+          icon: UsersIcon,
+          stages: ['coffee_chat', 'group_showcase'],
+        },
+        {
           to: '/compare',
           label: 'Application Review',
           icon: CompareIcon,
-          stages: ['application']
+          stages: ['application'],
         },
         {
           to: '/grade', 
           label: 'Round Grading', 
           icon: DocIcon, 
-          stages: ['coffee_chat', 'group_showcase', 'final_round'] 
+          stages: ['coffee_chat', 'group_showcase', 'final_round'],
         },
       ],
     },
