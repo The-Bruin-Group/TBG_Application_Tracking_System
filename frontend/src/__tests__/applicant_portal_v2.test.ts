@@ -6,7 +6,6 @@ import type {
   Standing,
   Stage,
 } from '../types/index.ts'
-import { STAGE_ORDER } from '../types/index.ts'
 
 export function countWords(text: string): number {
   const cleaned = text.normalize('NFC').replace(/[\u200B-\u200D\uFEFF]/g, '')

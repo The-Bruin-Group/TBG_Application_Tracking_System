@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
-import { tokenizeText, extractKeywords, STOP_WORDS } from '../lib/wordCloud.ts'
+import { tokenizeText, extractKeywords } from '../lib/wordCloud.ts'
 
 describe('Word Cloud & NLP Keyword Extraction', () => {
   describe('Suite 1: Text Tokenization & Cleaning', () => {
