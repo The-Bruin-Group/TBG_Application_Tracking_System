@@ -66,7 +66,7 @@ const NAV_BY_ROLE: Record<Role, NavGroup[]> = {
           to: '/scoreboard',
           label: 'Graders',
           icon: BoardIcon,
-          stages: ['application', 'group_showcase', 'final_round', 'decision']
+          stages: ['application', 'coffee_chat', 'group_showcase', 'final_round', 'decision'],
         },
         { to: '/demographics', label: 'Demographics', icon: ChartIcon },
         { to: '/team', label: 'Team', icon: PersonIcon },
@@ -190,7 +190,7 @@ function Sidebar({ cycle }: { cycle: Cycle | null }) {
     <aside className="flex w-60 shrink-0 flex-col border-r border-slate-200 bg-white">
       <div className="flex h-16 items-center gap-2.5 border-b border-slate-200 px-5">
         <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-bruin-800">
-          <img src="/tbg-bear.png" alt="The Bruin Group" className="h-6 w-6 object-contain" />
+          <img src="/tbg-bear.png" alt="The Bruin Group" width="24" height="24" className="h-6 w-6 object-contain" />
         </span>
         <span className="font-display text-base font-semibold tracking-tight text-bruin-900">
           Bruin Group ATS

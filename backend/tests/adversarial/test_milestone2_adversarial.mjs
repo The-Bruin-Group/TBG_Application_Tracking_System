@@ -52,6 +52,7 @@ runTest("1.4 All imports in overview.ts resolve to valid project modules", () =>
   const importLines = overviewCode.match(/from\s+['"][^'"]+['"]/g) || [];
   for (const imp of importLines) {
     const target = imp.replace(/from\s+['"]/, "").replace(/['"]/, "");
+    if (!target.startsWith('.')) continue;
     const resolvedPath = path.resolve(path.dirname(overviewPath), target);
     const exists = fs.existsSync(resolvedPath + ".ts") ||
                    fs.existsSync(resolvedPath + ".tsx") ||
@@ -65,7 +66,7 @@ runTest("1.5 All imports in AdminHome.tsx resolve to valid project modules", () 
   const importLines = adminHomeCode.match(/from\s+['"][^'"]+['"]/g) || [];
   for (const imp of importLines) {
     const target = imp.replace(/from\s+['"]/, "").replace(/['"]/, "");
-    if (target === "react-router-dom") continue;
+    if (!target.startsWith('.')) continue;
     const resolvedPath = path.resolve(path.dirname(adminHomePath), target);
     const exists = fs.existsSync(resolvedPath + ".ts") ||
                    fs.existsSync(resolvedPath + ".tsx") ||
@@ -79,7 +80,7 @@ runTest("1.6 All imports in MemberHome.tsx resolve to valid project modules", ()
   const importLines = memberHomeCode.match(/from\s+['"][^'"]+['"]/g) || [];
   for (const imp of importLines) {
     const target = imp.replace(/from\s+['"]/, "").replace(/['"]/, "");
-    if (target === "react-router-dom") continue;
+    if (!target.startsWith('.')) continue;
     const resolvedPath = path.resolve(path.dirname(memberHomePath), target);
     const exists = fs.existsSync(resolvedPath + ".ts") ||
                    fs.existsSync(resolvedPath + ".tsx") ||

@@ -2,7 +2,7 @@ import { Link } from 'react-router-dom'
 import { useAuthedSession } from '../context/SessionContext'
 import { useCycle } from '../context/CycleContext'
 import { getMyApplication, getTimeline, listSlots } from '../api/applications'
-import type { Application, TimelineEvent } from '../types'
+import type { Application, InterviewSlot, TimelineEvent } from '../types'
 import { STAGE_LABELS } from '../types'
 import { useAsync } from '../components/useAsync'
 import {
@@ -32,6 +32,7 @@ export default function ApplicantProgress() {
     () => getMyApplication(user.id, cycle?.id),
     [user.id, cycle?.id],
   )
+  const { data: slots } = useAsync(() => (app ? listSlots(app.id) : Promise.resolve([])), [app?.id])
 
   if (appLoading || cycleLoading) {
     return (
@@ -84,7 +85,7 @@ export default function ApplicantProgress() {
         <Timeline applicationId={app.id} cycleId={cycle?.id} />
       </Card>
 
-      <UpcomingCard applicationId={app.id} />
+      <UpcomingCard slots={slots ?? []} />
     </div>
   )
 }
@@ -155,9 +156,7 @@ function Timeline({ applicationId, cycleId }: { applicationId: string; cycleId?:
 }
 
 /** Surfaces the next scheduled commitment, which is the thing applicants actually check for. */
-function UpcomingCard({ applicationId }: { applicationId: string }) {
-  const { data: slots } = useAsync(() => listSlots(applicationId), [applicationId])
-
+function UpcomingCard({ slots }: { slots: InterviewSlot[] }) {
   const next = (slots ?? [])
     .filter((s) => new Date(s.scheduled_at) > new Date())
     .sort((a, b) => a.scheduled_at.localeCompare(b.scheduled_at))[0]

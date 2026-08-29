@@ -10,6 +10,8 @@ interface Props {
   currentUserId: string
   /** All referrals in the cycle, so we can resolve this member's one slot. */
   referrals: Referral[]
+  forApp?: Referral[]
+  mine?: Referral | null
   onChanged: () => void
 }
 
@@ -20,11 +22,19 @@ interface Props {
  * The row itself is clickable (it opens the detail drawer), so every control
  * here stops propagation — a click on a button must not also open the drawer.
  */
-export default function ReferralCell({ app, cycleId, currentUserId, referrals, onChanged }: Props) {
+export default function ReferralCell({
+  app,
+  cycleId,
+  currentUserId,
+  referrals,
+  forApp: forAppProp,
+  mine: mineProp,
+  onChanged,
+}: Props) {
   const [mode, setMode] = useState<null | 'write' | 'view'>(null)
 
-  const forApp = referrals.filter((r) => r.application_id === app.id)
-  const mine = referrals.find((r) => r.author_id === currentUserId) ?? null
+  const forApp = forAppProp ?? referrals.filter((r) => r.application_id === app.id)
+  const mine = mineProp !== undefined ? mineProp : (referrals.find((r) => r.author_id === currentUserId) ?? null)
   const mineIsHere = mine?.application_id === app.id
   const usedElsewhere = !!mine && !mineIsHere
 

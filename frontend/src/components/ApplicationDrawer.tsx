@@ -35,9 +35,11 @@ export default function ApplicationDrawer({
   const { role } = useSession()
   const { data: reviews } = useAsync<Review[]>(() => listReviews(app.id), [app.id])
   const { data: slots } = useAsync(() => listSlots(app.id), [app.id])
-  // Responses and resume links are not carried on the list rows; load them when
-  // the drawer opens.
-  const { data: detail } = useAsync(() => getApplicationDetail(app.id), [app.id])
+  // Responses are only loaded and visible for admin users.
+  const { data: detail } = useAsync(
+    () => (role === 'admin' ? getApplicationDetail(app.id) : Promise.resolve(null)),
+    [app.id, role],
+  )
   // Each review's overall is the database's number, not a browser recomputation —
   // review_id → overall_score from the review_scores view.
   const { data: reviewScores } = useAsync(
@@ -163,21 +165,23 @@ export default function ApplicationDrawer({
           )}
 
 
-          <section>
-            <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500">
-              Written responses
-            </h3>
-            <dl className="mt-2 space-y-4">
-              {(detail?.responses ?? []).map((response) => (
-                <div key={response.prompt_id}>
-                  <dt className="text-sm font-medium text-slate-700">{response.prompt}</dt>
-                  <dd className="mt-1 text-sm leading-relaxed text-slate-600">
-                    {response.answer}
-                  </dd>
-                </div>
-              ))}
-            </dl>
-          </section>
+          {role === 'admin' && detail?.responses && detail.responses.length > 0 && (
+            <section>
+              <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+                Written responses
+              </h3>
+              <dl className="mt-2 space-y-4">
+                {detail.responses.map((response) => (
+                  <div key={response.prompt_id}>
+                    <dt className="text-sm font-medium text-slate-700">{response.prompt}</dt>
+                    <dd className="mt-1 text-sm leading-relaxed text-slate-600">
+                      {response.answer}
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+            </section>
+          )}
 
           <section>
             <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500">

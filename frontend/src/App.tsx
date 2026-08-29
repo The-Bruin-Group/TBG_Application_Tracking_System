@@ -1,31 +1,41 @@
+import { lazy, Suspense } from 'react'
 import { Navigate, Route, Routes } from 'react-router-dom'
 import AppLayout from './components/AppLayout'
 import { useSession } from './context/SessionContext'
 import type { Role } from './types'
-import AdminHome from './pages/AdminHome'
-import Applicants from './pages/Applicants'
-import CheckIn from './pages/CheckIn'
-import ImportApplicants from './pages/ImportApplicants'
-import Login from './pages/Login'
 import { Spinner } from './components/ui'
-import ApplicantProgress from './pages/ApplicantProgress'
-import ApplicationCompare from './pages/ApplicationCompare'
-import ApplicationForm from './pages/ApplicationForm'
-import ApplicationRankings from './pages/ApplicationRankings'
-import Cycles from './pages/Cycles'
-import Deliberation from './pages/Deliberation'
-import Demographics from './pages/Demographics'
-import GradingScreen from './pages/GradingScreen'
-import Groups from './pages/Groups'
-import MemberHome from './pages/MemberHome'
-import Scoreboard from './pages/Scoreboard'
-import Team from './pages/Team'
+
+const AdminHome = lazy(() => import('./pages/AdminHome'))
+const Applicants = lazy(() => import('./pages/Applicants'))
+const CheckIn = lazy(() => import('./pages/CheckIn'))
+const ImportApplicants = lazy(() => import('./pages/ImportApplicants'))
+const Login = lazy(() => import('./pages/Login'))
+const ApplicantProgress = lazy(() => import('./pages/ApplicantProgress'))
+const ApplicationCompare = lazy(() => import('./pages/ApplicationCompare'))
+const ApplicationForm = lazy(() => import('./pages/ApplicationForm'))
+const ApplicationRankings = lazy(() => import('./pages/ApplicationRankings'))
+const Cycles = lazy(() => import('./pages/Cycles'))
+const Deliberation = lazy(() => import('./pages/Deliberation'))
+const Demographics = lazy(() => import('./pages/Demographics'))
+const GradingScreen = lazy(() => import('./pages/GradingScreen'))
+const Groups = lazy(() => import('./pages/Groups'))
+const MemberHome = lazy(() => import('./pages/MemberHome'))
+const Scoreboard = lazy(() => import('./pages/Scoreboard'))
+const Team = lazy(() => import('./pages/Team'))
 
 /** Landing route for each role — also where we bounce anyone who wanders. */
 const HOME_BY_ROLE: Record<Role, string> = {
   admin: '/home',
   member: '/member',
   applicant: '/progress',
+}
+
+function PageLoading() {
+  return (
+    <div className="flex min-h-[50vh] items-center justify-center p-8">
+      <Spinner label="Loading page" />
+    </div>
+  )
 }
 
 /**
@@ -69,93 +79,89 @@ export default function App() {
   // enforcement is in the database — this only decides what gets drawn.
   if (!role) {
     return (
-      <Routes>
-        <Route path="*" element={<Login />} />
-      </Routes>
+      <Suspense fallback={<PageLoading />}>
+        <Routes>
+          <Route path="*" element={<Login />} />
+        </Routes>
+      </Suspense>
     )
   }
 
   return (
-    <Routes>
-      <Route element={<AppLayout />}>
-        <Route index element={<Navigate to={HOME_BY_ROLE[role]} replace />} />
+    <Suspense fallback={<PageLoading />}>
+      <Routes>
+        <Route element={<AppLayout />}>
+          <Route index element={<Navigate to={HOME_BY_ROLE[role]} replace />} />
 
-        {ADMIN_ONLY.map((route) => (
+          {ADMIN_ONLY.map((route) => (
+            <Route
+              key={route.path}
+              path={route.path}
+              element={<RequireRole allow={['admin']}>{route.element}</RequireRole>}
+            />
+          ))}
+
           <Route
-            key={route.path}
-            path={route.path}
-            element={<RequireRole allow={['admin']}>{route.element}</RequireRole>}
+            path="/member"
+            element={
+              <RequireRole allow={['member']}>
+                <MemberHome />
+              </RequireRole>
+            }
           />
-        ))}
+          <Route
+            path="/applicants"
+            element={
+              <RequireRole allow={['admin', 'member']}>
+                <Applicants />
+              </RequireRole>
+            }
+          />
+          <Route
+            path="/groups"
+            element={
+              <RequireRole allow={['admin', 'member']}>
+                <Groups />
+              </RequireRole>
+            }
+          />
+          {/* Grading is the one screen both admins and members use. */}
+          <Route
+            path="/compare"
+            element={
+              <RequireRole allow={['admin', 'member']}>
+                <ApplicationCompare />
+              </RequireRole>
+            }
+          />
+          <Route
+            path="/grade"
+            element={
+              <RequireRole allow={['admin', 'member']}>
+                <GradingScreen />
+              </RequireRole>
+            }
+          />
+          <Route
+            path="/progress"
+            element={
+              <RequireRole allow={['applicant']}>
+                <ApplicantProgress />
+              </RequireRole>
+            }
+          />
+          <Route
+            path="/apply"
+            element={
+              <RequireRole allow={['applicant']}>
+                <ApplicationForm />
+              </RequireRole>
+            }
+          />
 
-        <Route
-          path="/member"
-          element={
-            <RequireRole allow={['member']}>
-              <MemberHome />
-            </RequireRole>
-          }
-        />
-        <Route
-          path="/applicants"
-          element={
-            <RequireRole allow={['admin', 'member']}>
-              <Applicants />
-            </RequireRole>
-          }
-        />
-        <Route
-          path="/groups"
-          element={
-            <RequireRole allow={['admin', 'member']}>
-              <Groups />
-            </RequireRole>
-          }
-        />
-        {/* Grading is the one screen both admins and members use. */}
-        <Route
-          path="/compare"
-          element={
-            <RequireRole allow={['admin', 'member']}>
-              <ApplicationCompare />
-            </RequireRole>
-          }
-        />
-        <Route
-          path="/groups"
-          element={
-            <RequireRole allow={['admin', 'member']}>
-              <Groups />
-            </RequireRole>
-          }
-        />
-        <Route
-          path="/grade"
-          element={
-            <RequireRole allow={['admin', 'member']}>
-              <GradingScreen />
-            </RequireRole>
-          }
-        />
-        <Route
-          path="/progress"
-          element={
-            <RequireRole allow={['applicant']}>
-              <ApplicantProgress />
-            </RequireRole>
-          }
-        />
-        <Route
-          path="/apply"
-          element={
-            <RequireRole allow={['applicant']}>
-              <ApplicationForm />
-            </RequireRole>
-          }
-        />
-
-        <Route path="*" element={<Navigate to={HOME_BY_ROLE[role]} replace />} />
-      </Route>
-    </Routes>
+          <Route path="*" element={<Navigate to={HOME_BY_ROLE[role]} replace />} />
+        </Route>
+      </Routes>
+    </Suspense>
   )
 }
