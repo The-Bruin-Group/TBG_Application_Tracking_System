@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, useMemo } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
   claimPnmGroupReviews,
@@ -11,8 +11,10 @@ import {
   type GroupPool,
   type PnmGroup,
 } from '../api/groups'
+import { listAttendance } from '../api/attendance'
 import { useAsync } from '../components/useAsync'
 import { Avatar, Button, Card, EmptyState, Spinner } from '../components/ui'
+import { CheckIcon } from '../components/icons'
 import { useCycle } from '../context/CycleContext'
 import { useAuthedSession } from '../context/SessionContext'
 import {
@@ -46,6 +48,16 @@ export default function Groups() {
   const { data: groups, loading, error, refetch } = useAsync<PnmGroup[]>(
     () => (cycle && stage && canGroup ? listPnmGroups(cycle.id, stage) : Promise.resolve([])),
     [cycle?.id, stage, canGroup],
+  )
+
+  const { data: attendance } = useAsync(
+    () => (cycle && stage && canGroup ? listAttendance(cycle.id, stage) : Promise.resolve([])),
+    [cycle?.id, stage, canGroup],
+  )
+
+  const checkedInAppIds = useMemo(
+    () => new Set((attendance ?? []).map((a) => a.application_id)),
+    [attendance],
   )
 
   async function handleGenerate() {
@@ -227,6 +239,7 @@ export default function Groups() {
               canChoose={role === 'member'}
               busy={busyGroup === group.id}
               onChoose={() => handleChoose(group)}
+              checkedInAppIds={checkedInAppIds}
             />
           ))}
         </div>
@@ -241,14 +254,19 @@ function GroupCard({
   canChoose,
   busy,
   onChoose,
+  checkedInAppIds,
 }: {
   group: PnmGroup
   currentUserId: string
   canChoose: boolean
   busy: boolean
   onChoose: () => void
+  checkedInAppIds: Set<string>
 }) {
   const chosen = group.hosts.some((host) => host.member_id === currentUserId)
+  const checkedInCount = group.members.filter((m) =>
+    checkedInAppIds.has(m.application_id),
+  ).length
 
   return (
     <Card className="overflow-hidden">
@@ -262,6 +280,9 @@ function GroupCard({
           </div>
           <p className="mt-1 text-xs text-slate-500">
             {group.members.length} / {group.capacity} applicants
+            <span className="tabular font-medium text-emerald-700 ml-1.5">
+              ({checkedInCount} checked in)
+            </span>
             {group.hosts.length > 0 && ` · ${group.hosts.length} member${group.hosts.length === 1 ? '' : 's'} grading`}
           </p>
         </div>
@@ -273,26 +294,43 @@ function GroupCard({
       </div>
 
       <ul className="divide-y divide-slate-100">
-        {group.members.map((member) => (
-          <li key={member.application_id} className="flex items-center gap-3 px-5 py-3">
-            <Avatar
-              name={member.full_name}
-              size="sm"
-              headshotUrl={
-                stageRevealsIdentity(group.stage) ? member.headshot_url : undefined
-              }
-            />
-            <div className="min-w-0 flex-1">
-              <p className="truncate text-sm font-medium text-slate-900">{member.full_name}</p>
-              <p className="truncate text-xs text-slate-500">
-                {member.majors ?? 'Undeclared'} · Class of {member.grad_year}
-              </p>
-            </div>
-            <span className="shrink-0 rounded-full bg-bruin-50 px-2 py-0.5 text-[11px] font-semibold text-bruin-700">
-              {GRADE_COHORT_LABELS[deriveGradeCohort(member.standing, member.grad_year)]}
-            </span>
-          </li>
-        ))}
+        {group.members.map((member) => {
+          const isCheckedIn = checkedInAppIds.has(member.application_id)
+
+          return (
+            <li key={member.application_id} className="flex items-center gap-3 px-5 py-3">
+              <Avatar
+                name={member.full_name}
+                size="sm"
+                headshotUrl={
+                  stageRevealsIdentity(group.stage) ? member.headshot_url : undefined
+                }
+              />
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-sm font-medium text-slate-900">{member.full_name}</p>
+                <p className="truncate text-xs text-slate-500">
+                  {member.majors ?? 'Undeclared'} · Class of {member.grad_year}
+                </p>
+              </div>
+              <div className="flex shrink-0 items-center gap-2">
+                <span className="rounded-full bg-bruin-50 px-2 py-0.5 text-[11px] font-semibold text-bruin-700">
+                  {GRADE_COHORT_LABELS[deriveGradeCohort(member.standing, member.grad_year)]}
+                </span>
+                {isCheckedIn ? (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700 ring-1 ring-inset ring-emerald-200">
+                    <CheckIcon className="h-3 w-3" />
+                    Checked in
+                  </span>
+                ) : (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-500">
+                    <span className="h-1.5 w-1.5 rounded-full bg-slate-400" />
+                    Not checked in
+                  </span>
+                )}
+              </div>
+            </li>
+          )
+        })}
       </ul>
 
       {group.hosts.length > 0 && (

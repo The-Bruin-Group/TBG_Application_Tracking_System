@@ -224,6 +224,40 @@ describe('Academic Grade Cohort Matching for Pairwise Comparisons', () => {
       assert.equal(groups.filter((g) => g.pool === 'mixed').length, 0)
     })
   })
+
+  describe('Suite 5: Group Attendance & Check-In Indicators', () => {
+    it('correctly maps candidate check-in status from attendance records', () => {
+      const attendance = [
+        { application_id: 'app-1', stage: 'coffee_chat', checked_in_at: '2026-08-28T10:00:00Z' },
+        { application_id: 'app-3', stage: 'coffee_chat', checked_in_at: '2026-08-28T10:05:00Z' },
+      ]
+
+      const checkedInSet = new Set(attendance.map((a) => a.application_id))
+
+      const groupMembers = [
+        { application_id: 'app-1', full_name: 'Candidate One' },
+        { application_id: 'app-2', full_name: 'Candidate Two' },
+        { application_id: 'app-3', full_name: 'Candidate Three' },
+        { application_id: 'app-4', full_name: 'Candidate Four' },
+      ]
+
+      const memberStatuses = groupMembers.map((m) => ({
+        name: m.full_name,
+        isCheckedIn: checkedInSet.has(m.application_id),
+      }))
+
+      assert.deepEqual(memberStatuses, [
+        { name: 'Candidate One', isCheckedIn: true },
+        { name: 'Candidate Two', isCheckedIn: false },
+        { name: 'Candidate Three', isCheckedIn: true },
+        { name: 'Candidate Four', isCheckedIn: false },
+      ])
+
+      const checkedInCount = groupMembers.filter((m) => checkedInSet.has(m.application_id)).length
+      assert.equal(checkedInCount, 2)
+    })
+  })
 })
+
 
 

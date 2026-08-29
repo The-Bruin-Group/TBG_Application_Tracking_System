@@ -940,11 +940,14 @@ create policy referrals_admin_all on referrals for all
   using (current_role_is('admin'))
   with check (current_role_is('admin'));
 
--- Round-day attendance is admin-only, matching the check-in screen: one policy
--- covers both reading the roster's check-in state and recording arrivals.
+-- Round-day attendance: write is admin-only, read is available to staff (admins & members)
+-- so candidate arrival status is visible across Check-In and Groups screens.
 create policy round_attendance_admin_all on round_attendance for all
   using (current_role_is('admin'))
   with check (current_role_is('admin'));
+
+create policy round_attendance_staff_read on round_attendance for select
+  using (is_staff());
 
 create policy pairwise_own on pairwise_comparisons for select
   using (reviewer_id = auth.uid() or current_role_is('admin'));
