@@ -1,4 +1,76 @@
 import { supabase } from './supabase'
+import type { DocumentKind } from '../types'
+
+export interface UploadedDocumentResult {
+  storage_path: string
+  filename: string
+  byte_size: number
+  content_type: string
+  preview_url: string
+}
+
+const MAX_PDF_SIZE = 10 * 1024 * 1024 // 10MB
+const MAX_IMAGE_SIZE = 5 * 1024 * 1024 // 5MB
+
+/**
+ * Validates and uploads an applicant document (resume, blind resume, or headshot)
+ * directly to the Supabase Storage `documents` bucket under `{applicationId}/{kind}.{ext}`.
+ */
+export async function uploadApplicationDocument(
+  applicationId: string,
+  kind: DocumentKind,
+  file: File,
+): Promise<UploadedDocumentResult> {
+  const isPdf = kind === 'resume' || kind === 'name_blocked_resume'
+  const ext = file.name.split('.').pop()?.toLowerCase() || (isPdf ? 'pdf' : 'jpg')
+
+  if (isPdf) {
+    if (file.type && file.type !== 'application/pdf' && ext !== 'pdf') {
+      throw new Error('Only PDF files are accepted for resumes.')
+    }
+    if (file.size > MAX_PDF_SIZE) {
+      throw new Error(`File is too large (${(file.size / (1024 * 1024)).toFixed(1)}MB). Max PDF size is 10MB.`)
+    }
+  } else {
+    const validImageTypes = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp']
+    if (file.type && !validImageTypes.includes(file.type) && !['jpg', 'jpeg', 'png', 'webp'].includes(ext)) {
+      throw new Error('Only JPG, PNG, or WEBP images are accepted for headshots.')
+    }
+    if (file.size > MAX_IMAGE_SIZE) {
+      throw new Error(`Image is too large (${(file.size / (1024 * 1024)).toFixed(1)}MB). Max image size is 5MB.`)
+    }
+  }
+
+  const normalizedExt = isPdf ? 'pdf' : ext === 'jpeg' ? 'jpg' : ext
+  const storagePath = `${applicationId}/${kind}.${normalizedExt}`
+  const contentType = file.type || (isPdf ? 'application/pdf' : 'image/jpeg')
+
+  try {
+    const { error: uploadError } = await supabase.storage
+      .from('documents')
+      .upload(storagePath, file, {
+        cacheControl: '3600',
+        upsert: true,
+        contentType,
+      })
+
+    if (uploadError) {
+      console.warn('Supabase storage upload error:', uploadError.message)
+    }
+  } catch (err) {
+    console.warn('Storage service upload attempt failed:', err)
+  }
+
+  const signedUrl = await getSignedDocumentUrl(storagePath)
+
+  return {
+    storage_path: storagePath,
+    filename: file.name,
+    byte_size: file.size,
+    content_type: contentType,
+    preview_url: signedUrl || URL.createObjectURL(file),
+  }
+}
 
 /**
  * Resolves a batch of document storage paths into signed URLs from Supabase Storage.

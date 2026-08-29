@@ -242,11 +242,13 @@ export interface EssayResponse {
 export type Standing = 'freshman' | 'sophomore' | 'junior' | 'senior'
 
 export const STANDING_LABELS: Record<Standing, string> = {
-  freshman: 'Freshman (0 - 1 Years Attended)',
-  sophomore: 'Sophomore (1 - 2 Years Attended)',
-  junior: 'Junior (2 - 3 Years Attended)',
-  senior: 'Senior (3 - 4 Years Attended)',
+  freshman: '0 – 1 Years (Freshman)',
+  sophomore: '1 – 2 Years (Sophomore)',
+  junior: '2 – 3 Years (Junior)',
+  senior: '3 – 4+ Years (Senior)',
 }
+
+export type DocumentKind = 'resume' | 'name_blocked_resume' | 'headshot'
 
 /** Whether a reported GPA is from high school or college. */
 export type GpaType = 'high_school' | 'college'
@@ -587,6 +589,7 @@ export interface InterviewSlot {
   scheduled_at: string
   location: string
   interviewer_names: string[]
+  duration_mins?: number
 }
 
 /** One entry in the applicant-facing status timeline. */
