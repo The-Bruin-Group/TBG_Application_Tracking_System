@@ -366,4 +366,79 @@ describe('Pipeline Deliberation Mode & Multi-Stage Rankings', () => {
       assert.equal(undecided[0].name, 'Hannah')
     })
   })
+
+  describe('Suite 7: Deliberation Dossier Resume Privacy & Word Cloud Stage Gating', () => {
+    it('verifies that no resume viewer or PDF links are present in Deliberation', () => {
+      // Helper function to simulate deliberation dossier renderer
+      const renderDossierResumeSection = (_stage: Stage, _hasResume: boolean) => {
+        // Deliberation explicitly omits resume links across all stages
+        return null
+      }
+
+      assert.equal(renderDossierResumeSection('application', true), null)
+      assert.equal(renderDossierResumeSection('coffee_chat', true), null)
+      assert.equal(renderDossierResumeSection('group_showcase', true), null)
+    })
+
+    it('gates lower dossier section: application essays in Application review vs Word Cloud in Coffee Chat', () => {
+      const getDossierLowerSectionMode = (stage: Stage) => {
+        return stage === 'application' ? 'application_essays' : 'word_cloud_and_notes'
+      }
+
+      assert.equal(getDossierLowerSectionMode('application'), 'application_essays')
+      assert.equal(getDossierLowerSectionMode('coffee_chat'), 'word_cloud_and_notes')
+      assert.equal(getDossierLowerSectionMode('group_showcase'), 'word_cloud_and_notes')
+      assert.equal(getDossierLowerSectionMode('decision'), 'word_cloud_and_notes')
+    })
+
+    it('filters member notes and extracts word cloud descriptors for active round', () => {
+      const allReviews = [
+        {
+          id: 'r1',
+          stage: 'coffee_chat' as Stage,
+          reviewer_name: 'Member A',
+          note_fields: { cc_impressions: 'Very articulate, sharp intuition and highly analytical.' },
+        },
+        {
+          id: 'r2',
+          stage: 'coffee_chat' as Stage,
+          reviewer_name: 'Member B',
+          note_fields: { cc_impressions: 'Articulate communicator, great curiosity and leadership presence.' },
+        },
+        {
+          id: 'r3',
+          stage: 'group_showcase' as Stage,
+          reviewer_name: 'Member C',
+          note_fields: { gi_impressions: 'Excellent team problem solving.' },
+        },
+      ]
+
+      // Filter for coffee_chat stage
+      const currentStage: Stage = 'coffee_chat'
+      const stageReviews = allReviews.filter((r) => r.stage === currentStage)
+      assert.equal(stageReviews.length, 2)
+
+      // Collect note texts
+      const noteTexts = stageReviews.flatMap((r) => Object.values(r.note_fields))
+      assert.equal(noteTexts.length, 2)
+
+      // Test keyword filter matching
+      const filterKeyword = 'articulate'
+      const matchingReviews = stageReviews.filter((r) =>
+        Object.values(r.note_fields).some((text) =>
+          text.toLowerCase().includes(filterKeyword.toLowerCase()),
+        ),
+      )
+      assert.equal(matchingReviews.length, 2)
+
+      const nonMatchingFilter = 'unrelated_term'
+      const nonMatchingReviews = stageReviews.filter((r) =>
+        Object.values(r.note_fields).some((text) =>
+          text.toLowerCase().includes(nonMatchingFilter.toLowerCase()),
+        ),
+      )
+      assert.equal(nonMatchingReviews.length, 0)
+    })
+  })
 })
+

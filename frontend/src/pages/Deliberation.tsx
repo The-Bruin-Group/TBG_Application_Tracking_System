@@ -32,7 +32,9 @@ import {
   Spinner,
   formatDate,
 } from '../components/ui'
-import { CheckIcon, ExternalLinkIcon, XIcon } from '../components/icons'
+import { CheckIcon, XIcon } from '../components/icons'
+import { WordCloud } from '../components/WordCloud'
+import { extractKeywords } from '../lib/wordCloud'
 import { analytics } from '../lib/analytics'
 
 type StatusFilter = 'all' | 'undecided' | 'advancing' | 'rejected'
@@ -118,7 +120,52 @@ export default function Deliberation() {
     new Map(),
   )
   const [detailLoading, setDetailLoading] = useState(false)
+  const [selectedKeyword, setSelectedKeyword] = useState<string | null>(null)
   const activeDetail = selectedId ? detailCache.get(selectedId) ?? null : null
+
+  // Reset keyword filter when switching candidate or stage
+  useEffect(() => {
+    setSelectedKeyword(null)
+  }, [selectedId, currentStage])
+
+  // Reviews filtered for the active deliberation round
+  const stageReviews = useMemo(() => {
+    if (!activeDetail) return []
+    if (currentStage === 'application') {
+      return activeDetail.reviews.filter((r) => r.stage === 'application')
+    }
+    if (currentStage === 'coffee_chat') {
+      return activeDetail.reviews.filter((r) => r.stage === 'coffee_chat')
+    }
+    if (currentStage === 'group_showcase') {
+      return activeDetail.reviews.filter(
+        (r) => r.stage === 'group_showcase' || r.stage === 'final_round',
+      )
+    }
+    // decision or fallback
+    return activeDetail.reviews.filter((r) => r.stage !== 'application')
+  }, [activeDetail, currentStage])
+
+  // Extract frequent descriptive keywords from member notes in this round
+  const candidateKeywords = useMemo(() => {
+    if (!stageReviews || stageReviews.length === 0) return []
+    const texts: string[] = []
+    for (const r of stageReviews) {
+      for (const val of Object.values(r.note_fields ?? {})) {
+        if (val) texts.push(val)
+      }
+    }
+    return extractKeywords(texts)
+  }, [stageReviews])
+
+  // Reviews optionally filtered by selected keyword in word cloud
+  const displayedReviews = useMemo(() => {
+    if (!selectedKeyword) return stageReviews
+    const q = selectedKeyword.toLowerCase()
+    return stageReviews.filter((r) =>
+      Object.values(r.note_fields ?? {}).some((text) => text?.toLowerCase().includes(q)),
+    )
+  }, [stageReviews, selectedKeyword])
 
   useEffect(() => {
     if (!selectedId || detailCache.has(selectedId)) return
@@ -578,17 +625,6 @@ export default function Deliberation() {
                           .join(' · ')}
                       </p>
                       <p className="text-xs text-slate-400">{activeCandidate.application.email}</p>
-                      {(activeDetail?.resumeUrl || activeDetail?.nameBlockedResumeUrl) && (
-                        <a
-                          href={(activeDetail.resumeUrl ?? activeDetail.nameBlockedResumeUrl)!}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="mt-1 inline-flex items-center gap-1 text-xs font-medium text-bruin-600 hover:underline"
-                        >
-                          View resume PDF
-                          <ExternalLinkIcon />
-                        </a>
-                      )}
                     </div>
                   </div>
 
@@ -699,10 +735,10 @@ export default function Deliberation() {
                     </p>
                   )}
 
-                  {/* Individual Reviewer Feedback Cards */}
-                  {activeDetail && activeDetail.reviews.length > 0 && (
+                  {/* Application-Stage Reviewer Feedback Cards */}
+                  {currentStage === 'application' && activeDetail && stageReviews.length > 0 && (
                     <div className="mt-4 space-y-3">
-                      {activeDetail.reviews.map((rev) => (
+                      {stageReviews.map((rev) => (
                         <div
                           key={rev.id}
                           className="rounded-lg border border-slate-200 bg-white p-4 shadow-2xs"
@@ -761,32 +797,138 @@ export default function Deliberation() {
                   )}
                 </section>
 
-                {/* 2. Written Application Answers */}
-                <section className="border-t border-slate-200 pt-5">
-                  <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400">
-                    Application Essay Responses
-                  </h3>
-                  {!activeDetail && detailLoading ? (
-                    <div className="mt-3 flex items-center gap-2 text-xs text-slate-400">
-                      <Spinner label="Loading responses" />
-                    </div>
-                  ) : activeDetail && activeDetail.responses.length > 0 ? (
-                    <div className="mt-3 space-y-4">
-                      {activeDetail.responses.map((resp, i) => (
-                        <div key={resp.prompt_id || i} className="rounded-lg border border-slate-200 bg-white p-4">
-                          <h4 className="font-semibold text-xs text-slate-700">
-                            {resp.prompt}
-                          </h4>
-                          <p className="mt-2 text-xs text-slate-800 leading-relaxed whitespace-pre-wrap">
-                            {resp.answer || <span className="italic text-slate-400">No response provided</span>}
-                          </p>
+                {/* 2. Stage-Specific Lower Panel: Written Responses (Application) vs Word Cloud & Member Notes (Coffee Chats & Beyond) */}
+                {currentStage === 'application' ? (
+                  <section className="border-t border-slate-200 pt-5">
+                    <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400">
+                      Application Essay Responses
+                    </h3>
+                    {!activeDetail && detailLoading ? (
+                      <div className="mt-3 flex items-center gap-2 text-xs text-slate-400">
+                        <Spinner label="Loading responses" />
+                      </div>
+                    ) : activeDetail && activeDetail.responses.length > 0 ? (
+                      <div className="mt-3 space-y-4">
+                        {activeDetail.responses.map((resp, i) => (
+                          <div key={resp.prompt_id || i} className="rounded-lg border border-slate-200 bg-white p-4">
+                            <h4 className="font-semibold text-xs text-slate-700">
+                              {resp.prompt}
+                            </h4>
+                            <p className="mt-2 text-xs text-slate-800 leading-relaxed whitespace-pre-wrap">
+                              {resp.answer || <span className="italic text-slate-400">No response provided</span>}
+                            </p>
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <p className="mt-2 text-xs text-slate-500 italic">No responses recorded.</p>
+                    )}
+                  </section>
+                ) : (
+                  <section className="border-t border-slate-200 pt-5 space-y-5">
+                    {/* Word Cloud of Member Notes */}
+                    <WordCloud
+                      words={candidateKeywords}
+                      selectedWord={selectedKeyword}
+                      onSelectWord={setSelectedKeyword}
+                    />
+
+                    {/* Member Notes & Feedback for this Stage */}
+                    <div className="space-y-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400">
+                          {STAGE_LABELS[currentStage]} Member Notes & Feedback
+                        </h3>
+                        {stageReviews.length > 0 && (
+                          <span className="text-xs text-slate-500 tabular">
+                            {displayedReviews.length} of {stageReviews.length} review{stageReviews.length === 1 ? '' : 's'}
+                            {selectedKeyword ? ` matching "${selectedKeyword}"` : ''}
+                          </span>
+                        )}
+                      </div>
+
+                      {!activeDetail && detailLoading ? (
+                        <div className="py-6">
+                          <Spinner label="Loading member notes…" />
                         </div>
-                      ))}
+                      ) : displayedReviews.length > 0 ? (
+                        <div className="space-y-3">
+                          {displayedReviews.map((rev) => (
+                            <div
+                              key={rev.id}
+                              className="rounded-lg border border-slate-200 bg-white p-4 shadow-2xs"
+                            >
+                              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2">
+                                <div className="flex items-center gap-2">
+                                  <Avatar name={rev.reviewer_name ?? 'R'} size="sm" />
+                                  <span className="font-semibold text-sm text-slate-800">
+                                    {rev.reviewer_name}
+                                  </span>
+                                  <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[11px] font-medium text-slate-600">
+                                    {STAGE_LABELS[rev.stage]}
+                                  </span>
+                                </div>
+                                {rev.submitted_at ? (
+                                  <span className="text-xs text-slate-400">
+                                    Submitted {formatDate(rev.submitted_at)}
+                                  </span>
+                                ) : (
+                                  <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[11px] font-medium text-amber-700">
+                                    Draft
+                                  </span>
+                                )}
+                              </div>
+
+                              {/* Category Scores */}
+                              <div className="mt-2.5 flex flex-wrap gap-1.5">
+                                {ROUND_CONFIG[rev.stage]?.categories.map((cat) => (
+                                  <span
+                                    key={cat.id}
+                                    className="rounded bg-bruin-50 px-2 py-0.5 text-xs font-semibold text-bruin-800"
+                                  >
+                                    {cat.label}: {rev.scores[cat.id] ?? '—'}
+                                  </span>
+                                ))}
+                              </div>
+
+                              {/* Qualitative Notes with Keyword Highlighting */}
+                              {ROUND_CONFIG[rev.stage]?.noteFields.map((field) => {
+                                const text = rev.note_fields[field.id]
+                                if (!text) return null
+                                return (
+                                  <div key={field.id} className="mt-2.5 rounded bg-slate-50 p-2.5">
+                                    <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                                      {field.label}
+                                    </div>
+                                    <p className="mt-1 text-xs text-slate-700 leading-relaxed whitespace-pre-wrap">
+                                      <HighlightedText text={text} keyword={selectedKeyword} />
+                                    </p>
+                                  </div>
+                                )
+                              })}
+                            </div>
+                          ))}
+                        </div>
+                      ) : (
+                        <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50/50 p-6 text-center">
+                          <p className="text-xs text-slate-400 italic">
+                            {selectedKeyword
+                              ? `No member notes containing "${selectedKeyword}" found.`
+                              : `No member notes recorded yet for ${STAGE_LABELS[currentStage]}.`}
+                          </p>
+                          {selectedKeyword && (
+                            <button
+                              onClick={() => setSelectedKeyword(null)}
+                              className="mt-2 text-xs font-medium text-bruin-600 hover:underline cursor-pointer"
+                            >
+                              Clear keyword filter
+                            </button>
+                          )}
+                        </div>
+                      )}
                     </div>
-                  ) : (
-                    <p className="mt-2 text-xs text-slate-500 italic">No responses recorded.</p>
-                  )}
-                </section>
+                  </section>
+                )}
               </div>
             </div>
           ) : (
@@ -882,3 +1024,24 @@ function MetricCard({
     </Card>
   )
 }
+
+function HighlightedText({ text, keyword }: { text: string; keyword: string | null }) {
+  if (!keyword || !text) return <>{text}</>
+  const escaped = keyword.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  const regex = new RegExp(`(${escaped})`, 'gi')
+  const parts = text.split(regex)
+  return (
+    <>
+      {parts.map((part, i) =>
+        part.toLowerCase() === keyword.toLowerCase() ? (
+          <mark key={i} className="bg-gold-200 text-gold-900 font-semibold px-0.5 rounded">
+            {part}
+          </mark>
+        ) : (
+          part
+        ),
+      )}
+    </>
+  )
+}
+
