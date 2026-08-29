@@ -1,0 +1,36 @@
+name: Supabase Keepalive Heartbeat
+
+on:
+  schedule:
+    - cron: '0 12 */3 * *' # Runs at 12:00 UTC every 3 days
+  workflow_dispatch: # Allows manual trigger from GitHub Actions tab
+
+jobs:
+  keepalive-ping:
+    name: Ping Supabase REST Endpoint
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Ping Supabase Database
+        env:
+          SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
+        run: |
+          if [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_ANON_KEY" ]; then
+            echo "Skipping ping: VITE_SUPABASE_URL or VITE_SUPABASE_ANON_KEY secret not set in repository settings."
+            exit 0
+          fi
+
+          echo "Sending keepalive query to Supabase..."
+          RESPONSE_CODE=$(curl -s -o /dev/null -w "%{http_code}" -X GET \
+            "${SUPABASE_URL}/rest/v1/cycles?select=id&limit=1" \
+            -H "apikey: ${SUPABASE_ANON_KEY}" \
+            -H "Authorization: Bearer ${SUPABASE_ANON_KEY}")
+
+          echo "Response HTTP status: $RESPONSE_CODE"
+          if [ "$RESPONSE_CODE" -ge 200 ] && [ "$RESPONSE_CODE" -lt 400 ]; then
+            echo "Database heartbeat successful. Project is active."
+          else
+            echo "Warning: Database returned non-success HTTP status ($RESPONSE_CODE)."
+            exit 1
+          fi
