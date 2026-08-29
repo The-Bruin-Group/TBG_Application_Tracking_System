@@ -257,7 +257,82 @@ describe('Academic Grade Cohort Matching for Pairwise Comparisons', () => {
       assert.equal(checkedInCount, 2)
     })
   })
+
+  describe('Suite 6: Group Selection, Scoping & Switching for Admins & Members', () => {
+    it('allows both admins and members to select/choose groups', () => {
+      const canChooseForRole = (role: 'admin' | 'member' | 'applicant') => {
+        return role === 'member' || role === 'admin'
+      }
+
+      assert.equal(canChooseForRole('admin'), true, 'Admins can choose groups')
+      assert.equal(canChooseForRole('member'), true, 'Members can choose groups')
+      assert.equal(canChooseForRole('applicant'), false, 'Applicants cannot choose groups')
+    })
+
+    it('scopes grading queue to selected groupId in coffee_chat and group_showcase for all staff roles', () => {
+      const simulateQueueScoping = (
+        stage: 'coffee_chat' | 'group_showcase' | 'application' | 'final_round',
+        role: 'admin' | 'member',
+        groupId?: string | null,
+      ) => {
+        if (stage === 'final_round') {
+          return 'all_active_final_gate_candidates'
+        }
+        if (groupId && (stage === 'coffee_chat' || stage === 'group_showcase')) {
+          return `scoped_to_group_${groupId}`
+        }
+        if (role === 'admin') {
+          return 'all_stage_candidates'
+        }
+        return 'all_member_assigned_candidates'
+      }
+
+      // Group Showcase: Admin with groupId
+      assert.equal(
+        simulateQueueScoping('group_showcase', 'admin', 'grp-showcase-1'),
+        'scoped_to_group_grp-showcase-1',
+      )
+
+      // Coffee Chat: Admin with groupId
+      assert.equal(
+        simulateQueueScoping('coffee_chat', 'admin', 'grp-cc-1'),
+        'scoped_to_group_grp-cc-1',
+      )
+
+      // Group Showcase: Member with groupId
+      assert.equal(
+        simulateQueueScoping('group_showcase', 'member', 'grp-showcase-1'),
+        'scoped_to_group_grp-showcase-1',
+      )
+
+      // Admin without groupId
+      assert.equal(
+        simulateQueueScoping('coffee_chat', 'admin', null),
+        'all_stage_candidates',
+      )
+
+      // Member without groupId
+      assert.equal(
+        simulateQueueScoping('coffee_chat', 'member', null),
+        'all_member_assigned_candidates',
+      )
+    })
+
+    it('detects group completion and provides next-group transition prompt', () => {
+      const queue = [
+        { appId: 'app-1', done: true },
+        { appId: 'app-2', done: true },
+        { appId: 'app-3', done: true },
+      ]
+
+      const doneCount = queue.filter((q) => q.done).length
+      const isGroupCompleted = doneCount === queue.length && queue.length > 0
+
+      assert.equal(isGroupCompleted, true)
+    })
+  })
 })
+
 
 
 

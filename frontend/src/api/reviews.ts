@@ -41,6 +41,16 @@ export async function listGradingQueue(
       .neq('status', 'rejected')
     if (error) throw new Error(error.message)
     appIds = (data ?? []).map((r) => r.id)
+  } else if (groupId && (stage === 'coffee_chat' || stage === 'group_showcase')) {
+    // If a specific group is selected, scope the queue to that group's candidates for both admins and members
+    const { data, error } = await supabase
+      .from('pnm_group_members')
+      .select('application_id, pnm_groups!inner(cycle_id)')
+      .eq('group_id', groupId)
+      .eq('stage', stage)
+      .eq('pnm_groups.cycle_id', cycleId)
+    if (error) throw new Error(error.message)
+    appIds = (data ?? []).map((r) => r.application_id)
   } else if (role === 'admin') {
     const { data, error } = await supabase
       .from('applications')
@@ -50,15 +60,6 @@ export async function listGradingQueue(
       .neq('status', 'withdrawn')
     if (error) throw new Error(error.message)
     appIds = (data ?? []).map((r) => r.id)
-  } else if (groupId && (stage === 'coffee_chat' || stage === 'group_showcase')) {
-    const { data, error } = await supabase
-      .from('pnm_group_members')
-      .select('application_id, pnm_groups!inner(cycle_id)')
-      .eq('group_id', groupId)
-      .eq('stage', stage)
-      .eq('pnm_groups.cycle_id', cycleId)
-    if (error) throw new Error(error.message)
-    appIds = (data ?? []).map((r) => r.application_id)
   } else {
     // Member role
     if (stage === 'application') {

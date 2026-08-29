@@ -11,7 +11,7 @@ import PdfViewer from '../components/PdfViewer'
 import { useAsync } from '../components/useAsync'
 import { useTopBarActions } from '../components/topbar'
 import { Avatar, Button, Card, EmptyState, Spinner, formatDate } from '../components/ui'
-import { ArrowRightIcon, ExternalLinkIcon } from '../components/icons'
+import { ArrowRightIcon, ExternalLinkIcon, UsersIcon } from '../components/icons'
 import { analytics } from '../lib/analytics'
 
 export interface GradeCategory {
@@ -177,6 +177,15 @@ export default function GradingScreen() {
   useTopBarActions(
     () => (
       <>
+        {(stage === 'coffee_chat' || stage === 'group_showcase') && (
+          <Link
+            to="/groups"
+            className="flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition shadow-sm"
+          >
+            <UsersIcon className="h-4 w-4 text-slate-500" />
+            <span>All Groups</span>
+          </Link>
+        )}
         {queue.length > 0 && (
           <>
             {!isLiveRound(stage) && (
@@ -253,13 +262,15 @@ export default function GradingScreen() {
             stage === 'final_round'
               ? 'No candidates are in the final round gate. Advance candidates in Deliberation to grade them here.'
               : role === 'admin'
-                ? 'No candidates are sitting in this stage right now. Advance candidates from the previous round on the Applicants screen.'
+                ? stage === 'coffee_chat' || stage === 'group_showcase'
+                  ? 'Choose a group from the Groups screen to load its applicants here, or view all applicants.'
+                  : 'No candidates are sitting in this stage right now. Advance candidates from the previous round on the Applicants screen.'
                 : stage === 'coffee_chat' || stage === 'group_showcase'
                   ? 'Choose a group from the Groups screen to load its applicants here.'
                   : 'Candidates will appear here once an admin assigns them to your interview queue.'
           }
         />
-        {role === 'member' && (stage === 'coffee_chat' || stage === 'group_showcase') && (
+        {(stage === 'coffee_chat' || stage === 'group_showcase') && (
           <div className="mt-4 flex justify-center">
             <Link to="/groups">
               <Button>Choose a group <ArrowRightIcon /></Button>
@@ -296,6 +307,25 @@ export default function GradingScreen() {
 
   return (
     <>
+      {doneCount === queue.length && queue.length > 0 && (stage === 'coffee_chat' || stage === 'group_showcase') && (
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-200 bg-emerald-50 px-5 py-3 text-xs text-emerald-800 shadow-sm">
+          <div className="flex items-center gap-2">
+            <span className="flex h-5 w-5 items-center justify-center rounded-full bg-emerald-600 text-white font-bold text-[10px]">
+              ✓
+            </span>
+            <span className="font-semibold text-emerald-950">
+              All {queue.length} applicants in this group have been evaluated!
+            </span>
+          </div>
+          <Link
+            to="/groups"
+            className="inline-flex items-center gap-1 font-semibold text-emerald-900 hover:text-emerald-950 underline underline-offset-2"
+          >
+            Choose another group <ArrowRightIcon className="h-3 w-3" />
+          </Link>
+        </div>
+      )}
+
       <GradingPane
         key={selected.app.id}
         app={selected.app}
@@ -877,18 +907,15 @@ function GradingPane({
           <Card>
             <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3">
               <h3 className="text-sm font-semibold text-slate-900">Scoring</h3>
-              <div className="flex items-center gap-3">
-                {scoredCount > 0 && (
-                  <button
-                    type="button"
-                    onClick={resetScores}
-                    className="text-xs font-medium text-slate-500 hover:text-rose-600"
-                  >
-                    Reset
-                  </button>
-                )}
-                <span className="text-xs text-slate-500">Rate 1–5 per category</span>
-              </div>
+              {scoredCount > 0 && (
+                <button
+                  type="button"
+                  onClick={resetScores}
+                  className="text-xs font-medium text-slate-500 hover:text-rose-600 cursor-pointer"
+                >
+                  Reset
+                </button>
+              )}
             </div>
             <div className="divide-y divide-slate-100">
               {shown.map((category) => (

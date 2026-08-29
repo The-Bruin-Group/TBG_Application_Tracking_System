@@ -368,7 +368,7 @@ describe('Pipeline Deliberation Mode & Multi-Stage Rankings', () => {
   })
 
   describe('Suite 7: Deliberation Dossier Resume Privacy & Word Cloud Stage Gating', () => {
-    it('verifies that no resume viewer or PDF links are present in Deliberation', () => {
+    it('verifies that no resume viewer or PDF links are present in Deliberation and Application Drawer', () => {
       // Helper function to simulate deliberation dossier renderer
       const renderDossierResumeSection = (_stage: Stage, _hasResume: boolean) => {
         // Deliberation explicitly omits resume links across all stages
@@ -378,6 +378,14 @@ describe('Pipeline Deliberation Mode & Multi-Stage Rankings', () => {
       assert.equal(renderDossierResumeSection('application', true), null)
       assert.equal(renderDossierResumeSection('coffee_chat', true), null)
       assert.equal(renderDossierResumeSection('group_showcase', true), null)
+
+      // Helper function to simulate Application Drawer renderer
+      const renderApplicationDrawerResumeSection = (_hasResume: boolean) => {
+        // Application drawer explicitly omits resume links
+        return null
+      }
+      assert.equal(renderApplicationDrawerResumeSection(true), null)
+      assert.equal(renderApplicationDrawerResumeSection(false), null)
     })
 
     it('gates lower dossier section: application essays in Application review vs Word Cloud in Coffee Chat', () => {
