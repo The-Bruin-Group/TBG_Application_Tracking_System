@@ -877,18 +877,15 @@ function GradingPane({
           <Card>
             <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3">
               <h3 className="text-sm font-semibold text-slate-900">Scoring</h3>
-              <div className="flex items-center gap-3">
-                {scoredCount > 0 && (
-                  <button
-                    type="button"
-                    onClick={resetScores}
-                    className="text-xs font-medium text-slate-500 hover:text-rose-600"
-                  >
-                    Reset
-                  </button>
-                )}
-                <span className="text-xs text-slate-500">Rate 1–5 per category</span>
-              </div>
+              {scoredCount > 0 && (
+                <button
+                  type="button"
+                  onClick={resetScores}
+                  className="text-xs font-medium text-slate-500 hover:text-rose-600 cursor-pointer"
+                >
+                  Reset
+                </button>
+              )}
             </div>
             <div className="divide-y divide-slate-100">
               {shown.map((category) => (
