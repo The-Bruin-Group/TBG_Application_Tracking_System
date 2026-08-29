@@ -75,12 +75,26 @@ jobs:
       - name: Install dependencies
         run: npm install
 
+      - name: Apply Supabase Compatibility Shim
+        env:
+          DATABASE_URL: postgresql://postgres:postgrespassword@localhost:5432/tbg_ats_test
+        run: |
+          echo "Standing up the auth schema and PostgREST roles Supabase provides..."
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f backend/tests/ci/00_auth_shim.sql
+
       - name: Apply Database Schema
         env:
           DATABASE_URL: postgresql://postgres:postgrespassword@localhost:5432/tbg_ats_test
         run: |
           echo "Applying backend/schema.sql to test database..."
           npm run db:schema
+
+      - name: Seed Test Fixtures
+        env:
+          DATABASE_URL: postgresql://postgres:postgrespassword@localhost:5432/tbg_ats_test
+        run: |
+          echo "Granting Supabase base privileges and seeding fixture accounts..."
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f backend/tests/ci/01_fixtures.sql
 
       - name: Run SQL RLS Security Verification Suite
         env:
