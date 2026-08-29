@@ -577,7 +577,7 @@ export async function createApplication(
     docInserts.push({
       application_id: appId,
       kind: 'resume',
-      storage_path: payload.resume_url || `resumes/${appId}/resume.pdf`,
+      storage_path: payload.resume_url || `${appId}/resume.pdf`,
       filename: payload.resume_filename,
       content_type: 'application/pdf',
       byte_size: 184320,
@@ -587,7 +587,7 @@ export async function createApplication(
     docInserts.push({
       application_id: appId,
       kind: 'name_blocked_resume',
-      storage_path: payload.name_blocked_resume_url || `resumes/${appId}/name_blocked.pdf`,
+      storage_path: payload.name_blocked_resume_url || `${appId}/name_blocked_resume.pdf`,
       filename: payload.name_blocked_resume_filename,
       content_type: 'application/pdf',
       byte_size: 181248,
@@ -597,7 +597,7 @@ export async function createApplication(
     docInserts.push({
       application_id: appId,
       kind: 'headshot',
-      storage_path: `headshots/${appId}/photo.jpg`,
+      storage_path: `${appId}/headshot.jpg`,
       filename: payload.headshot_filename,
       content_type: 'image/jpeg',
       byte_size: 102400,
@@ -704,7 +704,7 @@ export async function updateApplication(
     docInserts.push({
       application_id: applicationId,
       kind: 'resume',
-      storage_path: payload.resume_url || `resumes/${applicationId}/resume.pdf`,
+      storage_path: payload.resume_url || `${applicationId}/resume.pdf`,
       filename: payload.resume_filename,
       content_type: 'application/pdf',
       byte_size: 184320,
@@ -714,7 +714,7 @@ export async function updateApplication(
     docInserts.push({
       application_id: applicationId,
       kind: 'name_blocked_resume',
-      storage_path: payload.name_blocked_resume_url || `resumes/${applicationId}/name_blocked.pdf`,
+      storage_path: payload.name_blocked_resume_url || `${applicationId}/name_blocked_resume.pdf`,
       filename: payload.name_blocked_resume_filename,
       content_type: 'application/pdf',
       byte_size: 181248,
@@ -724,7 +724,7 @@ export async function updateApplication(
     docInserts.push({
       application_id: applicationId,
       kind: 'headshot',
-      storage_path: `headshots/${applicationId}/photo.jpg`,
+      storage_path: `${applicationId}/headshot.jpg`,
       filename: payload.headshot_filename,
       content_type: 'image/jpeg',
       byte_size: 102400,
@@ -817,4 +817,68 @@ export async function getTimeline(
   })
 }
 
+/**
+ * Allows an applicant to withdraw their own application safely via the
+ * security-definer RPC `withdraw_my_application`.
+ */
+export async function withdrawMyApplication(
+  cycleId: string,
+  reason?: string,
+): Promise<void> {
+  const { data, error } = await supabase.rpc('withdraw_my_application', {
+    p_cycle: cycleId,
+    p_reason: reason?.trim() || null,
+  })
 
+  if (error) {
+    // Graceful fallback to direct update if RPC is missing in mock/local mode
+    const { data: userRes } = await supabase.auth.getUser()
+    if (userRes.user) {
+      const { error: directErr } = await supabase
+        .from('applications')
+        .update({ status: 'withdrawn' })
+        .eq('cycle_id', cycleId)
+        .eq('applicant_id', userRes.user.id)
+      if (directErr) throw new Error(directErr.message)
+      return
+    }
+    throw new Error(error.message)
+  }
+
+  if (data && data.ok === false) {
+    throw new Error(data.error || 'Failed to withdraw application')
+  }
+}
+
+/**
+ * Allows an applicant to correct their email or phone number.
+ */
+export async function updateMyContactInfo(
+  applicationId: string,
+  email: string,
+  phone?: string,
+): Promise<void> {
+  const { data, error } = await supabase.rpc('update_my_contact_info', {
+    p_application: applicationId,
+    p_email: email.trim().toLowerCase(),
+    p_phone: phone?.trim() || null,
+  })
+
+  if (error) {
+    // Graceful fallback to direct update
+    const { error: directErr } = await supabase
+      .from('applications')
+      .update({
+        email: email.trim().toLowerCase(),
+        phone: phone?.trim() || null,
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', applicationId)
+    if (directErr) throw new Error(directErr.message)
+    return
+  }
+
+  if (data && data.ok === false) {
+    throw new Error(data.error || 'Failed to update contact info')
+  }
+}

@@ -1,11 +1,19 @@
+import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useAuthedSession } from '../context/SessionContext'
 import { useCycle } from '../context/CycleContext'
-import { getMyApplication, getTimeline, listSlots } from '../api/applications'
+import {
+  getMyApplication,
+  getTimeline,
+  listSlots,
+  updateMyContactInfo,
+  withdrawMyApplication,
+} from '../api/applications'
 import type { Application, InterviewSlot, TimelineEvent } from '../types'
 import { STAGE_LABELS } from '../types'
 import { useAsync } from '../components/useAsync'
 import {
+  Button,
   Card,
   EmptyState,
   SectionHeading,
@@ -17,9 +25,8 @@ import {
 import { CheckIcon } from '../components/icons'
 
 /**
- * Applicant-facing progress view: where they stand in the funnel and what is
- * coming up next. The application answers themselves live on the "My
- * application" screen, so they are deliberately not repeated here.
+ * Applicant-facing progress view: where they stand in the recruitment funnel,
+ * upcoming interview/event slots, decision release notifications, and candidate self-service.
  *
  * Strict Privacy Guarantee: Zero exposure of reviewer identities, committee notes,
  * rubric scores, or internal deliberations.
@@ -28,11 +35,26 @@ export default function ApplicantProgress() {
   const { user } = useAuthedSession()
   const { cycle, loading: cycleLoading } = useCycle()
 
-  const { data: app, loading: appLoading } = useAsync<Application | null>(
+  const {
+    data: app,
+    loading: appLoading,
+    refetch: refetchApp,
+  } = useAsync<Application | null>(
     () => getMyApplication(user.id, cycle?.id),
     [user.id, cycle?.id],
   )
   const { data: slots } = useAsync(() => (app ? listSlots(app.id) : Promise.resolve([])), [app?.id])
+
+  const [withdrawModalOpen, setWithdrawModalOpen] = useState(false)
+  const [withdrawReason, setWithdrawReason] = useState('')
+  const [withdrawing, setWithdrawing] = useState(false)
+  const [withdrawError, setWithdrawError] = useState<string | null>(null)
+
+  const [contactModalOpen, setContactModalOpen] = useState(false)
+  const [contactEmail, setContactEmail] = useState('')
+  const [contactPhone, setContactPhone] = useState('')
+  const [savingContact, setSavingContact] = useState(false)
+  const [contactError, setContactError] = useState<string | null>(null)
 
   if (appLoading || cycleLoading) {
     return (
@@ -44,14 +66,14 @@ export default function ApplicantProgress() {
 
   if (!app) {
     return (
-      <Card className="flex flex-col items-center gap-4 py-4">
+      <Card className="flex flex-col items-center gap-4 py-8">
         <EmptyState
           title="No application on file"
-          hint="Submit your application to start tracking your progress here."
+          hint="Submit your application to start tracking your recruitment progress here."
         />
         <Link
           to="/apply"
-          className="rounded-xl bg-bruin-800 px-5 py-2.5 text-xs font-semibold text-white shadow-sm hover:bg-bruin-900 transition"
+          className="rounded-xl bg-bruin-800 px-5 py-2.5 text-xs font-semibold text-white shadow-xs hover:bg-bruin-900 transition"
         >
           Start your application
         </Link>
@@ -59,33 +81,250 @@ export default function ApplicantProgress() {
     )
   }
 
+  async function handleWithdraw() {
+    if (!cycle?.id) return
+    setWithdrawing(true)
+    setWithdrawError(null)
+    try {
+      await withdrawMyApplication(cycle.id, withdrawReason)
+      setWithdrawModalOpen(false)
+      await refetchApp()
+    } catch (err) {
+      setWithdrawError(err instanceof Error ? err.message : 'Could not withdraw application.')
+    } finally {
+      setWithdrawing(false)
+    }
+  }
+
+  async function handleSaveContact(e: React.FormEvent) {
+    e.preventDefault()
+    if (!app?.id) return
+    setSavingContact(true)
+    setContactError(null)
+    try {
+      await updateMyContactInfo(app.id, contactEmail, contactPhone)
+      setContactModalOpen(false)
+      await refetchApp()
+    } catch (err) {
+      setContactError(err instanceof Error ? err.message : 'Could not update contact info.')
+    } finally {
+      setSavingContact(false)
+    }
+  }
+
+  const isDecided = app.status === 'accepted' || app.status === 'rejected' || app.status === 'withdrawn'
+  const isPendingDecision = cycle?.current_stage === 'decision' && app.status === 'in_progress'
+
   return (
     <div className="space-y-6">
       <SectionHeading
-        title={`Hi ${app.full_name.split(' ')[0]} — here's where you stand`}
+        title={`Hi ${app.first_name || app.full_name.split(' ')[0]} — here's where you stand`}
         subtitle={cycle?.name}
       />
 
+      {/* Main Status & Header Card */}
       <Card className="overflow-hidden">
-        <div className="border-b border-slate-200 bg-linear-to-r from-bruin-800 to-bruin-600 px-6 py-5 text-white">
-          <div className="text-xs font-medium uppercase tracking-wide text-bruin-100">
+        <div className="border-b border-slate-200 bg-gradient-to-r from-bruin-900 via-bruin-800 to-bruin-700 px-6 py-5 text-white">
+          <div className="text-xs font-medium uppercase tracking-wider text-bruin-200">
             Current stage
           </div>
-          <div className="mt-1 flex flex-wrap items-center gap-3">
-            <span className="text-2xl font-semibold">{STAGE_LABELS[app.stage]}</span>
+          <div className="mt-1.5 flex flex-wrap items-center gap-3">
+            <span className="text-2xl font-bold tracking-tight">{STAGE_LABELS[app.stage]}</span>
             <StatusBadge status={app.status} />
           </div>
-          {cycle?.decisions_release_at && (
-            <p className="mt-2 text-sm text-bruin-100">
+          {cycle?.decisions_release_at && !isDecided && (
+            <p className="mt-2 text-xs text-bruin-200">
               Final decisions release {formatDate(cycle.decisions_release_at)}.
             </p>
           )}
         </div>
 
+        {/* Informative Decision Cards */}
+        {app.status === 'rejected' && (
+          <div className="border-b border-slate-200 bg-slate-50 px-6 py-5">
+            <h3 className="text-sm font-semibold text-slate-900">Application Update</h3>
+            <p className="mt-1.5 text-xs leading-relaxed text-slate-600">
+              Thank you for taking the time to apply to The Bruin Group and for sharing your experiences with us this
+              cycle. Due to our limited cohort size and the competitiveness of the applicant pool, we are unable to
+              extend an invitation at this time. We strongly encourage you to re-apply in future recruitment cycles.
+            </p>
+          </div>
+        )}
+
+        {app.status === 'accepted' && (
+          <div className="border-b border-emerald-200 bg-emerald-50/70 px-6 py-5">
+            <h3 className="text-sm font-semibold text-emerald-950">Congratulations!</h3>
+            <p className="mt-1.5 text-xs leading-relaxed text-emerald-800">
+              We are thrilled to offer you admission to The Bruin Group cohort! The executive board will be in touch
+              shortly with welcome materials and onboarding information.
+            </p>
+          </div>
+        )}
+
+        {app.status === 'withdrawn' && (
+          <div className="border-b border-slate-200 bg-slate-100/70 px-6 py-5">
+            <h3 className="text-sm font-semibold text-slate-800">Application Withdrawn</h3>
+            <p className="mt-1.5 text-xs leading-relaxed text-slate-600">
+              Your application has been withdrawn at your request. Thank you for your interest in The Bruin Group.
+            </p>
+          </div>
+        )}
+
+        {isPendingDecision && (
+          <div className="border-b border-gold-200 bg-gold-50/70 px-6 py-5">
+            <h3 className="text-sm font-semibold text-slate-900">Final Review in Progress</h3>
+            <p className="mt-1.5 text-xs leading-relaxed text-slate-600">
+              The executive board is finalizing decisions for this recruitment cycle.
+              {cycle?.decisions_release_at
+                ? ` Decisions are scheduled for release on ${formatDate(cycle.decisions_release_at)}. Please check back then.`
+                : ' Please check back soon for status updates.'}
+            </p>
+          </div>
+        )}
+
         <Timeline applicationId={app.id} cycleId={cycle?.id} />
       </Card>
 
-      <UpcomingCard slots={slots ?? []} />
+      {/* Up Next Commitment Card */}
+      {app.status !== 'withdrawn' && <UpcomingCard slots={slots ?? []} />}
+
+      {/* Candidate Self-Service Actions */}
+      {!isDecided && (
+        <Card className="px-6 py-5">
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <div>
+              <h4 className="text-xs font-semibold uppercase tracking-wider text-slate-500">Application Options</h4>
+              <p className="mt-0.5 text-xs text-slate-600">
+                Keep your contact info current or manage your active candidacy.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-3">
+              <button
+                type="button"
+                onClick={() => {
+                  setContactEmail(app.email)
+                  setContactPhone(app.phone || '')
+                  setContactError(null)
+                  setContactModalOpen(true)
+                }}
+                className="rounded-lg border border-slate-300 bg-white px-3.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition"
+              >
+                Update Contact Info
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setWithdrawReason('')
+                  setWithdrawError(null)
+                  setWithdrawModalOpen(true)
+                }}
+                className="rounded-lg border border-rose-200 bg-rose-50/50 px-3.5 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-100/70 transition"
+              >
+                Withdraw Application
+              </button>
+            </div>
+          </div>
+        </Card>
+      )}
+
+      {/* Withdraw Application Confirmation Modal */}
+      {withdrawModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 backdrop-blur-xs p-4">
+          <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-xl space-y-4">
+            <h3 className="text-base font-bold text-slate-900">Withdraw Application</h3>
+            <p className="text-xs text-slate-600">
+              Are you sure you want to withdraw your application for <strong>{cycle?.name}</strong>? This action will
+              notify the recruitment team and conclude your consideration for this cycle.
+            </p>
+
+            <label className="block space-y-1 text-xs font-medium text-slate-700">
+              Reason <span className="font-normal text-slate-400">(optional)</span>
+              <textarea
+                value={withdrawReason}
+                onChange={(e) => setWithdrawReason(e.target.value)}
+                placeholder="e.g. Accepted another offer, scheduling conflict, etc."
+                rows={3}
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs outline-none focus:ring-1 focus:ring-bruin-500"
+              />
+            </label>
+
+            {withdrawError && <p className="text-xs text-rose-600 font-medium">{withdrawError}</p>}
+
+            <div className="flex items-center justify-end gap-3 pt-2">
+              <Button
+                type="button"
+                variant="secondary"
+                onClick={() => setWithdrawModalOpen(false)}
+                disabled={withdrawing}
+              >
+                Cancel
+              </Button>
+              <Button
+                type="button"
+                onClick={handleWithdraw}
+                disabled={withdrawing}
+                className="bg-rose-600 hover:bg-rose-700 text-white"
+              >
+                {withdrawing ? 'Withdrawing…' : 'Confirm Withdrawal'}
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Edit Contact Info Modal */}
+      {contactModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 backdrop-blur-xs p-4">
+          <form
+            onSubmit={handleSaveContact}
+            className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-xl space-y-4"
+          >
+            <h3 className="text-base font-bold text-slate-900">Update Contact Details</h3>
+            <p className="text-xs text-slate-600">
+              Ensure your email and phone number are accurate so interviewers and committee members can reach you.
+            </p>
+
+            <div className="space-y-3">
+              <label className="block space-y-1 text-xs font-medium text-slate-700">
+                Email address *
+                <input
+                  required
+                  type="email"
+                  value={contactEmail}
+                  onChange={(e) => setContactEmail(e.target.value)}
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs outline-none focus:ring-1 focus:ring-bruin-500"
+                />
+              </label>
+
+              <label className="block space-y-1 text-xs font-medium text-slate-700">
+                Phone number
+                <input
+                  value={contactPhone}
+                  onChange={(e) => setContactPhone(e.target.value)}
+                  placeholder="(310) 555-0100"
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs outline-none focus:ring-1 focus:ring-bruin-500"
+                />
+              </label>
+            </div>
+
+            {contactError && <p className="text-xs text-rose-600 font-medium">{contactError}</p>}
+
+            <div className="flex items-center justify-end gap-3 pt-2">
+              <Button
+                type="button"
+                variant="secondary"
+                onClick={() => setContactModalOpen(false)}
+                disabled={savingContact}
+              >
+                Cancel
+              </Button>
+              <Button type="submit" disabled={savingContact}>
+                {savingContact ? 'Saving…' : 'Save Changes'}
+              </Button>
+            </div>
+          </form>
+        </div>
+      )}
     </div>
   )
 }
@@ -96,7 +335,13 @@ function Timeline({ applicationId, cycleId }: { applicationId: string; cycleId?:
     [applicationId, cycleId],
   )
 
-  if (loading || !events) return <Spinner label="Loading timeline" />
+  if (loading || !events) {
+    return (
+      <div className="py-8">
+        <Spinner label="Loading timeline" />
+      </div>
+    )
+  }
 
   return (
     <ol className="px-6 py-6">
@@ -136,17 +381,15 @@ function Timeline({ applicationId, cycleId }: { applicationId: string; cycleId?:
                   {STAGE_LABELS[event.stage]}
                 </span>
                 {event.state === 'current' && (
-                  <span className="rounded-full bg-gold-100 px-2 py-0.5 text-[11px] font-medium text-gold-700">
+                  <span className="rounded-full bg-gold-100 px-2 py-0.5 text-[11px] font-semibold text-gold-800">
                     You are here
                   </span>
                 )}
                 {event.occurred_at && (
-                  <span className="text-xs text-slate-500">
-                    {formatDateTime(event.occurred_at)}
-                  </span>
+                  <span className="text-xs text-slate-500">{formatDateTime(event.occurred_at)}</span>
                 )}
               </div>
-              {event.detail && <p className="mt-0.5 text-sm text-slate-500">{event.detail}</p>}
+              {event.detail && <p className="mt-0.5 text-xs text-slate-500">{event.detail}</p>}
             </div>
           </li>
         )
@@ -155,7 +398,6 @@ function Timeline({ applicationId, cycleId }: { applicationId: string; cycleId?:
   )
 }
 
-/** Surfaces the next scheduled commitment, which is the thing applicants actually check for. */
 function UpcomingCard({ slots }: { slots: InterviewSlot[] }) {
   const next = (slots ?? [])
     .filter((s) => new Date(s.scheduled_at) > new Date())
@@ -163,22 +405,41 @@ function UpcomingCard({ slots }: { slots: InterviewSlot[] }) {
 
   if (!next) return null
 
+  function handleAddToCalendar() {
+    const title = `TBG Recruitment: ${STAGE_LABELS[next.stage]}`
+    const start = new Date(next.scheduled_at)
+    const end = new Date(start.getTime() + (next.duration_mins || 30) * 60 * 1000)
+
+    const formatCalDate = (d: Date) => d.toISOString().replace(/-|:|\.\d+/g, '')
+    const gcalUrl = `https://calendar.google.com/calendar/render?action=TEMPLATE&text=${encodeURIComponent(
+      title,
+    )}&dates=${formatCalDate(start)}/${formatCalDate(end)}&location=${encodeURIComponent(next.location || 'UCLA')}&details=${encodeURIComponent(
+      'The Bruin Group recruitment round interview slot.',
+    )}`
+
+    window.open(gcalUrl, '_blank')
+  }
+
   return (
-    <Card className="border-gold-300 bg-gold-100/40">
+    <Card className="border-gold-300 bg-gold-50/60">
       <div className="flex flex-wrap items-center justify-between gap-4 px-6 py-4">
         <div>
-          <div className="text-xs font-semibold uppercase tracking-wide text-gold-700">Up next</div>
+          <div className="text-xs font-bold uppercase tracking-wider text-gold-800">Up next</div>
           <div className="mt-1 text-sm font-semibold text-slate-900">
             {STAGE_LABELS[next.stage]} · {formatDateTime(next.scheduled_at)}
           </div>
-          <div className="text-sm text-slate-600">
-            {next.location}
+          <div className="text-xs text-slate-600 mt-0.5">
+            Location: {next.location}
             {next.interviewer_names && next.interviewer_names.length > 0
               ? ` · with ${next.interviewer_names.join(', ')}`
               : ''}
           </div>
         </div>
-        <button className="rounded-lg border border-gold-700/30 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50">
+        <button
+          type="button"
+          onClick={handleAddToCalendar}
+          className="rounded-lg border border-gold-400/50 bg-white px-3.5 py-1.5 text-xs font-semibold text-slate-800 hover:bg-gold-50 transition shadow-2xs"
+        >
           Add to calendar
         </button>
       </div>

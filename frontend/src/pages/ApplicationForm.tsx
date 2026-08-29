@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useAuthedSession } from '../context/SessionContext'
 import { useCycle } from '../context/CycleContext'
@@ -10,8 +10,11 @@ import {
   type ApplicationSubmissionPayload,
   type Question,
 } from '../api/applications'
+import { uploadApplicationDocument } from '../lib/documents'
+import { UCLA_MAJORS, UCLA_MINORS } from '../lib/uclaData'
 import { useAsync } from '../components/useAsync'
 import { Card, EmptyState, SectionHeading, Spinner } from '../components/ui'
+import { CheckIcon } from '../components/icons'
 import {
   FIRST_GEN_LABELS,
   GENDER_LABELS,
@@ -20,6 +23,7 @@ import {
   SCHOOL_LABELS,
   STANDING_LABELS,
   type Application,
+  type DocumentKind,
   type FirstGen,
   type Gender,
   type HearAbout,
@@ -29,8 +33,6 @@ import {
 } from '../types'
 import { analytics } from '../lib/analytics'
 
-// Derived from the canonical label map in types, so the option values, labels,
-// and order have a single source of truth shared with anything that displays them.
 const HEAR_ABOUT_OPTIONS = (Object.keys(HEAR_ABOUT_LABELS) as HearAbout[]).map((value) => ({
   value,
   label: HEAR_ABOUT_LABELS[value],
@@ -47,8 +49,10 @@ const initialFormState = {
   last_name: '',
   email: '',
   phone: '',
-  grad_year: new Date().getFullYear(),
+  grad_year: new Date().getFullYear() + 4,
   standing: '' as Standing | '',
+  primary_major: '',
+  secondary_major: '',
   majors: '',
   minor: '',
   gpa: 0,
@@ -67,13 +71,14 @@ const initialFormState = {
 
 type FormState = typeof initialFormState
 
-/**
- * Counts words the way an applicant would: a token needs at least one letter or
- * digit, so a stray em-dash or bullet doesn't inflate the total. Strips
- * zero-width characters that paste in from Google Docs / Word (which the naive
- * `\s+` split misses, silently merging two words into one).
- */
-function countWords(text: string): number {
+const STEPS = [
+  { id: 1, title: 'Background & Academics', desc: 'Personal & UCLA details' },
+  { id: 2, title: 'Written Responses', desc: 'Dynamic cycle essays' },
+  { id: 3, title: 'Document Uploads', desc: 'Resumes & headshot' },
+  { id: 4, title: 'Review & Submit', desc: 'Demographics & confirmation' },
+]
+
+export function countWords(text: string): number {
   const cleaned = text.normalize('NFC').replace(/[\u200B-\u200D\uFEFF]/g, '')
   return (cleaned.match(/[\p{L}\p{N}][\p{L}\p{N}'’.-]*/gu) ?? []).length
 }
@@ -121,127 +126,189 @@ export default function ApplicationForm() {
     ]
   }, [dynamicQuestions, cycle?.id])
 
+  const [currentStep, setCurrentStep] = useState(1)
   const [form, setForm] = useState<FormState>(initialFormState)
   const [responses, setResponses] = useState<Record<string, string>>({})
   const [submitting, setSubmitting] = useState(false)
+  const [uploadingKind, setUploadingKind] = useState<DocumentKind | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [lastSaved, setLastSaved] = useState<Date | null>(null)
+  const [restoredDraft, setRestoredDraft] = useState(false)
 
-  // Editing is allowed only up to the cycle deadline; after it the submission
-  // is locked to read-only. Until the cycle loads we assume it is still open.
+  const draftKey = useMemo(() => {
+    return cycle?.id ? `tbg_app_draft_${user.id}_${cycle.id}` : null
+  }, [user.id, cycle?.id])
+
   const isPastDeadline = cycle ? new Date() >= new Date(cycle.applications_close_at) : false
   const editing = Boolean(existingApp)
 
-  // Pre-fill the form from an existing submission so it can be edited in place.
-  // Files carry over via their stored URLs, so nothing needs re-uploading.
+  // Pre-fill existing submission or load local draft
   useEffect(() => {
-    if (!existingApp) return
-    setForm((prev) => ({
-      ...prev,
-      first_name: existingApp.first_name ?? '',
-      middle_name: existingApp.middle_name ?? '',
-      last_name: existingApp.last_name ?? '',
-      email: existingApp.email ?? '',
-      phone: existingApp.phone ?? '',
-      grad_year: existingApp.grad_year ?? new Date().getFullYear(),
-      standing: existingApp.standing ?? '',
-      majors: existingApp.majors ?? existingApp.major ?? '',
-      minor: existingApp.minor ?? '',
-      gpa: existingApp.gpa ?? 0,
-      hear_about: existingApp.hear_about ?? [],
-      additional_comments: existingApp.additional_comments ?? '',
-      resume_filename: existingApp.resume_filename ?? '',
-      resume_preview_url: existingApp.resume_url ?? '',
-      name_blocked_resume_filename: existingApp.name_blocked_resume_filename ?? '',
-      name_blocked_resume_preview_url: existingApp.name_blocked_resume_url ?? '',
-      headshot_filename: existingApp.headshot_filename ?? '',
-      gender: existingApp.demographics?.gender ?? 'undisclosed',
-      race_ethnicity: existingApp.demographics?.race_ethnicity ?? ['undisclosed'],
-      first_gen: existingApp.demographics?.first_gen ?? 'undisclosed',
-      school: existingApp.demographics?.school ?? 'letters_science',
-    }))
+    if (existingApp) {
+      const rawMajors = existingApp.majors ?? existingApp.major ?? ''
+      const parts = rawMajors.split(',').map((s) => s.trim()).filter(Boolean)
+      const primary = parts[0] || ''
+      const secondary = parts[1] || ''
 
-    const respMap: Record<string, string> = {}
-    for (const r of existingApp.responses) {
-      if (r.prompt_id) respMap[r.prompt_id] = r.answer
+      setForm({
+        first_name: existingApp.first_name ?? '',
+        middle_name: existingApp.middle_name ?? '',
+        last_name: existingApp.last_name ?? '',
+        email: existingApp.email ?? '',
+        phone: existingApp.phone ?? '',
+        grad_year: existingApp.grad_year ?? new Date().getFullYear() + 4,
+        standing: existingApp.standing ?? '',
+        primary_major: primary,
+        secondary_major: secondary,
+        majors: rawMajors,
+        minor: existingApp.minor ?? '',
+        gpa: existingApp.gpa ?? 0,
+        hear_about: existingApp.hear_about ?? [],
+        additional_comments: existingApp.additional_comments ?? '',
+        resume_filename: existingApp.resume_filename ?? '',
+        resume_preview_url: existingApp.resume_url ?? '',
+        name_blocked_resume_filename: existingApp.name_blocked_resume_filename ?? '',
+        name_blocked_resume_preview_url: existingApp.name_blocked_resume_url ?? '',
+        headshot_filename: existingApp.headshot_filename ?? '',
+        gender: existingApp.demographics?.gender ?? 'undisclosed',
+        race_ethnicity: existingApp.demographics?.race_ethnicity ?? ['undisclosed'],
+        first_gen: existingApp.demographics?.first_gen ?? 'undisclosed',
+        school: existingApp.demographics?.school ?? 'letters_science',
+      })
+
+      const respMap: Record<string, string> = {}
+      for (const r of existingApp.responses) {
+        if (r.prompt_id) respMap[r.prompt_id] = r.answer
+      }
+      setResponses(respMap)
+    } else if (draftKey) {
+      try {
+        const raw = localStorage.getItem(draftKey)
+        if (raw) {
+          const parsed = JSON.parse(raw)
+          if (parsed.form) setForm((prev) => ({ ...prev, ...parsed.form }))
+          if (parsed.responses) setResponses(parsed.responses)
+          if (parsed.currentStep) setCurrentStep(parsed.currentStep)
+          setRestoredDraft(true)
+        }
+      } catch (err) {
+        console.warn('Failed to restore draft:', err)
+      }
     }
-    setResponses(respMap)
-  }, [existingApp])
+  }, [existingApp, draftKey])
 
-  // A freshman applying in a fall cycle has no college coursework yet, so they
-  // report a high-school GPA. Everyone else (and any spring cycle) is college.
+  // Debounced auto-save to localStorage
+  const saveTimeoutRef = useRef<number | null>(null)
+  useEffect(() => {
+    if (editing || !draftKey || isPastDeadline) return
+
+    if (saveTimeoutRef.current) clearTimeout(saveTimeoutRef.current)
+    saveTimeoutRef.current = window.setTimeout(() => {
+      try {
+        localStorage.setItem(
+          draftKey,
+          JSON.stringify({
+            form,
+            responses,
+            currentStep,
+            savedAt: new Date().toISOString(),
+          }),
+        )
+        setLastSaved(new Date())
+      } catch (err) {
+        console.warn('Draft auto-save error:', err)
+      }
+    }, 800)
+
+    return () => {
+      if (saveTimeoutRef.current) clearTimeout(saveTimeoutRef.current)
+    }
+  }, [form, responses, currentStep, draftKey, editing, isPastDeadline])
+
   const isHsGpa = cycle?.season === 'fall' && form.standing === 'freshman'
 
-  function readFileAsDataUrl(file: File): Promise<string> {
-    return new Promise((resolve, reject) => {
-      const reader = new FileReader()
-      reader.onload = () => {
-        if (typeof reader.result === 'string') resolve(reader.result)
-        else reject(new Error('Failed to read file'))
+  function updateField<K extends keyof FormState>(key: K, value: FormState[K]) {
+    setForm((prev) => ({ ...prev, [key]: value }))
+  }
+
+  function updatePrimaryMajor(major: string) {
+    setForm((prev) => {
+      const combined =
+        prev.secondary_major && prev.secondary_major !== 'None'
+          ? `${major}, ${prev.secondary_major}`
+          : major
+      return {
+        ...prev,
+        primary_major: major,
+        majors: combined,
       }
-      reader.onerror = () => reject(reader.error)
-      reader.readAsDataURL(file)
     })
   }
 
-  const hearAboutBody = useMemo(
-    () =>
-      HEAR_ABOUT_OPTIONS.map((option) => (
-        <label key={option.value} className="flex items-center gap-2 text-sm text-slate-700">
-          <input
-            type="checkbox"
-            value={option.value}
-            checked={form.hear_about.includes(option.value)}
-            onChange={(event) => {
-              const checked = event.target.checked
-              setForm((prev) => ({
-                ...prev,
-                hear_about: checked
-                  ? [...prev.hear_about, option.value]
-                  : prev.hear_about.filter((item) => item !== option.value),
-              }))
-            }}
-            className="h-4 w-4 rounded border-slate-300 text-bruin-600 focus:ring-bruin-500"
-          />
-          {option.label}
-        </label>
-      )),
-    [form.hear_about],
-  )
+  function updateSecondaryMajor(secMajor: string) {
+    setForm((prev) => {
+      const val = secMajor === 'None' ? '' : secMajor
+      const combined = val ? `${prev.primary_major || ''}, ${val}` : prev.primary_major || ''
+      return {
+        ...prev,
+        secondary_major: val,
+        majors: combined,
+      }
+    })
+  }
 
-  const raceEthnicityBody = useMemo(
-    () =>
-      RACE_OPTIONS.map((option) => (
-        <label key={option.value} className="flex items-center gap-2 text-sm text-slate-700">
-          <input
-            type="checkbox"
-            value={option.value}
-            checked={form.race_ethnicity.includes(option.value)}
-            onChange={(event) => {
-              const checked = event.target.checked
-              setForm((prev) => {
-                let updated: RaceEthnicity[]
-                if (option.value === 'undisclosed') {
-                  updated = checked ? ['undisclosed'] : []
-                } else if (checked) {
-                  updated = [...prev.race_ethnicity.filter((r) => r !== 'undisclosed'), option.value]
-                } else {
-                  updated = prev.race_ethnicity.filter((r) => r !== option.value)
-                }
-                return {
-                  ...prev,
-                  race_ethnicity: updated.length ? updated : ['undisclosed'],
-                }
-              })
-            }}
-            className="h-4 w-4 rounded border-slate-300 text-bruin-600 focus:ring-bruin-500"
-          />
-          {option.label}
-        </label>
-      )),
-    [form.race_ethnicity],
-  )
+  function updateResponse(questionId: string, answer: string) {
+    setResponses((prev) => ({ ...prev, [questionId]: answer }))
+  }
 
-  const essaysValid = useMemo(() => {
+  async function handleFileUpload(kind: DocumentKind, file: File) {
+    setError(null)
+    setUploadingKind(kind)
+    try {
+      const appId = existingApp?.id || user.id
+      const res = await uploadApplicationDocument(appId, kind, file)
+      if (kind === 'resume') {
+        setForm((prev) => ({
+          ...prev,
+          resume_filename: res.filename,
+          resume_preview_url: res.preview_url,
+        }))
+      } else if (kind === 'name_blocked_resume') {
+        setForm((prev) => ({
+          ...prev,
+          name_blocked_resume_filename: res.filename,
+          name_blocked_resume_preview_url: res.preview_url,
+        }))
+      } else if (kind === 'headshot') {
+        setForm((prev) => ({
+          ...prev,
+          headshot_filename: res.filename,
+        }))
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'File upload failed.')
+    } finally {
+      setUploadingKind(null)
+    }
+  }
+
+  // Step validation rules
+  const step1Valid = useMemo(() => {
+    const hasMajor = Boolean(form.primary_major.trim()) || Boolean(form.majors.trim())
+    return (
+      Boolean(form.first_name.trim()) &&
+      Boolean(form.last_name.trim()) &&
+      Boolean(form.email.trim()) &&
+      Boolean(form.phone.trim()) &&
+      Boolean(form.grad_year) &&
+      Boolean(form.standing) &&
+      hasMajor &&
+      form.gpa > 0 &&
+      form.gpa <= 4.3
+    )
+  }, [form])
+
+  const step2Valid = useMemo(() => {
     return effectiveQuestions.every((q) => {
       const answer = responses[q.id] ?? responses[q.key] ?? ''
       const words = countWords(answer)
@@ -253,31 +320,17 @@ export default function ApplicationForm() {
     })
   }, [effectiveQuestions, responses])
 
-  const hasRequiredFields =
-    Boolean(form.first_name.trim()) &&
-    Boolean(form.last_name.trim()) &&
-    Boolean(form.email.trim()) &&
-    Boolean(form.phone.trim()) &&
-    Boolean(form.grad_year) &&
-    Boolean(form.standing) &&
-    Boolean(form.majors.trim()) &&
-    form.gpa > 0 &&
-    essaysValid &&
-    Boolean(form.resume_filename.trim()) &&
-    Boolean(form.resume_preview_url.trim()) &&
-    Boolean(form.name_blocked_resume_filename.trim()) &&
-    Boolean(form.name_blocked_resume_preview_url.trim()) &&
-    Boolean(form.headshot_filename.trim())
+  const step3Valid = useMemo(() => {
+    return (
+      Boolean(form.resume_filename.trim()) &&
+      Boolean(form.name_blocked_resume_filename.trim()) &&
+      Boolean(form.headshot_filename.trim())
+    )
+  }, [form])
 
-  function updateField<K extends keyof FormState>(key: K, value: FormState[K]) {
-    setForm((prev) => ({ ...prev, [key]: value }))
-  }
+  const allStepsValid = step1Valid && step2Valid && step3Valid
 
-  function updateResponse(questionId: string, answer: string) {
-    setResponses((prev) => ({ ...prev, [questionId]: answer }))
-  }
-
-  async function handleSubmit(event: React.SubmitEvent<HTMLFormElement>) {
+  async function handleSubmit(event: React.FormEvent) {
     event.preventDefault()
     setError(null)
 
@@ -286,8 +339,8 @@ export default function ApplicationForm() {
       return
     }
 
-    if (!hasRequiredFields) {
-      setError('Please complete every required field and respect word limits before submitting.')
+    if (!allStepsValid) {
+      setError('Please resolve all validation errors on previous steps before submitting.')
       return
     }
 
@@ -309,8 +362,8 @@ export default function ApplicationForm() {
         phone: form.phone || undefined,
         grad_year: form.grad_year,
         standing: form.standing as Standing,
-        majors: form.majors,
-        minor: form.minor || undefined,
+        majors: form.majors.trim() || form.primary_major.trim(),
+        minor: form.minor && form.minor !== 'None' ? form.minor.trim() : undefined,
         gpa: Number(form.gpa.toFixed(2)),
         gpa_type: isHsGpa ? 'high_school' : 'college',
         hear_about: form.hear_about,
@@ -334,6 +387,11 @@ export default function ApplicationForm() {
       } else {
         await createApplication(payload)
       }
+
+      if (draftKey) {
+        localStorage.removeItem(draftKey)
+      }
+
       analytics.submitApplication({ grad_year: form.grad_year })
       navigate('/progress')
     } catch (err) {
@@ -355,7 +413,6 @@ export default function ApplicationForm() {
     )
   }
 
-  // Deadline has passed with nothing on file — there is no form to show.
   if (!existingApp && isPastDeadline) {
     return (
       <Card>
@@ -371,7 +428,7 @@ export default function ApplicationForm() {
     )
   }
 
-  // Submitted and past the deadline — locked to read-only.
+  // Submitted & Past Deadline -> Read-Only Summary
   if (existingApp && isPastDeadline) {
     return (
       <div className="space-y-6">
@@ -395,7 +452,7 @@ export default function ApplicationForm() {
               <p className="mt-1 text-sm text-slate-700">{existingApp.email}</p>
             </div>
             <div>
-              <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Standing</p>
+              <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Years at UCLA (Standing)</p>
               <p className="mt-1 text-sm text-slate-700">
                 {existingApp.standing ? STANDING_LABELS[existingApp.standing] : '—'}
               </p>
@@ -411,16 +468,6 @@ export default function ApplicationForm() {
             <div>
               <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Minor(s)</p>
               <p className="mt-1 text-sm text-slate-700">{existingApp.minor || 'None'}</p>
-            </div>
-            <div>
-              <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
-                How did you hear about us
-              </p>
-              <p className="mt-1 text-sm text-slate-700">
-                {existingApp.hear_about?.length
-                  ? existingApp.hear_about.map((value) => HEAR_ABOUT_LABELS[value]).join(', ')
-                  : '—'}
-              </p>
             </div>
           </div>
 
@@ -462,364 +509,648 @@ export default function ApplicationForm() {
 
   return (
     <div className="space-y-6">
-      <SectionHeading
-        title={editing ? 'Edit your application' : 'Submit your application'}
-        subtitle={
-          editing
-            ? 'Update any field and save your changes.'
-            : 'All fields below are saved to your profile.'
-        }
-      />
-
-      <p className="max-w-3xl text-sm text-slate-600">
-        {editing
-          ? 'You can keep editing your application until the deadline. After that it becomes read-only.'
-          : 'Welcome to the Bruin Group application. Complete the fields below and attach the requested files — you will be able to edit your application until the deadline. After that it becomes read-only.'}
-        {cycle && (
-          <>
-            {' '}
-            Deadline: {new Date(cycle.applications_close_at).toLocaleDateString()}.
-          </>
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <SectionHeading
+          title={editing ? 'Edit your application' : 'Submit your application'}
+          subtitle={
+            editing
+              ? 'Update any field and save your changes before the deadline.'
+              : 'Complete the 4 steps below to apply to The Bruin Group.'
+          }
+        />
+        {lastSaved && !editing && (
+          <span className="text-xs font-medium text-slate-400 bg-slate-100 px-3 py-1.5 rounded-full">
+            Draft saved {lastSaved.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+          </span>
         )}
-      </p>
+      </div>
+
+      {restoredDraft && !editing && (
+        <div className="flex items-center justify-between rounded-xl bg-bruin-50 border border-bruin-200 px-4 py-3 text-xs text-bruin-900">
+          <span>We restored your previous draft so you can pick up where you left off.</span>
+          <button
+            type="button"
+            onClick={() => {
+              if (draftKey) localStorage.removeItem(draftKey)
+              setForm(initialFormState)
+              setResponses({})
+              setCurrentStep(1)
+              setRestoredDraft(false)
+            }}
+            className="font-semibold text-bruin-700 hover:underline"
+          >
+            Start Fresh
+          </button>
+        </div>
+      )}
+
+      {/* Stepper Navigation */}
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+        {STEPS.map((step) => {
+          const isCompleted =
+            step.id === 1 ? step1Valid : step.id === 2 ? step2Valid : step.id === 3 ? step3Valid : false
+          const isCurrent = currentStep === step.id
+
+          return (
+            <button
+              key={step.id}
+              type="button"
+              onClick={() => {
+                if (step.id < currentStep || isCompleted || currentStep === step.id) {
+                  setCurrentStep(step.id)
+                }
+              }}
+              className={`flex items-center gap-3 rounded-xl border p-3 text-left transition-all ${
+                isCurrent
+                  ? 'border-bruin-600 bg-bruin-50/60 ring-2 ring-bruin-500/20'
+                  : isCompleted
+                    ? 'border-emerald-200 bg-emerald-50/40 hover:bg-emerald-50/80 cursor-pointer'
+                    : 'border-slate-200 bg-white opacity-70 cursor-not-allowed'
+              }`}
+            >
+              <div
+                className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-xs font-bold ${
+                  isCurrent
+                    ? 'bg-bruin-600 text-white shadow-xs'
+                    : isCompleted
+                      ? 'bg-emerald-600 text-white'
+                      : 'bg-slate-100 text-slate-500'
+                }`}
+              >
+                {isCompleted && !isCurrent ? <CheckIcon className="h-4 w-4" /> : step.id}
+              </div>
+              <div className="min-w-0 flex-1">
+                <p className={`text-xs font-semibold truncate ${isCurrent ? 'text-bruin-900' : 'text-slate-700'}`}>
+                  {step.title}
+                </p>
+                <p className="text-[11px] text-slate-400 truncate">{step.desc}</p>
+              </div>
+            </button>
+          )
+        })}
+      </div>
 
       <Card className="px-6 py-6">
-        <form className="space-y-6" onSubmit={handleSubmit}>
-          <div className="grid gap-4 sm:grid-cols-3">
-            <label className="space-y-1 text-sm font-medium text-slate-700">
-              First name
-              <input
-                value={form.first_name}
-                onChange={(event) => updateField('first_name', event.target.value)}
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:ring-1 focus:ring-bruin-500"
-              />
-            </label>
-            <label className="space-y-1 text-sm font-medium text-slate-700">
-              Middle name <span className="font-normal text-slate-400">(optional)</span>
-              <input
-                value={form.middle_name}
-                onChange={(event) => updateField('middle_name', event.target.value)}
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:ring-1 focus:ring-bruin-500"
-              />
-            </label>
-            <label className="space-y-1 text-sm font-medium text-slate-700">
-              Last name
-              <input
-                value={form.last_name}
-                onChange={(event) => updateField('last_name', event.target.value)}
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:ring-1 focus:ring-bruin-500"
-              />
-            </label>
-          </div>
+        <form onSubmit={handleSubmit} className="space-y-6">
+          {/* STEP 1: Background & Academics */}
+          {currentStep === 1 && (
+            <div className="space-y-6">
+              <div className="border-b border-slate-100 pb-3">
+                <h3 className="text-base font-semibold text-slate-900">Step 1: Background & Academics</h3>
+                <p className="text-xs text-slate-500">Provide your personal contact information and UCLA academic details.</p>
+              </div>
 
-          <div className="grid gap-4 sm:grid-cols-2">
-            <label className="space-y-1 text-sm font-medium text-slate-700">
-              Email
-              <input
-                type="email"
-                value={form.email}
-                onChange={(event) => updateField('email', event.target.value)}
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:ring-1 focus:ring-bruin-500"
-              />
-            </label>
-            <label className="space-y-1 text-sm font-medium text-slate-700">
-              Phone number
-              <input
-                value={form.phone}
-                onChange={(event) => updateField('phone', event.target.value)}
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:ring-1 focus:ring-bruin-500"
-              />
-            </label>
-          </div>
+              <div className="grid gap-4 sm:grid-cols-3">
+                <label className="space-y-1 text-sm font-medium text-slate-700">
+                  First name *
+                  <input
+                    required
+                    value={form.first_name}
+                    onChange={(e) => updateField('first_name', e.target.value)}
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:ring-1 focus:ring-bruin-500"
+                  />
+                </label>
+                <label className="space-y-1 text-sm font-medium text-slate-700">
+                  Middle name <span className="font-normal text-slate-400">(optional)</span>
+                  <input
+                    value={form.middle_name}
+                    onChange={(e) => updateField('middle_name', e.target.value)}
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:ring-1 focus:ring-bruin-500"
+                  />
+                </label>
+                <label className="space-y-1 text-sm font-medium text-slate-700">
+                  Last name *
+                  <input
+                    required
+                    value={form.last_name}
+                    onChange={(e) => updateField('last_name', e.target.value)}
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:ring-1 focus:ring-bruin-500"
+                  />
+                </label>
+              </div>
 
-          <div className="grid gap-4 sm:grid-cols-2">
-            <label className="space-y-1 text-sm font-medium text-slate-700">
-              Standing
-              <select
-                value={form.standing}
-                onChange={(event) => updateField('standing', event.target.value as Standing)}
-                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:ring-1 focus:ring-bruin-500"
-              >
-                <option value="" disabled>
-                  Select…
-                </option>
-                {(Object.keys(STANDING_LABELS) as Standing[]).map((value) => (
-                  <option key={value} value={value}>
-                    {STANDING_LABELS[value]}
-                  </option>
-                ))}
-              </select>
-              <p className="text-xs font-normal text-slate-500">
-                Based on how many years you’ve been at UCLA.
-              </p>
-            </label>
-            <label className="space-y-1 text-sm font-medium text-slate-700">
-              Expected graduation year
-              <input
-                type="number"
-                min={2024}
-                value={form.grad_year}
-                onChange={(event) => updateField('grad_year', Number(event.target.value))}
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:ring-1 focus:ring-bruin-500"
-              />
-            </label>
-          </div>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <label className="space-y-1 text-sm font-medium text-slate-700">
+                  Email address *
+                  <input
+                    required
+                    type="email"
+                    value={form.email}
+                    onChange={(e) => updateField('email', e.target.value)}
+                    placeholder="you@ucla.edu"
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:ring-1 focus:ring-bruin-500"
+                  />
+                </label>
+                <label className="space-y-1 text-sm font-medium text-slate-700">
+                  Phone number *
+                  <input
+                    required
+                    value={form.phone}
+                    onChange={(e) => updateField('phone', e.target.value)}
+                    placeholder="(310) 555-0100"
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:ring-1 focus:ring-bruin-500"
+                  />
+                </label>
+              </div>
 
-          <div className="grid gap-4 sm:grid-cols-3">
-            <label className="space-y-1 text-sm font-medium text-slate-700">
-              Major(s) / Pre-major(s)
-              <input
-                value={form.majors}
-                onChange={(event) => updateField('majors', event.target.value)}
-                placeholder="e.g. Business Economics, Computer Science"
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:ring-1 focus:ring-bruin-500"
-              />
-            </label>
-            <label className="space-y-1 text-sm font-medium text-slate-700">
-              Minor(s)
-              <input
-                value={form.minor}
-                onChange={(event) => updateField('minor', event.target.value)}
-                placeholder="e.g. Statistics (optional)"
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:ring-1 focus:ring-bruin-500"
-              />
-            </label>
-            <label className="space-y-1 text-sm font-medium text-slate-700">
-              {isHsGpa ? 'High school GPA' : 'Overall college GPA'}
-              <input
-                type="number"
-                step="0.01"
-                min="0"
-                max="4.3"
-                value={form.gpa}
-                onChange={(event) => updateField('gpa', Number(event.target.value))}
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:ring-1 focus:ring-bruin-500"
-              />
-              <p className="text-xs font-normal text-slate-500">
-                {isHsGpa
-                  ? 'For Freshman Applying in Fall, Please Report Your High School GPA'
-                  : 'Your cumulative UCLA GPA.'}
-              </p>
-            </label>
-          </div>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <label className="space-y-1 text-sm font-medium text-slate-700">
+                  How Many Years Have You Attended UCLA? *
+                  <select
+                    required
+                    value={form.standing}
+                    onChange={(e) => updateField('standing', e.target.value as Standing)}
+                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:ring-1 focus:ring-bruin-500"
+                  >
+                    <option value="" disabled>
+                      Select years attended…
+                    </option>
+                    {(Object.keys(STANDING_LABELS) as Standing[]).map((val) => (
+                      <option key={val} value={val}>
+                        {STANDING_LABELS[val]}
+                      </option>
+                    ))}
+                  </select>
+                  <p className="text-xs font-normal text-slate-400">
+                    Based on how many completed academic years you have attended UCLA.
+                  </p>
+                </label>
 
-          <div className="space-y-1 text-sm font-medium text-slate-700 mb-7">
-            How did you hear about The Bruin Group?
-            <div className="grid gap-2 rounded-lg border border-slate-200 bg-slate-50 p-4 sm:grid-cols-3">
-              {hearAboutBody}
+                <label className="space-y-1 text-sm font-medium text-slate-700">
+                  Expected Graduation Year *
+                  <input
+                    required
+                    type="number"
+                    min={2024}
+                    max={2032}
+                    value={form.grad_year}
+                    onChange={(e) => updateField('grad_year', Number(e.target.value))}
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:ring-1 focus:ring-bruin-500"
+                  />
+                </label>
+              </div>
+
+              {/* Major(s) & Minor(s) UCLA Standard Dropdowns */}
+              <div className="grid gap-4 sm:grid-cols-3">
+                <label className="space-y-1 text-sm font-medium text-slate-700">
+                  Primary Major / Pre-major *
+                  <select
+                    required
+                    value={form.primary_major}
+                    onChange={(e) => updatePrimaryMajor(e.target.value)}
+                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:ring-1 focus:ring-bruin-500"
+                  >
+                    <option value="" disabled>
+                      Select UCLA Major…
+                    </option>
+                    {UCLA_MAJORS.map((m) => (
+                      <option key={m} value={m}>
+                        {m}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                <label className="space-y-1 text-sm font-medium text-slate-700">
+                  Double Major <span className="font-normal text-slate-400">(optional)</span>
+                  <select
+                    value={form.secondary_major}
+                    onChange={(e) => updateSecondaryMajor(e.target.value)}
+                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:ring-1 focus:ring-bruin-500"
+                  >
+                    <option value="None">None (Single Major)</option>
+                    {UCLA_MAJORS.map((m) => (
+                      <option key={`double-${m}`} value={m}>
+                        {m}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                <label className="space-y-1 text-sm font-medium text-slate-700">
+                  Minor <span className="font-normal text-slate-400">(optional)</span>
+                  <select
+                    value={form.minor}
+                    onChange={(e) => updateField('minor', e.target.value === 'None' ? '' : e.target.value)}
+                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:ring-1 focus:ring-bruin-500"
+                  >
+                    <option value="None">None (No Minor)</option>
+                    {UCLA_MINORS.map((m) => (
+                      <option key={m} value={m}>
+                        {m}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+
+              <div className="grid gap-4 sm:grid-cols-2">
+                <label className="space-y-1 text-sm font-medium text-slate-700">
+                  {isHsGpa ? 'High school GPA *' : 'Cumulative college GPA *'}
+                  <input
+                    required
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    max="4.3"
+                    value={form.gpa || ''}
+                    onChange={(e) => updateField('gpa', Number(e.target.value))}
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:ring-1 focus:ring-bruin-500"
+                  />
+                  <p className="text-xs font-normal text-slate-400">
+                    {isHsGpa ? 'Freshmen applying in Fall report HS GPA' : 'Overall cumulative UCLA GPA'}
+                  </p>
+                </label>
+              </div>
+
+              <div className="space-y-2 text-sm font-medium text-slate-700">
+                <span>How did you hear about The Bruin Group?</span>
+                <div className="grid gap-2 rounded-lg border border-slate-200 bg-slate-50/70 p-4 sm:grid-cols-3">
+                  {HEAR_ABOUT_OPTIONS.map((opt) => (
+                    <label key={opt.value} className="flex items-center gap-2 text-xs text-slate-700">
+                      <input
+                        type="checkbox"
+                        value={opt.value}
+                        checked={form.hear_about.includes(opt.value)}
+                        onChange={(e) => {
+                          const checked = e.target.checked
+                          setForm((prev) => ({
+                            ...prev,
+                            hear_about: checked
+                              ? [...prev.hear_about, opt.value]
+                              : prev.hear_about.filter((item) => item !== opt.value),
+                          }))
+                        }}
+                        className="h-4 w-4 rounded border-slate-300 text-bruin-600 focus:ring-bruin-500"
+                      />
+                      {opt.label}
+                    </label>
+                  ))}
+                </div>
+              </div>
             </div>
-          </div>
+          )}
 
-          {/* Dynamic Questions Rendering */}
-          {effectiveQuestions.map((q) => {
-            const answer = responses[q.id] ?? responses[q.key] ?? ''
-            const words = countWords(answer)
-            const maxWords = q.word_limit || 250
-            const isOver = words > maxWords
+          {/* STEP 2: Written Responses */}
+          {currentStep === 2 && (
+            <div className="space-y-6">
+              <div className="border-b border-slate-100 pb-3">
+                <h3 className="text-base font-semibold text-slate-900">Step 2: Written Responses</h3>
+                <p className="text-xs text-slate-500">
+                  Please answer each prompt within the stated word limits. Word counts are calculated dynamically.
+                </p>
+              </div>
 
-            return (
-              <label key={q.id} className="block space-y-1 text-sm font-medium text-slate-700">
-                <span>
-                  {q.prompt} ({maxWords} words max)
-                  {!q.is_required && (
-                    <span className="ml-1 text-xs font-normal text-slate-400">(optional)</span>
-                  )}
-                </span>
-                {q.help_text && <p className="text-xs text-slate-500">{q.help_text}</p>}
+              {effectiveQuestions.map((q) => {
+                const answer = responses[q.id] ?? responses[q.key] ?? ''
+                const words = countWords(answer)
+                const maxWords = q.word_limit || 250
+                const isOver = words > maxWords
+
+                return (
+                  <label key={q.id} className="block space-y-1 text-sm font-medium text-slate-700">
+                    <div className="flex items-baseline justify-between">
+                      <span>
+                        {q.prompt}
+                        {q.is_required ? (
+                          <span className="ml-1 text-rose-500">*</span>
+                        ) : (
+                          <span className="ml-1 text-xs font-normal text-slate-400">(optional)</span>
+                        )}
+                      </span>
+                      <span className={`text-xs font-mono ${isOver ? 'text-rose-600 font-bold' : 'text-slate-400'}`}>
+                        {words} / {maxWords} words{isOver ? ' · OVER LIMIT' : ''}
+                      </span>
+                    </div>
+                    {q.help_text && <p className="text-xs text-slate-500">{q.help_text}</p>}
+                    <textarea
+                      value={answer}
+                      onChange={(e) => updateResponse(q.id, e.target.value)}
+                      rows={6}
+                      maxLength={6000}
+                      className={`w-full rounded-lg border px-3 py-2 text-sm outline-none transition ${
+                        isOver
+                          ? 'border-rose-300 bg-rose-50/20 focus:ring-1 focus:ring-rose-500'
+                          : 'border-slate-300 focus:ring-1 focus:ring-bruin-500'
+                      }`}
+                    />
+                  </label>
+                )
+              })}
+            </div>
+          )}
+
+          {/* STEP 3: Document Uploads */}
+          {currentStep === 3 && (
+            <div className="space-y-6">
+              <div className="border-b border-slate-100 pb-3">
+                <h3 className="text-base font-semibold text-slate-900">Step 3: Document Uploads</h3>
+                <p className="text-xs text-slate-500">
+                  Upload your standard resume, name-blind resume for Round 1 reviews, and headshot.
+                </p>
+              </div>
+
+              <div className="grid gap-6 sm:grid-cols-3">
+                {/* 1. Standard Resume */}
+                <div className="rounded-xl border border-slate-200 bg-slate-50/50 p-4 flex flex-col justify-between">
+                  <div className="space-y-1">
+                    <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">Resume (PDF) *</span>
+                    <p className="text-[11px] text-slate-400">Standard 1-page PDF resume with full details.</p>
+                  </div>
+                  <div className="mt-4 space-y-2">
+                    {form.resume_filename ? (
+                      <div className="rounded-lg bg-white border border-slate-200 p-2.5 text-xs flex items-center justify-between">
+                        <span className="font-medium text-slate-800 truncate max-w-[140px]">{form.resume_filename}</span>
+                        <span className="text-[10px] text-emerald-600 font-bold uppercase">Ready</span>
+                      </div>
+                    ) : null}
+                    <label className="flex cursor-pointer items-center justify-center rounded-lg bg-bruin-800 px-3 py-2 text-xs font-semibold text-white shadow-xs hover:bg-bruin-900 transition">
+                      {uploadingKind === 'resume' ? 'Uploading…' : form.resume_filename ? 'Replace Resume' : 'Choose PDF'}
+                      <input
+                        type="file"
+                        accept="application/pdf"
+                        disabled={uploadingKind === 'resume'}
+                        className="sr-only"
+                        onChange={(e) => {
+                          const file = e.target.files?.[0]
+                          if (file) handleFileUpload('resume', file)
+                        }}
+                      />
+                    </label>
+                  </div>
+                </div>
+
+                {/* 2. Name-Blocked Resume */}
+                <div className="rounded-xl border border-slate-200 bg-slate-50/50 p-4 flex flex-col justify-between">
+                  <div className="space-y-1">
+                    <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                      Name-Blocked Resume *
+                    </span>
+                    <p className="text-[11px] text-slate-400">
+                      PDF with name, email, and phone blacked out for blind Round 1 grading.
+                    </p>
+                  </div>
+                  <div className="mt-4 space-y-2">
+                    {form.name_blocked_resume_filename ? (
+                      <div className="rounded-lg bg-white border border-slate-200 p-2.5 text-xs flex items-center justify-between">
+                        <span className="font-medium text-slate-800 truncate max-w-[140px]">
+                          {form.name_blocked_resume_filename}
+                        </span>
+                        <span className="text-[10px] text-emerald-600 font-bold uppercase">Ready</span>
+                      </div>
+                    ) : null}
+                    <label className="flex cursor-pointer items-center justify-center rounded-lg bg-bruin-800 px-3 py-2 text-xs font-semibold text-white shadow-xs hover:bg-bruin-900 transition">
+                      {uploadingKind === 'name_blocked_resume'
+                        ? 'Uploading…'
+                        : form.name_blocked_resume_filename
+                          ? 'Replace File'
+                          : 'Choose Blind PDF'}
+                      <input
+                        type="file"
+                        accept="application/pdf"
+                        disabled={uploadingKind === 'name_blocked_resume'}
+                        className="sr-only"
+                        onChange={(e) => {
+                          const file = e.target.files?.[0]
+                          if (file) handleFileUpload('name_blocked_resume', file)
+                        }}
+                      />
+                    </label>
+                  </div>
+                </div>
+
+                {/* 3. Professional Headshot */}
+                <div className="rounded-xl border border-slate-200 bg-slate-50/50 p-4 flex flex-col justify-between">
+                  <div className="space-y-1">
+                    <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">Headshot Photo *</span>
+                    <p className="text-[11px] text-slate-400">Professional portrait photo (JPG, PNG, WEBP).</p>
+                  </div>
+                  <div className="mt-4 space-y-2">
+                    {form.headshot_filename ? (
+                      <div className="rounded-lg bg-white border border-slate-200 p-2.5 text-xs flex items-center justify-between">
+                        <span className="font-medium text-slate-800 truncate max-w-[140px]">{form.headshot_filename}</span>
+                        <span className="text-[10px] text-emerald-600 font-bold uppercase">Ready</span>
+                      </div>
+                    ) : null}
+                    <label className="flex cursor-pointer items-center justify-center rounded-lg bg-bruin-800 px-3 py-2 text-xs font-semibold text-white shadow-xs hover:bg-bruin-900 transition">
+                      {uploadingKind === 'headshot' ? 'Uploading…' : form.headshot_filename ? 'Replace Photo' : 'Choose Photo'}
+                      <input
+                        type="file"
+                        accept="image/*"
+                        disabled={uploadingKind === 'headshot'}
+                        className="sr-only"
+                        onChange={(e) => {
+                          const file = e.target.files?.[0]
+                          if (file) handleFileUpload('headshot', file)
+                        }}
+                      />
+                    </label>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* STEP 4: Demographics & Review */}
+          {currentStep === 4 && (
+            <div className="space-y-6">
+              <div className="border-b border-slate-100 pb-3">
+                <h3 className="text-base font-semibold text-slate-900">Step 4: Optional Demographics & Final Review</h3>
+                <p className="text-xs text-slate-500">
+                  Review your information and complete optional demographic questions before final submission.
+                </p>
+              </div>
+
+              {/* Optional Demographics Box */}
+              <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-5 space-y-4">
+                <div>
+                  <h4 className="text-sm font-semibold text-slate-900">
+                    Demographic Information <span className="font-normal text-slate-400">(Optional)</span>
+                  </h4>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Self-reported and strictly isolated from reviewers. Used solely for aggregate diversity reporting.
+                  </p>
+                </div>
+
+                <div className="grid gap-4 sm:grid-cols-3">
+                  <label className="space-y-1 text-xs font-medium text-slate-700">
+                    School / College
+                    <select
+                      value={form.school}
+                      onChange={(e) => updateField('school', e.target.value as School)}
+                      className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs outline-none focus:ring-1 focus:ring-bruin-500"
+                    >
+                      {(Object.keys(SCHOOL_LABELS) as School[]).map((val) => (
+                        <option key={val} value={val}>
+                          {SCHOOL_LABELS[val]}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+
+                  <label className="space-y-1 text-xs font-medium text-slate-700">
+                    Gender Identity
+                    <select
+                      value={form.gender}
+                      onChange={(e) => updateField('gender', e.target.value as Gender)}
+                      className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs outline-none focus:ring-1 focus:ring-bruin-500"
+                    >
+                      {(Object.keys(GENDER_LABELS) as Gender[]).map((val) => (
+                        <option key={val} value={val}>
+                          {GENDER_LABELS[val]}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+
+                  <label className="space-y-1 text-xs font-medium text-slate-700">
+                    First-Generation College Student
+                    <select
+                      value={form.first_gen}
+                      onChange={(e) => updateField('first_gen', e.target.value as FirstGen)}
+                      className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs outline-none focus:ring-1 focus:ring-bruin-500"
+                    >
+                      {(Object.keys(FIRST_GEN_LABELS) as FirstGen[]).map((val) => (
+                        <option key={val} value={val}>
+                          {FIRST_GEN_LABELS[val]}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
+
+                <div className="space-y-1.5">
+                  <span className="text-xs font-medium text-slate-700">Race & Ethnicity</span>
+                  <div className="grid gap-2 rounded-lg border border-slate-200 bg-white p-3 sm:grid-cols-2">
+                    {RACE_OPTIONS.map((opt) => (
+                      <label key={opt.value} className="flex items-center gap-2 text-xs text-slate-700">
+                        <input
+                          type="checkbox"
+                          value={opt.value}
+                          checked={form.race_ethnicity.includes(opt.value)}
+                          onChange={(e) => {
+                            const checked = e.target.checked
+                            setForm((prev) => {
+                              let updated: RaceEthnicity[]
+                              if (opt.value === 'undisclosed') {
+                                updated = checked ? ['undisclosed'] : []
+                              } else if (checked) {
+                                updated = [...prev.race_ethnicity.filter((r) => r !== 'undisclosed'), opt.value]
+                              } else {
+                                updated = prev.race_ethnicity.filter((r) => r !== opt.value)
+                              }
+                              return {
+                                ...prev,
+                                race_ethnicity: updated.length ? updated : ['undisclosed'],
+                              }
+                            })
+                          }}
+                          className="h-4 w-4 rounded border-slate-300 text-bruin-600 focus:ring-bruin-500"
+                        />
+                        {opt.label}
+                      </label>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              <label className="block space-y-1 text-sm font-medium text-slate-700">
+                <span>Any additional comments or extenuating circumstances? <span className="font-normal text-slate-400">(optional)</span></span>
                 <textarea
-                  value={answer}
-                  onChange={(event) => updateResponse(q.id, event.target.value)}
-                  rows={6}
-                  maxLength={5000}
+                  value={form.additional_comments}
+                  onChange={(e) => updateField('additional_comments', e.target.value)}
+                  rows={3}
                   className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:ring-1 focus:ring-bruin-500"
                 />
-                <p
-                  aria-live="polite"
-                  className={`text-xs ${!isOver ? 'text-slate-500' : 'text-rose-600'}`}
-                >
-                  {words} / {maxWords} words{isOver ? ' · over the limit' : ''}
-                </p>
               </label>
-            )
-          })}
 
-          <div className="grid gap-6 sm:grid-cols-3 pt-4">
-            <label className="space-y-1 text-sm font-medium text-slate-700">
-              Upload a resume (PDF only)
-              <div className="flex flex-wrap items-center gap-3">
-                <label className="inline-flex cursor-pointer items-center rounded-lg bg-slate-100 px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-200">
-                  Choose file
-                  <input
-                    type="file"
-                    accept="application/pdf"
-                    className="sr-only"
-                    onChange={(event) => {
-                      const file = event.target.files?.[0]
-                      if (!file) return
-                      readFileAsDataUrl(file).then((url) => {
-                        setForm((prev) => ({
-                          ...prev,
-                          resume_filename: file.name,
-                          resume_preview_url: url,
-                        }))
-                      })
-                    }}
-                  />
-                </label>
-                {form.resume_filename && (
-                  <p className="text-sm text-slate-500">{form.resume_filename}</p>
-                )}
+              {/* Submission Summary Checklist */}
+              <div className="rounded-xl border border-slate-200 bg-slate-50/50 p-4 space-y-2 text-xs">
+                <span className="font-semibold text-slate-800 uppercase tracking-wider text-[10px]">Submission Checklist</span>
+                <div className="grid gap-2 sm:grid-cols-2">
+                  <div className="flex items-center gap-2">
+                    <span className={`h-2 w-2 rounded-full ${step1Valid ? 'bg-emerald-500' : 'bg-rose-500'}`} />
+                    <span>Candidate & Academic Info: {step1Valid ? 'Complete' : 'Missing required fields'}</span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <span className={`h-2 w-2 rounded-full ${step2Valid ? 'bg-emerald-500' : 'bg-rose-500'}`} />
+                    <span>Written Essays: {step2Valid ? 'All completed within limits' : 'Incomplete or over limit'}</span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <span className={`h-2 w-2 rounded-full ${step3Valid ? 'bg-emerald-500' : 'bg-rose-500'}`} />
+                    <span>Document Uploads: {step3Valid ? 'All files attached' : 'Missing files'}</span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <span className="h-2 w-2 rounded-full bg-emerald-500" />
+                    <span>Demographics & Comments: Ready</span>
+                  </div>
+                </div>
               </div>
-            </label>
+            </div>
+          )}
 
-            <label className="space-y-1 text-sm font-medium text-slate-700">
-              Upload a name-blocked resume (PDF only)
-              <div className="flex flex-wrap items-center gap-3">
-                <label className="inline-flex cursor-pointer items-center rounded-lg bg-slate-100 px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-200">
-                  Choose file
-                  <input
-                    type="file"
-                    accept="application/pdf"
-                    className="sr-only"
-                    onChange={(event) => {
-                      const file = event.target.files?.[0]
-                      if (!file) return
-                      readFileAsDataUrl(file).then((url) => {
-                        setForm((prev) => ({
-                          ...prev,
-                          name_blocked_resume_filename: file.name,
-                          name_blocked_resume_preview_url: url,
-                        }))
-                      })
-                    }}
-                  />
-                </label>
-                {form.name_blocked_resume_filename && (
-                  <p className="text-sm text-slate-500">{form.name_blocked_resume_filename}</p>
-                )}
-              </div>
-            </label>
+          {error && <p className="text-sm font-medium text-rose-600">{error}</p>}
 
-            <label className="space-y-1 text-sm font-medium text-slate-700">
-              Upload a headshot / professional photo
-              <div className="flex flex-wrap items-center gap-3">
-                <label className="inline-flex cursor-pointer items-center rounded-lg bg-slate-100 px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-200">
-                  Choose file
-                  <input
-                    type="file"
-                    accept="image/*"
-                    className="sr-only"
-                    onChange={(event) => {
-                      const file = event.target.files?.[0]
-                      updateField('headshot_filename', file?.name ?? '')
-                    }}
-                  />
-                </label>
-                {form.headshot_filename && (
-                  <p className="text-sm text-slate-500">{form.headshot_filename}</p>
-                )}
-              </div>
-            </label>
-          </div>
-
-          <label className="space-y-1 text-sm font-medium text-slate-700">
-            Any additional comments or extenuating circumstances?
-            <textarea
-              value={form.additional_comments}
-              onChange={(event) => updateField('additional_comments', event.target.value)}
-              rows={4}
-              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:ring-1 focus:ring-bruin-500"
-            />
-            <p className="text-xs text-slate-500">Word count: {countWords(form.additional_comments)}</p>
-          </label>
-
-          {/* Optional Demographics Section */}
-          <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-5 space-y-4">
+          {/* Stepper Navigation Controls */}
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-4">
             <div>
-              <h3 className="text-sm font-semibold text-slate-900">
-                Demographic Information <span className="font-normal text-slate-500">(Optional)</span>
-              </h3>
-              <p className="text-xs text-slate-500 mt-0.5">
-                Self-reported and strictly isolated from reviewers. This information is used exclusively for aggregated club reporting and never influences grading or deliberation.
-              </p>
+              {currentStep > 1 && (
+                <button
+                  type="button"
+                  onClick={() => setCurrentStep((prev) => prev - 1)}
+                  className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                >
+                  ← Back
+                </button>
+              )}
             </div>
 
-            <div className="grid gap-4 sm:grid-cols-3">
-              <label className="space-y-1 text-xs font-medium text-slate-700">
-                School / College
-                <select
-                  value={form.school}
-                  onChange={(event) => updateField('school', event.target.value as School)}
-                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs outline-none focus:ring-1 focus:ring-bruin-500"
-                >
-                  {(Object.keys(SCHOOL_LABELS) as School[]).map((value) => (
-                    <option key={value} value={value}>
-                      {SCHOOL_LABELS[value]}
-                    </option>
-                  ))}
-                </select>
-              </label>
+            <div className="flex items-center gap-3">
+              <button
+                type="button"
+                onClick={() => navigate('/progress')}
+                className="rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs font-medium text-slate-600 hover:bg-slate-50"
+              >
+                Cancel
+              </button>
 
-              <label className="space-y-1 text-xs font-medium text-slate-700">
-                Gender Identity
-                <select
-                  value={form.gender}
-                  onChange={(event) => updateField('gender', event.target.value as Gender)}
-                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs outline-none focus:ring-1 focus:ring-bruin-500"
+              {currentStep < 4 ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (currentStep === 1 && !step1Valid) {
+                      setError('Please fill out all required academic and personal details, including your primary major.')
+                      return
+                    }
+                    if (currentStep === 2 && !step2Valid) {
+                      setError('Please make sure all required essay questions are filled within word limits.')
+                      return
+                    }
+                    if (currentStep === 3 && !step3Valid) {
+                      setError('Please upload your resume, blind resume, and headshot.')
+                      return
+                    }
+                    setError(null)
+                    setCurrentStep((prev) => prev + 1)
+                  }}
+                  className="rounded-lg bg-bruin-800 px-4 py-2 text-xs font-semibold text-white shadow-xs hover:bg-bruin-900"
                 >
-                  {(Object.keys(GENDER_LABELS) as Gender[]).map((value) => (
-                    <option key={value} value={value}>
-                      {GENDER_LABELS[value]}
-                    </option>
-                  ))}
-                </select>
-              </label>
-
-              <label className="space-y-1 text-xs font-medium text-slate-700">
-                First-Generation College Student
-                <select
-                  value={form.first_gen}
-                  onChange={(event) => updateField('first_gen', event.target.value as FirstGen)}
-                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs outline-none focus:ring-1 focus:ring-bruin-500"
+                  Continue →
+                </button>
+              ) : (
+                <button
+                  type="submit"
+                  disabled={submitting || !allStepsValid}
+                  className="rounded-lg bg-bruin-600 px-5 py-2 text-xs font-semibold text-white shadow-xs hover:bg-bruin-700 disabled:cursor-not-allowed disabled:opacity-60"
                 >
-                  {(Object.keys(FIRST_GEN_LABELS) as FirstGen[]).map((value) => (
-                    <option key={value} value={value}>
-                      {FIRST_GEN_LABELS[value]}
-                    </option>
-                  ))}
-                </select>
-              </label>
+                  {submitting
+                    ? 'Saving…'
+                    : editing
+                      ? 'Save Changes'
+                      : 'Submit Application'}
+                </button>
+              )}
             </div>
-
-            <div className="space-y-1.5">
-              <span className="text-xs font-medium text-slate-700">Race & Ethnicity (select all that apply)</span>
-              <div className="grid gap-2 rounded-lg border border-slate-200 bg-white p-3 sm:grid-cols-2">
-                {raceEthnicityBody}
-              </div>
-            </div>
-          </div>
-
-          {error && <p className="text-sm text-rose-600">{error}</p>}
-
-          <div className="flex flex-wrap items-center gap-3">
-            <button
-              type="submit"
-              disabled={submitting}
-              className="rounded-lg bg-bruin-600 px-4 py-2 text-sm font-medium text-white hover:bg-bruin-700 disabled:cursor-not-allowed disabled:opacity-60"
-            >
-              {submitting
-                ? 'Saving…'
-                : editing
-                  ? 'Save changes'
-                  : 'Submit application'}
-            </button>
-            <button
-              type="button"
-              onClick={() => navigate('/progress')}
-              className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
-            >
-              Cancel
-            </button>
           </div>
         </form>
       </Card>

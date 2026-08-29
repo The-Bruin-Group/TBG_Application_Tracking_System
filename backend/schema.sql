@@ -898,7 +898,25 @@ create policy applications_insert_self on applications for insert
 
 create policy applications_update on applications for update
   using (
-    (applicant_id = auth.uid() and submitted_at is null)
+    (
+      applicant_id = auth.uid()
+      and exists (
+        select 1 from cycles c
+        where c.id = applications.cycle_id
+          and (c.applications_close_at is null or now() <= c.applications_close_at)
+      )
+    )
+    or current_role_is('admin')
+  )
+  with check (
+    (
+      applicant_id = auth.uid()
+      and exists (
+        select 1 from cycles c
+        where c.id = applications.cycle_id
+          and (c.applications_close_at is null or now() <= c.applications_close_at)
+      )
+    )
     or current_role_is('admin')
   );
 
@@ -979,20 +997,26 @@ create policy documents_read on documents for select
     )
   );
 
--- Applicants manage their own uploads and their own answers prior to submission.
+-- Applicants manage their own uploads and their own answers prior to deadline.
 create policy documents_write_own on documents for all
   using (
     current_role_is('admin')
     or exists (
       select 1 from applications a
-      where a.id = application_id and a.applicant_id = auth.uid() and a.submitted_at is null
+      join cycles c on c.id = a.cycle_id
+      where a.id = application_id
+        and a.applicant_id = auth.uid()
+        and (c.applications_close_at is null or now() <= c.applications_close_at)
     )
   )
   with check (
     current_role_is('admin')
     or exists (
       select 1 from applications a
-      where a.id = application_id and a.applicant_id = auth.uid() and a.submitted_at is null
+      join cycles c on c.id = a.cycle_id
+      where a.id = application_id
+        and a.applicant_id = auth.uid()
+        and (c.applications_close_at is null or now() <= c.applications_close_at)
     )
   );
 
@@ -1001,14 +1025,20 @@ create policy responses_write_own on application_responses for all
     current_role_is('admin')
     or exists (
       select 1 from applications a
-      where a.id = application_id and a.applicant_id = auth.uid() and a.submitted_at is null
+      join cycles c on c.id = a.cycle_id
+      where a.id = application_id
+        and a.applicant_id = auth.uid()
+        and (c.applications_close_at is null or now() <= c.applications_close_at)
     )
   )
   with check (
     current_role_is('admin')
     or exists (
       select 1 from applications a
-      where a.id = application_id and a.applicant_id = auth.uid() and a.submitted_at is null
+      join cycles c on c.id = a.cycle_id
+      where a.id = application_id
+        and a.applicant_id = auth.uid()
+        and (c.applications_close_at is null or now() <= c.applications_close_at)
     )
   );
 
@@ -3680,6 +3710,131 @@ create index if not exists idx_application_events_actor on application_events(ac
 create index if not exists idx_staff_allowlist_invited_by on staff_allowlist(invited_by);
 create index if not exists idx_pairwise_comparisons_winner on pairwise_comparisons(winner_application_id);
 create index if not exists idx_application_responses_question on application_responses(question_id);
+
+-- ---------------------------------------------------------------------------
+-- Applicant Portal Self-Service Actions (Migration 029)
+-- ---------------------------------------------------------------------------
+
+create or replace function withdraw_my_application(
+  p_cycle uuid,
+  p_reason text default null
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_app_id uuid;
+  v_from_stage stage;
+  v_from_status application_status;
+begin
+  if auth.uid() is null then
+    raise exception 'not authenticated' using errcode = '42501';
+  end if;
+
+  select id, stage, status
+  into v_app_id, v_from_stage, v_from_status
+  from applications
+  where cycle_id = p_cycle and applicant_id = auth.uid();
+
+  if v_app_id is null then
+    raise exception 'application not found for this cycle' using errcode = 'P0002';
+  end if;
+
+  if v_from_status = 'withdrawn' then
+    return jsonb_build_object('ok', true, 'application_id', v_app_id, 'status', 'withdrawn', 'already_withdrawn', true);
+  end if;
+
+  update applications
+  set status = 'withdrawn',
+      updated_at = now()
+  where id = v_app_id;
+
+  insert into application_events (
+    application_id,
+    actor_id,
+    from_stage,
+    to_stage,
+    from_status,
+    to_status,
+    note
+  ) values (
+    v_app_id,
+    auth.uid(),
+    v_from_stage,
+    v_from_stage,
+    v_from_status,
+    'withdrawn',
+    coalesce(nullif(trim(p_reason), ''), 'Application withdrawn by candidate')
+  );
+
+  return jsonb_build_object(
+    'ok', true,
+    'application_id', v_app_id,
+    'status', 'withdrawn'
+  );
+end;
+$$;
+
+grant execute on function withdraw_my_application(uuid, text) to authenticated;
+
+create or replace function update_my_contact_info(
+  p_application uuid,
+  p_email citext,
+  p_phone text default null
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_applicant_id uuid;
+  v_status application_status;
+begin
+  if auth.uid() is null then
+    raise exception 'not authenticated' using errcode = '42501';
+  end if;
+
+  select applicant_id, status
+  into v_applicant_id, v_status
+  from applications
+  where id = p_application;
+
+  if v_applicant_id is null then
+    raise exception 'application not found' using errcode = 'P0002';
+  end if;
+
+  if v_applicant_id <> auth.uid() and not current_role_is('admin') then
+    raise exception 'unauthorized' using errcode = '42501';
+  end if;
+
+  if v_status = 'withdrawn' then
+    raise exception 'cannot update withdrawn application' using errcode = '42501';
+  end if;
+
+  if p_email is null or length(trim(p_email)) = 0 then
+    raise exception 'email is required' using errcode = '23514';
+  end if;
+
+  update applications
+  set email = trim(p_email)::citext,
+      phone = nullif(trim(p_phone), ''),
+      updated_at = now()
+  where id = p_application;
+
+  return jsonb_build_object(
+    'ok', true,
+    'application_id', p_application,
+    'email', p_email,
+    'phone', p_phone
+  );
+end;
+$$;
+
+grant execute on function update_my_contact_info(uuid, citext, text) to authenticated;
+
 
 
 
