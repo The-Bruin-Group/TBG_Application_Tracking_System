@@ -12,13 +12,8 @@ import {
   STAGE_ORDER,
   type ApplicantPool,
   type Application,
-  type ApplicationStatus,
-  type FirstGen,
-  type Gender,
   type GpaType,
-  type HearAbout,
   type RaceEthnicity,
-  type School,
   type Standing,
   type TimelineEvent,
 } from '../types/index.ts'

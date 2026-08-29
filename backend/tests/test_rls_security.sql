@@ -44,6 +44,57 @@ end;
 $$;
 
 -- ---------------------------------------------------------------------------
+-- Test Fixtures
+--
+-- This suite creates every account, cycle, and application it acts on, inside
+-- this transaction — it depends on no external seed data, so it runs against any
+-- schema-loaded database and the closing ROLLBACK discards it all. Roles flow
+-- through the real staff_allowlist + handle_new_user() path so the seed exercises
+-- role assignment too. The IDs are stable so the [PASS] notices stay readable.
+-- ---------------------------------------------------------------------------
+
+insert into staff_allowlist (email, role, full_name) values
+  ('priya.raman@bruingroup.org', 'admin',  'Priya Raman'),
+  ('marcus.webb@bruingroup.org', 'member', 'Marcus Webb')
+on conflict (email) do nothing;
+
+-- Inserting into auth.users fires on_auth_user_created, creating public.users.
+insert into auth.users (id, email, raw_user_meta_data) values
+  ('0077ee7a-934a-9566-24ff-30e69dad8fbd', 'priya.raman@bruingroup.org',
+     '{"first_name":"Priya","last_name":"Raman"}'::jsonb),
+  ('92f73694-3e5b-cc8a-2b34-ab3f398adf95', 'marcus.webb@bruingroup.org',
+     '{"first_name":"Marcus","last_name":"Webb"}'::jsonb),
+  ('553ac317-f9ba-be33-1016-91e2ad3c9423', 'jordan.ellis@uclabruin.test',
+     '{"first_name":"Jordan","last_name":"Ellis"}'::jsonb),
+  ('f42bd945-a421-0f8a-5a76-ce48ef279f07', 'avery.chen@uclabruin.test',
+     '{"first_name":"Avery","last_name":"Chen"}'::jsonb)
+on conflict (id) do nothing;
+
+insert into cycles (
+  id, name, season, year, current_stage,
+  applications_open_at, applications_close_at, target_class_size, is_active
+) values (
+  '2e046f99-f56b-fd28-a968-da1be7685957', 'Active Fall 2026 Cycle', 'fall', 2026,
+  'application', now() - interval '7 days', now() + interval '7 days', 20, true
+) on conflict (id) do nothing;
+
+insert into applications (
+  id, cycle_id, applicant_id, first_name, last_name, email,
+  grad_year, standing, pool, majors, gpa, gpa_type, stage, status
+) values
+  ('a1111111-1111-1111-1111-111111111111',
+   '2e046f99-f56b-fd28-a968-da1be7685957', '553ac317-f9ba-be33-1016-91e2ad3c9423',
+   'Jordan', 'Ellis', 'jordan.ellis@uclabruin.test',
+   2027, 'junior', 'sophomore_plus', 'Business Economics', 3.80, 'college',
+   'application', 'in_progress'),
+  ('a2222222-2222-2222-2222-222222222222',
+   '2e046f99-f56b-fd28-a968-da1be7685957', 'f42bd945-a421-0f8a-5a76-ce48ef279f07',
+   'Avery', 'Chen', 'avery.chen@uclabruin.test',
+   2028, 'sophomore', 'sophomore_plus', 'Computer Science', 3.90, 'college',
+   'application', 'in_progress')
+on conflict (id) do nothing;
+
+-- ---------------------------------------------------------------------------
 -- Main Test Runner
 -- ---------------------------------------------------------------------------
 
@@ -70,9 +121,16 @@ begin
   raise notice 'Starting TBG ATS PostgreSQL RLS Security Test Suite...';
   raise notice '=======================================================';
 
-  -- Ensure target applications exist for test context
+  -- Locate the seeded applications. The suite seeds them above, so these must be
+  -- found — a null here means the fixtures failed to load, and every guarded test
+  -- below would otherwise skip silently. Fail loudly instead.
   select id into v_target_app_id from applications where applicant_id = v_applicant_id and cycle_id = v_cycle_id limit 1;
   select id into v_other_app_row from applications where applicant_id = v_other_app_id and cycle_id = v_cycle_id limit 1;
+
+  if v_target_app_id is null or v_other_app_row is null then
+    raise exception '[FAIL] test fixtures missing: seeded applications not found (target=%, other=%)',
+      v_target_app_id, v_other_app_row;
+  end if;
 
   -- -------------------------------------------------------------------------
   -- TEST SUITE 1: Role Escalation & Account Mutation Protection (R1.1)

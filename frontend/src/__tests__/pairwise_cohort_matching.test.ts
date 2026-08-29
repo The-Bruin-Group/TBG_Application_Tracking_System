@@ -130,7 +130,7 @@ describe('Academic Grade Cohort Matching for Pairwise Comparisons', () => {
         { id: 'jr-single', standing: 'junior' as Standing, grad_year: 2028 },
       ]
 
-      const { pairs, appPairCount } = simulatePairing(candidates, 2)
+      const { pairs } = simulatePairing(candidates, 2)
       assert.ok(pairs.length >= 2)
       // The single junior should be matched with the closest grade (sophomore)
       const jrPairs = pairs.filter((p) => p.a === 'jr-single' || p.b === 'jr-single')

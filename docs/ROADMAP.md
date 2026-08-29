@@ -95,10 +95,14 @@ no assignment UI — `review_assignments` is populated only by seed data.
 - [ ] The `fun` question exists in the database but the application form does not ask it
 - [ ] `applicant_pool` is derived from `grad_year` in the frontend helper and stored as a
       column in the database — the frontend copy should go
-- [ ] No tests anywhere. The Bradley-Terry solver and the coverage-component logic are
-      where a silent bug would be most costly
-- [ ] No CI. Nothing runs lint or build on a PR
-- [ ] No `.env.example`, though `.gitignore` anticipates one
+- [~] Tests exist now — 145 frontend unit/integration tests, adversarial suites, and a
+      SQL RLS/security suite, all run by CI. Still thin on the Bradley-Terry solver and the
+      coverage-component logic, where a silent bug would be most costly
+- [x] CI on every PR — `.github/workflows/ci.yml` runs lint, build, the frontend and
+      adversarial suites, and applies `schema.sql` to a throwaway Postgres to run the RLS
+      and cascade suites
+- [x] `.env.example` at the repo root (db/backend tooling) and in `frontend/` (Vite browser
+      vars)
 - [ ] `exceljs` has a moderate advisory; npm's suggested fix is a downgrade to 3.4.0,
       which is worse. Revisit when upstream patches
 
@@ -106,8 +110,9 @@ no assignment UI — `review_assignments` is populated only by seed data.
 
 ## 4. Operational
 
-- [ ] **Supabase free tier pauses after ~1 week of inactivity.** A club recruiting twice a
-      year will find the database asleep between cycles
+- [x] **Supabase free tier pauses after ~1 week of inactivity.** A keepalive heartbeat
+      (`.github/workflows/supabase-keepalive.yml`) pings the database every 3 days between
+      cycles; needs the repo secrets set (see `docs/MAINTAINER_RUNBOOK.md` §5)
 - [ ] Nothing is deployed — no hosting for the frontend
 - [ ] Email confirmation must stay on in Supabase Auth: an imported application links
       itself to whoever signs up with its address, and confirmation is what proves they own

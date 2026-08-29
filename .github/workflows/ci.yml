@@ -1,0 +1,118 @@
+name: CI & Security Verification
+
+on:
+  push:
+    branches: [ main, 'feat/*', 'fix/*', 'maintanaince/*', 'maintenance/*' ]
+  pull_request:
+    branches: [ main ]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  frontend-and-adversarial:
+    name: Frontend Build & Adversarial Tests
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          # 22.18+ enables TypeScript type-stripping by default, which the
+          # `node --test *.test.ts` frontend suite relies on with no build step.
+          node-version: '22.18'
+
+      - name: Install dependencies
+        run: npm install
+
+      - name: Lint
+        run: npm run lint
+
+      - name: TypeScript & Vite Build
+        run: npm run build
+
+      - name: Frontend Unit & Integration Tests
+        run: npm run test:frontend
+
+      - name: Adversarial Security & Penetration Suite
+        run: npm run test:adversarial
+
+  database-rls-verification:
+    name: PostgreSQL Schema & RLS Security Suite
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:15-alpine
+        env:
+          POSTGRES_DB: tbg_ats_test
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgrespassword
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22.18'
+
+      - name: Install PostgreSQL Client
+        run: sudo apt-get update && sudo apt-get install -y postgresql-client
+
+      - name: Install dependencies
+        run: npm install
+
+      - name: Apply Supabase Compatibility Shim
+        env:
+          DATABASE_URL: postgresql://postgres:postgrespassword@localhost:5432/tbg_ats_test
+        run: |
+          echo "Standing up the auth schema and PostgREST roles Supabase provides..."
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f backend/tests/ci/00_auth_shim.sql
+
+      - name: Apply Database Schema
+        env:
+          DATABASE_URL: postgresql://postgres:postgrespassword@localhost:5432/tbg_ats_test
+        run: |
+          echo "Applying backend/schema.sql to test database..."
+          npm run db:schema
+
+      - name: Grant Supabase Base Privileges
+        env:
+          DATABASE_URL: postgresql://postgres:postgrespassword@localhost:5432/tbg_ats_test
+        run: |
+          echo "Granting the base-table privileges Supabase gives authenticated/anon..."
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f backend/tests/ci/01_grants.sql
+
+      - name: Verify First-Cycle Round-Config Bootstrap
+        env:
+          DATABASE_URL: postgresql://postgres:postgrespassword@localhost:5432/tbg_ats_test
+        run: |
+          echo "Asserting a fresh cycle auto-seeds its rubric (empty database)..."
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f backend/tests/test_round_config_seed.sql
+
+      - name: Run SQL RLS Security Verification Suite
+        env:
+          DATABASE_URL: postgresql://postgres:postgrespassword@localhost:5432/tbg_ats_test
+        run: |
+          echo "Running RLS role privilege & name-blindness security suite..."
+          npm run db:test
+
+      - name: Run Cascade & Lifecycle Integrity Suite
+        env:
+          DATABASE_URL: postgresql://postgres:postgrespassword@localhost:5432/tbg_ats_test
+        run: |
+          echo "Running cycle deletion & cascade lifecycle suite..."
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f backend/tests/test_delete_cycle.sql
