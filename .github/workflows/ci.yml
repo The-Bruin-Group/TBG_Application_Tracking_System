@@ -89,6 +89,13 @@ jobs:
           echo "Applying backend/schema.sql to test database..."
           npm run db:schema
 
+      - name: Verify First-Cycle Round-Config Bootstrap
+        env:
+          DATABASE_URL: postgresql://postgres:postgrespassword@localhost:5432/tbg_ats_test
+        run: |
+          echo "Asserting a fresh cycle auto-seeds its rubric (runs before fixtures)..."
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f backend/tests/test_round_config_seed.sql
+
       - name: Seed Test Fixtures
         env:
           DATABASE_URL: postgresql://postgres:postgrespassword@localhost:5432/tbg_ats_test

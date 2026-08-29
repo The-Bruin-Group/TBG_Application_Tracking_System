@@ -2168,68 +2168,88 @@ create policy rubric_bands_admin on rubric_bands for all
   using (current_role_is('admin')) with check (current_role_is('admin'));
 
 -- ---------------------------------------------------------------------------
--- Seed the defaults for every existing cycle
+-- Default round configuration
 -- ---------------------------------------------------------------------------
 
-insert into round_categories (cycle_id, stage, key, label, position)
-select c.id, v.stage::stage, v.key, v.label, v.position
-from cycles c
-cross join (values
-  ('application',    'resume',             'Resume',                  0),
-  ('application',    'why_tbg',            'Why The Bruin Group?',    1),
-  ('application',    'why_consulting',     'Why Consulting?',         2),
-  ('coffee_chat',    'cc_motivation',      'Motivation & fit',        0),
-  ('coffee_chat',    'cc_communication',   'Communication',           1),
-  ('coffee_chat',    'cc_curiosity',       'Curiosity & questions',   2),
-  ('group_showcase', 'gi_collaboration',   'Collaboration',           0),
-  ('group_showcase', 'gi_problem_solving', 'Problem-solving',         1),
-  ('group_showcase', 'gi_communication',   'Communication',           2),
-  ('group_showcase', 'gi_leadership',      'Leadership',              3),
-  ('final_round',    'fi_structure',       'Structure',               0),
-  ('final_round',    'fi_analysis',        'Analysis',                1),
-  ('final_round',    'fi_business',        'Business sense',          2),
-  ('final_round',    'fi_communication',   'Communication',           3),
-  ('decision',       'fi_structure',       'Structure',               0),
-  ('decision',       'fi_analysis',        'Analysis',                1),
-  ('decision',       'fi_business',        'Business sense',          2),
-  ('decision',       'fi_communication',   'Communication',           3)
-) as v(stage, key, label, position)
-on conflict do nothing;
+-- The canonical categories and rubric bands a cycle starts with, factored into
+-- a function so a brand-new cycle can seed *itself*. Applying this schema to an
+-- empty database leaves `cycles` empty, so a top-level `insert ... from cycles`
+-- would match zero rows and the first cycle created afterwards would inherit no
+-- rubric at all — leaving every review in it incomplete forever. seed_round_config()
+-- calls this for the first cycle ever; later cycles copy from an existing one.
+create or replace function seed_default_round_config(p_cycle uuid) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  insert into round_categories (cycle_id, stage, key, label, position)
+  select p_cycle, v.stage::stage, v.key, v.label, v.position
+  from (values
+    ('application',    'resume',             'Resume',                  0),
+    ('application',    'why_tbg',            'Why The Bruin Group?',    1),
+    ('application',    'why_consulting',     'Why Consulting?',         2),
+    ('coffee_chat',    'cc_motivation',      'Motivation & fit',        0),
+    ('coffee_chat',    'cc_communication',   'Communication',           1),
+    ('coffee_chat',    'cc_curiosity',       'Curiosity & questions',   2),
+    ('group_showcase', 'gi_collaboration',   'Collaboration',           0),
+    ('group_showcase', 'gi_problem_solving', 'Problem-solving',         1),
+    ('group_showcase', 'gi_communication',   'Communication',           2),
+    ('group_showcase', 'gi_leadership',      'Leadership',              3),
+    ('final_round',    'fi_structure',       'Structure',               0),
+    ('final_round',    'fi_analysis',        'Analysis',                1),
+    ('final_round',    'fi_business',        'Business sense',          2),
+    ('final_round',    'fi_communication',   'Communication',           3),
+    ('decision',       'fi_structure',       'Structure',               0),
+    ('decision',       'fi_analysis',        'Analysis',                1),
+    ('decision',       'fi_business',        'Business sense',          2),
+    ('decision',       'fi_communication',   'Communication',           3)
+  ) as v(stage, key, label, position)
+  on conflict do nothing;
 
-insert into rubric_bands (cycle_id, stage, category_key, score, title, detail)
-select c.id, v.stage::stage, v.category_key, v.score, v.title, v.detail
-from cycles c
-cross join (values
-  -- Resume screen, resume itself
-  ('application','resume',5,'Exceptional','Multiple roles they clearly owned, each with a number attached. Would be a strong candidate anywhere.'),
-  ('application','resume',4,'Strong','Real responsibility somewhere — a lead role, an internship with output, or something they built and shipped.'),
-  ('application','resume',3,'Solid','Involved and consistent, but the impact is described rather than measured.'),
-  ('application','resume',2,'Thin','Membership without responsibility. Titles with no work behind them.'),
-  ('application','resume',1,'No signal','Little to evaluate, or nothing beyond coursework.'),
-  -- Resume screen, written answers
-  ('application',null,5,'Exceptional','Specific, self-aware, and reasoned. Tells you something the resume could not.'),
-  ('application',null,4,'Strong','Concrete example with a clear why. Answers the prompt that was asked.'),
-  ('application',null,3,'Solid','Reasonable and on-topic, but could have been written by half the pool.'),
-  ('application',null,2,'Generic','Restates the prompt. No evidence, no specificity.'),
-  ('application',null,1,'No effort','One line, off-topic, or clearly unedited.'),
-  -- Live rounds
-  ('coffee_chat',null,5,'Exceptional','Among the best you have seen this cycle. No reservations.'),
-  ('coffee_chat',null,4,'Strong','Clearly above bar. A minor gap at most.'),
-  ('coffee_chat',null,3,'On the fence','Fine, but nothing that separates them from the pool.'),
-  ('coffee_chat',null,2,'Below bar','A real concern you can name specifically.'),
-  ('coffee_chat',null,1,'No','Would not move forward under any read.'),
-  ('group_showcase',null,5,'Exceptional','Among the best you have seen this cycle. No reservations.'),
-  ('group_showcase',null,4,'Strong','Clearly above bar. A minor gap at most.'),
-  ('group_showcase',null,3,'On the fence','Fine, but nothing that separates them from the pool.'),
-  ('group_showcase',null,2,'Below bar','A real concern you can name specifically.'),
-  ('group_showcase',null,1,'No','Would not move forward under any read.'),
-  ('final_round',null,5,'Exceptional','Among the best you have seen this cycle. No reservations.'),
-  ('final_round',null,4,'Strong','Clearly above bar. A minor gap at most.'),
-  ('final_round',null,3,'On the fence','Fine, but nothing that separates them from the pool.'),
-  ('final_round',null,2,'Below bar','A real concern you can name specifically.'),
-  ('final_round',null,1,'No','Would not move forward under any read.')
-) as v(stage, category_key, score, title, detail)
-on conflict do nothing;
+  insert into rubric_bands (cycle_id, stage, category_key, score, title, detail)
+  select p_cycle, v.stage::stage, v.category_key, v.score, v.title, v.detail
+  from (values
+    -- Resume screen, resume itself
+    ('application','resume',5,'Exceptional','Multiple roles they clearly owned, each with a number attached. Would be a strong candidate anywhere.'),
+    ('application','resume',4,'Strong','Real responsibility somewhere — a lead role, an internship with output, or something they built and shipped.'),
+    ('application','resume',3,'Solid','Involved and consistent, but the impact is described rather than measured.'),
+    ('application','resume',2,'Thin','Membership without responsibility. Titles with no work behind them.'),
+    ('application','resume',1,'No signal','Little to evaluate, or nothing beyond coursework.'),
+    -- Resume screen, written answers
+    ('application',null,5,'Exceptional','Specific, self-aware, and reasoned. Tells you something the resume could not.'),
+    ('application',null,4,'Strong','Concrete example with a clear why. Answers the prompt that was asked.'),
+    ('application',null,3,'Solid','Reasonable and on-topic, but could have been written by half the pool.'),
+    ('application',null,2,'Generic','Restates the prompt. No evidence, no specificity.'),
+    ('application',null,1,'No effort','One line, off-topic, or clearly unedited.'),
+    -- Live rounds
+    ('coffee_chat',null,5,'Exceptional','Among the best you have seen this cycle. No reservations.'),
+    ('coffee_chat',null,4,'Strong','Clearly above bar. A minor gap at most.'),
+    ('coffee_chat',null,3,'On the fence','Fine, but nothing that separates them from the pool.'),
+    ('coffee_chat',null,2,'Below bar','A real concern you can name specifically.'),
+    ('coffee_chat',null,1,'No','Would not move forward under any read.'),
+    ('group_showcase',null,5,'Exceptional','Among the best you have seen this cycle. No reservations.'),
+    ('group_showcase',null,4,'Strong','Clearly above bar. A minor gap at most.'),
+    ('group_showcase',null,3,'On the fence','Fine, but nothing that separates them from the pool.'),
+    ('group_showcase',null,2,'Below bar','A real concern you can name specifically.'),
+    ('group_showcase',null,1,'No','Would not move forward under any read.'),
+    ('final_round',null,5,'Exceptional','Among the best you have seen this cycle. No reservations.'),
+    ('final_round',null,4,'Strong','Clearly above bar. A minor gap at most.'),
+    ('final_round',null,3,'On the fence','Fine, but nothing that separates them from the pool.'),
+    ('final_round',null,2,'Below bar','A real concern you can name specifically.'),
+    ('final_round',null,1,'No','Would not move forward under any read.')
+  ) as v(stage, category_key, score, title, detail)
+  on conflict do nothing;
+end;
+$$;
+
+-- Backfill any cycle that already exists when this schema is (re-)applied over a
+-- populated database. A no-op on a fresh database, where new cycles seed
+-- themselves through seed_round_config() instead.
+do $$
+declare c record;
+begin
+  for c in select id from cycles loop
+    perform seed_default_round_config(c.id);
+  end loop;
+end $$;
 
 -- ---------------------------------------------------------------------------
 -- One review's score
@@ -2637,7 +2657,11 @@ begin
   limit 1;
 
   if source is null then
-    return new;  -- first cycle ever; migration 006 seeds the defaults
+    -- First cycle ever: no sibling to copy from, so lay down the canonical
+    -- defaults directly. (Previously this returned early and trusted an
+    -- apply-time seed that matched zero rows on a fresh database.)
+    perform seed_default_round_config(new.id);
+    return new;
   end if;
 
   perform copy_round_config(source, new.id);
