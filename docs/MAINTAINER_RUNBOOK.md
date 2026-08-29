@@ -113,6 +113,22 @@ During active recruitment cycles (2–4 weeks), it is strongly recommended to up
 
 ---
 
+## 5a. Scalability / Load Testing
+
+The hot read paths (deliberation RPC, Bradley-Terry ranking, scoreboard, demographics)
+all execute in Postgres, so scalability is tested at the database layer. A seed builds a
+large synthetic cycle and a suite times each path with `EXPLAIN (ANALYZE)`, asserting
+point-lookups stay index-backed and nothing blows past a generous ceiling.
+
+* **In CI:** the **Scalability Load Test** workflow (`.github/workflows/load-test.yml`)
+  runs on demand (Actions → Run workflow → pick `small` / `large` / `xl`) and nightly at
+  the `large` tier. It is intentionally off the per-PR gate — seeding is slow.
+* **Locally** (against a throwaway database with the shim + schema + grants applied):
+  ```bash
+  TIER=large DATABASE_URL="postgresql://postgres:password@localhost:5432/tbg_ats_perf" npm run db:load
+  ```
+  Tiers: `small` ≈ 300 applicants / 25 reviewers, `large` ≈ 1k / 60, `xl` ≈ 4k / 150.
+
 ## 6. High-Concurrency & Deliberation Performance
 
 During final deliberation meetings (when 30+ members score and review candidates in real time):
