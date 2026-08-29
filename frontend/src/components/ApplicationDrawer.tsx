@@ -1,5 +1,5 @@
-import { useEffect, useMemo } from 'react'
-import type { Application, Review, User } from '../types'
+import { useEffect, useMemo, useState } from 'react'
+import type { Application, Review, Stage, User } from '../types'
 import { COHORT_STAGES, GPA_TYPE_LABELS, ROUND_CONFIG, STAGE_LABELS, STANDING_LABELS } from '../types'
 import {
   Avatar,
@@ -13,8 +13,12 @@ import {
 import { XIcon } from './icons'
 import { useAsync } from './useAsync'
 import { useSession } from '../context/SessionContext'
-import { getApplicationDetail, listReviews, listSlots } from '../api/applications'
-import { getReviewScores } from '../api/scoring'
+import { useCycle } from '../context/CycleContext'
+import { getApplicationResponses, listReviews, listSlots } from '../api/applications'
+import { getAdjustedScores, getRoundReviewNotes } from '../api/scoring'
+import { listReferrals } from '../api/referrals'
+import { WordCloud } from './WordCloud'
+import { extractKeywords, type WordFrequency } from '../lib/wordCloud'
 
 interface Props {
   application: Application
@@ -25,6 +29,8 @@ interface Props {
   onDecide?: (id: string, status: 'accepted' | 'rejected') => void
 }
 
+const REVIEW_ROUNDS: Stage[] = ['coffee_chat', 'group_showcase', 'final_round']
+
 export default function ApplicationDrawer({
   application: app,
   users,
@@ -32,24 +38,39 @@ export default function ApplicationDrawer({
   onAdvance,
   onDecide,
 }: Props) {
-  const { role } = useSession()
+  const { role, user } = useSession()
+  const { cycle } = useCycle()
+  const isAdmin = role === 'admin'
+
+  // The scorecard follows the candidate's own round for everyone; the round is
+  // shown to members too (only the round filter and status stay admin-only).
+  const scorecardStage: Stage = app.stage
+  const isReviewRound = REVIEW_ROUNDS.includes(scorecardStage)
+  const isApplicationRound = scorecardStage === 'application'
+
   const { data: reviews } = useAsync<Review[]>(() => listReviews(app.id), [app.id])
-  const { data: slots } = useAsync(() => listSlots(app.id), [app.id])
-  // Responses are only loaded and visible for admin users.
-  const { data: detail } = useAsync(
-    () => (role === 'admin' ? getApplicationDetail(app.id) : Promise.resolve(null)),
-    [app.id, role],
+  // Written responses power the application round (and the decision fallback),
+  // never the review-round scorecard — so skip the fetch there.
+  const { data: responses } = useAsync(
+    () => (!isReviewRound ? getApplicationResponses(app.id) : Promise.resolve([])),
+    [app.id, isReviewRound],
   )
-  // Each review's overall is the database's number, not a browser recomputation —
-  // review_id → overall_score from the review_scores view.
-  const { data: reviewScores } = useAsync(
-    () => getReviewScores({ applicationId: app.id }),
-    [app.id],
+  const { data: referrals } = useAsync(
+    () => (isApplicationRound && cycle ? listReferrals(cycle.id) : Promise.resolve([])),
+    [isApplicationRound, cycle?.id],
   )
-  const overallByReview = useMemo(
-    () => new Map((reviewScores ?? []).map((r) => [r.review_id, r.overall_score])),
-    [reviewScores],
+  // Aggregate note text across the round powers the word cloud (target = this
+  // candidate, corpus = everyone else). Staff-only security-definer RPC.
+  const { data: roundNotes } = useAsync(
+    () => (isReviewRound && cycle ? getRoundReviewNotes(cycle.id, scorecardStage) : Promise.resolve([])),
+    [isReviewRound, cycle?.id, scorecardStage],
   )
+  const { data: adjusted } = useAsync(
+    () => (isReviewRound && cycle ? getAdjustedScores(cycle.id, scorecardStage) : Promise.resolve([])),
+    [isReviewRound, cycle?.id, scorecardStage],
+  )
+
+  const [selectedTerm, setSelectedTerm] = useState<WordFrequency | null>(null)
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -59,11 +80,31 @@ export default function ApplicationDrawer({
     return () => window.removeEventListener('keydown', onKey)
   }, [onClose])
 
-  const nameById = useMemo(
-    () => new Map(users.map((u) => [u.id, u.full_name])),
-    [users],
-  )
+  const nameById = useMemo(() => new Map(users.map((u) => [u.id, u.full_name])), [users])
   const nameFor = (id: string) => nameById.get(id) ?? 'Unknown'
+
+  // Only the signed-in reviewer's own notes for this round — never colleagues'.
+  const myReviews = useMemo(
+    () => (reviews ?? []).filter((r) => r.reviewer_id === user?.id && r.stage === scorecardStage),
+    [reviews, user?.id, scorecardStage],
+  )
+  const appReferrals = useMemo(
+    () => (referrals ?? []).filter((r) => r.application_id === app.id),
+    [referrals, app.id],
+  )
+  const myScore = useMemo(
+    () => (adjusted ?? []).find((a) => a.application_id === app.id) ?? null,
+    [adjusted, app.id],
+  )
+  const keywords = useMemo(() => {
+    if (!isReviewRound) return []
+    const rows = roundNotes ?? []
+    const target = rows.filter((r) => r.application_id === app.id).map((r) => r.notes)
+    if (target.length === 0) return []
+    const corpus = rows.filter((r) => r.application_id !== app.id).map((r) => [r.notes])
+    return extractKeywords(target, { corpus, pos: true, sentiment: true })
+  }, [isReviewRound, roundNotes, app.id])
+
   const isFinalStage = app.stage === 'decision'
   const nextStage = COHORT_STAGES[COHORT_STAGES.indexOf(app.stage) + 1]
 
@@ -84,7 +125,7 @@ export default function ApplicationDrawer({
         <div className="sticky top-0 z-10 border-b border-slate-200 bg-white px-6 py-5">
           <div className="flex items-start justify-between gap-4">
             <div className="flex items-start gap-3">
-              <Avatar name={app.full_name} />
+              <Avatar name={app.full_name} headshotUrl={app.headshot_url} />
               <div>
                 <h2 className="font-display text-xl font-semibold text-bruin-900">{app.full_name}</h2>
                 <p className="text-sm text-slate-500">
@@ -110,16 +151,15 @@ export default function ApplicationDrawer({
           </div>
 
           <div className="mt-4 flex flex-wrap items-center gap-2">
+            {/* Round is shown to everyone; status stays admin-only. */}
             <StageBadge stage={app.stage} />
-            <StatusBadge status={app.status} />
-            <span className="text-xs text-slate-400">
-              Applied {formatDate(app.submitted_at)}
-            </span>
+            {isAdmin && <StatusBadge status={app.status} />}
+            <span className="text-xs text-slate-400">Applied {formatDate(app.submitted_at)}</span>
           </div>
         </div>
 
         <div className="flex-1 space-y-7 px-6 py-6">
-          {role === 'admin' && (
+          {isAdmin && (
             <section>
               <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500">
                 Assigned reviewers
@@ -141,105 +181,144 @@ export default function ApplicationDrawer({
             </section>
           )}
 
-          {slots && slots.length > 0 && (
-            <section>
-              <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500">
-                Scheduled
-              </h3>
-              <ul className="mt-2 space-y-2">
-                {slots.map((slot) => (
-                  <li
-                    key={slot.id}
-                    className="rounded-lg border border-slate-200 px-3 py-2 text-sm"
-                  >
-                    <div className="font-medium text-slate-800">
-                      {STAGE_LABELS[slot.stage]}
-                    </div>
-                    <div className="text-slate-500">
-                      {formatDateTime(slot.scheduled_at)} · {slot.location}
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            </section>
+          <SlotsSection appId={app.id} />
+
+          {/* Application round: the written responses and referrals. */}
+          {isApplicationRound && (
+            <>
+              {responses && responses.length > 0 && (
+                <section>
+                  <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+                    Written responses
+                  </h3>
+                  <dl className="mt-2 space-y-4">
+                    {responses.map((response) => (
+                      <div key={response.prompt_id}>
+                        <dt className="text-sm font-medium text-slate-700">{response.prompt}</dt>
+                        <dd className="mt-1 text-sm leading-relaxed text-slate-600">
+                          {response.answer}
+                        </dd>
+                      </div>
+                    ))}
+                  </dl>
+                </section>
+              )}
+
+              <section>
+                <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+                  Referrals
+                </h3>
+                {appReferrals.length > 0 ? (
+                  <ul className="mt-2 space-y-3">
+                    {appReferrals.map((r) => (
+                      <li key={r.id} className="rounded-lg border border-slate-200 p-3">
+                        <div className="flex items-center gap-2">
+                          <Avatar name={r.author_name} size="sm" />
+                          <span className="text-sm font-medium text-slate-800">{r.author_name}</span>
+                        </div>
+                        <p className="mt-1.5 text-sm leading-relaxed text-slate-600">{r.body}</p>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="mt-2 text-sm text-slate-500">No referrals for this candidate.</p>
+                )}
+              </section>
+            </>
           )}
 
+          {/* Review rounds: personal notes, the aggregate word cloud, and scores. */}
+          {isReviewRound && (
+            <>
+              <section className="grid grid-cols-2 gap-3">
+                <ScoreTile
+                  label="Round average"
+                  value={myScore?.raw_mean ?? null}
+                  hint={
+                    myScore?.n_reviews
+                      ? `${myScore.n_reviews} review${myScore.n_reviews === 1 ? '' : 's'}`
+                      : 'No complete reviews'
+                  }
+                />
+                <ScoreTile
+                  label="Bias-adjusted"
+                  value={myScore?.adjusted_mean ?? null}
+                  hint={adjustmentHint(myScore?.adjustment ?? null)}
+                />
+              </section>
 
-          {role === 'admin' && detail?.responses && detail.responses.length > 0 && (
+              {keywords.length > 0 && (
+                <section>
+                  <WordCloud
+                    words={keywords}
+                    selectedWord={selectedTerm}
+                    onSelectWord={setSelectedTerm}
+                  />
+                </section>
+              )}
+
+              <section>
+                <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+                  Your notes
+                </h3>
+                {myReviews.length > 0 ? (
+                  <div className="mt-2 space-y-4">
+                    {myReviews.map((review) => (
+                      <div key={review.id}>
+                        <div className="flex flex-wrap gap-1.5">
+                          {ROUND_CONFIG[review.stage].categories.map((category) => (
+                            <ScoreChip
+                              key={category.id}
+                              label={category.label}
+                              value={review.scores[category.id] ?? null}
+                            />
+                          ))}
+                        </div>
+                        {ROUND_CONFIG[review.stage].noteFields.map((field) => {
+                          const text = review.note_fields[field.id]
+                          if (!text) return null
+                          const labelled = ROUND_CONFIG[review.stage].noteFields.length > 1
+                          return (
+                            <div key={field.id} className="mt-1.5">
+                              {labelled && (
+                                <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">
+                                  {field.label}
+                                </div>
+                              )}
+                              <p className="text-sm leading-relaxed text-slate-600">
+                                <HighlightedText text={text} terms={selectedTerm?.surfaceForms ?? null} />
+                              </p>
+                            </div>
+                          )
+                        })}
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="mt-2 text-sm text-slate-500">
+                    You haven&rsquo;t recorded notes for this round yet.
+                  </p>
+                )}
+              </section>
+            </>
+          )}
+
+          {/* Decision (or any other) stage keeps the written responses fallback. */}
+          {!isApplicationRound && !isReviewRound && responses && responses.length > 0 && (
             <section>
               <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500">
                 Written responses
               </h3>
               <dl className="mt-2 space-y-4">
-                {detail.responses.map((response) => (
+                {responses.map((response) => (
                   <div key={response.prompt_id}>
                     <dt className="text-sm font-medium text-slate-700">{response.prompt}</dt>
-                    <dd className="mt-1 text-sm leading-relaxed text-slate-600">
-                      {response.answer}
-                    </dd>
+                    <dd className="mt-1 text-sm leading-relaxed text-slate-600">{response.answer}</dd>
                   </div>
                 ))}
               </dl>
             </section>
           )}
-
-          <section>
-            <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500">
-              Reviews
-            </h3>
-            {reviews && reviews.length > 0 ? (
-              <ul className="mt-2 divide-y divide-slate-100">
-                {reviews.map((review) => (
-                  <li key={review.id} className="py-3">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="text-sm font-medium text-slate-800">
-                        {nameFor(review.reviewer_id)}
-                        <span className="ml-2 font-normal text-slate-400">
-                          {STAGE_LABELS[review.stage]}
-                        </span>
-                        {!review.submitted_at && (
-                          <span className="ml-2 rounded bg-amber-100 px-1.5 py-0.5 text-[11px] font-medium text-amber-700">
-                            Draft
-                          </span>
-                        )}
-                      </span>
-                      <RatingStars value={overallByReview.get(review.id) ?? null} />
-                    </div>
-
-                    {/* Per-category breakdown — the point of scoring separately.
-                        Categories depend on the round the review was for. */}
-                    <div className="mt-1.5 flex flex-wrap gap-1.5">
-                      {ROUND_CONFIG[review.stage].categories.map((category) => (
-                        <ScoreChip
-                          key={category.id}
-                          label={category.label}
-                          value={review.scores[category.id] ?? null}
-                        />
-                      ))}
-                    </div>
-
-                    {ROUND_CONFIG[review.stage].noteFields.map((field) => {
-                      const text = review.note_fields[field.id]
-                      if (!text) return null
-                      const labelled = ROUND_CONFIG[review.stage].noteFields.length > 1
-                      return (
-                        <div key={field.id} className="mt-1.5">
-                          {labelled && (
-                            <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">
-                              {field.label}
-                            </div>
-                          )}
-                          <p className="text-sm text-slate-600">{text}</p>
-                        </div>
-                      )
-                    })}
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <p className="mt-2 text-sm text-slate-500">No reviews yet.</p>
-            )}
-          </section>
         </div>
 
         {(onAdvance || onDecide) && (
@@ -266,7 +345,61 @@ export default function ApplicationDrawer({
   )
 }
 
-/** One scored dimension, compact enough to sit four-across in the drawer. */
+/** Scheduled coffee-chat / interview slots, loaded lazily per application. */
+function SlotsSection({ appId }: { appId: string }) {
+  const { data: slots } = useAsync(() => listSlots(appId), [appId])
+  if (!slots || slots.length === 0) return null
+  return (
+    <section>
+      <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500">Scheduled</h3>
+      <ul className="mt-2 space-y-2">
+        {slots.map((slot) => (
+          <li key={slot.id} className="rounded-lg border border-slate-200 px-3 py-2 text-sm">
+            <div className="font-medium text-slate-800">{STAGE_LABELS[slot.stage]}</div>
+            <div className="text-slate-500">
+              {formatDateTime(slot.scheduled_at)} · {slot.location}
+            </div>
+          </li>
+        ))}
+      </ul>
+    </section>
+  )
+}
+
+function adjustmentHint(adjustment: number | null): string {
+  if (adjustment === null) return 'vs. average'
+  const rounded = Math.round(adjustment * 10) / 10
+  if (rounded === 0) return 'no bias correction'
+  return `${rounded > 0 ? '+' : ''}${rounded.toFixed(1)} vs. average`
+}
+
+/** A single round score with a supporting caption. */
+function ScoreTile({
+  label,
+  value,
+  hint,
+}: {
+  label: string
+  value: number | null
+  hint: string
+}) {
+  return (
+    <div className="rounded-xl border border-slate-200 bg-slate-50/60 px-4 py-3">
+      <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">{label}</div>
+      {value === null ? (
+        <div className="mt-1 text-sm text-slate-400">Not scored</div>
+      ) : (
+        <div className="mt-1 flex items-center gap-2">
+          <RatingStars value={value} />
+          <span className="text-sm font-semibold tabular text-slate-700">{value.toFixed(1)}</span>
+        </div>
+      )}
+      <div className="mt-1 text-[11px] text-slate-400">{hint}</div>
+    </div>
+  )
+}
+
+/** One scored dimension, compact enough to sit several-across in the drawer. */
 function ScoreChip({ label, value }: { label: string; value: number | null }) {
   return (
     <span
@@ -276,5 +409,29 @@ function ScoreChip({ label, value }: { label: string; value: number | null }) {
     >
       {label} {value ?? '—'}
     </span>
+  )
+}
+
+/** Highlights the selected word-cloud term's surface forms within a note. */
+function HighlightedText({ text, terms }: { text: string; terms: string[] | null }) {
+  if (!terms || terms.length === 0 || !text) return <>{text}</>
+  const lookup = new Set(terms.map((t) => t.toLowerCase()))
+  const escaped = [...terms]
+    .sort((a, b) => b.length - a.length)
+    .map((t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+    .join('|')
+  const parts = text.split(new RegExp(`(${escaped})`, 'gi'))
+  return (
+    <>
+      {parts.map((part, i) =>
+        lookup.has(part.toLowerCase()) ? (
+          <mark key={i} className="bg-gold-200 text-gold-900 font-semibold px-0.5 rounded">
+            {part}
+          </mark>
+        ) : (
+          part
+        ),
+      )}
+    </>
   )
 }

@@ -6,7 +6,14 @@ import {
   listUsers,
   setStatus,
 } from '../api/applications'
-import { getApplicationScores, type ApplicationScore } from '../api/scoring'
+import {
+  getAdjustedScores,
+  getApplicationRankings,
+  getApplicationScores,
+  type AdjustedScore,
+  type ApplicationScore,
+  type RankingRow,
+} from '../api/scoring'
 import { listReferrals } from '../api/referrals'
 import { useCycle } from '../context/CycleContext'
 import { useSession } from '../context/SessionContext'
@@ -27,6 +34,11 @@ import {
 
 type StageFilter = Stage | 'all'
 
+const REVIEW_ROUNDS: Stage[] = ['coffee_chat', 'group_showcase', 'final_round']
+
+/** Bradley-Terry strength (0–1) mapped onto the 1–5 star scale members see. */
+const btToStars = (score: number) => Math.max(1, Math.min(5, 1 + 4 * score))
+
 /**
  * The full applicant table — search, filter, and the per-applicant drawer where
  * advance/accept/reject happen. Cycle-level state lives on /cycles; this screen
@@ -40,9 +52,30 @@ export default function Applicants() {
     [cycle?.id],
   )
   const { data: users } = useAsync(listUsers, [])
+  const isAdmin = role === 'admin'
   const { data: scores } = useAsync<ApplicationScore[]>(
     () => (cycle ? getApplicationScores(cycle.id) : Promise.resolve([])),
     [cycle?.id],
+  )
+  // Bradley-Terry strength for the application round (both pools).
+  const { data: rankings } = useAsync<RankingRow[]>(
+    () => (cycle ? getApplicationRankings(cycle.id) : Promise.resolve([])),
+    [cycle?.id],
+  )
+  // Bias-adjusted scores for the review rounds — admin-only, since only admins
+  // see the raw/adjusted split in the roster's Score column.
+  const { data: adjustedRows } = useAsync<(AdjustedScore & { stage: Stage })[]>(
+    () =>
+      cycle && isAdmin
+        ? Promise.all(
+            REVIEW_ROUNDS.map((s) =>
+              getAdjustedScores(cycle.id, s).then((rows) =>
+                rows.map((r) => ({ ...r, stage: s })),
+              ),
+            ),
+          ).then((all) => all.flat())
+        : Promise.resolve([]),
+    [cycle?.id, isAdmin],
   )
   const { data: referrals, refetch: refetchReferrals } = useAsync<Referral[]>(
     () => (cycle ? listReferrals(cycle.id) : Promise.resolve([])),
@@ -65,31 +98,39 @@ export default function Applicants() {
   const userById = useMemo(() => new Map((users ?? []).map((u) => [u.id, u])), [users])
 
   /**
-   * Mean score per applicant at their current round — the column admins sort on.
-   * Read from the `application_scores` view rather than recomputed here, so a SQL
-   * query, an export, and this table can never disagree about a number.
+   * Every number below comes from Postgres (the `application_scores` view,
+   * `application_rankings()`, `application_scores_adjusted()`), not the browser,
+   * so a SQL query, an export, and this table can never disagree.
    */
-  const scoreFor = useMemo(() => {
-    const byApp = new Map<string, ApplicationScore[]>()
-    for (const row of scores ?? []) {
-      const list = byApp.get(row.application_id) ?? []
-      list.push(row)
-      byApp.set(row.application_id, list)
-    }
+  // (application_id + stage) → mean / complete count.
+  const meanByStage = useMemo(() => {
     const map = new Map<string, { mean: number; count: number }>()
-    for (const app of apps ?? []) {
-      const row = (byApp.get(app.id) ?? []).find((s) => s.stage === app.stage)
-      if (row && row.mean_score !== null && row.complete_reviews > 0) {
-        map.set(app.id, { mean: row.mean_score, count: row.complete_reviews })
+    for (const row of scores ?? []) {
+      if (row.mean_score !== null && row.complete_reviews > 0) {
+        map.set(`${row.application_id}:${row.stage}`, {
+          mean: row.mean_score,
+          count: row.complete_reviews,
+        })
       }
     }
     return map
-  }, [apps, scores])
+  }, [scores])
+  // application_id → Bradley-Terry strength + rank.
+  const btByApp = useMemo(
+    () => new Map((rankings ?? []).map((r) => [r.application_id, r])),
+    [rankings],
+  )
+  // (application_id + stage) → bias-adjusted score.
+  const adjustedByStage = useMemo(
+    () => new Map((adjustedRows ?? []).map((r) => [`${r.application_id}:${r.stage}`, r])),
+    [adjustedRows],
+  )
 
   const visible = useMemo(() => {
     const q = query.trim().toLowerCase()
     return (apps ?? []).filter((app) => {
-      if (stageFilter !== 'all' && app.stage !== stageFilter) return false
+      // Filtering by round is an admin-only control.
+      if (isAdmin && stageFilter !== 'all' && app.stage !== stageFilter) return false
       if (!q) return true
       return (
         app.full_name.toLowerCase().includes(q) ||
@@ -97,7 +138,7 @@ export default function Applicants() {
         app.major.toLowerCase().includes(q)
       )
     })
-  }, [apps, query, stageFilter])
+  }, [apps, query, stageFilter, isAdmin])
 
   /** Precompute referrals grouped by application and current user's referral for O(1) lookup. */
   const { referralsByApp, myReferral } = useMemo(() => {
@@ -136,6 +177,55 @@ export default function Applicants() {
     refetch()
   }
 
+  const notScored = <span className="text-xs text-slate-400">Not scored</span>
+  const starsWithCount = (mean: number, count: number) => (
+    <div>
+      <RatingStars value={mean} />
+      <div className="mt-0.5 text-[10px] tabular text-slate-400">
+        {count} review{count === 1 ? '' : 's'}
+      </div>
+    </div>
+  )
+
+  /**
+   * The score is keyed to each candidate's own round for everyone. Admins get
+   * the detail — Bradley-Terry strength for the application round, raw average +
+   * bias-adjusted for review rounds — while members see one consistent 1–5 star
+   * scale (BT mapped onto stars, review/decision rounds as their mean).
+   */
+  function renderScore(app: Application) {
+    const stage = app.stage
+    if (stage === 'application') {
+      const bt = btByApp.get(app.id)
+      if (!bt) return notScored
+      if (!isAdmin) return <RatingStars value={btToStars(bt.score)} />
+      return (
+        <div>
+          <RatingStars value={btToStars(bt.score)} />
+          <div className="mt-0.5 text-[10px] tabular text-slate-400">
+            BT {bt.score.toFixed(2)} · #{bt.rank}
+          </div>
+        </div>
+      )
+    }
+    if (isAdmin && REVIEW_ROUNDS.includes(stage)) {
+      const adj = adjustedByStage.get(`${app.id}:${stage}`)
+      if (adj && adj.raw_mean !== null) {
+        return (
+          <div>
+            <RatingStars value={adj.raw_mean} />
+            <div className="mt-0.5 text-[10px] tabular text-slate-400">
+              {adj.adjusted_mean !== null && <>adj {adj.adjusted_mean.toFixed(1)} · </>}
+              {adj.n_reviews} review{adj.n_reviews === 1 ? '' : 's'}
+            </div>
+          </div>
+        )
+      }
+    }
+    const m = meanByStage.get(`${app.id}:${stage}`)
+    return m ? starsWithCount(m.mean, m.count) : notScored
+  }
+
   return (
     <div className="space-y-6">
       <SectionHeading
@@ -153,18 +243,21 @@ export default function Applicants() {
               placeholder="Search name, email, or major..."
               className="w-72 max-w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs outline-none placeholder:text-slate-400 focus:border-bruin-800 focus:ring-1 focus:ring-bruin-800 transition"
             />
-            <select
-              value={stageFilter}
-              onChange={(e) => setStageFilter(e.target.value as StageFilter)}
-              className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs outline-none focus:border-bruin-800 focus:ring-1 focus:ring-bruin-800 transition cursor-pointer font-medium text-slate-700"
-            >
-              <option value="all">All rounds</option>
-              {COHORT_STAGES.map((stage) => (
-                <option key={stage} value={stage}>
-                  {STAGE_LABELS[stage]}
-                </option>
-              ))}
-            </select>
+            {/* Filtering by round is admin-only; members see everyone. */}
+            {isAdmin && (
+              <select
+                value={stageFilter}
+                onChange={(e) => setStageFilter(e.target.value as StageFilter)}
+                className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs outline-none focus:border-bruin-800 focus:ring-1 focus:ring-bruin-800 transition cursor-pointer font-medium text-slate-700"
+              >
+                <option value="all">All rounds</option>
+                {COHORT_STAGES.map((stage) => (
+                  <option key={stage} value={stage}>
+                    {STAGE_LABELS[stage]}
+                  </option>
+                ))}
+              </select>
+            )}
           </div>
           <span className="text-xs font-medium text-slate-500 tabular">
             {visible.length} of {apps?.length ?? 0} applicants
@@ -186,7 +279,7 @@ export default function Applicants() {
                   <th className="px-5 py-3.5">Applicant</th>
                   <th className="px-5 py-3.5">Year / Major</th>
                   <th className="px-5 py-3.5">Round</th>
-                  <th className="px-5 py-3.5">Status</th>
+                  {isAdmin && <th className="px-5 py-3.5">Status</th>}
                   <th className="px-5 py-3.5">Score</th>
                   {showReviewers && <th className="px-5 py-3.5">Reviewers</th>}
                   {showReferrals && <th className="px-5 py-3.5">Referrals</th>}
@@ -194,7 +287,6 @@ export default function Applicants() {
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {visible.map((app) => {
-                  const score = scoreFor.get(app.id)
                   return (
                     <tr
                       key={app.id}
@@ -218,21 +310,12 @@ export default function Applicants() {
                       <td className="px-5 py-3.5">
                         <StagePill stage={app.stage} />
                       </td>
-                      <td className="px-5 py-3.5">
-                        <StatusBadge status={app.status} />
-                      </td>
-                      <td className="px-5 py-3.5">
-                        {score ? (
-                          <div>
-                            <RatingStars value={score.mean} />
-                            <div className="text-[10px] text-slate-400 tabular mt-0.5">
-                              {score.count} review{score.count === 1 ? '' : 's'}
-                            </div>
-                          </div>
-                        ) : (
-                          <span className="text-xs text-slate-400">Not scored</span>
-                        )}
-                      </td>
+                      {isAdmin && (
+                        <td className="px-5 py-3.5">
+                          <StatusBadge status={app.status} />
+                        </td>
+                      )}
+                      <td className="px-5 py-3.5">{renderScore(app)}</td>
                       {showReviewers && (
                         <td className="px-5 py-3.5">
                           <div className="flex gap-1.5">
