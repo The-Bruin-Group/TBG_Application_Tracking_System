@@ -82,7 +82,8 @@ declare
   v_apps     bigint;
   v_reviews  bigint;
   v_comps    bigint;
-  r          record;
+  v_report   text;
+  v_total    int;
   v_fail     int;
 begin
   select id into v_cycle from cycles where name = 'Perf Load Cycle' order by created_at desc limit 1;
@@ -145,23 +146,30 @@ begin
     array['pairwise_comparisons'], 3000);
 
   -- --- Report -------------------------------------------------------------
-  raise notice '';
-  raise notice ' %  | % | % | %', rpad('path', 44), lpad('exec ms', 9), lpad('ceiling', 8), 'verdict';
-  raise notice ' %-+-%-+-%-+--------', repeat('-', 44), repeat('-', 9), repeat('-', 8);
-  for r in select * from _perf_results order by seq loop
-    raise notice ' %  | % | % | %  %',
-      rpad(r.label, 44), lpad(r.exec_ms::text, 9), lpad(r.ceiling_ms::text, 8),
-      r.verdict, coalesce(nullif(r.detail, ''), '');
-    if array_length(r.seq_scans, 1) is not null then
-      raise notice '        seq scans: %', array_to_string(r.seq_scans, ', ');
-    end if;
-  end loop;
+  select count(*) into v_total from _perf_results;
+  if v_total = 0 then
+    raise exception 'no perf results recorded — the measures did not run';
+  end if;
+
+  select string_agg(
+           format('  %s | %s ms  (ceiling %s) | %s%s%s',
+                  rpad(label, 44),
+                  lpad(exec_ms::text, 9),
+                  ceiling_ms::text,
+                  verdict,
+                  case when detail <> '' then ' — ' || detail else '' end,
+                  case when array_length(seq_scans, 1) is not null
+                       then '  [seq: ' || array_to_string(seq_scans, ', ') || ']' else '' end),
+           E'\n' order by seq)
+    into v_report
+  from _perf_results;
+
+  raise notice E'\n%\n', v_report;
 
   select count(*) into v_fail from _perf_results where verdict = 'FAIL';
-  raise notice '';
   if v_fail > 0 then
-    raise exception 'Scalability suite: % of % checks FAILED', v_fail, (select count(*) from _perf_results);
+    raise exception 'Scalability suite: % of % checks FAILED', v_fail, v_total;
   end if;
-  raise notice 'Scalability suite: all % checks passed', (select count(*) from _perf_results);
+  raise notice 'Scalability suite: all % checks passed', v_total;
 end;
 $$;
