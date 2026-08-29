@@ -283,7 +283,11 @@ function GroupCard({
             <span className="tabular font-medium text-emerald-700 ml-1.5">
               ({checkedInCount} checked in)
             </span>
-            {group.hosts.length > 0 && ` · ${group.hosts.length} member${group.hosts.length === 1 ? '' : 's'} grading`}
+            {group.hosts.length > 0 && (
+              <span className="ml-1.5 text-slate-500">
+                · <span className="font-semibold text-slate-700">{group.hosts.length}</span> active grader{group.hosts.length === 1 ? '' : 's'}
+              </span>
+            )}
           </p>
         </div>
         {canChoose && (
@@ -335,8 +339,11 @@ function GroupCard({
 
       {group.hosts.length > 0 && (
         <div className="border-t border-slate-200 bg-slate-50 px-5 py-3">
-          <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Members grading</p>
-          <p className="mt-1 text-sm text-slate-600">
+          <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+            <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
+            <span>Actively grading</span>
+          </div>
+          <p className="mt-1 text-sm font-medium text-slate-700">
             {group.hosts.map((host) => host.full_name).join(', ')}
           </p>
         </div>
