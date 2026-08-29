@@ -22,10 +22,15 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 22
+          # 22.18+ enables TypeScript type-stripping by default, which the
+          # `node --test *.test.ts` frontend suite relies on with no build step.
+          node-version: '22.18'
 
       - name: Install dependencies
         run: npm install
+
+      - name: Lint
+        run: npm run lint
 
       - name: TypeScript & Vite Build
         run: npm run build
@@ -62,7 +67,7 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: '22.18'
 
       - name: Install PostgreSQL Client
         run: sudo apt-get update && sudo apt-get install -y postgresql-client
