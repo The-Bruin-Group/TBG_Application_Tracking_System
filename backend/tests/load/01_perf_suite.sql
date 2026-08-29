@@ -104,8 +104,11 @@ begin
   raise notice '=======================================================';
 
   -- --- Admin-context aggregations & RPCs: timed only ----------------------
+  -- Set only the JWT sub, not the DB role: the RPC/view guards key off
+  -- auth.uid() (current_role_is / is_staff), so the session stays postgres —
+  -- which keeps access to the temp results table and, for the point-lookups
+  -- below, bypasses RLS so the raw index behavior is what's measured.
   perform set_config('request.jwt.claim.sub', v_admin::text, true);
-  perform set_config('role', 'authenticated', true);
 
   perform _perf_measure('deliberation RPC (all candidates + scores)',
     format('select get_stage_deliberation_data(%L, %L)', v_cycle, 'application'), '{}', 10000);
@@ -125,7 +128,6 @@ begin
   perform _perf_measure('application_scores view (cohort aggregate)',
     format('select * from application_scores where cycle_id = %L', v_cycle), '{}', 10000);
 
-  perform set_config('role', 'postgres', true);
   perform set_config('request.jwt.claim.sub', '', true);
 
   -- --- Point-lookup access paths: must use an index (no Seq Scan) ----------
