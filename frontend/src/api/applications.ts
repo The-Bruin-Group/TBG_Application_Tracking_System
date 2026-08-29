@@ -899,3 +899,33 @@ export async function updateMyContactInfo(
     throw new Error(data.error || 'Failed to update contact info')
   }
 }
+
+/**
+ * Permanently deletes the authenticated applicant's account, wiping all their
+ * application records, essays, uploaded documents, demographics, and auth credentials.
+ */
+export async function deleteMyAccount(): Promise<void> {
+  const { data, error } = await supabase.rpc('delete_my_account')
+  if (error) throw new Error(error.message)
+  if (data && data.ok === false) {
+    throw new Error(data.error || 'Failed to delete account')
+  }
+
+  // Clear any cached localStorage drafts
+  try {
+    const keysToRemove: string[] = []
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i)
+      if (key?.startsWith('tbg_app_draft_')) {
+        keysToRemove.push(key)
+      }
+    }
+    keysToRemove.forEach((k) => localStorage.removeItem(k))
+  } catch {
+    // Ignore storage clear errors
+  }
+
+  // Sign out of Supabase Auth
+  await supabase.auth.signOut()
+}
+

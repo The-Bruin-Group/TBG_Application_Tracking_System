@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { useAuthedSession } from '../context/SessionContext'
 import { useCycle } from '../context/CycleContext'
 import {
+  deleteMyAccount,
   getMyApplication,
   getTimeline,
   listSlots,
@@ -56,6 +57,11 @@ export default function ApplicantProgress() {
   const [savingContact, setSavingContact] = useState(false)
   const [contactError, setContactError] = useState<string | null>(null)
 
+  const [deleteModalOpen, setDeleteModalOpen] = useState(false)
+  const [deleteConfirmText, setDeleteConfirmText] = useState('')
+  const [deletingAccount, setDeletingAccount] = useState(false)
+  const [deleteError, setDeleteError] = useState<string | null>(null)
+
   if (appLoading || cycleLoading) {
     return (
       <Card>
@@ -66,18 +72,37 @@ export default function ApplicantProgress() {
 
   if (!app) {
     return (
-      <Card className="flex flex-col items-center gap-4 py-8">
-        <EmptyState
-          title="No application on file"
-          hint="Submit your application to start tracking your recruitment progress here."
-        />
-        <Link
-          to="/apply"
-          className="rounded-xl bg-bruin-800 px-5 py-2.5 text-xs font-semibold text-white shadow-xs hover:bg-bruin-900 transition"
-        >
-          Start your application
-        </Link>
-      </Card>
+      <div className="space-y-6">
+        <Card className="flex flex-col items-center gap-4 py-8">
+          <EmptyState
+            title="No application on file"
+            hint="Submit your application to start tracking your recruitment progress here."
+          />
+          <Link
+            to="/apply"
+            className="rounded-xl bg-bruin-800 px-5 py-2.5 text-xs font-semibold text-white shadow-xs hover:bg-bruin-900 transition"
+          >
+            Start your application
+          </Link>
+        </Card>
+
+        {/* Account Deletion for unapplied users */}
+        <div className="flex justify-center">
+          <button
+            type="button"
+            onClick={() => {
+              setDeleteConfirmText('')
+              setDeleteError(null)
+              setDeleteModalOpen(true)
+            }}
+            className="text-xs text-slate-400 hover:text-rose-600 transition underline underline-offset-2"
+          >
+            Delete Account
+          </button>
+        </div>
+
+        {deleteModalOpen && renderDeleteModal()}
+      </div>
     )
   }
 
@@ -110,6 +135,79 @@ export default function ApplicantProgress() {
     } finally {
       setSavingContact(false)
     }
+  }
+
+  async function handleDeleteAccount() {
+    if (deleteConfirmText.trim() !== 'DELETE') return
+    setDeletingAccount(true)
+    setDeleteError(null)
+    try {
+      await deleteMyAccount()
+      window.location.href = '/login'
+    } catch (err) {
+      setDeleteError(err instanceof Error ? err.message : 'Failed to delete account.')
+      setDeletingAccount(false)
+    }
+  }
+
+  function renderDeleteModal() {
+    return (
+      <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4">
+        <div className="w-full max-w-md rounded-2xl border border-rose-200 bg-white p-6 shadow-2xl space-y-4">
+          <div className="space-y-1">
+            <h3 className="text-base font-bold text-rose-950">Permanently Delete Account & Data</h3>
+            <p className="text-xs leading-relaxed text-slate-600">
+              This action is permanent and cannot be undone. It will immediately delete your account credentials,
+              all submitted applications, essay responses, and uploaded documents from our servers.
+            </p>
+          </div>
+
+          <div className="rounded-lg border border-rose-100 bg-rose-50/50 p-3 text-xs text-rose-900 space-y-1">
+            <p className="font-semibold text-rose-950">What will be permanently erased:</p>
+            <ul className="list-disc list-inside space-y-0.5 text-[11px] text-rose-800">
+              <li>Your user profile and login credentials</li>
+              <li>Your application history and written essays</li>
+              <li>All uploaded resumes and headshots in storage</li>
+              <li>All demographic and contact records</li>
+            </ul>
+          </div>
+
+          <label className="block space-y-1 text-xs font-medium text-slate-700 pt-1">
+            <span>
+              To confirm, please type <strong className="font-mono text-rose-600">DELETE</strong> below:
+            </span>
+            <input
+              type="text"
+              value={deleteConfirmText}
+              onChange={(e) => setDeleteConfirmText(e.target.value)}
+              placeholder="DELETE"
+              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs font-mono outline-none focus:ring-1 focus:ring-rose-500"
+            />
+          </label>
+
+          {deleteError && <p className="text-xs text-rose-600 font-medium">{deleteError}</p>}
+
+          <div className="flex items-center justify-end gap-3 pt-2">
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={() => setDeleteModalOpen(false)}
+              disabled={deletingAccount}
+            >
+              Cancel
+            </Button>
+            <button
+              type="button"
+              onClick={handleDeleteAccount}
+              disabled={deleteConfirmText.trim() !== 'DELETE' || deletingAccount}
+              className="rounded-lg bg-rose-600 px-4 py-2 text-xs font-bold text-white shadow-xs hover:bg-rose-700 disabled:cursor-not-allowed disabled:opacity-40 transition"
+            >
+              {deletingAccount ? 'Deleting Account…' : 'Permanently Delete'}
+            </button>
+          </div>
+        </div>
+      </div>
+    )
   }
 
   const isDecided = app.status === 'accepted' || app.status === 'rejected' || app.status === 'withdrawn'
@@ -189,43 +287,56 @@ export default function ApplicantProgress() {
       {app.status !== 'withdrawn' && <UpcomingCard slots={slots ?? []} />}
 
       {/* Candidate Self-Service Actions */}
-      {!isDecided && (
-        <Card className="px-6 py-5">
-          <div className="flex flex-wrap items-center justify-between gap-4">
-            <div>
-              <h4 className="text-xs font-semibold uppercase tracking-wider text-slate-500">Application Options</h4>
-              <p className="mt-0.5 text-xs text-slate-600">
-                Keep your contact info current or manage your active candidacy.
-              </p>
-            </div>
-            <div className="flex flex-wrap items-center gap-3">
-              <button
-                type="button"
-                onClick={() => {
-                  setContactEmail(app.email)
-                  setContactPhone(app.phone || '')
-                  setContactError(null)
-                  setContactModalOpen(true)
-                }}
-                className="rounded-lg border border-slate-300 bg-white px-3.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition"
-              >
-                Update Contact Info
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setWithdrawReason('')
-                  setWithdrawError(null)
-                  setWithdrawModalOpen(true)
-                }}
-                className="rounded-lg border border-rose-200 bg-rose-50/50 px-3.5 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-100/70 transition"
-              >
-                Withdraw Application
-              </button>
-            </div>
+      <Card className="px-6 py-5">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <h4 className="text-xs font-semibold uppercase tracking-wider text-slate-500">Application Options</h4>
+            <p className="mt-0.5 text-xs text-slate-600">
+              Manage your active candidacy or account settings.
+            </p>
           </div>
-        </Card>
-      )}
+          <div className="flex flex-wrap items-center gap-3">
+            {!isDecided && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setContactEmail(app.email)
+                    setContactPhone(app.phone || '')
+                    setContactError(null)
+                    setContactModalOpen(true)
+                  }}
+                  className="rounded-lg border border-slate-300 bg-white px-3.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition"
+                >
+                  Update Contact Info
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setWithdrawReason('')
+                    setWithdrawError(null)
+                    setWithdrawModalOpen(true)
+                  }}
+                  className="rounded-lg border border-rose-200 bg-rose-50/50 px-3.5 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-100/70 transition"
+                >
+                  Withdraw Application
+                </button>
+              </>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                setDeleteConfirmText('')
+                setDeleteError(null)
+                setDeleteModalOpen(true)
+              }}
+              className="rounded-lg border border-slate-200 bg-white px-3.5 py-1.5 text-xs font-medium text-slate-500 hover:border-rose-300 hover:text-rose-600 transition"
+            >
+              Delete Account
+            </button>
+          </div>
+        </div>
+      </Card>
 
       {/* Withdraw Application Confirmation Modal */}
       {withdrawModalOpen && (
@@ -325,6 +436,9 @@ export default function ApplicantProgress() {
           </form>
         </div>
       )}
+
+      {/* Delete Account Modal */}
+      {deleteModalOpen && renderDeleteModal()}
     </div>
   )
 }

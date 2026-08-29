@@ -358,4 +358,121 @@ describe('Applicant Portal V2 Test Suite', () => {
       assert.equal(canWriteResponses(attacker, app, cycle), false)
     })
   })
+
+  // -------------------------------------------------------------------------
+  // 7. Applicant Account Deletion & Data Purge Invariants (Migration 032)
+  // -------------------------------------------------------------------------
+  describe('Applicant Account Deletion & Data Purge Invariants', () => {
+    interface DatabaseState {
+      users: { id: string; role: string; email: string }[]
+      applications: { id: string; applicant_id: string }[]
+      responses: { application_id: string; answer: string }[]
+      demographics: { application_id: string; gender: string }[]
+      documents: { application_id: string; storage_path: string }[]
+      storage_objects: { bucket_id: string; name: string }[]
+    }
+
+    function mockDeleteMyAccount(
+      db: DatabaseState,
+      authUserId: string | null,
+    ): { ok: boolean; deleted_user_id?: string; error?: string } {
+      if (!authUserId) {
+        throw new Error('not authenticated')
+      }
+
+      const user = db.users.find((u) => u.id === authUserId)
+      if (!user) {
+        throw new Error('user not found')
+      }
+
+      if (user.role !== 'applicant') {
+        throw new Error('staff accounts cannot be self-deleted via applicant portal')
+      }
+
+      const userApps = db.applications.filter((a) => a.applicant_id === authUserId)
+      const userAppIds = new Set(userApps.map((a) => a.id))
+
+      // Delete storage blobs
+      db.storage_objects = db.storage_objects.filter((obj) => {
+        const prefix = obj.name.split('/')[0]
+        return prefix !== authUserId && !userAppIds.has(prefix)
+      })
+
+      // Cascade delete application child rows
+      db.responses = db.responses.filter((r) => !userAppIds.has(r.application_id))
+      db.demographics = db.demographics.filter((d) => !userAppIds.has(d.application_id))
+      db.documents = db.documents.filter((doc) => !userAppIds.has(doc.application_id))
+
+      // Delete applications
+      db.applications = db.applications.filter((a) => a.applicant_id !== authUserId)
+
+      // Delete user
+      db.users = db.users.filter((u) => u.id !== authUserId)
+
+      return { ok: true, deleted_user_id: authUserId }
+    }
+
+    it('successfully purges an applicant user and cascades all related rows & storage files', () => {
+      const db: DatabaseState = {
+        users: [
+          { id: 'user-1', role: 'applicant', email: 'applicant@ucla.edu' },
+          { id: 'user-2', role: 'admin', email: 'admin@tbg.com' },
+        ],
+        applications: [{ id: 'app-1', applicant_id: 'user-1' }],
+        responses: [{ application_id: 'app-1', answer: 'Essay answer' }],
+        demographics: [{ application_id: 'app-1', gender: 'female' }],
+        documents: [{ application_id: 'app-1', storage_path: 'app-1/resume.pdf' }],
+        storage_objects: [
+          { bucket_id: 'documents', name: 'app-1/resume.pdf' },
+          { bucket_id: 'documents', name: 'app-1/headshot.jpg' },
+          { bucket_id: 'documents', name: 'other-app/resume.pdf' },
+        ],
+      }
+
+      const res = mockDeleteMyAccount(db, 'user-1')
+      assert.equal(res.ok, true)
+      assert.equal(res.deleted_user_id, 'user-1')
+
+      // Assert user and apps deleted
+      assert.equal(db.users.some((u) => u.id === 'user-1'), false)
+      assert.equal(db.applications.some((a) => a.applicant_id === 'user-1'), false)
+      assert.equal(db.responses.length, 0)
+      assert.equal(db.demographics.length, 0)
+      assert.equal(db.documents.length, 0)
+
+      // Assert candidate storage objects removed, but other objects preserved
+      assert.equal(db.storage_objects.length, 1)
+      assert.equal(db.storage_objects[0].name, 'other-app/resume.pdf')
+    })
+
+    it('rejects self-deletion if user is an admin or staff member', () => {
+      const db: DatabaseState = {
+        users: [{ id: 'admin-1', role: 'admin', email: 'admin@tbg.com' }],
+        applications: [],
+        responses: [],
+        demographics: [],
+        documents: [],
+        storage_objects: [],
+      }
+
+      assert.throws(
+        () => mockDeleteMyAccount(db, 'admin-1'),
+        /staff accounts cannot be self-deleted/,
+      )
+    })
+
+    it('rejects unauthenticated account deletion requests', () => {
+      const db: DatabaseState = {
+        users: [],
+        applications: [],
+        responses: [],
+        demographics: [],
+        documents: [],
+        storage_objects: [],
+      }
+
+      assert.throws(() => mockDeleteMyAccount(db, null), /not authenticated/)
+    })
+  })
 })
+
