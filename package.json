@@ -16,7 +16,8 @@
     "test:all": "npm run test:frontend && npm run test:adversarial",
     "db:schema": "psql \"$DATABASE_URL\" -v ON_ERROR_STOP=1 -f backend/schema.sql",
     "db:seed": "psql \"$DATABASE_URL\" -v ON_ERROR_STOP=1 -f backend/seed.sql",
-    "db:test": "psql \"$DATABASE_URL\" -v ON_ERROR_STOP=1 -f backend/tests/test_rls_security.sql"
+    "db:test": "psql \"$DATABASE_URL\" -v ON_ERROR_STOP=1 -f backend/tests/test_rls_security.sql",
+    "db:load": "psql \"$DATABASE_URL\" -v ON_ERROR_STOP=1 -v tier=${TIER:-large} -f backend/tests/load/00_perf_seed.sql && psql \"$DATABASE_URL\" -v ON_ERROR_STOP=1 -f backend/tests/load/01_perf_suite.sql"
   },
   "devDependencies": {
     "supabase": "^2.115.0"
