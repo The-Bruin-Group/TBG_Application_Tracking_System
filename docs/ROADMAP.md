@@ -28,24 +28,22 @@ applicants do not appear anywhere. This is the single highest-value item.
 - [x] Delete `frontend/src/mock/` once nothing imports it
 
 ### File storage
-Documents are recorded in the `documents` table, but nothing uploads. Resumes cannot
-actually be read by a reviewer.
+Documents are recorded in the `documents` table, stored in private Supabase Storage buckets, and served via signed URLs with role-restricted access.
 
-- [ ] Create the Supabase Storage bucket
-- [ ] Bucket policies matching the table's rules — a member may fetch
+- [x] Create the Supabase Storage bucket
+- [x] Bucket policies matching the table's rules — a member may fetch
       `name_blocked_resume` and nothing else
-- [ ] Upload from the application form, writing the `documents` row
-- [ ] Serve via signed URLs rather than public links
-- [ ] Decide whether name-blocking stays applicant-supplied or becomes automatic
-      (today the applicant uploads their own redacted copy, which trusts them to do it)
+- [x] Upload from the application form, writing the `documents` row
+- [x] Serve via signed URLs rather than public links
+- [x] Decide whether name-blocking stays applicant-supplied or becomes automatic
+      (applicant supplies redacted copy on submission; synthetic tooling generates test sets)
 
-### Demographics are never collected
-`/demographics` renders only because the seed data carries it. Real submissions arrive
-empty.
+### Demographics collection
+Demographic information is collected optionally with strict isolation to admin reporting.
 
-- [ ] Add an optional, clearly-labelled demographics section to the application form
-- [ ] Write to the `demographics` table on submit
-- [ ] Keep the "self-reported and optional" promise visible on the form itself
+- [x] Add an optional, clearly-labelled demographics section to the application form
+- [x] Write to the `demographics` table on submit
+- [x] Keep the "self-reported and optional" promise visible on the form itself
 
 ---
 
@@ -61,14 +59,14 @@ The biggest unbuilt feature. Tables exist (`interview_slots`,
 - [ ] Show the booking on `/progress` and in the grading screen
 
 ### Coffee chat grouping
-Rules and tables exist (`pnm_groups`, `pnm_group_members`, `pnm_group_hosts`,
-`coffee_chat_preferences`); the assigner does not.
+Rules, tables, and group generators exist (`pnm_groups`, `pnm_group_members`, `pnm_group_hosts`,
+`coffee_chat_preferences`, `generate_pnm_groups`).
 
 - [ ] Form for PNMs to pick TBG members
-- [ ] Group generator: max 5 per group, single-pool first, `mixed` only for leftovers
+- [x] Group generator: max 5 per group, single-pool first, `mixed` only for leftovers
 - [ ] **Open question:** do the member picks decide who hosts a PNM's group, or are they
       collected and ignored for grouping? The schema supports both; the assigner differs.
-- [ ] Group showcase generator (fully random, same tables)
+- [x] Group showcase generator (fully random, same tables)
 
 ### Email
 Nothing sends mail. `cycles.decisions_release_at` currently does nothing.
