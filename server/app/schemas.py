@@ -191,6 +191,20 @@ class ApplicationUpdatePayload(BaseModel):
 # --- Response model (mirrors the TS `Application` shape createApplication returns) -
 
 
+class StatusUpdatePayload(BaseModel):
+    """Body for the admin setStatus endpoint. `status` is validated against the
+    application_status enum (invalid -> 422)."""
+
+    status: ApplicationStatus
+
+
+class StageStatusOut(BaseModel):
+    """Resulting stage/status returned by the admin advance/status endpoints."""
+
+    stage: Stage
+    status: ApplicationStatus
+
+
 class EssayResponseOut(BaseModel):
     prompt_id: str
     prompt: str

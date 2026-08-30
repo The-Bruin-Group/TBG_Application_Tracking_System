@@ -61,6 +61,14 @@ class StandingLockedError(Exception):
     """The caller tried to change `standing` after submission (422)."""
 
 
+class AdminOnlyError(Exception):
+    """The action requires the app-level admin role, which the caller lacks (403).
+
+    Raised by the app-layer current_role_is('admin') check, and also mapped from a
+    Postgres 42501 raised by the fail-closed protect_application_stage_status
+    trigger (the DB backstop)."""
+
+
 class CycleClosedError(Exception):
     """The application row exists and is the caller's, but the cycle-open RLS
     condition rejected the write — the cycle is closed (403)."""

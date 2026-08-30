@@ -17,7 +17,7 @@ import type {
   TimelineEvent,
   User,
 } from '../types'
-import { COHORT_STAGES, STAGE_ORDER } from '../types'
+import { STAGE_ORDER } from '../types'
 
 /**
  * The admin-facing applicant reads and the three actions that move someone
@@ -248,101 +248,26 @@ export async function listSlots(applicationId: string): Promise<InterviewSlot[]>
   }))
 }
 
-/** The signed-in staff member, for the audit trail's actor. */
-async function currentActorId(): Promise<string | null> {
-  const { data } = await supabase.auth.getUser()
-  return data.user?.id ?? null
-}
-
 /**
- * Record a stage or status change to the append-only audit trail. Reviewers and
- * admins may insert (the RLS policy checks is_staff); the read side is
- * admin-only. Failing to log must not fail the action itself, so a logging error
- * is swallowed after the move has already committed.
- */
-async function logEvent(input: {
-  applicationId: string
-  fromStage?: string
-  toStage?: string
-  fromStatus?: string
-  toStatus?: string
-}): Promise<void> {
-  const actorId = await currentActorId()
-  await supabase.from('application_events').insert({
-    application_id: input.applicationId,
-    actor_id: actorId,
-    from_stage: input.fromStage ?? null,
-    to_stage: input.toStage ?? null,
-    from_status: input.fromStatus ?? null,
-    to_status: input.toStatus ?? null,
-  })
-}
-
-/**
- * Move an applicant to the next round. No-op on the last stage. Resets status to
- * in_progress for the new round and logs the transition.
- *
- * Uses the COHORT axis, so `group_showcase` advances straight to `decision` --
- * Final Round is not a separate cohort position, it shares the Group Showcase
- * gate.
+ * Move an applicant to the next round (admin-only). Migrated behind the service
+ * (Slice 3): the server owns the cohort transition, the status reset to
+ * in_progress, and the audit event — all in one atomic transaction, gated on the
+ * admin role. No-op on the last stage. Signature unchanged, so the call site
+ * (Applicants.tsx) is untouched.
  */
 export async function advanceStage(applicationId: string): Promise<void> {
-  const { data: current, error: readErr } = await supabase
-    .from('applications')
-    .select('stage, status')
-    .eq('id', applicationId)
-    .single()
-  if (readErr) throw new Error(readErr.message)
-
-  const next = COHORT_STAGES[COHORT_STAGES.indexOf(current.stage) + 1]
-  if (!next) return
-
-  const { error } = await supabase
-    .from('applications')
-    .update({ stage: next, status: 'in_progress' })
-    .eq('id', applicationId)
-  if (error) throw new Error(error.message)
-
-  await logEvent({
-    applicationId,
-    fromStage: current.stage,
-    toStage: next,
-    fromStatus: current.status,
-    toStatus: 'in_progress',
-  })
+  await apiPost(`/api/applications/${applicationId}/advance`)
 }
 
 /**
- * Record a final decision. Accept/reject also lands the applicant on the
- * decision stage, matching where the funnel ends.
+ * Record a final decision (admin-only). Accept/reject also lands the applicant on
+ * the decision stage. Migrated behind the service (Slice 3).
  */
 export async function setStatus(
   applicationId: string,
   status: ApplicationStatus,
 ): Promise<void> {
-  const { data: current, error: readErr } = await supabase
-    .from('applications')
-    .select('stage, status')
-    .eq('id', applicationId)
-    .single()
-  if (readErr) throw new Error(readErr.message)
-
-  const decided = status === 'accepted' || status === 'rejected'
-  const toStage = decided ? 'decision' : current.stage
-
-  const { error } = await supabase
-    .from('applications')
-    .update({ status, stage: toStage })
-    .eq('id', applicationId)
-  if (error) throw new Error(error.message)
-
-  await logEvent({
-    applicationId,
-    fromStage: current.stage,
-    toStage,
-    fromStatus: current.status,
-    toStatus: status,
-  })
+  await apiPost(`/api/applications/${applicationId}/status`, { status })
 }
 
 export interface GoogleFormSyncConfig {
