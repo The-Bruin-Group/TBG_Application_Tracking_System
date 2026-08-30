@@ -15,7 +15,7 @@ from fastapi.responses import JSONResponse
 
 from .db import create_pool
 from .middleware import MaxBodySizeMiddleware
-from .routers import applications, pairwise, reviews
+from .routers import applications, attendance, pairwise, referrals, reviews, team
 from .services._common import (
     AdminOnlyError,
     ConflictError,
@@ -87,8 +87,11 @@ async def forbidden_handler(_: Request, exc: ForbiddenError) -> JSONResponse:
 
 
 app.include_router(applications.router)
+app.include_router(attendance.router)
 app.include_router(reviews.router)
+app.include_router(referrals.router)
 app.include_router(pairwise.router)
+app.include_router(team.router)
 
 
 @app.get("/health", tags=["meta"])

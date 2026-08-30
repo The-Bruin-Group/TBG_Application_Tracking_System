@@ -32,6 +32,8 @@ export async function listAttendance(
   return (data ?? []) as AttendanceRecord[]
 }
 
+import { apiPost, apiDelete } from '../lib/api'
+
 /**
  * Record an arrival. Upserts on (application_id, stage) so a repeat tap is a
  * no-op rather than an error, and refreshes the timestamp/actor if it somehow
@@ -42,18 +44,7 @@ export async function checkIn(input: {
   applicationId: string
   stage: Stage
 }): Promise<void> {
-  const { data: auth } = await supabase.auth.getUser()
-  const { error } = await supabase.from('round_attendance').upsert(
-    {
-      cycle_id: input.cycleId,
-      application_id: input.applicationId,
-      stage: input.stage,
-      checked_in_at: new Date().toISOString(),
-      checked_in_by: auth.user?.id ?? null,
-    },
-    { onConflict: 'application_id,stage' },
-  )
-  if (error) throw new Error(error.message)
+  await apiPost('/api/attendance', input)
 }
 
 /** Undo a check-in — deletes the row, since presence is the only state. */
@@ -61,10 +52,5 @@ export async function undoCheckIn(input: {
   applicationId: string
   stage: Stage
 }): Promise<void> {
-  const { error } = await supabase
-    .from('round_attendance')
-    .delete()
-    .eq('application_id', input.applicationId)
-    .eq('stage', input.stage)
-  if (error) throw new Error(error.message)
+  await apiDelete('/api/attendance', input)
 }

@@ -89,26 +89,19 @@ export async function listAllowlist(): Promise<AllowlistRow[]> {
   return (data ?? []) as AllowlistRow[]
 }
 
+import { apiPost, apiDelete, apiPatch } from '../lib/api'
+
 export async function inviteStaff(input: {
   email: string
   role: Role
   fullName: string
 }): Promise<{ error: string | null }> {
-  const { error } = await supabase.from('staff_allowlist').upsert(
-    {
-      email: input.email.trim().toLowerCase(),
-      role: input.role,
-      full_name: input.fullName.trim() || null,
-    },
-    { onConflict: 'email' },
-  )
-  if (!error) return { error: null }
-
-  // The domain rule, when configured, refuses off-domain addresses outright.
-  if (error.code === '42501') {
-    return { error: 'That address is not on an approved club email domain.' }
+  try {
+    await apiPost('/api/team/invite', input)
+    return { error: null }
+  } catch (err: any) {
+    return { error: err.message || String(err) }
   }
-  return { error: error.message }
 }
 
 /**
@@ -117,18 +110,22 @@ export async function inviteStaff(input: {
  * and more consequential action.
  */
 export async function revokeInvite(email: string): Promise<{ error: string | null }> {
-  const { error } = await supabase.from('staff_allowlist').delete().eq('email', email)
-  return { error: error ? error.message : null }
+  try {
+    await apiDelete(`/api/team/invite/${email}`)
+    return { error: null }
+  } catch (err: any) {
+    return { error: err.message || String(err) }
+  }
 }
 
 export async function setUserRole(
   userId: string,
   role: Role,
 ): Promise<{ error: string | null }> {
-  const { error } = await supabase.from('users').update({ role }).eq('id', userId)
-  if (!error) return { error: null }
-  if (error.code === '42501') {
-    return { error: 'That address is not on an approved club email domain.' }
+  try {
+    await apiPatch(`/api/team/roles/${userId}`, { role })
+    return { error: null }
+  } catch (err: any) {
+    return { error: err.message || String(err) }
   }
-  return { error: error.message }
 }

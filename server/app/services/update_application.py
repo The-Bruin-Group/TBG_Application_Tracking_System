@@ -28,18 +28,28 @@ from ._common import (
     load_application,
 )
 
+
+def _clean_str(v: str | None) -> str | None:
+    return str(v).strip() if v is not None else None
+
+
+def _clean_str_null(v: str | None) -> str | None:
+    val = str(v).strip() if v is not None else ""
+    return val if val else None
+
+
 # Editable profile columns only. Deliberately excludes standing, pool, stage,
 # status, cycle_id, applicant_id — writing standing/pool would also trip the
 # admin-only pool guard trigger. Each entry: (column, sql_cast, transform).
 _PROFILE_FIELDS: dict[str, tuple] = {
-    "first_name": ("first_name", "", lambda v: v.strip() if v is not None else None),
-    "middle_name": ("middle_name", "", lambda v: (v or "").strip() or None),
-    "last_name": ("last_name", "", lambda v: v.strip() if v is not None else None),
-    "email": ("email", "", lambda v: str(v).strip().lower() if v is not None else None),
-    "phone": ("phone", "", lambda v: (v or "").strip() or None),
+    "first_name": ("first_name", "", _clean_str),
+    "middle_name": ("middle_name", "", _clean_str_null),
+    "last_name": ("last_name", "", _clean_str),
+    "email": ("email", "", lambda v: _clean_str(v).lower() if v is not None else None),
+    "phone": ("phone", "", _clean_str_null),
     "grad_year": ("grad_year", "", lambda v: v),
-    "majors": ("majors", "", lambda v: v.strip() if v is not None else None),
-    "minor": ("minor", "", lambda v: (v or "").strip() or None),
+    "majors": ("majors", "", _clean_str),
+    "minor": ("minor", "", _clean_str_null),
     "gpa": ("gpa", "::numeric", lambda v: f"{v:.2f}" if v is not None else None),
     "gpa_type": ("gpa_type", "::gpa_type", lambda v: v),
     "hear_about": ("hear_about", "::hear_about[]", lambda v: list(v or [])),

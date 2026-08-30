@@ -47,6 +47,8 @@ export async function listReferrals(cycleId: string): Promise<Referral[]> {
   return ((data ?? []) as ReferralRow[]).map(toReferral)
 }
 
+import { apiPut, apiDelete } from '../lib/api'
+
 /**
  * Writes the signed-in member's referral for a candidate. Upserts on
  * (cycle_id, author_id): editing keeps the same row, and the unique constraint
@@ -55,29 +57,20 @@ export async function listReferrals(cycleId: string): Promise<Referral[]> {
 export async function saveReferral(input: {
   cycleId: string
   applicationId: string
-  authorId: string
   body: string
 }): Promise<Referral> {
-  const { data, error } = await supabase
-    .from('referrals')
-    .upsert(
-      {
-        cycle_id: input.cycleId,
-        application_id: input.applicationId,
-        author_id: input.authorId,
-        body: input.body.trim(),
-        updated_at: new Date().toISOString(),
-      },
-      { onConflict: 'cycle_id,author_id' },
-    )
-    .select('id, cycle_id, application_id, author_id, body, created_at, author:users(full_name)')
-    .single()
-  if (error) throw new Error(error.message)
-  return toReferral(data as ReferralRow)
+  const json = await apiPut<ReferralRow>('/api/referrals', input)
+  return {
+    id: json.id,
+    cycle_id: json.cycle_id,
+    application_id: json.application_id,
+    author_id: json.author_id,
+    author_name: '', // Optimistic/not needed right away
+    body: json.body,
+    created_at: json.created_at,
+  }
 }
 
-/** Removes a referral, freeing up the author's one slot for the cycle. */
-export async function deleteReferral(id: string): Promise<void> {
-  const { error } = await supabase.from('referrals').delete().eq('id', id)
-  if (error) throw new Error(error.message)
+export async function deleteReferral(referralId: string): Promise<void> {
+  await apiDelete(`/api/referrals/${referralId}`)
 }

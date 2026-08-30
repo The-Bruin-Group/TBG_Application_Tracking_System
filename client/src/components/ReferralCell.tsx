@@ -160,7 +160,7 @@ function WriteReferralModal({
     setBusy(true)
     setError(null)
     try {
-      await saveReferral({ cycleId, applicationId: app.id, authorId: currentUserId, body })
+      await saveReferral({ cycleId, applicationId: app.id, body })
       onSaved()
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not save referral.')

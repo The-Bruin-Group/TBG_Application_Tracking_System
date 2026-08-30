@@ -45,7 +45,10 @@ School = Literal[
     "nursing",
 ]
 Stage = Literal["application", "coffee_chat", "group_showcase", "final_round", "decision"]
+AttendanceStage = Literal["coffee_chat", "group_showcase"]
 ApplicationStatus = Literal["in_progress", "advanced", "accepted", "rejected", "withdrawn"]
+Role = Literal["admin", "member", "applicant"]
+StaffRole = Literal["admin", "member"]
 # DB enum is named `pairwise_reason` (the column reason_tags is pairwise_reason[]).
 PairwiseReason = Literal["resume", "why_tbg", "why_consulting", "overall"]
 
@@ -357,3 +360,81 @@ class PairwiseSubmitOut(BaseModel):
     id: str
     winner_application_id: str
     submitted_at: str | None = None
+
+
+# --- Attendance (admin/member write path, Slice 5) ---------------------
+
+
+class AttendanceCheckInPayload(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+
+    cycle_id: str = Field(alias="cycleId", max_length=36)
+    application_id: str = Field(alias="applicationId", max_length=36)
+    stage: AttendanceStage
+
+    @field_validator("cycle_id", "application_id")
+    @classmethod
+    def _valid_uuid_fields(cls, v: str) -> str:
+        return _valid_uuid(v)
+
+
+class AttendanceUndoPayload(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+
+    application_id: str = Field(alias="applicationId", max_length=36)
+    stage: AttendanceStage
+
+    @field_validator("application_id")
+    @classmethod
+    def _valid_app_id(cls, v: str) -> str:
+        return _valid_uuid(v)
+
+
+# --- Referrals (admin/member write path, Slice 5) ---------------------
+
+
+class ReferralSavePayload(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+
+    cycle_id: str = Field(alias="cycleId", max_length=36)
+    application_id: str = Field(alias="applicationId", max_length=36)
+    body: str = Field(max_length=5000)
+
+    @field_validator("cycle_id", "application_id")
+    @classmethod
+    def _valid_uuid_fields(cls, v: str) -> str:
+        return _valid_uuid(v)
+
+    @field_validator("body", mode="before")
+    @classmethod
+    def _strip_and_check_non_empty(cls, v: str) -> str:
+        if isinstance(v, str):
+            v = v.strip()
+            if not v:
+                raise ValueError("cannot be empty or whitespace only")
+        return v
+
+
+class ReferralOut(BaseModel):
+    id: str
+    cycle_id: str
+    application_id: str
+    author_id: str
+    body: str
+    created_at: str | None = None
+    updated_at: str | None = None
+
+
+# --- Team (admin write path, Slice 5) ---------------------
+
+
+class TeamInvitePayload(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+
+    email: EmailStr
+    role: StaffRole
+    full_name: str = Field(alias="fullName", max_length=100)
+
+
+class TeamSetRolePayload(BaseModel):
+    role: StaffRole

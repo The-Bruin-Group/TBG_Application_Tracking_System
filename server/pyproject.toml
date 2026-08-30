@@ -53,4 +53,6 @@ extend-immutable-calls = [
     "fastapi.Header",
     "fastapi.Query",
     "fastapi.Security",
+    "fastapi.Body",
+    "fastapi.Path",
 ]
