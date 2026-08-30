@@ -16,13 +16,57 @@ from datetime import datetime
 
 import asyncpg
 
-from ..schemas import PairwiseSubmitOut, PairwiseSubmitPayload, User
+from ..schemas import (
+    PairwiseAssignmentsOut,
+    PairwiseAssignmentsPayload,
+    PairwiseSubmitOut,
+    PairwiseSubmitPayload,
+    User,
+)
 from ._common import (
+    AdminOnlyError,
     InvalidRequestError,
     NotFoundError,
     handle_db_errors,
     install_request_context,
 )
+
+
+async def bulk_insert_assignments(
+    pool: asyncpg.Pool, payload: PairwiseAssignmentsPayload, principal: User
+) -> PairwiseAssignmentsOut:
+    if not payload.assignments:
+        return PairwiseAssignmentsOut(success=True, inserted=0)
+
+    async with pool.acquire() as conn:
+        async with handle_db_errors("Failed to insert assignments"):
+            async with conn.transaction():
+                await install_request_context(conn, principal)
+
+                if not await conn.fetchval("select current_role_is('admin')"):
+                    raise AdminOnlyError("admin only")
+
+                query = """
+                INSERT INTO pairwise_comparisons 
+                (cycle_id, reviewer_id, pool, application_a_id, application_b_id)
+                VALUES ($1::uuid, $2::uuid, $3::applicant_pool, $4::uuid, $5::uuid)
+                ON CONFLICT (reviewer_id, application_a_id, application_b_id) DO NOTHING
+                """
+
+                values = [
+                    (
+                        str(a.cycle_id),
+                        str(a.reviewer_id),
+                        a.pool,
+                        str(a.application_a_id),
+                        str(a.application_b_id),
+                    )
+                    for a in payload.assignments
+                ]
+
+                await conn.executemany(query, values)
+
+    return PairwiseAssignmentsOut(success=True, inserted=len(payload.assignments))
 
 
 async def submit_comparison(

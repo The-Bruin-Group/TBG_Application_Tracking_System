@@ -9,11 +9,32 @@ from fastapi import APIRouter, Depends, HTTPException, status
 
 from ..auth import current_user
 from ..deps import get_pool
-from ..schemas import PairwiseSubmitOut, PairwiseSubmitPayload, User
-from ..services._common import ForbiddenError, InvalidRequestError, NotFoundError
-from ..services.pairwise import submit_comparison
+from ..schemas import (
+    PairwiseAssignmentsOut,
+    PairwiseAssignmentsPayload,
+    PairwiseSubmitOut,
+    PairwiseSubmitPayload,
+    User,
+)
+from ..services._common import AdminOnlyError, ForbiddenError, InvalidRequestError, NotFoundError
+from ..services.pairwise import bulk_insert_assignments, submit_comparison
 
 router = APIRouter(prefix="/api/pairwise", tags=["pairwise"])
+
+
+@router.post("/assignments", response_model=PairwiseAssignmentsOut)
+async def bulk_insert_assignments_endpoint(
+    payload: PairwiseAssignmentsPayload,
+    user: User = Depends(current_user),
+    pool: asyncpg.Pool = Depends(get_pool),
+) -> PairwiseAssignmentsOut:
+    """Bulk insert pairwise assignments (admin only)."""
+    try:
+        return await bulk_insert_assignments(pool, payload, user)
+    except AdminOnlyError as exc:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc)) from exc
+    except ForbiddenError as exc:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=exc.message) from exc
 
 
 @router.post("/comparisons/{comparison_id}/submit", response_model=PairwiseSubmitOut)

@@ -198,3 +198,50 @@ async def test_submit_rolls_back_when_update_fails(real_pool, env, client):
             await conn.execute("drop trigger if exists _test_boom_pw_trg on pairwise_comparisons")
             await conn.execute("drop function if exists _test_boom_pw()")
         await _delete_comparison(real_pool, cid)
+
+
+async def test_bulk_insert_assignments_member_is_403(real_pool, env, client):
+    token = make_token(env["member_id"])
+    async with client as c:
+        resp = await c.post(
+            "/api/pairwise/assignments",
+            headers={"Authorization": f"Bearer {token}"},
+            json={"assignments": []},
+        )
+    assert resp.status_code == 403
+
+
+async def test_bulk_insert_assignments_admin_success(real_pool, env, client):
+    token = make_token(env["admin_id"])
+
+    # Bulk insert one assignment
+    assignments = [
+        {
+            "cycle_id": env["cycle_id"],
+            "reviewer_id": env["admin_id"],
+            "pool": "freshman",
+            "application_a_id": env["a_id"],
+            "application_b_id": env["b_id"],
+        }
+    ]
+
+    try:
+        async with client as c:
+            resp = await c.post(
+                "/api/pairwise/assignments",
+                headers={"Authorization": f"Bearer {token}"},
+                json={"assignments": assignments},
+            )
+        assert resp.status_code == 200, resp.text
+        data = resp.json()
+        assert data["success"] is True
+        assert data["inserted"] == 1
+    finally:
+        async with real_pool.acquire() as conn:
+            await conn.execute(
+                "delete from pairwise_comparisons where reviewer_id = $1::uuid "
+                "and application_a_id = $2::uuid and application_b_id = $3::uuid",
+                env["admin_id"],
+                env["a_id"],
+                env["b_id"],
+            )

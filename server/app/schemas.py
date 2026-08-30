@@ -438,3 +438,36 @@ class TeamInvitePayload(BaseModel):
 
 class TeamSetRolePayload(BaseModel):
     role: StaffRole
+
+
+# --- Pairwise assignments bulk insert (admin write path, Slice 6) -----------------
+
+ApplicantPool = Literal["freshman", "sophomore_plus"]
+
+
+class PairwiseAssignmentCreate(BaseModel):
+    cycle_id: uuid.UUID
+    reviewer_id: uuid.UUID
+    pool: ApplicantPool
+    application_a_id: uuid.UUID
+    application_b_id: uuid.UUID
+
+    @model_validator(mode="after")
+    def sort_applications(self) -> Self:
+        if self.application_a_id == self.application_b_id:
+            raise ValueError("application_a_id and application_b_id cannot be the same")
+        if self.application_a_id > self.application_b_id:
+            # Swap so application_a_id is strictly less than application_b_id
+            temp = self.application_a_id
+            self.application_a_id = self.application_b_id
+            self.application_b_id = temp
+        return self
+
+
+class PairwiseAssignmentsPayload(BaseModel):
+    assignments: list[PairwiseAssignmentCreate]
+
+
+class PairwiseAssignmentsOut(BaseModel):
+    success: bool
+    inserted: int

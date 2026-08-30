@@ -452,8 +452,7 @@ export async function generatePairwiseAssignments(input: {
   }
 
   if (newRows.length > 0) {
-    const { error: insertErr } = await supabase.from('pairwise_comparisons').insert(newRows)
-    if (insertErr) throw new Error(insertErr.message)
+    await apiPost('/api/pairwise/assignments', { assignments: newRows })
   }
 
   const summary = await getPairwiseSummary(cycleId, pool, targetComparisonsPerApplicant)
