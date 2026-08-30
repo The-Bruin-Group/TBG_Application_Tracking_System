@@ -681,7 +681,8 @@ export default function ApplicationForm() {
                     required
                     value={form.standing}
                     onChange={(e) => updateField('standing', e.target.value as Standing)}
-                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:ring-1 focus:ring-bruin-500"
+                    disabled={editing}
+                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:ring-1 focus:ring-bruin-500 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-500"
                   >
                     <option value="" disabled>
                       Select years attended…
@@ -693,7 +694,9 @@ export default function ApplicationForm() {
                     ))}
                   </select>
                   <p className="text-xs font-normal text-slate-400">
-                    Based on how many completed academic years you have attended UCLA.
+                    {editing
+                      ? 'Locked after submission — contact an admin if this needs to change.'
+                      : 'Based on how many completed academic years you have attended UCLA.'}
                   </p>
                 </label>
 

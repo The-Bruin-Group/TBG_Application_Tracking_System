@@ -14,9 +14,7 @@ import time
 # Must be set before importing anything under `app`.
 # >= 32 bytes to satisfy HS256's recommended key length (silences PyJWT warnings).
 os.environ.setdefault("SUPABASE_JWT_SECRET", "test-secret-please-change-0123456789abcdef")
-os.environ.setdefault(
-    "DATABASE_URL", "postgresql://postgres:postgres@localhost:5432/postgres"
-)
+os.environ.setdefault("DATABASE_URL", "postgresql://postgres:postgres@localhost:5432/postgres")
 os.environ.setdefault("CORS_ORIGIN", "http://localhost:5173")
 
 import jwt  # noqa: E402

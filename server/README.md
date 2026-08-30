@@ -92,9 +92,12 @@ pip install -e ".[dev]"
 python -m pytest -m "not integration"
 
 # Everything, including integration tests. Point at a DISPOSABLE database that has
-# db/schema.sql loaded plus at least one cycle, one applicant user, and one
-# question. Integration tests skip automatically if the DB is unreachable.
-DATABASE_URL=postgresql://... SUPABASE_JWT_SECRET=test-secret python -m pytest
+# db/schema.sql loaded (+ CI auth shim/grants, or real Supabase) plus at least one
+# OPEN cycle, one applicant user, and one question. Connect as a SUPERUSER (e.g.
+# postgres): the endpoints impersonate `authenticated` internally so RLS is
+# exercised, while the tests' own setup/teardown write directly and must bypass RLS.
+# Integration tests skip automatically if the DB is unreachable.
+DATABASE_URL=postgresql://postgres:...@host:5432/db SUPABASE_JWT_SECRET=test-secret python -m pytest
 ```
 
 `test_rollback_leaves_no_application` is the regression guard for the bug this

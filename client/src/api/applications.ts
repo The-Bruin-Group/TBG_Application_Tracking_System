@@ -1,5 +1,5 @@
 import { supabase } from '../lib/supabase'
-import { apiPost } from '../lib/api'
+import { apiPatch, apiPost } from '../lib/api'
 import { getSignedDocumentUrls } from '../lib/documents'
 import type {
   Application,
@@ -536,138 +536,23 @@ export async function createApplication(
   return apiPost<Application>('/api/applications', payload)
 }
 
+/**
+ * Edit an existing application.
+ *
+ * Migrated off the direct-to-Postgres path (Slice 2). This PATCHes the FastAPI
+ * backend, which applies the applications update and the responses/documents/
+ * demographics upserts as ONE atomic transaction under RLS impersonation, and
+ * returns the application in the same shape getMyApplication produces.
+ *
+ * The server owns the standing->pool derivation and locks `standing` after
+ * submission (the form disables that field when editing), so nothing here derives
+ * pool. The exported signature is unchanged, so callers stay untouched.
+ */
 export async function updateApplication(
   applicationId: string,
   payload: Partial<ApplicationSubmissionPayload>,
 ): Promise<Application> {
-  const updates: any = {
-    updated_at: new Date().toISOString(),
-  }
-  if (payload.first_name !== undefined) updates.first_name = payload.first_name.trim()
-  if (payload.middle_name !== undefined) updates.middle_name = payload.middle_name?.trim() || null
-  if (payload.last_name !== undefined) updates.last_name = payload.last_name.trim()
-  if (payload.email !== undefined) updates.email = payload.email.trim().toLowerCase()
-  if (payload.phone !== undefined) updates.phone = payload.phone?.trim() || null
-  if (payload.grad_year !== undefined) updates.grad_year = payload.grad_year
-  if (payload.standing !== undefined) {
-    updates.standing = payload.standing
-    updates.pool = payload.standing === 'freshman' ? 'freshman' : 'sophomore_plus'
-  }
-  if (payload.majors !== undefined) updates.majors = payload.majors.trim()
-  if (payload.minor !== undefined) updates.minor = payload.minor?.trim() || null
-  if (payload.gpa !== undefined) updates.gpa = Number(payload.gpa.toFixed(2))
-  if (payload.gpa_type !== undefined) updates.gpa_type = payload.gpa_type
-  if (payload.hear_about !== undefined) updates.hear_about = payload.hear_about
-
-  const { error: appErr } = await supabase
-    .from('applications')
-    .update(updates)
-    .eq('id', applicationId)
-
-  if (appErr) throw new Error(appErr.message)
-
-  // Upsert responses
-  if (payload.responses?.length) {
-    const responseInserts = payload.responses
-      .filter((r) => r.prompt_id)
-      .map((r) => ({
-        application_id: applicationId,
-        question_id: r.prompt_id,
-        answer: r.answer ?? '',
-        word_count: (r.answer ?? '').trim().split(/\s+/).filter(Boolean).length,
-        updated_at: new Date().toISOString(),
-      }))
-
-    if (responseInserts.length > 0) {
-      const { error: respErr } = await supabase
-        .from('application_responses')
-        .upsert(responseInserts, { onConflict: 'application_id,question_id' })
-      if (respErr) throw new Error(respErr.message)
-    }
-  }
-
-  // Upsert documents
-  const docInserts: any[] = []
-  if (payload.resume_filename) {
-    const raw = payload.resume_url?.trim()
-    const clean =
-      raw && !raw.startsWith('http') && !raw.startsWith('blob:')
-        ? raw
-        : `${applicationId}/resume.pdf`
-    docInserts.push({
-      application_id: applicationId,
-      kind: 'resume',
-      storage_path: clean,
-      filename: payload.resume_filename,
-      content_type: 'application/pdf',
-      byte_size: 184320,
-    })
-  }
-  if (payload.name_blocked_resume_filename) {
-    const raw = payload.name_blocked_resume_url?.trim()
-    const clean =
-      raw && !raw.startsWith('http') && !raw.startsWith('blob:')
-        ? raw
-        : `${applicationId}/name_blocked_resume.pdf`
-    docInserts.push({
-      application_id: applicationId,
-      kind: 'name_blocked_resume',
-      storage_path: clean,
-      filename: payload.name_blocked_resume_filename,
-      content_type: 'application/pdf',
-      byte_size: 181248,
-    })
-  }
-  if (payload.headshot_filename) {
-    docInserts.push({
-      application_id: applicationId,
-      kind: 'headshot',
-      storage_path: `${applicationId}/headshot.jpg`,
-      filename: payload.headshot_filename,
-      content_type: 'image/jpeg',
-      byte_size: 102400,
-    })
-  }
-
-  if (docInserts.length > 0) {
-    const { error: docErr } = await supabase
-      .from('documents')
-      .upsert(docInserts, { onConflict: 'application_id,kind' })
-    if (docErr) throw new Error(docErr.message)
-  }
-
-  // Upsert demographics
-  if (payload.demographics && (payload.demographics.school || payload.demographics.gender)) {
-    const { error: demoErr } = await supabase
-      .from('demographics')
-      .upsert(
-        {
-          application_id: applicationId,
-          gender: payload.demographics.gender || 'undisclosed',
-          race_ethnicity: payload.demographics.race_ethnicity || ['undisclosed'],
-          first_gen: payload.demographics.first_gen || 'undisclosed',
-          school: payload.demographics.school || 'letters_science',
-        },
-        { onConflict: 'application_id' },
-      )
-    if (demoErr) {
-      console.warn('Demographics upsert warning:', demoErr.message)
-    }
-  }
-
-  if (payload.applicant_id && payload.cycle_id) {
-    const loaded = await getMyApplication(payload.applicant_id, payload.cycle_id)
-    return loaded!
-  }
-
-  const { data: row, error: rErr } = await supabase
-    .from('applications')
-    .select('applicant_id, cycle_id')
-    .eq('id', applicationId)
-    .single()
-  if (rErr) throw new Error(rErr.message)
-  const loaded = await getMyApplication(row.applicant_id, row.cycle_id)
-  return loaded!
+  return apiPatch<Application>(`/api/applications/${applicationId}`, payload)
 }
 
 export async function getTimeline(

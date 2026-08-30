@@ -153,6 +153,41 @@ class ApplicationSubmissionPayload(BaseModel):
         return v
 
 
+class ApplicationUpdatePayload(BaseModel):
+    """Partial edit (PATCH). Every field optional; only fields actually sent (see
+    model_fields_set) are written. `standing` is accepted solely so the service can
+    enforce the post-submission standing lock — it is never written. No cycle_id /
+    applicant_id / stage / status here (the target is the path id, scoped by RLS)."""
+
+    first_name: str | None = Field(default=None, min_length=1, max_length=MAX_NAME)
+    middle_name: str | None = Field(default=None, max_length=MAX_NAME)
+    last_name: str | None = Field(default=None, min_length=1, max_length=MAX_NAME)
+    email: EmailStr | None = Field(default=None, max_length=254)
+    phone: str | None = Field(default=None, max_length=40)
+    grad_year: int | None = Field(default=None, ge=2000, le=2100)
+    standing: Standing | None = None
+    majors: str | None = Field(default=None, min_length=1, max_length=200)
+    minor: str | None = Field(default=None, max_length=200)
+    gpa: float | None = None
+    gpa_type: GpaType | None = None
+    hear_about: list[HearAbout] | None = Field(default=None, max_length=MAX_HEAR_ABOUT)
+    additional_comments: str | None = Field(default=None, max_length=5000)
+    responses: list[ResponseIn] | None = Field(default=None, max_length=MAX_RESPONSES)
+    resume_filename: str | None = Field(default=None, max_length=MAX_FILENAME)
+    resume_url: str | None = Field(default=None, max_length=MAX_STORAGE_PATH)
+    name_blocked_resume_filename: str | None = Field(default=None, max_length=MAX_FILENAME)
+    name_blocked_resume_url: str | None = Field(default=None, max_length=MAX_STORAGE_PATH)
+    headshot_filename: str | None = Field(default=None, max_length=MAX_FILENAME)
+    demographics: DemographicsIn | None = None
+
+    @field_validator("gpa")
+    @classmethod
+    def _gpa_in_range(cls, v: float | None) -> float | None:
+        if v is not None and (v < 0 or v > 4.30):
+            raise ValueError("gpa must be between 0 and 4.30")
+        return v
+
+
 # --- Response model (mirrors the TS `Application` shape createApplication returns) -
 
 
