@@ -15,7 +15,16 @@ from fastapi.responses import JSONResponse
 
 from .db import create_pool
 from .middleware import MaxBodySizeMiddleware
-from .routers import applications, attendance, deliberation, pairwise, referrals, reviews, team
+from .routers import (
+    applications,
+    attendance,
+    deliberation,
+    groups,
+    pairwise,
+    referrals,
+    reviews,
+    team,
+)
 from .services._common import (
     AdminOnlyError,
     ConflictError,
@@ -93,6 +102,7 @@ app.include_router(referrals.router)
 app.include_router(pairwise.router)
 app.include_router(team.router)
 app.include_router(deliberation.router)
+app.include_router(groups.router)
 
 
 @app.get("/health", tags=["meta"])

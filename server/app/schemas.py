@@ -472,7 +472,9 @@ class PairwiseAssignmentsOut(BaseModel):
     success: bool
     inserted: int
 
+
 # --- Deliberation (admin write path, Slice 8) ---------------------
+
 
 class DeliberationAdvancePayload(BaseModel):
     model_config = ConfigDict(populate_by_name=True)
@@ -487,6 +489,7 @@ class DeliberationAdvancePayload(BaseModel):
             _valid_uuid(item)
         return v
 
+
 class DeliberationStatusPayload(BaseModel):
     model_config = ConfigDict(populate_by_name=True)
 
@@ -499,6 +502,7 @@ class DeliberationStatusPayload(BaseModel):
     def _valid_uuid_list(cls, v: list[str]) -> list[str]:
         return [_valid_uuid(item) for item in v]
 
+
 class DeliberationResetPayload(BaseModel):
     model_config = ConfigDict(populate_by_name=True)
 
@@ -509,3 +513,54 @@ class DeliberationResetPayload(BaseModel):
     @classmethod
     def _valid_uuid(cls, v: str) -> str:
         return _valid_uuid(v)
+
+
+# --- Groups (admin/member write path, Slice 7) ---------------------
+
+
+class GenerateGroupsPayload(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+    cycle_id: str = Field(alias="cycleId", max_length=36)
+    stage: AttendanceStage
+    size: int = Field(default=5, ge=2, le=12)
+
+    @field_validator("cycle_id")
+    @classmethod
+    def _valid_uuid(cls, v: str) -> str:
+        return _valid_uuid(v)
+
+
+class GenerateGroupsResult(BaseModel):
+    groups_created: int
+    applicants_assigned: int
+
+
+class ClaimGroupPayload(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+    group_id: str = Field(alias="groupId", max_length=36)
+
+    @field_validator("group_id")
+    @classmethod
+    def _valid_uuid(cls, v: str) -> str:
+        return _valid_uuid(v)
+
+
+class ClaimGroupResult(BaseModel):
+    group_id: str
+    stage: Stage
+    assignments_created: int
+
+
+class ResetGroupsPayload(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+    cycle_id: str = Field(alias="cycleId", max_length=36)
+    stage: AttendanceStage
+
+    @field_validator("cycle_id")
+    @classmethod
+    def _valid_uuid(cls, v: str) -> str:
+        return _valid_uuid(v)
+
+
+class ResetGroupsResult(BaseModel):
+    groups_removed: int

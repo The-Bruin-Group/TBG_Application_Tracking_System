@@ -123,28 +123,24 @@ export const MIN_GROUP_SIZE = 2
 export const MAX_GROUP_SIZE = 12
 export const DEFAULT_GROUP_SIZE = 5
 
+import { apiPost } from './_common'
+
 export async function generatePnmGroups(
   cycleId: string,
   stage: Stage,
   size: number = DEFAULT_GROUP_SIZE,
 ): Promise<GenerateGroupsResult> {
-  const { data, error } = await supabase.rpc('generate_pnm_groups', {
-    p_cycle: cycleId,
-    p_stage: stage,
-    p_size: size,
+  return await apiPost<GenerateGroupsResult>('/groups/generate', {
+    cycleId,
+    stage,
+    size,
   })
-
-  if (error) throw new Error(error.message)
-  return data as GenerateGroupsResult
 }
 
 export async function claimPnmGroupReviews(groupId: string): Promise<ClaimGroupResult> {
-  const { data, error } = await supabase.rpc('claim_pnm_group_reviews', {
-    p_group: groupId,
+  return await apiPost<ClaimGroupResult>('/groups/claim', {
+    groupId,
   })
-
-  if (error) throw new Error(error.message)
-  return data as ClaimGroupResult
 }
 
 export interface ResetGroupsResult {
@@ -161,11 +157,8 @@ export async function resetPnmGroups(
   cycleId: string,
   stage: Stage,
 ): Promise<ResetGroupsResult> {
-  const { data, error } = await supabase.rpc('reset_pnm_groups', {
-    p_cycle: cycleId,
-    p_stage: stage,
+  return await apiPost<ResetGroupsResult>('/groups/reset', {
+    cycleId,
+    stage,
   })
-
-  if (error) throw new Error(error.message)
-  return data as ResetGroupsResult
 }
