@@ -29,18 +29,18 @@ The Bruin Group ATS is a multi-role recruitment management application built on 
 | 11 | R4.1: Admin Demographics Screen (/demographics) | Dedicated Admin-only screen and route displaying live aggregated metrics per funnel stage | M4 | ORIGINAL_REQUEST §R4 |
 | 12 | R4.2: Demographics API & Aggregation | Live demographic aggregation query/RPC per stage across gender, race/ethnicity, first-gen, school | M4 | ORIGINAL_REQUEST §R4 |
 | 13 | R5.1: Elimination of Mock References | Refactor all 5 mock-dependent files (`AdminHome`, `MemberHome`, `ApplicationForm`, `ApplicantProgress`, `ApplicationDrawer`) | M5 | ORIGINAL_REQUEST §R5 |
-| 14 | R5.2: Mock Directory Removal & Build Verification | Delete `frontend/src/mock/` entirely and verify `npm run build` succeeds cleanly with zero errors | M5 | ORIGINAL_REQUEST §R5 |
+| 14 | R5.2: Mock Directory Removal & Build Verification | Delete `client/src/mock/` entirely and verify `npm run build` succeeds cleanly with zero errors | M5 | ORIGINAL_REQUEST §R5 |
 | 15 | R6.1: Automated SQL RLS Test Suite | Automated SQL verification script testing RLS across applicant, member, and admin roles | M6 | ORIGINAL_REQUEST §R6 |
 | 16 | R6.2: Adversarial Penetration & Security Audit | Independent adversarial audit of RLS bypasses, privilege escalation, PII unmasking, and frontend security | M6 | ORIGINAL_REQUEST §R6 |
 
 ## Milestones
 | # | Name | Scope | Dependencies | Status |
 |---|------|-------|-------------|--------|
-| M1 | Database Security Hardening & SQL Verification Suite | Create `backend/migrations/009_security_hardening.sql`, update `backend/schema.sql`, create SQL RLS test suite `backend/tests/test_rls_security.sql` | none | DONE |
+| M1 | Database Security Hardening & SQL Verification Suite | Create `db/migrations/009_security_hardening.sql`, update `db/schema.sql`, create SQL RLS test suite `db/tests/test_rls_security.sql` | none | DONE |
 | M2 | Live Database Dashboards (/home & /member) | Implement live queries in `api/applications.ts` / `api/overview.ts`, refactor `pages/AdminHome.tsx` and `pages/MemberHome.tsx` | M1 | DONE |
 | M3 | Live Database Applicant Portal (/apply & /progress) | Implement live dynamic prompts, application submission, demographics write, progress portal in `pages/ApplicationForm.tsx` and `pages/ApplicantProgress.tsx` | M1 | PLANNED |
 | M4 | Admin Demographics Screen (/demographics) | Create `api/demographics.ts`, create `pages/Demographics.tsx`, register route in `App.tsx` and `AppLayout.tsx` | M1 | DONE |
-| M5 | Mock Elimination & Clean Build Verification | Refactor `ApplicationDrawer.tsx`, delete `frontend/src/mock/`, verify zero mock references, run `npm run build` | M2, M3, M4 | PLANNED |
+| M5 | Mock Elimination & Clean Build Verification | Refactor `ApplicationDrawer.tsx`, delete `client/src/mock/`, verify zero mock references, run `npm run build` | M2, M3, M4 | PLANNED |
 | M6 | End-to-End Adversarial Security & Quality Audit | Comprehensive penetration testing of RLS, role escalation, demographic isolation, name-masking, and audit report generation | M1, M5 | PLANNED |
 
 ## Interface Contracts
@@ -69,18 +69,18 @@ The Bruin Group ATS is a multi-role recruitment management application built on 
   - Returns structured breakdown of applicants across stages (`application`, `coffee_chat`, `group_showcase`, `final_round`, `decision`) for `gender`, `race_ethnicity`, `first_gen`, and `school`.
 
 ## Code Layout
-- `backend/migrations/009_security_hardening.sql`: Security hardening migration.
-- `backend/schema.sql`: Consolidated PostgreSQL schema.
-- `backend/tests/test_rls_security.sql`: Automated SQL test assertions.
-- `frontend/src/api/applications.ts`: Live application, applicant portal, and overview queries.
-- `frontend/src/api/demographics.ts`: Live demographics aggregation queries.
-- `frontend/src/api/reviews.ts`, `frontend/src/api/pairwise.ts`, `frontend/src/api/scoring.ts`: Member grading APIs.
-- `frontend/src/pages/AdminHome.tsx`: Live Admin Dashboard.
-- `frontend/src/pages/MemberHome.tsx`: Live Member Dashboard.
-- `frontend/src/pages/ApplicationForm.tsx`: Live dynamic Application Form.
-- `frontend/src/pages/ApplicantProgress.tsx`: Live Candidate Progress Portal.
-- `frontend/src/pages/Demographics.tsx`: Live Admin Demographics Screen.
-- `frontend/src/components/ApplicationDrawer.tsx`: Mock-free application drawer.
-- `frontend/src/App.tsx`: Route configuration including `/demographics`.
-- `frontend/src/components/AppLayout.tsx`: Navigation menu including Demographics.
-- `frontend/src/mock/`: **DELETED** (zero remaining files).
+- `db/migrations/009_security_hardening.sql`: Security hardening migration.
+- `db/schema.sql`: Consolidated PostgreSQL schema.
+- `db/tests/test_rls_security.sql`: Automated SQL test assertions.
+- `client/src/api/applications.ts`: Live application, applicant portal, and overview queries.
+- `client/src/api/demographics.ts`: Live demographics aggregation queries.
+- `client/src/api/reviews.ts`, `client/src/api/pairwise.ts`, `client/src/api/scoring.ts`: Member grading APIs.
+- `client/src/pages/AdminHome.tsx`: Live Admin Dashboard.
+- `client/src/pages/MemberHome.tsx`: Live Member Dashboard.
+- `client/src/pages/ApplicationForm.tsx`: Live dynamic Application Form.
+- `client/src/pages/ApplicantProgress.tsx`: Live Candidate Progress Portal.
+- `client/src/pages/Demographics.tsx`: Live Admin Demographics Screen.
+- `client/src/components/ApplicationDrawer.tsx`: Mock-free application drawer.
+- `client/src/App.tsx`: Route configuration including `/demographics`.
+- `client/src/components/AppLayout.tsx`: Navigation menu including Demographics.
+- `client/src/mock/`: **DELETED** (zero remaining files).

@@ -4,7 +4,7 @@ import type { Application, Stage, Standing, TimelineEvent, InterviewSlot, Questi
 import { STAGE_ORDER } from '../types/index.ts'
 
 /**
- * Word count function matching frontend/src/pages/ApplicationForm.tsx
+ * Word count function matching client/src/pages/ApplicationForm.tsx
  */
 function countWords(text: string): number {
   const cleaned = text.normalize('NFC').replace(/[\u200B-\u200D\uFEFF]/g, '')
@@ -12,7 +12,7 @@ function countWords(text: string): number {
 }
 
 /**
- * Pure timeline progression generator matching frontend/src/api/applications.ts getTimeline logic
+ * Pure timeline progression generator matching client/src/api/applications.ts getTimeline logic
  */
 function computeTimeline(
   app: { id: string; cycle_id: string; stage: string; status: string; submitted_at: string | null },
@@ -52,7 +52,7 @@ function computeTimeline(
 }
 
 /**
- * Pure upcoming slot finder matching frontend/src/pages/ApplicantProgress.tsx UpcomingCard logic
+ * Pure upcoming slot finder matching client/src/pages/ApplicantProgress.tsx UpcomingCard logic
  */
 function findNextUpcomingSlot(slots: InterviewSlot[], referenceNow: Date = new Date()): InterviewSlot | null {
   const upcoming = (slots ?? [])

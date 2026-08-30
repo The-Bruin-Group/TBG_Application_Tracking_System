@@ -27,7 +27,7 @@ from ._common import (
     ConflictError,  # re-exported for callers that import it from here
     build_document_rows,
     build_response_rows,
-    conflict_from,
+    handle_db_errors,
     install_request_context,
     load_application,
 )
@@ -41,7 +41,7 @@ async def create_application(
     pool_value = "freshman" if payload.standing == "freshman" else "sophomore_plus"
 
     async with pool.acquire() as conn:
-        try:
+        async with handle_db_errors():
             async with conn.transaction():
                 await install_request_context(conn, principal)
 
@@ -138,7 +138,5 @@ async def create_application(
                 # Read back INSIDE the transaction, while still impersonating (after
                 # commit the role resets to the privilege-less app_backend).
                 result = await load_application(conn, app_id)
-        except asyncpg.UniqueViolationError as exc:
-            raise conflict_from(exc) from exc
 
         return result

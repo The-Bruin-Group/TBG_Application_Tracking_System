@@ -440,7 +440,7 @@ export interface Review {
  * anything is saved. Every persisted or displayed-elsewhere score must come from
  * the database, or two screens will eventually disagree.
  *
- * @see frontend/src/api/scoring.ts
+ * @see client/src/api/scoring.ts
  */
 export function overallScore(review: Review): number | null {
   const parts = Object.values(review.scores).filter(

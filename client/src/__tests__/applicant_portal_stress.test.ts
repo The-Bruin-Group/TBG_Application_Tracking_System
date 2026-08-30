@@ -3,9 +3,9 @@
  * Focus: Dynamic Form Behavior, Submission Handling, API Layer, and Edge Cases
  *
  * Targets:
- *  - frontend/src/pages/ApplicationForm.tsx logic & validation
- *  - frontend/src/pages/ApplicantProgress.tsx timeline & slot logic
- *  - frontend/src/api/applications.ts submission, transformation, queries
+ *  - client/src/pages/ApplicationForm.tsx logic & validation
+ *  - client/src/pages/ApplicantProgress.tsx timeline & slot logic
+ *  - client/src/api/applications.ts submission, transformation, queries
  */
 
 import {

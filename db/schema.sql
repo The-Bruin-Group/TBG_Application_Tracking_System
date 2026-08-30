@@ -2,9 +2,9 @@
 -- Postgres / Supabase schema.
 --
 -- Enum values are spelled exactly as the TypeScript union types in
--- frontend/src/types/index.ts, so a Pydantic model can sit between them without
+-- client/src/types/index.ts, so a Pydantic model can sit between them without
 -- translating anything. Same for column names: snake_case throughout, matching
--- what the mock API in frontend/src/mock/api.ts already returns.
+-- the client schema definitions.
 --
 -- Everything is scoped to a cycle. Without that, next year's applicants collide
 -- with this year's and "how many people were in the coffee chat round" stops
@@ -347,7 +347,7 @@ create table demographics (
 -- indexes. Duplicating it guarantees the two copies eventually disagree.
 --
 -- `scores` and `note_fields` are jsonb keyed by the category and note-field ids
--- in ROUND_CONFIG (frontend/src/mock/data.ts). Keeping them as documents rather
+-- in ROUND_CONFIG. Keeping them as documents rather
 -- than columns is what makes this table round-agnostic: a resume screen scores
 -- resume/why_tbg/why_consulting, a final round scores structure/analysis/
 -- business/communication, and neither needs a schema change.

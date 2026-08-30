@@ -15,7 +15,7 @@ from datetime import datetime
 import asyncpg
 
 from ..schemas import ReviewOut, ReviewSavePayload, User
-from ._common import ForbiddenError, install_request_context
+from ._common import handle_db_errors, install_request_context
 
 
 async def save_review(pool: asyncpg.Pool, payload: ReviewSavePayload, principal: User) -> ReviewOut:
@@ -23,7 +23,7 @@ async def save_review(pool: asyncpg.Pool, payload: ReviewSavePayload, principal:
     clean_notes = {k: (v or "").strip() for k, v in payload.note_fields.items()}
 
     async with pool.acquire() as conn:
-        try:
+        async with handle_db_errors("Only a reviewer may save their own review"):
             async with conn.transaction():
                 await install_request_context(conn, principal)
                 row = await conn.fetchrow(
@@ -48,9 +48,6 @@ async def save_review(pool: asyncpg.Pool, payload: ReviewSavePayload, principal:
                     json.dumps(clean_notes),
                     payload.submit,
                 )
-        except asyncpg.InsufficientPrivilegeError as exc:
-            # reviews_write_own denied it: not this reviewer, or not staff.
-            raise ForbiddenError("Only a reviewer may save their own review") from exc
 
     submitted = row["submitted_at"]
     return ReviewOut(

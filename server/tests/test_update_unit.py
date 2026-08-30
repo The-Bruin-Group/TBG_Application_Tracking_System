@@ -47,3 +47,29 @@ async def test_invalid_email_is_422(client):
             json={"email": "not-an-email"},
         )
     assert resp.status_code == 422
+
+
+@pytest.mark.parametrize(
+    "field",
+    ["first_name", "last_name", "email", "grad_year", "majors", "gpa", "gpa_type"],
+)
+async def test_explicit_null_on_required_field_is_422(client, field):
+    token = make_token(APPLICANT)
+    async with client as c:
+        resp = await c.patch(
+            f"/api/applications/{APP_ID}",
+            headers={"Authorization": f"Bearer {token}"},
+            json={field: None},
+        )
+    assert resp.status_code == 422
+
+
+async def test_blank_string_required_field_is_422(client):
+    token = make_token(APPLICANT)
+    async with client as c:
+        resp = await c.patch(
+            f"/api/applications/{APP_ID}",
+            headers={"Authorization": f"Bearer {token}"},
+            json={"first_name": "   "},
+        )
+    assert resp.status_code == 422

@@ -10,8 +10,7 @@ Status legend: `[ ]` not started · `[~]` partly there · `[x]` done
 ## 1. Blocking — the app cannot run a real cycle without these
 
 ### Port the remaining screens off mock data
-The database is live but most screens still read `frontend/src/mock/api.ts`, so imported
-applicants do not appear anywhere. This is the single highest-value item.
+The database is live and screens read live data.
 
 - [x] `/scoreboard` — reviewer progress
 - [x] `/rankings` — calibrated ranking and live pairwise assignment generator
@@ -25,7 +24,7 @@ applicants do not appear anywhere. This is the single highest-value item.
 - [x] `/member` — a member's own queue
 - [x] `/apply` — the applicant's submission form
 - [x] `/progress` — the applicant's timeline
-- [x] Delete `frontend/src/mock/` once nothing imports it
+- [x] Delete `client/src/mock/` once nothing imports it
 
 ### File storage
 Documents are recorded in the `documents` table, stored in private Supabase Storage buckets, and served via signed URLs with role-restricted access.
@@ -99,7 +98,7 @@ no assignment UI — `review_assignments` is populated only by seed data.
 - [x] CI on every PR — `.github/workflows/ci.yml` runs lint, build, the frontend and
       adversarial suites, and applies `schema.sql` to a throwaway Postgres to run the RLS
       and cascade suites
-- [x] `.env.example` at the repo root (db/backend tooling) and in `frontend/` (Vite browser
+- [x] `.env.example` at the repo root (db/backend tooling) and in `client/` (Vite browser
       vars)
 - [ ] `exceljs` has a moderate advisory; npm's suggested fix is a downgrade to 3.4.0,
       which is worse. Revisit when upstream patches

@@ -17,7 +17,12 @@ from datetime import datetime
 import asyncpg
 
 from ..schemas import PairwiseSubmitOut, PairwiseSubmitPayload, User
-from ._common import ForbiddenError, InvalidRequestError, NotFoundError, install_request_context
+from ._common import (
+    InvalidRequestError,
+    NotFoundError,
+    handle_db_errors,
+    install_request_context,
+)
 
 
 async def submit_comparison(
@@ -25,7 +30,7 @@ async def submit_comparison(
 ) -> PairwiseSubmitOut:
     cid = str(comparison_id)
     async with pool.acquire() as conn:
-        try:
+        async with handle_db_errors("Only the assigned reviewer may submit this comparison"):
             async with conn.transaction():
                 await install_request_context(conn, principal)
 
@@ -57,9 +62,6 @@ async def submit_comparison(
                     payload.notes,
                     cid,
                 )
-        except asyncpg.InsufficientPrivilegeError as exc:
-            # pairwise_write_own denied it (not this reviewer).
-            raise ForbiddenError("Only the assigned reviewer may submit this comparison") from exc
 
     submitted = row["submitted_at"]
     return PairwiseSubmitOut(

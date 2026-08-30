@@ -7,11 +7,20 @@ and diverge only where they must (INSERT vs UPSERT, audit event, standing lock).
 
 from __future__ import annotations
 
+from contextlib import asynccontextmanager
 from datetime import datetime
+from uuid import UUID
 
 import asyncpg
 
-from ..schemas import ApplicationOut, EssayResponseOut, User
+from ..schemas import (
+    ApplicationOut,
+    ApplicationSubmissionPayload,
+    ApplicationUpdatePayload,
+    EssayResponseOut,
+    ResponseIn,
+    User,
+)
 
 # DEFERRED PLACEHOLDER byte sizes, carried over verbatim from the old client. The
 # real file bytes live in Supabase Storage and are uploaded separately; the DB row
@@ -91,6 +100,44 @@ class CycleClosedError(Exception):
     condition rejected the write — the cycle is closed (403)."""
 
 
+@asynccontextmanager
+async def handle_db_errors(default_forbidden_msg: str | None = None):
+    """Centralized mapping of asyncpg exceptions to typed domain errors.
+
+    - UniqueViolationError -> ConflictError (409)
+    - ForeignKeyViolationError -> InvalidRequestError (422)
+    - CheckViolationError -> InvalidRequestError (422)
+    - NotNullViolationError -> InvalidRequestError (422)
+    - InsufficientPrivilegeError -> ForbiddenError (403)
+    - DataError / StringDataRightTruncationError -> InvalidRequestError (422)
+    """
+    try:
+        yield
+    except asyncpg.UniqueViolationError as exc:
+        raise conflict_from(exc) from exc
+    except asyncpg.ForeignKeyViolationError as exc:
+        raise InvalidRequestError(
+            f"Referenced record does not exist ({exc.constraint_name or 'foreign key'})."
+        ) from exc
+    except asyncpg.CheckViolationError as exc:
+        raise InvalidRequestError(
+            f"Validation check failed: {exc.constraint_name or 'check constraint'}."
+        ) from exc
+    except asyncpg.NotNullViolationError as exc:
+        raise InvalidRequestError(
+            f"Missing required field: {exc.column_name or 'non-null constraint'}."
+        ) from exc
+    except asyncpg.InsufficientPrivilegeError as exc:
+        msg = default_forbidden_msg or "You are not allowed to perform this action"
+        raise ForbiddenError(msg) from exc
+    except (
+        asyncpg.DataError,
+        asyncpg.StringDataRightTruncationError,
+        asyncpg.NumericValueOutOfRangeError,
+    ) as exc:
+        raise InvalidRequestError(f"Invalid input data: {exc}") from exc
+
+
 def conflict_from(exc: asyncpg.UniqueViolationError) -> ConflictError:
     constraint = exc.constraint_name
     message = _CONFLICT_MESSAGES.get(
@@ -122,7 +169,9 @@ async def install_request_context(conn: asyncpg.Connection, principal: User) -> 
     await conn.execute("set local role authenticated")
 
 
-def build_response_rows(app_id, responses) -> list[tuple]:
+def build_response_rows(
+    app_id: UUID | str, responses: list[ResponseIn] | None
+) -> list[tuple[UUID | str, str, str, int]]:
     """(application_id, question_id, answer, word_count) tuples — identical for
     create's INSERT and update's UPSERT."""
     return [
@@ -132,13 +181,15 @@ def build_response_rows(app_id, responses) -> list[tuple]:
     ]
 
 
-def build_document_rows(app_id, payload) -> list[tuple]:
+def build_document_rows(
+    app_id: UUID | str, payload: ApplicationSubmissionPayload | ApplicationUpdatePayload
+) -> list[tuple[UUID | str, str, str, str, str, int]]:
     """(application_id, kind, storage_path, filename, content_type, byte_size) tuples.
 
     Duck-typed on the payload (both the create and update models expose the same
     resume/name_blocked/headshot fields).
     """
-    rows: list[tuple] = []
+    rows: list[tuple[UUID | str, str, str, str, str, int]] = []
     if payload.resume_filename:
         rows.append(
             (
@@ -177,7 +228,7 @@ def build_document_rows(app_id, payload) -> list[tuple]:
     return rows
 
 
-async def load_application(conn: asyncpg.Connection, app_id) -> ApplicationOut:
+async def load_application(conn: asyncpg.Connection, app_id: UUID | str) -> ApplicationOut:
     """Reproduce getMyApplication's read so the endpoints return the same shape.
     Must be called INSIDE the impersonated transaction (own-row reads under RLS)."""
     row = await conn.fetchrow(

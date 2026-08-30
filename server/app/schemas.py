@@ -15,9 +15,9 @@ from __future__ import annotations
 
 import json
 import uuid
-from typing import Literal
+from typing import Literal, Self
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator, model_validator
 
 # --- Enum value sets — must match db/schema.sql exactly --------------------------
 
@@ -161,6 +161,17 @@ class ApplicationSubmissionPayload(BaseModel):
         return v
 
 
+_REQUIRED_PATCH_FIELDS = {
+    "first_name",
+    "last_name",
+    "email",
+    "grad_year",
+    "majors",
+    "gpa",
+    "gpa_type",
+}
+
+
 class ApplicationUpdatePayload(BaseModel):
     """Partial edit (PATCH). Every field optional; only fields actually sent (see
     model_fields_set) are written. `standing` is accepted solely so the service can
@@ -187,6 +198,20 @@ class ApplicationUpdatePayload(BaseModel):
     name_blocked_resume_url: str | None = Field(default=None, max_length=MAX_STORAGE_PATH)
     headshot_filename: str | None = Field(default=None, max_length=MAX_FILENAME)
     demographics: DemographicsIn | None = None
+
+    @model_validator(mode="after")
+    def _check_required_fields_not_null(self) -> Self:
+        for field_name in _REQUIRED_PATCH_FIELDS:
+            if field_name in self.model_fields_set and getattr(self, field_name) is None:
+                raise ValueError(f"{field_name} cannot be null")
+        return self
+
+    @field_validator("first_name", "last_name", "majors")
+    @classmethod
+    def _strip_and_check_non_empty(cls, v: str | None) -> str | None:
+        if v is not None and not v.strip():
+            raise ValueError("cannot be empty or whitespace only")
+        return v
 
     @field_validator("gpa")
     @classmethod
@@ -277,14 +302,17 @@ class ReviewSavePayload(BaseModel):
     def _valid_app_id(cls, v: str) -> str:
         return _valid_uuid(v)
 
-    @field_validator("scores")
+    @field_validator("scores", mode="before")
     @classmethod
     def _check_scores(cls, v: dict) -> dict:
+        if not isinstance(v, dict):
+            raise ValueError("scores must be an object")
         _check_json_keys(v)
         for value in v.values():
             # DB enforces integers 1-5 or null; reject at the edge for a clean 422.
-            if value is not None and not (1 <= value <= 5):
-                raise ValueError("each score must be an integer 1-5 or null")
+            if value is not None:
+                if isinstance(value, bool) or not isinstance(value, int) or value < 1 or value > 5:
+                    raise ValueError("each score must be an integer 1-5 or null")
         return v
 
     @field_validator("note_fields")

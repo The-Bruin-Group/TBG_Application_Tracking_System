@@ -23,7 +23,7 @@ from ._common import (
     StandingLockedError,
     build_document_rows,
     build_response_rows,
-    conflict_from,
+    handle_db_errors,
     install_request_context,
     load_application,
 )
@@ -32,15 +32,15 @@ from ._common import (
 # status, cycle_id, applicant_id — writing standing/pool would also trip the
 # admin-only pool guard trigger. Each entry: (column, sql_cast, transform).
 _PROFILE_FIELDS: dict[str, tuple] = {
-    "first_name": ("first_name", "", lambda v: v.strip()),
+    "first_name": ("first_name", "", lambda v: v.strip() if v is not None else None),
     "middle_name": ("middle_name", "", lambda v: (v or "").strip() or None),
-    "last_name": ("last_name", "", lambda v: v.strip()),
-    "email": ("email", "", lambda v: str(v).strip().lower()),
+    "last_name": ("last_name", "", lambda v: v.strip() if v is not None else None),
+    "email": ("email", "", lambda v: str(v).strip().lower() if v is not None else None),
     "phone": ("phone", "", lambda v: (v or "").strip() or None),
     "grad_year": ("grad_year", "", lambda v: v),
-    "majors": ("majors", "", lambda v: v.strip()),
+    "majors": ("majors", "", lambda v: v.strip() if v is not None else None),
     "minor": ("minor", "", lambda v: (v or "").strip() or None),
-    "gpa": ("gpa", "::numeric", lambda v: f"{v:.2f}"),
+    "gpa": ("gpa", "::numeric", lambda v: f"{v:.2f}" if v is not None else None),
     "gpa_type": ("gpa_type", "::gpa_type", lambda v: v),
     "hear_about": ("hear_about", "::hear_about[]", lambda v: list(v or [])),
 }
@@ -61,7 +61,7 @@ async def update_application(
     provided = payload.model_fields_set
 
     async with pool.acquire() as conn:
-        try:
+        async with handle_db_errors():
             async with conn.transaction():
                 await install_request_context(conn, principal)
 
@@ -166,7 +166,5 @@ async def update_application(
 
                 # (e) Read back INSIDE the transaction while still impersonating.
                 result = await load_application(conn, app_id)
-        except asyncpg.UniqueViolationError as exc:
-            raise conflict_from(exc) from exc
 
         return result

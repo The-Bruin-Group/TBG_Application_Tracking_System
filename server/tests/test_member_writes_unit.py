@@ -77,6 +77,18 @@ async def test_review_out_of_range_score_is_422(client):
     assert resp.status_code == 422
 
 
+@pytest.mark.parametrize("bad_score", [True, False, 0, 6, -1, 3.5, "five"])
+async def test_review_invalid_score_type_or_range_is_422(client, bad_score):
+    token = make_token(MEMBER)
+    async with client as c:
+        resp = await c.put(
+            "/api/reviews",
+            headers={"Authorization": f"Bearer {token}"},
+            json=_review_body(scores={"resume": bad_score}),
+        )
+    assert resp.status_code == 422
+
+
 async def test_review_oversized_note_is_422(client):
     token = make_token(MEMBER)
     async with client as c:

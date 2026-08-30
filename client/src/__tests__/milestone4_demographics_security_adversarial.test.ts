@@ -69,7 +69,7 @@ function createMockSupabase(db: MockDbState) {
   }
 }
 
-// Logic mirror of assertAdminPrivilege & getDemographicBreakdown from frontend/src/api/demographics.ts
+// Logic mirror of assertAdminPrivilege & getDemographicBreakdown from client/src/api/demographics.ts
 async function assertAdminPrivilegeWithClient(client: any): Promise<void> {
   const { data: sessionData, error: sessionError } = await client.auth.getSession()
   if (sessionError || !sessionData?.session?.user) {
