@@ -3,11 +3,6 @@ name: Scalability Load Test
 # Deliberately off the per-PR gate: seeding a large cohort is slow. Run it on
 # demand (choose a tier) or nightly against the default branch.
 on:
-  # TEMPORARY: validate the suite on real infra while this branch is unmerged
-  # (workflow_dispatch only works once the file is on the default branch).
-  # Remove this push trigger before merge.
-  push:
-    branches: [test/scalability-load-suite]
   workflow_dispatch:
     inputs:
       tier:
