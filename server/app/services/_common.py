@@ -69,6 +69,23 @@ class AdminOnlyError(Exception):
     trigger (the DB backstop)."""
 
 
+class ForbiddenError(Exception):
+    """An RLS policy denied the write (Postgres 42501) — e.g. a non-staff caller
+    hitting reviews_write_own. `message` is user-facing (403)."""
+
+    def __init__(self, message: str = "You are not allowed to perform this action"):
+        super().__init__(message)
+        self.message = message
+
+
+class InvalidRequestError(Exception):
+    """A semantic validation failure the schema can't express (422)."""
+
+    def __init__(self, message: str):
+        super().__init__(message)
+        self.message = message
+
+
 class CycleClosedError(Exception):
     """The application row exists and is the caller's, but the cycle-open RLS
     condition rejected the write — the cycle is closed (403)."""

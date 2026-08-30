@@ -1,4 +1,5 @@
 import { supabase } from '../lib/supabase'
+import { apiPut } from '../lib/api'
 import { getSignedDocumentUrls } from '../lib/documents'
 import type {
   Application,
@@ -214,6 +215,12 @@ export async function listReviewsForReviewer(
 
 /**
  * Saves or updates a reviewer's scores and interview notes.
+ *
+ * Migrated behind the service (Slice 4). The server upserts under RLS impersonation
+ * and — the key change — sources reviewer_id from the authenticated token
+ * (auth.uid()), NOT from the payload. `reviewerId` is kept in the signature for
+ * call-site compatibility but is ignored server-side. Signature unchanged, so the
+ * call site (GradingScreen.tsx) is untouched.
  */
 export async function saveReview(input: {
   applicationId: string
@@ -223,45 +230,5 @@ export async function saveReview(input: {
   noteFields: Record<string, string>
   submit: boolean
 }): Promise<Review> {
-  const submitted_at = input.submit ? new Date().toISOString() : null
-
-  // Ensure null values are serialized properly in scores
-  const cleanScores: Record<string, any> = {}
-  for (const [k, v] of Object.entries(input.scores)) {
-    cleanScores[k] = v === undefined ? null : v
-  }
-
-  const cleanNotes: Record<string, string> = {}
-  for (const [k, v] of Object.entries(input.noteFields)) {
-    cleanNotes[k] = String(v ?? '').trim()
-  }
-
-  const { data, error } = await supabase
-    .from('reviews')
-    .upsert(
-      {
-        application_id: input.applicationId,
-        reviewer_id: input.reviewerId,
-        stage: input.stage,
-        scores: cleanScores,
-        note_fields: cleanNotes,
-        submitted_at,
-        updated_at: new Date().toISOString(),
-      },
-      { onConflict: 'application_id,reviewer_id,stage' },
-    )
-    .select('id, application_id, reviewer_id, stage, scores, note_fields, submitted_at')
-    .single()
-
-  if (error) throw new Error(error.message)
-
-  return {
-    id: data.id,
-    application_id: data.application_id,
-    reviewer_id: data.reviewer_id,
-    stage: data.stage as Stage,
-    scores: (data.scores ?? {}) as Record<string, number | null>,
-    note_fields: (data.note_fields ?? {}) as Record<string, string>,
-    submitted_at: data.submitted_at ?? null,
-  }
+  return apiPut<Review>('/api/reviews', input)
 }

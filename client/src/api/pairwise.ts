@@ -1,4 +1,5 @@
 import { supabase } from '../lib/supabase'
+import { apiPost } from '../lib/api'
 import { getSignedDocumentUrls } from '../lib/documents'
 import type {
   ApplicantPool,
@@ -188,17 +189,15 @@ export async function submitPairwiseComparison(input: {
   reasonTags: PairwiseComparisonReason[]
   notes: string
 }): Promise<void> {
-  const { error } = await supabase
-    .from('pairwise_comparisons')
-    .update({
-      winner_application_id: input.winnerApplicationId,
-      reason_tags: input.reasonTags,
-      notes: input.notes,
-      submitted_at: new Date().toISOString(),
-    })
-    .eq('id', input.comparisonId)
-
-  if (error) throw new Error(error.message)
+  // Migrated behind the service (Slice 4). The server loads the comparison under
+  // RLS (own only), validates the winner is one of the two applications, and
+  // enforces reviewer ownership. Signature unchanged (ApplicationCompare.tsx
+  // untouched).
+  await apiPost(`/api/pairwise/comparisons/${input.comparisonId}/submit`, {
+    winnerApplicationId: input.winnerApplicationId,
+    reasonTags: input.reasonTags,
+    notes: input.notes,
+  })
 }
 
 /**

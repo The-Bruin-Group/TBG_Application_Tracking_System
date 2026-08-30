@@ -17,7 +17,7 @@ import json
 import uuid
 from typing import Literal
 
-from pydantic import BaseModel, EmailStr, Field, field_validator
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 
 # --- Enum value sets — must match db/schema.sql exactly --------------------------
 
@@ -46,6 +46,8 @@ School = Literal[
 ]
 Stage = Literal["application", "coffee_chat", "group_showcase", "final_round", "decision"]
 ApplicationStatus = Literal["in_progress", "advanced", "accepted", "rejected", "withdrawn"]
+# DB enum is named `pairwise_reason` (the column reason_tags is pairwise_reason[]).
+PairwiseReason = Literal["resume", "why_tbg", "why_consulting", "overall"]
 
 # --- Caps -----------------------------------------------------------------------
 # An essay answer: ~3,000+ words is far past any real prompt, still finite.
@@ -56,6 +58,12 @@ MAX_STORAGE_PATH = 1024
 MAX_RESPONSES = 100
 MAX_HEAR_ABOUT = 10
 MAX_RACE = 10
+# Review jsonb caps (scores/note_fields are unbounded in the DB otherwise).
+MAX_JSON_KEYS = 50
+MAX_JSON_KEY_LEN = 100
+MAX_NOTE_FIELD_CHARS = 5000
+MAX_NOTES_CHARS = 5000
+MAX_REASON_TAGS = 10
 
 
 def _valid_uuid(v: str) -> str:
@@ -238,3 +246,86 @@ class ApplicationOut(BaseModel):
     headshot_filename: str = ""
     responses: list[EssayResponseOut] = Field(default_factory=list)
     assigned_reviewer_ids: list[str] = Field(default_factory=list)
+
+
+# --- Reviews (member write path, Slice 4) ---------------------------------------
+
+
+def _check_json_keys(d: dict) -> None:
+    if len(d) > MAX_JSON_KEYS:
+        raise ValueError(f"too many keys (max {MAX_JSON_KEYS})")
+    for k in d:
+        if len(k) > MAX_JSON_KEY_LEN:
+            raise ValueError("key too long")
+
+
+class ReviewSavePayload(BaseModel):
+    # The client sends camelCase; accept that (and snake_case, for tests).
+    model_config = ConfigDict(populate_by_name=True)
+
+    application_id: str = Field(alias="applicationId", max_length=36)
+    # Vestigial: kept for call-site compatibility but IGNORED — the server sources
+    # reviewer_id from auth.uid(), never from the client.
+    reviewer_id: str | None = Field(default=None, alias="reviewerId", max_length=36)
+    stage: Stage
+    scores: dict[str, int | None] = Field(default_factory=dict)
+    note_fields: dict[str, str] = Field(default_factory=dict, alias="noteFields")
+    submit: bool = False
+
+    @field_validator("application_id")
+    @classmethod
+    def _valid_app_id(cls, v: str) -> str:
+        return _valid_uuid(v)
+
+    @field_validator("scores")
+    @classmethod
+    def _check_scores(cls, v: dict) -> dict:
+        _check_json_keys(v)
+        for value in v.values():
+            # DB enforces integers 1-5 or null; reject at the edge for a clean 422.
+            if value is not None and not (1 <= value <= 5):
+                raise ValueError("each score must be an integer 1-5 or null")
+        return v
+
+    @field_validator("note_fields")
+    @classmethod
+    def _check_notes(cls, v: dict) -> dict:
+        _check_json_keys(v)
+        for value in v.values():
+            if len(value) > MAX_NOTE_FIELD_CHARS:
+                raise ValueError(f"note field too long (max {MAX_NOTE_FIELD_CHARS})")
+        return v
+
+
+class ReviewOut(BaseModel):
+    id: str
+    application_id: str
+    reviewer_id: str
+    stage: Stage
+    scores: dict[str, int | None] = Field(default_factory=dict)
+    note_fields: dict[str, str] = Field(default_factory=dict)
+    submitted_at: str | None = None
+
+
+# --- Pairwise comparison submit (member write path, Slice 4) ---------------------
+
+
+class PairwiseSubmitPayload(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+
+    winner_application_id: str = Field(alias="winnerApplicationId", max_length=36)
+    reason_tags: list[PairwiseReason] = Field(
+        default_factory=list, alias="reasonTags", max_length=MAX_REASON_TAGS
+    )
+    notes: str = Field(default="", max_length=MAX_NOTES_CHARS)
+
+    @field_validator("winner_application_id")
+    @classmethod
+    def _valid_winner(cls, v: str) -> str:
+        return _valid_uuid(v)
+
+
+class PairwiseSubmitOut(BaseModel):
+    id: str
+    winner_application_id: str
+    submitted_at: str | None = None

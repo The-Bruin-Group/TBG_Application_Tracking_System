@@ -14,7 +14,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from .db import create_pool
 from .middleware import MaxBodySizeMiddleware
-from .routers import applications
+from .routers import applications, pairwise, reviews
 from .settings import settings
 
 
@@ -41,6 +41,8 @@ app.add_middleware(
 )
 
 app.include_router(applications.router)
+app.include_router(reviews.router)
+app.include_router(pairwise.router)
 
 
 @app.get("/health", tags=["meta"])
