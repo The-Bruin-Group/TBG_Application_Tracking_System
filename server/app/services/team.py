@@ -12,6 +12,10 @@ async def invite_staff(pool: asyncpg.Pool, payload: TeamInvitePayload, principal
             async with conn.transaction():
                 await install_request_context(conn, principal)
 
+                is_admin = await conn.fetchval("select current_role_is('admin')")
+                if not is_admin:
+                    raise ForbiddenError("Only admins may invite staff")
+
                 # Need admin role to upsert to staff_allowlist
                 # RLS guards staff_allowlist for admins.
                 try:
@@ -30,8 +34,6 @@ async def invite_staff(pool: asyncpg.Pool, payload: TeamInvitePayload, principal
                         principal.id,
                     )
                 except asyncpg.InsufficientPrivilegeError as exc:
-                    if principal.role != "admin":
-                        raise ForbiddenError("Only admins may invite staff") from exc
                     raise InvalidRequestError(
                         "That address is not on an approved club email domain."
                     ) from exc
@@ -63,6 +65,10 @@ async def set_user_role(
             async with conn.transaction():
                 await install_request_context(conn, principal)
 
+                is_admin = await conn.fetchval("select current_role_is('admin')")
+                if not is_admin:
+                    raise ForbiddenError("Only admins may change roles")
+
                 try:
                     await conn.execute(
                         """
@@ -74,8 +80,6 @@ async def set_user_role(
                         payload.role,
                     )
                 except asyncpg.InsufficientPrivilegeError as exc:
-                    if principal.role != "admin":
-                        raise ForbiddenError("Only admins may change roles") from exc
                     raise InvalidRequestError(
                         "That address is not on an approved club email domain."
                     ) from exc

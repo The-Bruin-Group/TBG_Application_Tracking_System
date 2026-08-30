@@ -471,3 +471,41 @@ class PairwiseAssignmentsPayload(BaseModel):
 class PairwiseAssignmentsOut(BaseModel):
     success: bool
     inserted: int
+
+# --- Deliberation (admin write path, Slice 8) ---------------------
+
+class DeliberationAdvancePayload(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+
+    app_ids: list[str] = Field(alias="appIds")
+    target_stage: Stage = Field(alias="targetStage")
+
+    @field_validator("app_ids")
+    @classmethod
+    def _valid_uuid_list(cls, v: list[str]) -> list[str]:
+        for item in v:
+            _valid_uuid(item)
+        return v
+
+class DeliberationStatusPayload(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+
+    app_ids: list[str] = Field(alias="appIds")
+    status: ApplicationStatus
+    note: str | None = Field(default=None, max_length=5000)
+
+    @field_validator("app_ids")
+    @classmethod
+    def _valid_uuid_list(cls, v: list[str]) -> list[str]:
+        return [_valid_uuid(item) for item in v]
+
+class DeliberationResetPayload(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+
+    app_id: str = Field(alias="appId")
+    stage: Stage
+
+    @field_validator("app_id")
+    @classmethod
+    def _valid_uuid(cls, v: str) -> str:
+        return _valid_uuid(v)

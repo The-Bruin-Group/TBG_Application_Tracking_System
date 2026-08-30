@@ -1,693 +1,2261 @@
-commit 5fe9df2a9ff62a2cfb93cc824acc1a719dc50831
+commit ed8f76cdf998c6ad3b2bf784d38a177de400fb86
 Author: hsamala688 <hsamala998@gmail.com>
-Date:   Sun Aug 30 17:26:26 2026 -0600
+Date:   Sun Aug 30 17:47:41 2026 -0600
 
-    feat: migrate attendance, referrals, and team endpoints
+    feat: Slice 8 Deliberation Writes migration
 
-diff --git a/client/src/api/attendance.ts b/client/src/api/attendance.ts
-index 9157848..867824f 100644
---- a/client/src/api/attendance.ts
-+++ b/client/src/api/attendance.ts
-@@ -32,6 +32,8 @@ export async function listAttendance(
-   return (data ?? []) as AttendanceRecord[]
- }
+diff --git a/client/src/api/deliberation.ts b/client/src/api/deliberation.ts
+index 522d0db..633776b 100644
+--- a/client/src/api/deliberation.ts
++++ b/client/src/api/deliberation.ts
+@@ -1,4 +1,5 @@
+ import { supabase } from '../lib/supabase'
++import { apiPost } from '../lib/api'
+ import type {
+   Application,
+   ApplicationStatus,
+@@ -458,146 +459,47 @@ async function signResumePaths(
+ export async function advanceCandidate(applicationId: string): Promise<void> {
+   const { data: current, error: readErr } = await supabase
+     .from('applications')
+-    .select('stage, status')
++    .select('stage')
+     .eq('id', applicationId)
+     .single()
+   if (readErr) throw new Error(readErr.message)
  
-+import { apiPost, apiDelete } from '../lib/api'
-+
- /**
-  * Record an arrival. Upserts on (application_id, stage) so a repeat tap is a
-  * no-op rather than an error, and refreshes the timestamp/actor if it somehow
-@@ -42,18 +44,7 @@ export async function checkIn(input: {
-   applicationId: string
-   stage: Stage
- }): Promise<void> {
--  const { data: auth } = await supabase.auth.getUser()
--  const { error } = await supabase.from('round_attendance').upsert(
--    {
--      cycle_id: input.cycleId,
--      application_id: input.applicationId,
--      stage: input.stage,
--      checked_in_at: new Date().toISOString(),
--      checked_in_by: auth.user?.id ?? null,
--    },
--    { onConflict: 'application_id,stage' },
--  )
--  if (error) throw new Error(error.message)
-+  await apiPost('/api/attendance', input)
- }
+-  const currentCohortStage = toCohortStage(current.stage)
++  const currentCohortStage = toCohortStage(current.stage as Stage)
+   const next = COHORT_STAGES[COHORT_STAGES.indexOf(currentCohortStage) + 1]
+   if (!next) return
  
- /** Undo a check-in — deletes the row, since presence is the only state. */
-@@ -61,10 +52,5 @@ export async function undoCheckIn(input: {
-   applicationId: string
-   stage: Stage
- }): Promise<void> {
--  const { error } = await supabase
--    .from('round_attendance')
--    .delete()
--    .eq('application_id', input.applicationId)
--    .eq('stage', input.stage)
--  if (error) throw new Error(error.message)
-+  await apiDelete('/api/attendance', input)
- }
-diff --git a/client/src/api/referrals.ts b/client/src/api/referrals.ts
-index af53a03..f537e18 100644
---- a/client/src/api/referrals.ts
-+++ b/client/src/api/referrals.ts
-@@ -47,6 +47,8 @@ export async function listReferrals(cycleId: string): Promise<Referral[]> {
-   return ((data ?? []) as ReferralRow[]).map(toReferral)
- }
- 
-+import { apiPut, apiDelete } from '../lib/api'
-+
- /**
-  * Writes the signed-in member's referral for a candidate. Upserts on
-  * (cycle_id, author_id): editing keeps the same row, and the unique constraint
-@@ -58,26 +60,18 @@ export async function saveReferral(input: {
-   authorId: string
-   body: string
- }): Promise<Referral> {
--  const { data, error } = await supabase
--    .from('referrals')
--    .upsert(
--      {
--        cycle_id: input.cycleId,
--        application_id: input.applicationId,
--        author_id: input.authorId,
--        body: input.body.trim(),
--        updated_at: new Date().toISOString(),
--      },
--      { onConflict: 'cycle_id,author_id' },
--    )
--    .select('id, cycle_id, application_id, author_id, body, created_at, author:users(full_name)')
--    .single()
--  if (error) throw new Error(error.message)
--  return toReferral(data as ReferralRow)
-+  const json = await apiPut<ReferralRow>('/api/referrals', input)
-+  return {
-+    id: json.id,
-+    cycle_id: json.cycle_id,
-+    application_id: json.application_id,
-+    author_id: json.author_id,
-+    author_name: '', // Optimistic/not needed right away
-+    body: json.body,
-+    created_at: json.created_at,
-+  }
- }
- 
--/** Removes a referral, freeing up the author's one slot for the cycle. */
--export async function deleteReferral(id: string): Promise<void> {
--  const { error } = await supabase.from('referrals').delete().eq('id', id)
--  if (error) throw new Error(error.message)
-+export async function deleteReferral(referralId: string): Promise<void> {
-+  await apiDelete(`/api/referrals/${referralId}`)
- }
-diff --git a/client/src/api/team.ts b/client/src/api/team.ts
-index a6efff0..4c77b40 100644
---- a/client/src/api/team.ts
-+++ b/client/src/api/team.ts
-@@ -89,26 +89,19 @@ export async function listAllowlist(): Promise<AllowlistRow[]> {
-   return (data ?? []) as AllowlistRow[]
- }
- 
-+import { apiPost, apiDelete, apiPatch } from '../lib/api'
-+
- export async function inviteStaff(input: {
-   email: string
-   role: Role
-   fullName: string
- }): Promise<{ error: string | null }> {
--  const { error } = await supabase.from('staff_allowlist').upsert(
--    {
--      email: input.email.trim().toLowerCase(),
--      role: input.role,
--      full_name: input.fullName.trim() || null,
--    },
--    { onConflict: 'email' },
--  )
--  if (!error) return { error: null }
+-  // Try RPC first
+-  try {
+-    const { error: rpcErr } = await supabase.rpc('batch_advance_candidates', {
+-      p_app_ids: [applicationId],
+-      p_target_stage: next,
+-    })
+-    if (!rpcErr) return
+-  } catch (_err) {
+-    // Fall back to direct update
+-  }
 -
--  // The domain rule, when configured, refuses off-domain addresses outright.
--  if (error.code === '42501') {
--    return { error: 'That address is not on an approved club email domain.' }
-+  try {
-+    await apiPost('/api/team/invite', input)
-+    return { error: null }
-+  } catch (err: any) {
-+    return { error: err.message || String(err) }
-   }
--  return { error: error.message }
+-  const { error } = await supabase
+-    .from('applications')
+-    .update({ stage: next, status: 'in_progress' })
+-    .eq('id', applicationId)
+-  if (error) throw new Error(error.message)
+-
+-  await logEvent({
+-    applicationId,
+-    fromStage: current.stage,
+-    toStage: next,
+-    fromStatus: current.status,
+-    toStatus: 'in_progress',
+-    note: `Deliberation: Advanced to ${next}`,
++  await apiPost('/api/deliberation/advance', {
++    appIds: [applicationId],
++    targetStage: next,
+   })
  }
  
- /**
-@@ -117,18 +110,22 @@ export async function inviteStaff(input: {
-  * and more consequential action.
-  */
- export async function revokeInvite(email: string): Promise<{ error: string | null }> {
--  const { error } = await supabase.from('staff_allowlist').delete().eq('email', email)
--  return { error: error ? error.message : null }
-+  try {
-+    await apiDelete('/api/team/invite', { email })
-+    return { error: null }
-+  } catch (err: any) {
-+    return { error: err.message || String(err) }
-+  }
+-/**
+- * Bulk advances multiple candidates to the target stage in an atomic transaction.
+- */
+ export async function batchAdvanceStage(
+   applicationIds: string[],
+   targetStage: Stage,
+ ): Promise<number> {
+   if (applicationIds.length === 0) return 0
+-
+   const cohortTarget = toCohortStage(targetStage)
+-
+-  // Try atomic PostgreSQL RPC first
+-  try {
+-    const { data: count, error: rpcErr } = await supabase.rpc(
+-      'batch_advance_candidates',
+-      {
+-        p_app_ids: applicationIds,
+-        p_target_stage: cohortTarget,
+-      },
+-    )
+-    if (!rpcErr && typeof count === 'number') {
+-      return count
+-    }
+-  } catch (_err) {
+-    // Fall back to direct updates
+-  }
+-
+-  const { data: apps, error: readErr } = await supabase
+-    .from('applications')
+-    .select('id, stage, status')
+-    .in('id', applicationIds)
+-  if (readErr) throw new Error(readErr.message)
+-
+-  const { error: updateErr } = await supabase
+-    .from('applications')
+-    .update({ stage: cohortTarget, status: 'in_progress' })
+-    .in('id', applicationIds)
+-  if (updateErr) throw new Error(updateErr.message)
+-
+-  await Promise.all(
+-    (apps ?? []).map((app) =>
+-      logEvent({
+-        applicationId: app.id,
+-        fromStage: app.stage,
+-        toStage: cohortTarget,
+-        fromStatus: app.status,
+-        toStatus: 'in_progress',
+-        note: `Deliberation batch: Advanced to ${cohortTarget}`,
+-      }),
+-    ),
+-  )
+-
++  
++  await apiPost('/api/deliberation/advance', {
++    appIds: applicationIds,
++    targetStage: cohortTarget,
++  })
+   return applicationIds.length
  }
  
- export async function setUserRole(
-   userId: string,
-   role: Role,
- ): Promise<{ error: string | null }> {
--  const { error } = await supabase.from('users').update({ role }).eq('id', userId)
--  if (!error) return { error: null }
--  if (error.code === '42501') {
--    return { error: 'That address is not on an approved club email domain.' }
-+  try {
-+    await apiPatch(`/api/team/roles/${userId}`, { role })
-+    return { error: null }
-+  } catch (err: any) {
-+    return { error: err.message || String(err) }
-   }
--  return { error: error.message }
- }
-diff --git a/client/src/lib/api.ts b/client/src/lib/api.ts
-index ebb862c..49ea49d 100644
---- a/client/src/lib/api.ts
-+++ b/client/src/lib/api.ts
-@@ -62,6 +62,11 @@ export function apiPut<T>(path: string, body?: unknown): Promise<T> {
-   return request<T>('PUT', path, body)
+-/**
+- * Sets status (e.g. accepted, rejected, in_progress) for a candidate.
+- */
+ export async function setCandidateStatus(
+   applicationId: string,
+   status: ApplicationStatus,
+   note?: string,
+ ): Promise<void> {
+-  // Try atomic PostgreSQL RPC first
+-  try {
+-    const { error: rpcErr } = await supabase.rpc('batch_set_candidate_status', {
+-      p_app_ids: [applicationId],
+-      p_status: status,
+-      p_note: note ?? null,
+-    })
+-    if (!rpcErr) return
+-  } catch (_err) {
+-    // Fall back to direct update
+-  }
+-
+-  const { data: current, error: readErr } = await supabase
+-    .from('applications')
+-    .select('stage, status')
+-    .eq('id', applicationId)
+-    .single()
+-  if (readErr) throw new Error(readErr.message)
+-
+-  const decided = status === 'accepted' || status === 'rejected'
+-  const toStage = decided && current.stage === 'group_showcase' ? 'decision' : current.stage
+-
+-  const { error } = await supabase
+-    .from('applications')
+-    .update({ status, stage: toStage })
+-    .eq('id', applicationId)
+-  if (error) throw new Error(error.message)
+-
+-  await logEvent({
+-    applicationId,
+-    fromStage: current.stage,
+-    toStage,
+-    fromStatus: current.status,
+-    toStatus: status,
+-    note: note ?? `Deliberation: status set to ${status}`,
++  await apiPost('/api/deliberation/status', {
++    appIds: [applicationId],
++    status,
++    note,
+   })
  }
  
-+export function apiDelete<T>(path: string, body?: unknown): Promise<T> {
-+  return request<T>('DELETE', path, body)
-+}
+-/**
+- * Bulk updates status for multiple candidates in an atomic transaction.
+- */
+ export async function batchSetStatus(
+   applicationIds: string[],
+   status: ApplicationStatus,
+@@ -605,93 +507,22 @@ export async function batchSetStatus(
+ ): Promise<number> {
+   if (applicationIds.length === 0) return 0
+ 
+-  // Try atomic PostgreSQL RPC first
+-  try {
+-    const { data: count, error: rpcErr } = await supabase.rpc(
+-      'batch_set_candidate_status',
+-      {
+-        p_app_ids: applicationIds,
+-        p_status: status,
+-        p_note: note ?? null,
+-      },
+-    )
+-    if (!rpcErr && typeof count === 'number') {
+-      return count
+-    }
+-  } catch (_err) {
+-    // Fall back to direct updates
+-  }
+-
+-  const { data: apps, error: readErr } = await supabase
+-    .from('applications')
+-    .select('id, stage, status')
+-    .in('id', applicationIds)
+-  if (readErr) throw new Error(readErr.message)
+-
+-  const decided = status === 'accepted' || status === 'rejected'
+-
+-  await Promise.all(
+-    (apps ?? []).map(async (app) => {
+-      const toStage = decided && app.stage === 'group_showcase' ? 'decision' : app.stage
+-      const { error: updateErr } = await supabase
+-        .from('applications')
+-        .update({ status, stage: toStage })
+-        .eq('id', app.id)
+-      if (updateErr) throw new Error(updateErr.message)
+-
+-      await logEvent({
+-        applicationId: app.id,
+-        fromStage: app.stage,
+-        toStage,
+-        fromStatus: app.status,
+-        toStatus: status,
+-        note: note ?? `Deliberation batch: status set to ${status}`,
+-      })
+-    }),
+-  )
+-
++  await apiPost('/api/deliberation/status', {
++    appIds: applicationIds,
++    status,
++    note,
++  })
+   return applicationIds.length
+ }
+ 
+-/**
+- * Reverts a candidate's status back to in_progress at the specified stage.
+- */
+ export async function resetCandidateStageStatus(
+   applicationId: string,
+   stage: Stage,
+ ): Promise<void> {
+   const cohortStage = toCohortStage(stage)
+-
+-  // Try atomic PostgreSQL RPC first
+-  try {
+-    const { error: rpcErr } = await supabase.rpc('reset_candidate_stage_status', {
+-      p_app_id: applicationId,
+-      p_stage: cohortStage,
+-    })
+-    if (!rpcErr) return
+-  } catch (_err) {
+-    // Fall back to direct update
+-  }
+-
+-  const { data: current, error: readErr } = await supabase
+-    .from('applications')
+-    .select('stage, status')
+-    .eq('id', applicationId)
+-    .single()
+-  if (readErr) throw new Error(readErr.message)
+-
+-  const { error } = await supabase
+-    .from('applications')
+-    .update({ stage: cohortStage, status: 'in_progress' })
+-    .eq('id', applicationId)
+-  if (error) throw new Error(error.message)
+-
+-  await logEvent({
+-    applicationId,
+-    fromStage: current.stage,
+-    toStage: cohortStage,
+-    fromStatus: current.status,
+-    toStatus: 'in_progress',
+-    note: `Deliberation: Reset to ${cohortStage} in_progress`,
++  await apiPost('/api/deliberation/reset', {
++    appId: applicationId,
++    stage: cohortStage,
+   })
+ }
 +
-+
- export function apiGet<T>(path: string): Promise<T> {
-   return request<T>('GET', path)
- }
+diff --git a/recent_commits.diff b/recent_commits.diff
+index 351f00a..7d68b5d 100644
+--- a/recent_commits.diff
++++ b/recent_commits.diff
+@@ -1,637 +1,165 @@
+-commit 5fe9df2a9ff62a2cfb93cc824acc1a719dc50831
++commit e1c8aadc81c3fc1fe5149eff4f8cb0322761315a
+ Author: hsamala688 <hsamala998@gmail.com>
+-Date:   Sun Aug 30 17:26:26 2026 -0600
++Date:   Sun Aug 30 17:36:57 2026 -0600
+ 
+-    feat: migrate attendance, referrals, and team endpoints
++    feat: migrate pairwise assignments bulk insert to backend
+ 
+-diff --git a/client/src/api/attendance.ts b/client/src/api/attendance.ts
+-index 9157848..867824f 100644
+---- a/client/src/api/attendance.ts
+-+++ b/client/src/api/attendance.ts
+-@@ -32,6 +32,8 @@ export async function listAttendance(
+-   return (data ?? []) as AttendanceRecord[]
+- }
+- 
+-+import { apiPost, apiDelete } from '../lib/api'
+-+
+- /**
+-  * Record an arrival. Upserts on (application_id, stage) so a repeat tap is a
+-  * no-op rather than an error, and refreshes the timestamp/actor if it somehow
+-@@ -42,18 +44,7 @@ export async function checkIn(input: {
+-   applicationId: string
+-   stage: Stage
+- }): Promise<void> {
+--  const { data: auth } = await supabase.auth.getUser()
+--  const { error } = await supabase.from('round_attendance').upsert(
+--    {
+--      cycle_id: input.cycleId,
+--      application_id: input.applicationId,
+--      stage: input.stage,
+--      checked_in_at: new Date().toISOString(),
+--      checked_in_by: auth.user?.id ?? null,
+--    },
+--    { onConflict: 'application_id,stage' },
+--  )
+--  if (error) throw new Error(error.message)
+-+  await apiPost('/api/attendance', input)
+- }
+- 
+- /** Undo a check-in — deletes the row, since presence is the only state. */
+-@@ -61,10 +52,5 @@ export async function undoCheckIn(input: {
+-   applicationId: string
+-   stage: Stage
+- }): Promise<void> {
+--  const { error } = await supabase
+--    .from('round_attendance')
+--    .delete()
+--    .eq('application_id', input.applicationId)
+--    .eq('stage', input.stage)
+--  if (error) throw new Error(error.message)
+-+  await apiDelete('/api/attendance', input)
+- }
+-diff --git a/client/src/api/referrals.ts b/client/src/api/referrals.ts
+-index af53a03..f537e18 100644
+---- a/client/src/api/referrals.ts
+-+++ b/client/src/api/referrals.ts
+-@@ -47,6 +47,8 @@ export async function listReferrals(cycleId: string): Promise<Referral[]> {
+-   return ((data ?? []) as ReferralRow[]).map(toReferral)
+- }
+- 
+-+import { apiPut, apiDelete } from '../lib/api'
+-+
+- /**
+-  * Writes the signed-in member's referral for a candidate. Upserts on
+-  * (cycle_id, author_id): editing keeps the same row, and the unique constraint
+-@@ -58,26 +60,18 @@ export async function saveReferral(input: {
+-   authorId: string
+-   body: string
+- }): Promise<Referral> {
+--  const { data, error } = await supabase
+--    .from('referrals')
+--    .upsert(
+--      {
+--        cycle_id: input.cycleId,
+--        application_id: input.applicationId,
+--        author_id: input.authorId,
+--        body: input.body.trim(),
+--        updated_at: new Date().toISOString(),
+--      },
+--      { onConflict: 'cycle_id,author_id' },
+--    )
+--    .select('id, cycle_id, application_id, author_id, body, created_at, author:users(full_name)')
+--    .single()
+--  if (error) throw new Error(error.message)
+--  return toReferral(data as ReferralRow)
+-+  const json = await apiPut<ReferralRow>('/api/referrals', input)
+-+  return {
+-+    id: json.id,
+-+    cycle_id: json.cycle_id,
+-+    application_id: json.application_id,
+-+    author_id: json.author_id,
+-+    author_name: '', // Optimistic/not needed right away
+-+    body: json.body,
+-+    created_at: json.created_at,
+-+  }
+- }
+- 
+--/** Removes a referral, freeing up the author's one slot for the cycle. */
+--export async function deleteReferral(id: string): Promise<void> {
+--  const { error } = await supabase.from('referrals').delete().eq('id', id)
+--  if (error) throw new Error(error.message)
+-+export async function deleteReferral(referralId: string): Promise<void> {
+-+  await apiDelete(`/api/referrals/${referralId}`)
+- }
+-diff --git a/client/src/api/team.ts b/client/src/api/team.ts
+-index a6efff0..4c77b40 100644
+---- a/client/src/api/team.ts
+-+++ b/client/src/api/team.ts
+-@@ -89,26 +89,19 @@ export async function listAllowlist(): Promise<AllowlistRow[]> {
+-   return (data ?? []) as AllowlistRow[]
+- }
+- 
+-+import { apiPost, apiDelete, apiPatch } from '../lib/api'
+-+
+- export async function inviteStaff(input: {
+-   email: string
+-   role: Role
+-   fullName: string
+- }): Promise<{ error: string | null }> {
+--  const { error } = await supabase.from('staff_allowlist').upsert(
+--    {
+--      email: input.email.trim().toLowerCase(),
+--      role: input.role,
+--      full_name: input.fullName.trim() || null,
+--    },
+--    { onConflict: 'email' },
+--  )
+--  if (!error) return { error: null }
+--
+--  // The domain rule, when configured, refuses off-domain addresses outright.
+--  if (error.code === '42501') {
+--    return { error: 'That address is not on an approved club email domain.' }
+-+  try {
+-+    await apiPost('/api/team/invite', input)
+-+    return { error: null }
+-+  } catch (err: any) {
+-+    return { error: err.message || String(err) }
++diff --git a/client/src/api/pairwise.ts b/client/src/api/pairwise.ts
++index 5f8fbb8..0bd051f 100644
++--- a/client/src/api/pairwise.ts
+++++ b/client/src/api/pairwise.ts
++@@ -452,8 +452,7 @@ export async function generatePairwiseAssignments(input: {
+    }
+--  return { error: error.message }
+- }
+- 
+- /**
+-@@ -117,18 +110,22 @@ export async function inviteStaff(input: {
+-  * and more consequential action.
+-  */
+- export async function revokeInvite(email: string): Promise<{ error: string | null }> {
+--  const { error } = await supabase.from('staff_allowlist').delete().eq('email', email)
+--  return { error: error ? error.message : null }
+-+  try {
+-+    await apiDelete('/api/team/invite', { email })
+-+    return { error: null }
+-+  } catch (err: any) {
+-+    return { error: err.message || String(err) }
+-+  }
+- }
+  
+- export async function setUserRole(
+-   userId: string,
+-   role: Role,
+- ): Promise<{ error: string | null }> {
+--  const { error } = await supabase.from('users').update({ role }).eq('id', userId)
+--  if (!error) return { error: null }
+--  if (error.code === '42501') {
+--    return { error: 'That address is not on an approved club email domain.' }
+-+  try {
+-+    await apiPatch(`/api/team/roles/${userId}`, { role })
+-+    return { error: null }
+-+  } catch (err: any) {
+-+    return { error: err.message || String(err) }
++   if (newRows.length > 0) {
++-    const { error: insertErr } = await supabase.from('pairwise_comparisons').insert(newRows)
++-    if (insertErr) throw new Error(insertErr.message)
+++    await apiPost('/api/pairwise/assignments', { assignments: newRows })
+    }
+--  return { error: error.message }
+- }
+-diff --git a/client/src/lib/api.ts b/client/src/lib/api.ts
+-index ebb862c..49ea49d 100644
+---- a/client/src/lib/api.ts
+-+++ b/client/src/lib/api.ts
+-@@ -62,6 +62,11 @@ export function apiPut<T>(path: string, body?: unknown): Promise<T> {
+-   return request<T>('PUT', path, body)
+- }
+- 
+-+export function apiDelete<T>(path: string, body?: unknown): Promise<T> {
+-+  return request<T>('DELETE', path, body)
+-+}
+-+
+-+
+- export function apiGet<T>(path: string): Promise<T> {
+-   return request<T>('GET', path)
+- }
+-diff --git a/server/app/main.py b/server/app/main.py
+-index 2f85c4b..c4ac53c 100644
+---- a/server/app/main.py
+-+++ b/server/app/main.py
+-@@ -15,7 +15,7 @@ from fastapi.responses import JSONResponse
+- 
+- from .db import create_pool
+- from .middleware import MaxBodySizeMiddleware
+--from .routers import applications, pairwise, reviews
+-+from .routers import applications, attendance, pairwise, referrals, reviews, team
+- from .services._common import (
+-     AdminOnlyError,
+-     ConflictError,
+-@@ -87,8 +87,11 @@ async def forbidden_handler(_: Request, exc: ForbiddenError) -> JSONResponse:
+  
++   const summary = await getPairwiseSummary(cycleId, pool, targetComparisonsPerApplicant)
++diff --git a/server/app/routers/pairwise.py b/server/app/routers/pairwise.py
++index 2f130eb..f85579d 100644
++--- a/server/app/routers/pairwise.py
+++++ b/server/app/routers/pairwise.py
++@@ -9,13 +9,34 @@ from fastapi import APIRouter, Depends, HTTPException, status
++ 
++ from ..auth import current_user
++ from ..deps import get_pool
++-from ..schemas import PairwiseSubmitOut, PairwiseSubmitPayload, User
++-from ..services._common import ForbiddenError, InvalidRequestError, NotFoundError
++-from ..services.pairwise import submit_comparison
+++from ..schemas import (
+++    PairwiseAssignmentsOut,
+++    PairwiseAssignmentsPayload,
+++    PairwiseSubmitOut,
+++    PairwiseSubmitPayload,
+++    User,
+++)
+++from ..services._common import AdminOnlyError, ForbiddenError, InvalidRequestError, NotFoundError
+++from ..services.pairwise import bulk_insert_assignments, submit_comparison
+  
+- app.include_router(applications.router)
+-+app.include_router(attendance.router)
+- app.include_router(reviews.router)
+-+app.include_router(referrals.router)
+- app.include_router(pairwise.router)
+-+app.include_router(team.router)
++ router = APIRouter(prefix="/api/pairwise", tags=["pairwise"])
+  
+  
+- @app.get("/health", tags=["meta"])
+-diff --git a/server/app/routers/attendance.py b/server/app/routers/attendance.py
+-new file mode 100644
+-index 0000000..94ebaad
+---- /dev/null
+-+++ b/server/app/routers/attendance.py
+-@@ -0,0 +1,28 @@
+-+"""Attendance routes."""
+-+
+-+from fastapi import APIRouter, Body, Depends, status
+-+
+-+from ..auth import current_user
+-+from ..deps import get_pool
+-+from ..schemas import AttendanceCheckInPayload, AttendanceUndoPayload, User
+-+from ..services.attendance import check_in, undo_check_in
+-+
+-+router = APIRouter(prefix="/api/attendance", tags=["Attendance"])
+-+
+-+
+-+@router.post("", status_code=status.HTTP_204_NO_CONTENT)
+-+async def check_in_endpoint(
+-+    payload: AttendanceCheckInPayload = Body(...),
+-+    user: User = Depends(current_user),
+-+    pool=Depends(get_pool),
+-+):
+-+    await check_in(pool, payload, user)
+-+
+-+
+-+@router.delete("", status_code=status.HTTP_204_NO_CONTENT)
+-+async def undo_check_in_endpoint(
+-+    payload: AttendanceUndoPayload = Body(...),
+-+    user: User = Depends(current_user),
+-+    pool=Depends(get_pool),
+-+):
+-+    await undo_check_in(pool, payload, user)
+-diff --git a/server/app/routers/referrals.py b/server/app/routers/referrals.py
+-new file mode 100644
+-index 0000000..a875bd2
+---- /dev/null
+-+++ b/server/app/routers/referrals.py
+-@@ -0,0 +1,28 @@
+-+"""Referrals routes."""
+-+
+-+from fastapi import APIRouter, Body, Depends, Path, status
+-+
+-+from ..auth import current_user
+-+from ..deps import get_pool
+-+from ..schemas import ReferralOut, ReferralSavePayload, User
+-+from ..services.referrals import delete_referral, save_referral
+-+
+-+router = APIRouter(prefix="/api/referrals", tags=["Referrals"])
+-+
+-+
+-+@router.put("", response_model=ReferralOut)
+-+async def save_referral_endpoint(
+-+    payload: ReferralSavePayload = Body(...),
+-+    user: User = Depends(current_user),
+-+    pool=Depends(get_pool),
+-+):
+-+    return await save_referral(pool, payload, user)
+-+
+-+
+-+@router.delete("/{referral_id}", status_code=status.HTTP_204_NO_CONTENT)
+-+async def delete_referral_endpoint(
+-+    referral_id: str = Path(...),
+-+    user: User = Depends(current_user),
+-+    pool=Depends(get_pool),
+-+):
+-+    await delete_referral(pool, referral_id, user)
+-diff --git a/server/app/routers/team.py b/server/app/routers/team.py
+-new file mode 100644
+-index 0000000..2dc1b27
+---- /dev/null
+-+++ b/server/app/routers/team.py
+-@@ -0,0 +1,38 @@
+-+"""Team management routes."""
+-+
+-+from fastapi import APIRouter, Body, Depends, Path, status
+-+
+-+from ..auth import current_user
+-+from ..deps import get_pool
+-+from ..schemas import TeamInvitePayload, TeamSetRolePayload, User
+-+from ..services.team import invite_staff, revoke_invite, set_user_role
+-+
+-+router = APIRouter(prefix="/api/team", tags=["Team"])
+-+
+-+
+-+@router.post("/invite", status_code=status.HTTP_204_NO_CONTENT)
+-+async def invite_staff_endpoint(
+-+    payload: TeamInvitePayload = Body(...),
+-+    user: User = Depends(current_user),
+-+    pool=Depends(get_pool),
+-+):
+-+    await invite_staff(pool, payload, user)
+-+
+-+
+-+@router.delete("/invite", status_code=status.HTTP_204_NO_CONTENT)
+-+async def revoke_invite_endpoint(
+-+    email: str = Body(..., embed=True),
+++@router.post("/assignments", response_model=PairwiseAssignmentsOut)
+++async def bulk_insert_assignments_endpoint(
+++    payload: PairwiseAssignmentsPayload,
+ +    user: User = Depends(current_user),
+-+    pool=Depends(get_pool),
+-+):
+-+    await revoke_invite(pool, email, user)
+++    pool: asyncpg.Pool = Depends(get_pool),
+++) -> PairwiseAssignmentsOut:
+++    """Bulk insert pairwise assignments (admin only)."""
+++    try:
+++        return await bulk_insert_assignments(pool, payload, user)
+++    except AdminOnlyError as exc:
+++        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc)) from exc
+++    except ForbiddenError as exc:
+++        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=exc.message) from exc
+ +
+ +
+-+@router.patch("/roles/{user_id}", status_code=status.HTTP_204_NO_CONTENT)
+-+async def set_user_role_endpoint(
+-+    user_id: str = Path(...),
+-+    payload: TeamSetRolePayload = Body(...),
+-+    user: User = Depends(current_user),
+-+    pool=Depends(get_pool),
+-+):
+-+    await set_user_role(pool, user_id, payload, user)
++ @router.post("/comparisons/{comparison_id}/submit", response_model=PairwiseSubmitOut)
++ async def submit_comparison_endpoint(
++     comparison_id: UUID,  # malformed id -> 422 automatically
+ diff --git a/server/app/schemas.py b/server/app/schemas.py
+-index 41c333f..672b48e 100644
++index 76ed18d..02295f3 100644
+ --- a/server/app/schemas.py
+ +++ b/server/app/schemas.py
+-@@ -46,6 +46,7 @@ School = Literal[
+- ]
+- Stage = Literal["application", "coffee_chat", "group_showcase", "final_round", "decision"]
+- ApplicationStatus = Literal["in_progress", "advanced", "accepted", "rejected", "withdrawn"]
+-+Role = Literal["admin", "member", "applicant"]
+- # DB enum is named `pairwise_reason` (the column reason_tags is pairwise_reason[]).
+- PairwiseReason = Literal["resume", "why_tbg", "why_consulting", "overall"]
++@@ -438,3 +438,25 @@ class TeamInvitePayload(BaseModel):
+  
+-@@ -357,3 +358,73 @@ class PairwiseSubmitOut(BaseModel):
+-     id: str
+-     winner_application_id: str
+-     submitted_at: str | None = None
+-+
+-+
+-+# --- Attendance (admin/member write path, Slice 5) ---------------------
+-+
+-+
+-+class AttendanceCheckInPayload(BaseModel):
+-+    model_config = ConfigDict(populate_by_name=True)
+-+
+-+    cycle_id: str = Field(alias="cycleId", max_length=36)
+-+    application_id: str = Field(alias="applicationId", max_length=36)
+-+    stage: Stage
+-+
+-+    @field_validator("cycle_id", "application_id")
+-+    @classmethod
+-+    def _valid_uuid_fields(cls, v: str) -> str:
+-+        return _valid_uuid(v)
+-+
+-+
+-+class AttendanceUndoPayload(BaseModel):
+-+    model_config = ConfigDict(populate_by_name=True)
+-+
+-+    application_id: str = Field(alias="applicationId", max_length=36)
+-+    stage: Stage
+-+
+-+    @field_validator("application_id")
+-+    @classmethod
+-+    def _valid_app_id(cls, v: str) -> str:
+-+        return _valid_uuid(v)
+-+
+-+
+-+# --- Referrals (admin/member write path, Slice 5) ---------------------
+-+
+-+
+-+class ReferralSavePayload(BaseModel):
+-+    model_config = ConfigDict(populate_by_name=True)
+-+
+-+    cycle_id: str = Field(alias="cycleId", max_length=36)
+-+    application_id: str = Field(alias="applicationId", max_length=36)
+-+    author_id: str = Field(alias="authorId", max_length=36)
+-+    body: str = Field(max_length=5000)
+-+
+-+    @field_validator("cycle_id", "application_id", "author_id")
+-+    @classmethod
+-+    def _valid_uuid_fields(cls, v: str) -> str:
+-+        return _valid_uuid(v)
+-+
+-+
+-+class ReferralOut(BaseModel):
+-+    id: str
+-+    cycle_id: str
+-+    application_id: str
+-+    author_id: str
+-+    body: str
+-+    created_at: str | None = None
+-+    updated_at: str | None = None
+-+
+-+
+-+# --- Team (admin write path, Slice 5) ---------------------
+-+
+-+
+-+class TeamInvitePayload(BaseModel):
+-+    model_config = ConfigDict(populate_by_name=True)
+-+
+-+    email: EmailStr
+-+    role: Role
+-+    full_name: str = Field(alias="fullName", max_length=100)
+-+
+-+
+-+class TeamSetRolePayload(BaseModel):
+-+    role: Role
+-diff --git a/server/app/services/attendance.py b/server/app/services/attendance.py
+-new file mode 100644
+-index 0000000..1bb80f0
+---- /dev/null
+-+++ b/server/app/services/attendance.py
+-@@ -0,0 +1,47 @@
+-+"""Attendance writes logic."""
+-+
+-+import asyncpg
+-+
+-+from ..schemas import AttendanceCheckInPayload, AttendanceUndoPayload, User
+-+from ._common import handle_db_errors, install_request_context
+-+
+-+
+-+async def check_in(pool: asyncpg.Pool, payload: AttendanceCheckInPayload, principal: User) -> None:
+-+    async with pool.acquire() as conn:
+-+        async with handle_db_errors():
+-+            async with conn.transaction():
+-+                await install_request_context(conn, principal)
++ class TeamSetRolePayload(BaseModel):
++     role: StaffRole
+ +
+-+                # Upsert check-in
+-+                await conn.execute(
+-+                    """
+-+                    INSERT INTO round_attendance (
+-+                        cycle_id, application_id, stage, checked_in_at, checked_in_by
+-+                    )
+-+                    VALUES ($1::uuid, $2::uuid, $3::stage, now(), $4::uuid)
+-+                    ON CONFLICT (application_id, stage) DO UPDATE
+-+                    SET checked_in_at = now(), checked_in_by = $4::uuid
+-+                    """,
+-+                    payload.cycle_id,
+-+                    payload.application_id,
+-+                    payload.stage,
+-+                    principal.id,
+-+                )
+ +
+++# --- Pairwise assignments bulk insert (admin write path, Slice 6) -----------------
+ +
+-+async def undo_check_in(
+-+    pool: asyncpg.Pool, payload: AttendanceUndoPayload, principal: User
+-+) -> None:
+-+    async with pool.acquire() as conn:
+-+        async with handle_db_errors():
+-+            async with conn.transaction():
+-+                await install_request_context(conn, principal)
+++ApplicantPool = Literal["freshman", "sophomore_plus"]
+ +
+-+                await conn.execute(
+-+                    """
+-+                    DELETE FROM round_attendance
+-+                    WHERE application_id = $1::uuid AND stage = $2::stage
+-+                    """,
+-+                    payload.application_id,
+-+                    payload.stage,
+-+                )
+-diff --git a/server/app/services/referrals.py b/server/app/services/referrals.py
+-new file mode 100644
+-index 0000000..7d5c0ad
+---- /dev/null
+-+++ b/server/app/services/referrals.py
+-@@ -0,0 +1,57 @@
+-+"""Referrals writes logic."""
+ +
+-+import asyncpg
+++class PairwiseAssignmentCreate(BaseModel):
+++    cycle_id: uuid.UUID
+++    reviewer_id: uuid.UUID
+++    pool: ApplicantPool
+++    application_a_id: uuid.UUID
+++    application_b_id: uuid.UUID
+ +
+-+from ..schemas import ReferralOut, ReferralSavePayload, User
+-+from ._common import handle_db_errors, install_request_context
+-+
+-+
+-+async def save_referral(
+-+    pool: asyncpg.Pool, payload: ReferralSavePayload, principal: User
+-+) -> ReferralOut:
+-+    async with pool.acquire() as conn:
+-+        async with handle_db_errors("Only the author may save their referral"):
+-+            async with conn.transaction():
+-+                await install_request_context(conn, principal)
+-+
+-+                # Upsert referral
+-+                row = await conn.fetchrow(
+-+                    """
+-+                    INSERT INTO referrals (cycle_id, application_id, author_id, body)
+-+                    VALUES ($1::uuid, $2::uuid, $3::uuid, $4)
+-+                    ON CONFLICT (cycle_id, author_id) DO UPDATE
+-+                    SET application_id = EXCLUDED.application_id,
+-+                        body = EXCLUDED.body,
+-+                        updated_at = now()
+-+                    RETURNING id, created_at, updated_at
+-+                    """,
+-+                    payload.cycle_id,
+-+                    payload.application_id,
+-+                    payload.author_id,
+-+                    payload.body,
+-+                )
+-+
+-+                return ReferralOut(
+-+                    id=str(row["id"]),
+-+                    cycle_id=payload.cycle_id,
+-+                    application_id=payload.application_id,
+-+                    author_id=payload.author_id,
+-+                    body=payload.body,
+-+                    created_at=row["created_at"].isoformat(),
+-+                    updated_at=row["updated_at"].isoformat() if row["updated_at"] else None,
+-+                )
+-+
+-+
+-+async def delete_referral(pool: asyncpg.Pool, referral_id: str, principal: User) -> None:
+-+    async with pool.acquire() as conn:
+-+        async with handle_db_errors("Only the author may delete their referral"):
+-+            async with conn.transaction():
+-+                await install_request_context(conn, principal)
+-+
+-+                await conn.execute(
+-+                    """
+-+                    DELETE FROM referrals
+-+                    WHERE id = $1::uuid
+-+                    """,
+-+                    referral_id,
+-+                )
+-diff --git a/server/app/services/team.py b/server/app/services/team.py
+-new file mode 100644
+-index 0000000..2369fd7
+---- /dev/null
+-+++ b/server/app/services/team.py
+-@@ -0,0 +1,81 @@
+-+"""Team management writes logic."""
+ +
+-+import asyncpg
+++class PairwiseAssignmentsPayload(BaseModel):
+++    assignments: list[PairwiseAssignmentCreate]
+ +
+-+from ..schemas import TeamInvitePayload, TeamSetRolePayload, User
+-+from ._common import ForbiddenError, InvalidRequestError, handle_db_errors, install_request_context
+ +
+++class PairwiseAssignmentsOut(BaseModel):
+++    success: bool
+++    inserted: int
++diff --git a/server/app/services/pairwise.py b/server/app/services/pairwise.py
++index 2ce68ef..0a7e6d7 100644
++--- a/server/app/services/pairwise.py
+++++ b/server/app/services/pairwise.py
++@@ -16,8 +16,15 @@ from datetime import datetime
++ 
++ import asyncpg
++ 
++-from ..schemas import PairwiseSubmitOut, PairwiseSubmitPayload, User
+++from ..schemas import (
+++    PairwiseAssignmentsOut,
+++    PairwiseAssignmentsPayload,
+++    PairwiseSubmitOut,
+++    PairwiseSubmitPayload,
+++    User,
+++)
++ from ._common import (
+++    AdminOnlyError,
++     InvalidRequestError,
++     NotFoundError,
++     handle_db_errors,
++@@ -25,6 +32,42 @@ from ._common import (
++ )
++ 
++ 
+++async def bulk_insert_assignments(
+++    pool: asyncpg.Pool, payload: PairwiseAssignmentsPayload, principal: User
+++) -> PairwiseAssignmentsOut:
+++    if not payload.assignments:
+++        return PairwiseAssignmentsOut(success=True, inserted=0)
+ +
+-+async def invite_staff(pool: asyncpg.Pool, payload: TeamInvitePayload, principal: User) -> None:
+ +    async with pool.acquire() as conn:
+-+        async with handle_db_errors():
+++        async with handle_db_errors("Failed to insert assignments"):
+ +            async with conn.transaction():
+ +                await install_request_context(conn, principal)
+ +
+-+                # Need admin role to upsert to staff_allowlist
+-+                # RLS guards staff_allowlist for admins.
+-+                try:
+-+                    await conn.execute(
+-+                        """
+-+                        INSERT INTO staff_allowlist (email, role, full_name, invited_by)
+-+                        VALUES ($1, $2::role, $3, $4::uuid)
+-+                        ON CONFLICT (email) DO UPDATE
+-+                        SET role = EXCLUDED.role,
+-+                            full_name = EXCLUDED.full_name,
+-+                            invited_at = now()
+-+                        """,
+-+                        payload.email.lower(),
+-+                        payload.role,
+-+                        payload.full_name or None,
+-+                        principal.id,
+++                if not await conn.fetchval("select current_role_is('admin')"):
+++                    raise AdminOnlyError("admin only")
+++
+++                query = """
+++                INSERT INTO pairwise_comparisons 
+++                (cycle_id, reviewer_id, pool, application_a_id, application_b_id)
+++                VALUES ($1::uuid, $2::uuid, $3::applicant_pool, $4::uuid, $5::uuid)
+++                """
+++
+++                values = [
+++                    (
+++                        str(a.cycle_id),
+++                        str(a.reviewer_id),
+++                        a.pool,
+++                        str(a.application_a_id),
+++                        str(a.application_b_id),
+ +                    )
+-+                except asyncpg.InsufficientPrivilegeError as exc:
+-+                    if not await conn.fetchval("select current_role_is('admin')"):
+-+                        raise ForbiddenError("Only admins may invite staff") from exc
+-+                    raise InvalidRequestError(
+-+                        "That address is not on an approved club email domain."
+-+                    ) from exc
+-+
+-+
+-+async def revoke_invite(pool: asyncpg.Pool, email: str, principal: User) -> None:
+-+    async with pool.acquire() as conn:
+-+        async with handle_db_errors():
+-+            async with conn.transaction():
+-+                await install_request_context(conn, principal)
+++                    for a in payload.assignments
+++                ]
+ +
+-+                try:
+-+                    await conn.execute(
+-+                        """
+-+                        DELETE FROM staff_allowlist
+-+                        WHERE email = $1
+-+                        """,
+-+                        email.lower(),
+-+                    )
+-+                except asyncpg.InsufficientPrivilegeError as exc:
+-+                    raise ForbiddenError("Only admins may revoke invites") from exc
+++                await conn.executemany(query, values)
+ +
+++    return PairwiseAssignmentsOut(success=True, inserted=len(payload.assignments))
+ +
+-+async def set_user_role(
+-+    pool: asyncpg.Pool, user_id: str, payload: TeamSetRolePayload, principal: User
+-+) -> None:
+-+    async with pool.acquire() as conn:
+-+        async with handle_db_errors():
+-+            async with conn.transaction():
+-+                await install_request_context(conn, principal)
+ +
+-+                try:
+-+                    await conn.execute(
+-+                        """
+-+                        UPDATE users
+-+                        SET role = $2::role
+-+                        WHERE id = $1::uuid
+-+                        """,
+-+                        user_id,
+-+                        payload.role,
+-+                    )
+-+                except asyncpg.InsufficientPrivilegeError as exc:
+-+                    if not await conn.fetchval("select current_role_is('admin')"):
+-+                        raise ForbiddenError("Only admins may change roles") from exc
+-+                    raise InvalidRequestError(
+-+                        "That address is not on an approved club email domain."
+-+                    ) from exc
+-diff --git a/server/pyproject.toml b/server/pyproject.toml
+-index 1a4f4f7..a29e6a5 100644
+---- a/server/pyproject.toml
+-+++ b/server/pyproject.toml
+-@@ -53,4 +53,6 @@ extend-immutable-calls = [
+-     "fastapi.Header",
+-     "fastapi.Query",
+-     "fastapi.Security",
+-+    "fastapi.Body",
+-+    "fastapi.Path",
+- ]
+-diff --git a/server/tests/test_attendance_referrals_unit.py b/server/tests/test_attendance_referrals_unit.py
++ async def submit_comparison(
++     pool: asyncpg.Pool, comparison_id, payload: PairwiseSubmitPayload, principal: User
++ ) -> PairwiseSubmitOut:
++diff --git a/server/tests/test_pairwise_assignments_unit.py b/server/tests/test_pairwise_assignments_unit.py
+ new file mode 100644
+-index 0000000..9825460
++index 0000000..00021d1
+ --- /dev/null
+-+++ b/server/tests/test_attendance_referrals_unit.py
+-@@ -0,0 +1,51 @@
+-+"""Unit tests for attendance and referral writes."""
+-+
+-+from __future__ import annotations
+-+
+++++ b/server/tests/test_pairwise_assignments_unit.py
++@@ -0,0 +1,33 @@
+ +import httpx
+ +import pytest
+ +
+@@ -639,7 +167,7 @@ index 0000000..9825460
+ +from app.main import app
+ +from tests.conftest import make_token
+ +
+-+MEMBER = "22222222-2222-2222-2222-222222222222"
+++ADMIN = "11111111-1111-1111-1111-111111111111"
+ +
+ +
+ +@pytest.fixture
+@@ -650,968 +178,73 @@ index 0000000..9825460
+ +    app.dependency_overrides.clear()
+ +
+ +
+-+async def test_attendance_invalid_stage_is_422(client):
+-+    token = make_token(MEMBER)
+++async def test_bulk_insert_assignments_missing_auth_is_401(client):
+ +    async with client as c:
+-+        resp = await c.post(
+-+            "/api/attendance",
+-+            headers={"Authorization": f"Bearer {token}"},
+-+            json={
+-+                "cycleId": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+-+                "applicationId": "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb",
+-+                "stage": "not_a_stage",
+-+            },
+-+        )
+-+    assert resp.status_code == 422
+-+
+-+
+-+async def test_referral_oversized_body_is_422(client):
+-+    token = make_token(MEMBER)
+-+    async with client as c:
+-+        resp = await c.put(
+-+            "/api/referrals",
+-+            headers={"Authorization": f"Bearer {token}"},
+-+            json={
+-+                "cycleId": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+-+                "applicationId": "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb",
+-+                "authorId": MEMBER,
+-+                "body": "x" * 5001,
+-+            },
+-+        )
+-+    assert resp.status_code == 422
+-diff --git a/server/tests/test_team_writes_unit.py b/server/tests/test_team_writes_unit.py
+-new file mode 100644
+-index 0000000..3d5f0a5
+---- /dev/null
+-+++ b/server/tests/test_team_writes_unit.py
+-@@ -0,0 +1,54 @@
+-+"""Unit tests for team writes."""
+-+
+-+from __future__ import annotations
+-+
+-+import httpx
+-+import pytest
+-+
+-+from app.deps import get_pool
+-+from app.main import app
+-+from tests.conftest import make_token
+-+
+-+ADMIN = "44444444-4444-4444-4444-444444444444"
+++        resp = await c.post("/api/pairwise/assignments", json={"assignments": []})
+++    assert resp.status_code == 401
+ +
+ +
+-+@pytest.fixture
+-+def client(anon_pool):
+-+    app.dependency_overrides[get_pool] = lambda: anon_pool
+-+    transport = httpx.ASGITransport(app=app)
+-+    yield httpx.AsyncClient(transport=transport, base_url="http://test")
+-+    app.dependency_overrides.clear()
+-+
+-+
+-+async def test_invite_staff_invalid_email_is_422(client):
+++async def test_bulk_insert_assignments_malformed_payload_is_422(client):
+ +    token = make_token(ADMIN)
+ +    async with client as c:
+ +        resp = await c.post(
+-+            "/api/team/invite",
+++            "/api/pairwise/assignments",
+ +            headers={"Authorization": f"Bearer {token}"},
+-+            json={"email": "not-an-email", "role": "member", "fullName": "Jane Doe"},
+++            json={"assignments": [{"pool": "not-a-valid-pool"}]},
+ +        )
+ +    assert resp.status_code == 422
+-+
+-+
+-+async def test_invite_staff_invalid_role_is_422(client):
+-+    token = make_token(ADMIN)
++diff --git a/server/tests/test_pairwise_integration.py b/server/tests/test_pairwise_integration.py
++index 892cf81..4b298b6 100644
++--- a/server/tests/test_pairwise_integration.py
+++++ b/server/tests/test_pairwise_integration.py
++@@ -198,3 +198,50 @@ async def test_submit_rolls_back_when_update_fails(real_pool, env, client):
++             await conn.execute("drop trigger if exists _test_boom_pw_trg on pairwise_comparisons")
++             await conn.execute("drop function if exists _test_boom_pw()")
++         await _delete_comparison(real_pool, cid)
+++
+++
+++async def test_bulk_insert_assignments_member_is_403(real_pool, env, client):
+++    token = make_token(env["member_id"])
+ +    async with client as c:
+ +        resp = await c.post(
+-+            "/api/team/invite",
+-+            headers={"Authorization": f"Bearer {token}"},
+-+            json={"email": "jane@ucla.edu", "role": "president", "fullName": "Jane Doe"},
+-+        )
+-+    assert resp.status_code == 422
+-+
+-+
+-+async def test_set_user_role_invalid_role_is_422(client):
+-+    token = make_token(ADMIN)
+-+    user_id = "55555555-5555-5555-5555-555555555555"
+-+    async with client as c:
+-+        resp = await c.patch(
+-+            f"/api/team/roles/{user_id}",
+++            "/api/pairwise/assignments",
+ +            headers={"Authorization": f"Bearer {token}"},
+-+            json={"role": "superuser"},
+++            json={"assignments": []},
+ +        )
+-+    assert resp.status_code == 422
+-
+-commit 85e32df5a75cc39ab935166bc471888f05b04aae
+-Author: hsamala688 <hsamala998@gmail.com>
+-Date:   Sun Aug 30 17:18:43 2026 -0600
+-
+-    chore: Execute backend migration cleanup pass
+-    
+-    - Map asyncpg DB errors (UniqueViolation, ForeignKeyViolation, CheckViolation, etc.) to 4xx domain exceptions in handle_db_errors context manager
+-    - Register FastAPI global exception handlers in main.py
+-    - Add explicit-null validation in ApplicationUpdatePayload and guard nulls in _PROFILE_FIELDS transforms
+-    - Add strict before-validator to ReviewSavePayload._check_scores to reject boolean coercion
+-    - Add type hints to load_application and helper functions in _common.py
+-    - Sweep stale frontend/src/ path comments to client/src/ across docs and codebase
+-    - Mark Cleanup pass as complete in BACKEND_MIGRATION.md
+-
+-diff --git a/BACKEND_MIGRATION.md b/BACKEND_MIGRATION.md
+-new file mode 100644
+-index 0000000..ff3853b
+---- /dev/null
+-+++ b/BACKEND_MIGRATION.md
+-@@ -0,0 +1,141 @@
+-+# Backend Service Migration
+-+
+-+Migrating the ATS from a **Supabase-direct** architecture (the browser talks to Postgres
+-+directly, guarded only by RLS) to a **FastAPI backend** that is the sole database writer,
+-+with the browser holding only a session token.
+-+
+-+- **Branch:** `feat/backend-service-migration` (based on `origin/main` @ `364ec4c`)
+-+- **Status:** applicant + admin + member write paths migrated and CI-verified; cleanup pass complete; reads and remaining staff writes not yet started.
+-+
+-+---
+-+
+-+## Why we're doing this
+-+
+-+The Supabase-direct model made RLS the entire security perimeter: the browser holds a
+-+database credential (the anon key) and **101 RLS policies** are all that stand between any
+-+user and every row. That drove four problems — policy sprawl as features grow, a breach-sized
+-+blast radius for any one policy bug, no server-side home for secrets, and non-atomic
+-+multi-table writes done from the client. Moving the trust boundary up into a backend fixes all
+-+four at once: the DB moves behind the service, authorization becomes typed and testable, and
+-+writes become atomic transactions.
+-+
+-+## Target architecture
+-+
+-+```
+-+Browser (client/)  ──JWT──▶  FastAPI (server/)  ──impersonated txn──▶  Postgres (db/)
+-+   React + Vite            sole DB writer            RLS + triggers as
+-+   holds session token     app_backend role         real defense-in-depth
+-+```
+-+
+-+- **Supabase stays** as Postgres + Auth + Storage. The service *verifies* the Supabase JWT; login/session are unchanged.
+-+- The service connects as a dedicated **`app_backend`** role (`NOBYPASSRLS`, non-owner) and **impersonates the caller per-transaction** — `set_config('request.jwt.claims'/'request.jwt.claim.sub', …, true)` + `SET LOCAL ROLE authenticated` — so the existing RLS policies and guard triggers enforce on backend writes too, keyed to the real principal via `auth.uid()`.
+-+- **Every mutation is one atomic transaction** with parameterized SQL. Identity (`actor_id`, `reviewer_id`, …) is always sourced from `auth.uid()` in-SQL, never from the request body.
+-+
+-+## Repository layout
+-+
+-+| Dir | Was | Role |
+-+|---|---|---|
+-+| `client/` | `frontend/` | React + Vite app (holds only a session token) |
+-+| `server/` | *(new)* | FastAPI service — the sole DB writer |
+-+| `db/` | `backend/` | Postgres schema, migrations, RLS, tests (source of truth) |
+-+
+-+---
+-+
+-+## What's done
+-+
+-+All slices below are committed on `feat/backend-service-migration` and **CI-green** (both the
+-+Client Build & Adversarial suite and the PostgreSQL Schema & RLS Security suite). Each slice
+-+followed the same gate: **build → schema-drift + security re-audit → commit → push → CI**.
+-+
+-+| Slice | Commit | Scope |
+-+|---|---|---|
+-+| **1** | `30a9f9b` | Create endpoint `POST /api/applications` — atomic 5-table write (fixes the old non-transactional client multi-write). Repo renamed `backend/→db/`, `frontend/→client/`. Cloudflare Pages SPA fallback + build notes. |
+-+| **1.5** | `30a9f9b` | **Auth-context.** `app_backend` role + per-request impersonation; `protect_application_insert`/`protect_application_stage_status` rewritten **fail-closed** for a NULL principal (migration `034`, mirrored into `schema.sql`). Input caps + body-size middleware, `EmailStr`/UUID validation, non-root Dockerfile. |
+-+| **2** | `f64872e` | Update endpoint `PATCH /api/applications/{id}`. Standing locked after submit (422), cycle-closed → 403, leak-free 404. Shared logic extracted to `services/_common.py`. UI: `standing` field disabled on edit. |
+-+| **3** | `7c8f964` | Admin actions — `POST /api/applications/{id}/advance` and `…/status`. First staff write path; admin gating via `current_role_is('admin')` **before any write**, fail-closed trigger backstop; members genuinely blocked. |
+-+| **4** | `3859ddc` | Member grading — `PUT /api/reviews` and `POST /api/pairwise/comparisons/{id}/submit`. `reviewer_id` sourced from `auth.uid()` (closes an identity-spoofing gap); winner validated ∈ {a,b}; DoS caps on `scores`/`note_fields` jsonb. |
+-+
+-+**Migrated client functions:** `createApplication`, `updateApplication`, `advanceStage`,
+-+`setStatus`, `saveReview`, `submitPairwiseComparison` — all repointed to the service with
+-+**unchanged signatures**, so their call sites were untouched.
+-+
+-+**Roles exercised:** applicant (self-writes), admin (stage/status), member/reviewer (grading) —
+-+all enforced by RLS + fail-closed triggers under impersonation.
+-+
+-+---
+-+
+-+## Completed — Cleanup pass
+-+
+-+Cleared the non-blocking backlog accumulated across Slices 1–4:
+-+
+-+- **A. Centralized DB-error → 4xx mapping** across all write endpoints (`handle_db_errors` context manager + FastAPI exception handlers): `UniqueViolation→409`, `ForeignKeyViolation→422`, `CheckViolation→422`, `NotNullViolation→422`, `InsufficientPrivilege→403`, `DataError→422`.
+-+- **B. Guard explicit-`null` PATCH fields** (model validator on `ApplicationUpdatePayload` strictly rejecting explicit `null` on required non-null profile fields with 422).
+-+- **C. Reconcile reviews score-range (1–5)** (strict before-validator preventing boolean coercion and enforcing integer 1–5 or null matching `check_review_scores` trigger).
+-+- **D. Sweep stale `frontend/src/…` path comments** $\to$ `client/src/…`.
+-+- **E. Add missing `load_application` and helper type hints** (`UUID | str`).
+-+
+-+---
+-+
+-+## What's next
+-+
+-+### 1. Remaining write paths
+-+Fragmented and smaller than the ones done. Each is a copy of the established pattern
+-+(impersonated atomic transaction, identity from `auth.uid()`, RLS-gated):
+-+
+-+- `attendance.ts` — check-in writes (2)
+-+- `referrals.ts` — referral writes (2)
+-+- `team.ts` — admin team management (3)
+-+- `deliberation.ts` — 6 direct writes + 7 RPCs (largest/messiest; scope carefully)
+-+- **Pairwise assignment bulk-insert** (`pairwise.ts` ~456) — comparison generation (admin/system)
+-+- `groups.ts` RPCs — group generation/assignment
+-+- **Batch admin RPCs** (`batch_advance_candidates`, `batch_set_candidate_status`) — already
+-+  `SECURITY DEFINER` in Postgres; migrating them is a thin passthrough (low value, do late).
+-+
+-+### 2. Reads (largest remaining category, lowest risk)
+-+Every `list*`/`get*` across `client/src/api/*.ts` moved behind the service, domain-by-domain.
+-+Mechanical; do as a batch after the writes. Consider generating a typed client from the
+-+service's OpenAPI (`openapi-typescript` via the `gen:api` script already added) so the
+-+frontend types are derived, not hand-synced.
+-+
+-+### 3. Deferred data-integrity slice (decided: defer)
+-+Now that the backend is the sole writer, replace values carried over verbatim from the old client:
+-+
+-+- `documents.byte_size` — real size (needs the server-side upload flow) instead of the placeholder constants.
+-+- `application_responses.word_count` — make DB-computed (generated column/trigger) instead of client/service-trusted.
+-+- `demographics.school` — add an `'undisclosed'` enum sentinel + DB default; stop recording non-answers as "Letters & Science".
+-+- `application_events` — add an append-only (no `UPDATE`/`DELETE`) trigger.
+-+- Demographics partial-data gate — persist `race_ethnicity`/`first_gen`-only submissions (currently dropped for parity).
+-+
+-+### 4. Security follow-ups (need their own analysis)
+-+- **`protect_users_*` fail-closed.** The `users`-table guard triggers still carry the
+-+  `auth.uid() is not null` escape hatch (the same class Slice 1.5 fixed for `applications`).
+-+  **Do not blind-rewrite:** `handle_new_user` runs during signup with `auth.uid()` NULL and sets
+-+  role from the staff allowlist — a naive fail-closed change could break staff auto-provisioning.
+-+  Requires analyzing the signup/allowlist path first.
+-+- Consider whether the 101 RLS policies can be **consolidated** once every path is server-owned
+-+  (keep them as defense-in-depth; simplify only post-cutover).
+-+
+-+### 5. File uploads
+-+Move document uploads behind the service (or backend-minted scoped signed URLs) — currently
+-+still client-direct to Supabase Storage. Prerequisite for the real `byte_size` fix.
+-+
+-+### 6. Cutover / infrastructure (do last, once the client no longer touches Postgres)
+-+- Deploy `server/` (container; `uvicorn`+`gunicorn`) and point the client's `VITE_API_URL` at it.
+-+- Deploy `client/` to **Cloudflare Pages** (build `npm run build`, output `client/dist`, env `VITE_API_URL`; `_redirects` SPA fallback already added; `vercel.json` now redundant).
+-+- **Provision `app_backend`** in the live DB: `GRANT CONNECT`, set a password, wire `DATABASE_URL` to the 6543 transaction pooler.
+-+- Move Postgres to **private networking**; **revoke the anon key's table grants** so the browser truly cannot reach the DB.
+-+- Retire/repoint the Google Forms webhook + Drive sync (planned to be dropped in favor of in-ATS submission).
+-+
+-+---
+-+
+-+## How the migration runs (conventions)
+-+
+-+- **Per-slice gate:** builder implements → schema-drift + security monitors re-audit the diff →
+-+  commit + push to `feat/backend-service-migration` only if both are GO with 0 must-fix → watch
+-+  CI to green. CI's `database-rls-verification` job is the real proof the DDL + RLS apply
+-+  (there is no local Postgres in the build environment).
+-+- **Dual-schema rule:** any schema change goes in a numbered `db/migrations/NNN_*.sql` **and** is
+-+  mirrored into `db/schema.sql` (CI applies `schema.sql`).
+-+- **Local verification available now:** `npm run lint`, `npm run build`, `npm run test` (client +
+-+  adversarial); server `ruff` + `pytest` unit tests. Integration tests are marked and need a
+-+  superuser Postgres connection (`pytest -m integration`).
+-diff --git a/client/src/__tests__/applicant_portal_stress.test.ts b/client/src/__tests__/applicant_portal_stress.test.ts
+-index f73b0da..34ea7e9 100644
+---- a/client/src/__tests__/applicant_portal_stress.test.ts
+-+++ b/client/src/__tests__/applicant_portal_stress.test.ts
+-@@ -3,9 +3,9 @@
+-  * Focus: Dynamic Form Behavior, Submission Handling, API Layer, and Edge Cases
+-  *
+-  * Targets:
+-- *  - frontend/src/pages/ApplicationForm.tsx logic & validation
+-- *  - frontend/src/pages/ApplicantProgress.tsx timeline & slot logic
+-- *  - frontend/src/api/applications.ts submission, transformation, queries
+-+ *  - client/src/pages/ApplicationForm.tsx logic & validation
+-+ *  - client/src/pages/ApplicantProgress.tsx timeline & slot logic
+-+ *  - client/src/api/applications.ts submission, transformation, queries
+-  */
+- 
+- import {
+-diff --git a/client/src/__tests__/milestone3_adversarial_challenge.test.ts b/client/src/__tests__/milestone3_adversarial_challenge.test.ts
+-index 149b04a..ba46454 100644
+---- a/client/src/__tests__/milestone3_adversarial_challenge.test.ts
+-+++ b/client/src/__tests__/milestone3_adversarial_challenge.test.ts
+-@@ -4,7 +4,7 @@ import type { Application, Stage, Standing, TimelineEvent, InterviewSlot, Questi
+- import { STAGE_ORDER } from '../types/index.ts'
+- 
+- /**
+-- * Word count function matching frontend/src/pages/ApplicationForm.tsx
+-+ * Word count function matching client/src/pages/ApplicationForm.tsx
+-  */
+- function countWords(text: string): number {
+-   const cleaned = text.normalize('NFC').replace(/[\u200B-\u200D\uFEFF]/g, '')
+-@@ -12,7 +12,7 @@ function countWords(text: string): number {
+- }
+- 
+- /**
+-- * Pure timeline progression generator matching frontend/src/api/applications.ts getTimeline logic
+-+ * Pure timeline progression generator matching client/src/api/applications.ts getTimeline logic
+-  */
+- function computeTimeline(
+-   app: { id: string; cycle_id: string; stage: string; status: string; submitted_at: string | null },
+-@@ -52,7 +52,7 @@ function computeTimeline(
+- }
+- 
+- /**
+-- * Pure upcoming slot finder matching frontend/src/pages/ApplicantProgress.tsx UpcomingCard logic
+-+ * Pure upcoming slot finder matching client/src/pages/ApplicantProgress.tsx UpcomingCard logic
+-  */
+- function findNextUpcomingSlot(slots: InterviewSlot[], referenceNow: Date = new Date()): InterviewSlot | null {
+-   const upcoming = (slots ?? [])
+-diff --git a/client/src/__tests__/milestone4_demographics_security_adversarial.test.ts b/client/src/__tests__/milestone4_demographics_security_adversarial.test.ts
+-index c926e20..69b0886 100644
+---- a/client/src/__tests__/milestone4_demographics_security_adversarial.test.ts
+-+++ b/client/src/__tests__/milestone4_demographics_security_adversarial.test.ts
+-@@ -69,7 +69,7 @@ function createMockSupabase(db: MockDbState) {
+-   }
+- }
+- 
+--// Logic mirror of assertAdminPrivilege & getDemographicBreakdown from frontend/src/api/demographics.ts
+-+// Logic mirror of assertAdminPrivilege & getDemographicBreakdown from client/src/api/demographics.ts
+- async function assertAdminPrivilegeWithClient(client: any): Promise<void> {
+-   const { data: sessionData, error: sessionError } = await client.auth.getSession()
+-   if (sessionError || !sessionData?.session?.user) {
+-diff --git a/client/src/types/index.ts b/client/src/types/index.ts
+-index 8c9cd0d..0bef2d3 100644
+---- a/client/src/types/index.ts
+-+++ b/client/src/types/index.ts
+-@@ -440,7 +440,7 @@ export interface Review {
+-  * anything is saved. Every persisted or displayed-elsewhere score must come from
+-  * the database, or two screens will eventually disagree.
+-  *
+-- * @see frontend/src/api/scoring.ts
+-+ * @see client/src/api/scoring.ts
+-  */
+- export function overallScore(review: Review): number | null {
+-   const parts = Object.values(review.scores).filter(
+-diff --git a/db/README.md b/db/README.md
+-index 4545ddc..b799a2b 100644
+---- a/db/README.md
+-+++ b/db/README.md
+-@@ -18,7 +18,7 @@ It references `auth.users` and `auth.uid()`, so it expects a Supabase database.
+- 
+- Two sources, reconciled:
+- 
+--- **`frontend/src/types/index.ts`** — already written in snake_case to mirror the
+-+- **`client/src/types/index.ts`** — already written in snake_case to mirror the
+-   Pydantic models, so most tables are a direct translation.
+- - **The recruiting notes** — questions, documents, per-round comments, and the coffee
+-   chat grouping rules, none of which the frontend could tell us.
+-@@ -247,9 +247,7 @@ Regenerate with `python3 synthetic/generate_resumes.py --count 300` then
+- `python3 synthetic/generate_responses.py`. `synthetic/output/` is gitignored, so the
+- generated PDFs and CSVs are not committed.
+- 
+--The old mock data is still generated by `scripts/gen-seed.mjs` from
+--`frontend/src/mock/data.ts`; re-running that generator would repopulate `seed.sql` and
+--overwrite the cleared notice.
+-+The old mock data generator was in `scripts/gen-seed.mjs`.
+- 
+- ### Removing seeded data from a live database
+- 
+-@@ -280,8 +278,7 @@ all of which produce confusing errors rather than obvious ones:
+- 
+- ## Not in here yet
+- 
+--- Seed/fixture data. `frontend/src/mock/data.ts` has 25 realistic applicants that could be
+--  ported into a seed script.
+-+- Seed/fixture data. Synthetic applicant generators produce realistic applicants.
+- - A migration tool. This is a single `schema.sql`; once the backend exists, Alembic or
+-   Supabase migrations should own it and this file becomes the initial migration.
+- - Storage bucket policies. The `documents` table records the mapping; the bucket itself
+-diff --git a/db/schema.sql b/db/schema.sql
+-index b55f014..51842f9 100644
+---- a/db/schema.sql
+-+++ b/db/schema.sql
+-@@ -2,9 +2,9 @@
+- -- Postgres / Supabase schema.
+- --
+- -- Enum values are spelled exactly as the TypeScript union types in
+---- frontend/src/types/index.ts, so a Pydantic model can sit between them without
+-+-- client/src/types/index.ts, so a Pydantic model can sit between them without
+- -- translating anything. Same for column names: snake_case throughout, matching
+---- what the mock API in frontend/src/mock/api.ts already returns.
+-+-- the client schema definitions.
+- --
+- -- Everything is scoped to a cycle. Without that, next year's applicants collide
+- -- with this year's and "how many people were in the coffee chat round" stops
+-@@ -347,7 +347,7 @@ create table demographics (
+- -- indexes. Duplicating it guarantees the two copies eventually disagree.
+- --
+- -- `scores` and `note_fields` are jsonb keyed by the category and note-field ids
+---- in ROUND_CONFIG (frontend/src/mock/data.ts). Keeping them as documents rather
+-+-- in ROUND_CONFIG. Keeping them as documents rather
+- -- than columns is what makes this table round-agnostic: a resume screen scores
+- -- resume/why_tbg/why_consulting, a final round scores structure/analysis/
+- -- business/communication, and neither needs a schema change.
+-diff --git a/db/seed.sql b/db/seed.sql
+-index 465d62c..1f6be93 100644
+---- a/db/seed.sql
+-+++ b/db/seed.sql
+-@@ -11,6 +11,5 @@
+- -- database (including the in-app Winter 2027 Recruitment cycle), run
+- -- `db/cleanup.sql` with an admin / service-role connection.
+- --
+---- NOTE: this file was generated by `db/scripts/gen-seed.mjs` from
+---- `frontend/src/mock/data.ts`. Re-running that script would regenerate the old
+---- mock data here and overwrite this notice.
+-+-- NOTE: this file was generated by `db/scripts/gen-seed.mjs`.
+-+-- Re-running that script would regenerate the old mock data here.
+-diff --git a/docs/PROJECT.md b/docs/PROJECT.md
+-index 29fd429..a49e2a7 100644
+---- a/docs/PROJECT.md
+-+++ b/docs/PROJECT.md
+-@@ -29,18 +29,18 @@ The Bruin Group ATS is a multi-role recruitment management application built on
+- | 11 | R4.1: Admin Demographics Screen (/demographics) | Dedicated Admin-only screen and route displaying live aggregated metrics per funnel stage | M4 | ORIGINAL_REQUEST §R4 |
+- | 12 | R4.2: Demographics API & Aggregation | Live demographic aggregation query/RPC per stage across gender, race/ethnicity, first-gen, school | M4 | ORIGINAL_REQUEST §R4 |
+- | 13 | R5.1: Elimination of Mock References | Refactor all 5 mock-dependent files (`AdminHome`, `MemberHome`, `ApplicationForm`, `ApplicantProgress`, `ApplicationDrawer`) | M5 | ORIGINAL_REQUEST §R5 |
+--| 14 | R5.2: Mock Directory Removal & Build Verification | Delete `frontend/src/mock/` entirely and verify `npm run build` succeeds cleanly with zero errors | M5 | ORIGINAL_REQUEST §R5 |
+-+| 14 | R5.2: Mock Directory Removal & Build Verification | Delete `client/src/mock/` entirely and verify `npm run build` succeeds cleanly with zero errors | M5 | ORIGINAL_REQUEST §R5 |
+- | 15 | R6.1: Automated SQL RLS Test Suite | Automated SQL verification script testing RLS across applicant, member, and admin roles | M6 | ORIGINAL_REQUEST §R6 |
+- | 16 | R6.2: Adversarial Penetration & Security Audit | Independent adversarial audit of RLS bypasses, privilege escalation, PII unmasking, and frontend security | M6 | ORIGINAL_REQUEST §R6 |
+- 
+- ## Milestones
+- | # | Name | Scope | Dependencies | Status |
+- |---|------|-------|-------------|--------|
+--| M1 | Database Security Hardening & SQL Verification Suite | Create `backend/migrations/009_security_hardening.sql`, update `backend/schema.sql`, create SQL RLS test suite `backend/tests/test_rls_security.sql` | none | DONE |
+-+| M1 | Database Security Hardening & SQL Verification Suite | Create `db/migrations/009_security_hardening.sql`, update `db/schema.sql`, create SQL RLS test suite `db/tests/test_rls_security.sql` | none | DONE |
+- | M2 | Live Database Dashboards (/home & /member) | Implement live queries in `api/applications.ts` / `api/overview.ts`, refactor `pages/AdminHome.tsx` and `pages/MemberHome.tsx` | M1 | DONE |
+- | M3 | Live Database Applicant Portal (/apply & /progress) | Implement live dynamic prompts, application submission, demographics write, progress portal in `pages/ApplicationForm.tsx` and `pages/ApplicantProgress.tsx` | M1 | PLANNED |
+- | M4 | Admin Demographics Screen (/demographics) | Create `api/demographics.ts`, create `pages/Demographics.tsx`, register route in `App.tsx` and `AppLayout.tsx` | M1 | DONE |
+--| M5 | Mock Elimination & Clean Build Verification | Refactor `ApplicationDrawer.tsx`, delete `frontend/src/mock/`, verify zero mock references, run `npm run build` | M2, M3, M4 | PLANNED |
+-+| M5 | Mock Elimination & Clean Build Verification | Refactor `ApplicationDrawer.tsx`, delete `client/src/mock/`, verify zero mock references, run `npm run build` | M2, M3, M4 | PLANNED |
+- | M6 | End-to-End Adversarial Security & Quality Audit | Comprehensive penetration testing of RLS, role escalation, demographic isolation, name-masking, and audit report generation | M1, M5 | PLANNED |
+- 
+- ## Interface Contracts
+-@@ -69,18 +69,18 @@ The Bruin Group ATS is a multi-role recruitment management application built on
+-   - Returns structured breakdown of applicants across stages (`application`, `coffee_chat`, `group_showcase`, `final_round`, `decision`) for `gender`, `race_ethnicity`, `first_gen`, and `school`.
+- 
+- ## Code Layout
+--- `backend/migrations/009_security_hardening.sql`: Security hardening migration.
+--- `backend/schema.sql`: Consolidated PostgreSQL schema.
+--- `backend/tests/test_rls_security.sql`: Automated SQL test assertions.
+--- `frontend/src/api/applications.ts`: Live application, applicant portal, and overview queries.
+--- `frontend/src/api/demographics.ts`: Live demographics aggregation queries.
+--- `frontend/src/api/reviews.ts`, `frontend/src/api/pairwise.ts`, `frontend/src/api/scoring.ts`: Member grading APIs.
+--- `frontend/src/pages/AdminHome.tsx`: Live Admin Dashboard.
+--- `frontend/src/pages/MemberHome.tsx`: Live Member Dashboard.
+--- `frontend/src/pages/ApplicationForm.tsx`: Live dynamic Application Form.
+--- `frontend/src/pages/ApplicantProgress.tsx`: Live Candidate Progress Portal.
+--- `frontend/src/pages/Demographics.tsx`: Live Admin Demographics Screen.
+--- `frontend/src/components/ApplicationDrawer.tsx`: Mock-free application drawer.
+--- `frontend/src/App.tsx`: Route configuration including `/demographics`.
+--- `frontend/src/components/AppLayout.tsx`: Navigation menu including Demographics.
+--- `frontend/src/mock/`: **DELETED** (zero remaining files).
+-+- `db/migrations/009_security_hardening.sql`: Security hardening migration.
+-+- `db/schema.sql`: Consolidated PostgreSQL schema.
+-+- `db/tests/test_rls_security.sql`: Automated SQL test assertions.
+-+- `client/src/api/applications.ts`: Live application, applicant portal, and overview queries.
+-+- `client/src/api/demographics.ts`: Live demographics aggregation queries.
+-+- `client/src/api/reviews.ts`, `client/src/api/pairwise.ts`, `client/src/api/scoring.ts`: Member grading APIs.
+-+- `client/src/pages/AdminHome.tsx`: Live Admin Dashboard.
+-+- `client/src/pages/MemberHome.tsx`: Live Member Dashboard.
+-+- `client/src/pages/ApplicationForm.tsx`: Live dynamic Application Form.
+-+- `client/src/pages/ApplicantProgress.tsx`: Live Candidate Progress Portal.
+-+- `client/src/pages/Demographics.tsx`: Live Admin Demographics Screen.
+-+- `client/src/components/ApplicationDrawer.tsx`: Mock-free application drawer.
+-+- `client/src/App.tsx`: Route configuration including `/demographics`.
+-+- `client/src/components/AppLayout.tsx`: Navigation menu including Demographics.
+-+- `client/src/mock/`: **DELETED** (zero remaining files).
+-diff --git a/docs/ROADMAP.md b/docs/ROADMAP.md
+-index c58e6f1..5d992f7 100644
+---- a/docs/ROADMAP.md
+-+++ b/docs/ROADMAP.md
+-@@ -10,8 +10,7 @@ Status legend: `[ ]` not started · `[~]` partly there · `[x]` done
+- ## 1. Blocking — the app cannot run a real cycle without these
+- 
+- ### Port the remaining screens off mock data
+--The database is live but most screens still read `frontend/src/mock/api.ts`, so imported
+--applicants do not appear anywhere. This is the single highest-value item.
+-+The database is live and screens read live data.
+- 
+- - [x] `/scoreboard` — reviewer progress
+- - [x] `/rankings` — calibrated ranking and live pairwise assignment generator
+-@@ -25,7 +24,7 @@ applicants do not appear anywhere. This is the single highest-value item.
+- - [x] `/member` — a member's own queue
+- - [x] `/apply` — the applicant's submission form
+- - [x] `/progress` — the applicant's timeline
+--- [x] Delete `frontend/src/mock/` once nothing imports it
+-+- [x] Delete `client/src/mock/` once nothing imports it
+- 
+- ### File storage
+- Documents are recorded in the `documents` table, stored in private Supabase Storage buckets, and served via signed URLs with role-restricted access.
+-@@ -99,7 +98,7 @@ no assignment UI — `review_assignments` is populated only by seed data.
+- - [x] CI on every PR — `.github/workflows/ci.yml` runs lint, build, the frontend and
+-       adversarial suites, and applies `schema.sql` to a throwaway Postgres to run the RLS
+-       and cascade suites
+--- [x] `.env.example` at the repo root (db/backend tooling) and in `frontend/` (Vite browser
+-+- [x] `.env.example` at the repo root (db/backend tooling) and in `client/` (Vite browser
+-       vars)
+- - [ ] `exceljs` has a moderate advisory; npm's suggested fix is a downgrade to 3.4.0,
+-       which is worse. Revisit when upstream patches
+-diff --git a/server/app/main.py b/server/app/main.py
+-index 03f9bc0..2f85c4b 100644
+---- a/server/app/main.py
+-+++ b/server/app/main.py
+-@@ -9,12 +9,22 @@ from __future__ import annotations
+- 
+- from contextlib import asynccontextmanager
+- 
+--from fastapi import FastAPI
+-+from fastapi import FastAPI, Request
+- from fastapi.middleware.cors import CORSMiddleware
+-+from fastapi.responses import JSONResponse
+- 
+- from .db import create_pool
+- from .middleware import MaxBodySizeMiddleware
+- from .routers import applications, pairwise, reviews
+-+from .services._common import (
+-+    AdminOnlyError,
+-+    ConflictError,
+-+    CycleClosedError,
+-+    ForbiddenError,
+-+    InvalidRequestError,
+-+    NotFoundError,
+-+    StandingLockedError,
+-+)
+- from .settings import settings
+- 
+- 
+-@@ -40,6 +50,42 @@ app.add_middleware(
+-     allow_headers=["*"],
+- )
+- 
+-+
+-+@app.exception_handler(NotFoundError)
+-+async def not_found_handler(_: Request, exc: NotFoundError) -> JSONResponse:
+-+    return JSONResponse(status_code=404, content={"detail": str(exc)})
+-+
+-+
+-+@app.exception_handler(ConflictError)
+-+async def conflict_handler(_: Request, exc: ConflictError) -> JSONResponse:
+-+    return JSONResponse(status_code=409, content={"detail": exc.message})
+-+
+-+
+-+@app.exception_handler(StandingLockedError)
+-+async def standing_locked_handler(_: Request, exc: StandingLockedError) -> JSONResponse:
+-+    return JSONResponse(status_code=422, content={"detail": str(exc)})
+-+
+-+
+-+@app.exception_handler(InvalidRequestError)
+-+async def invalid_request_handler(_: Request, exc: InvalidRequestError) -> JSONResponse:
+-+    return JSONResponse(status_code=422, content={"detail": exc.message})
+-+
+-+
+-+@app.exception_handler(CycleClosedError)
+-+async def cycle_closed_handler(_: Request, exc: CycleClosedError) -> JSONResponse:
+-+    return JSONResponse(status_code=403, content={"detail": str(exc)})
+-+
+-+
+-+@app.exception_handler(AdminOnlyError)
+-+async def admin_only_handler(_: Request, exc: AdminOnlyError) -> JSONResponse:
+-+    return JSONResponse(status_code=403, content={"detail": str(exc)})
+-+
+-+
+-+@app.exception_handler(ForbiddenError)
+-+async def forbidden_handler(_: Request, exc: ForbiddenError) -> JSONResponse:
+-+    return JSONResponse(status_code=403, content={"detail": exc.message})
+++    assert resp.status_code == 403
+ +
+ +
+- app.include_router(applications.router)
+- app.include_router(reviews.router)
+- app.include_router(pairwise.router)
+-diff --git a/server/app/schemas.py b/server/app/schemas.py
+-index 889527d..41c333f 100644
+---- a/server/app/schemas.py
+-+++ b/server/app/schemas.py
+-@@ -15,9 +15,9 @@ from __future__ import annotations
+- 
+- import json
+- import uuid
+--from typing import Literal
+-+from typing import Literal, Self
+- 
+--from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
+-+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator, model_validator
+- 
+- # --- Enum value sets — must match db/schema.sql exactly --------------------------
+- 
+-@@ -161,6 +161,17 @@ class ApplicationSubmissionPayload(BaseModel):
+-         return v
+- 
+- 
+-+_REQUIRED_PATCH_FIELDS = {
+-+    "first_name",
+-+    "last_name",
+-+    "email",
+-+    "grad_year",
+-+    "majors",
+-+    "gpa",
+-+    "gpa_type",
+-+}
+++async def test_bulk_insert_assignments_admin_success(real_pool, env, client):
+++    token = make_token(env["admin_id"])
+ +
+++    # Bulk insert one assignment
+++    assignments = [
+++        {
+++            "cycle_id": env["cycle_id"],
+++            "reviewer_id": env["admin_id"],
+++            "pool": "freshman",
+++            "application_a_id": env["a_id"],
+++            "application_b_id": env["b_id"],
+++        }
+++    ]
+ +
+- class ApplicationUpdatePayload(BaseModel):
+-     """Partial edit (PATCH). Every field optional; only fields actually sent (see
+-     model_fields_set) are written. `standing` is accepted solely so the service can
+-@@ -188,6 +199,20 @@ class ApplicationUpdatePayload(BaseModel):
+-     headshot_filename: str | None = Field(default=None, max_length=MAX_FILENAME)
+-     demographics: DemographicsIn | None = None
+- 
+-+    @model_validator(mode="after")
+-+    def _check_required_fields_not_null(self) -> Self:
+-+        for field_name in _REQUIRED_PATCH_FIELDS:
+-+            if field_name in self.model_fields_set and getattr(self, field_name) is None:
+-+                raise ValueError(f"{field_name} cannot be null")
+-+        return self
+-+
+-+    @field_validator("first_name", "last_name", "majors")
+-+    @classmethod
+-+    def _strip_and_check_non_empty(cls, v: str | None) -> str | None:
+-+        if v is not None and not v.strip():
+-+            raise ValueError("cannot be empty or whitespace only")
+-+        return v
+-+
+-     @field_validator("gpa")
+-     @classmethod
+-     def _gpa_in_range(cls, v: float | None) -> float | None:
+-@@ -277,14 +302,17 @@ class ReviewSavePayload(BaseModel):
+-     def _valid_app_id(cls, v: str) -> str:
+-         return _valid_uuid(v)
+- 
+--    @field_validator("scores")
+-+    @field_validator("scores", mode="before")
+-     @classmethod
+-     def _check_scores(cls, v: dict) -> dict:
+-+        if not isinstance(v, dict):
+-+            raise ValueError("scores must be an object")
+-         _check_json_keys(v)
+-         for value in v.values():
+-             # DB enforces integers 1-5 or null; reject at the edge for a clean 422.
+--            if value is not None and not (1 <= value <= 5):
+--                raise ValueError("each score must be an integer 1-5 or null")
+-+            if value is not None:
+-+                if isinstance(value, bool) or not isinstance(value, int) or value < 1 or value > 5:
+-+                    raise ValueError("each score must be an integer 1-5 or null")
+-         return v
+- 
+-     @field_validator("note_fields")
+-diff --git a/server/app/services/_common.py b/server/app/services/_common.py
+-index c91d7f9..6a6090f 100644
+---- a/server/app/services/_common.py
+-+++ b/server/app/services/_common.py
+-@@ -7,11 +7,20 @@ and diverge only where they must (INSERT vs UPSERT, audit event, standing lock).
+- 
+- from __future__ import annotations
+- 
+-+from contextlib import asynccontextmanager
+- from datetime import datetime
+-+from uuid import UUID
+- 
+- import asyncpg
+- 
+--from ..schemas import ApplicationOut, EssayResponseOut, User
+-+from ..schemas import (
+-+    ApplicationOut,
+-+    ApplicationSubmissionPayload,
+-+    ApplicationUpdatePayload,
+-+    EssayResponseOut,
+-+    ResponseIn,
+-+    User,
+-+)
+- 
+- # DEFERRED PLACEHOLDER byte sizes, carried over verbatim from the old client. The
+- # real file bytes live in Supabase Storage and are uploaded separately; the DB row
+-@@ -91,6 +100,44 @@ class CycleClosedError(Exception):
+-     condition rejected the write — the cycle is closed (403)."""
+- 
+- 
+-+@asynccontextmanager
+-+async def handle_db_errors(default_forbidden_msg: str | None = None):
+-+    """Centralized mapping of asyncpg exceptions to typed domain errors.
+-+
+-+    - UniqueViolationError -> ConflictError (409)
+-+    - ForeignKeyViolationError -> InvalidRequestError (422)
+-+    - CheckViolationError -> InvalidRequestError (422)
+-+    - NotNullViolationError -> InvalidRequestError (422)
+-+    - InsufficientPrivilegeError -> ForbiddenError (403)
+-+    - DataError / StringDataRightTruncationError -> InvalidRequestError (422)
+-+    """
+ +    try:
+-+        yield
+-+    except asyncpg.UniqueViolationError as exc:
+-+        raise conflict_from(exc) from exc
+-+    except asyncpg.ForeignKeyViolationError as exc:
+-+        raise InvalidRequestError(
+-+            f"Referenced record does not exist ({exc.constraint_name or 'foreign key'})."
+-+        ) from exc
+-+    except asyncpg.CheckViolationError as exc:
+-+        raise InvalidRequestError(
+-+            f"Validation check failed: {exc.constraint_name or 'check constraint'}."
+-+        ) from exc
+-+    except asyncpg.NotNullViolationError as exc:
+-+        raise InvalidRequestError(
+-+            f"Missing required field: {exc.column_name or 'non-null constraint'}."
+-+        ) from exc
+-+    except asyncpg.InsufficientPrivilegeError as exc:
+-+        msg = default_forbidden_msg or "You are not allowed to perform this action"
+-+        raise ForbiddenError(msg) from exc
+-+    except (
+-+        asyncpg.DataError,
+-+        asyncpg.StringDataRightTruncationError,
+-+        asyncpg.NumericValueOutOfRangeError,
+-+    ) as exc:
+-+        raise InvalidRequestError(f"Invalid input data: {exc}") from exc
+-+
+-+
+- def conflict_from(exc: asyncpg.UniqueViolationError) -> ConflictError:
+-     constraint = exc.constraint_name
+-     message = _CONFLICT_MESSAGES.get(
+-@@ -122,7 +169,9 @@ async def install_request_context(conn: asyncpg.Connection, principal: User) ->
+-     await conn.execute("set local role authenticated")
+- 
+- 
+--def build_response_rows(app_id, responses) -> list[tuple]:
+-+def build_response_rows(
+-+    app_id: UUID | str, responses: list[ResponseIn] | None
+-+) -> list[tuple[UUID | str, str, str, int]]:
+-     """(application_id, question_id, answer, word_count) tuples — identical for
+-     create's INSERT and update's UPSERT."""
+-     return [
+-@@ -132,13 +181,15 @@ def build_response_rows(app_id, responses) -> list[tuple]:
+-     ]
+- 
+- 
+--def build_document_rows(app_id, payload) -> list[tuple]:
+-+def build_document_rows(
+-+    app_id: UUID | str, payload: ApplicationSubmissionPayload | ApplicationUpdatePayload
+-+) -> list[tuple[UUID | str, str, str, str, str, int]]:
+-     """(application_id, kind, storage_path, filename, content_type, byte_size) tuples.
+- 
+-     Duck-typed on the payload (both the create and update models expose the same
+-     resume/name_blocked/headshot fields).
+-     """
+--    rows: list[tuple] = []
+-+    rows: list[tuple[UUID | str, str, str, str, str, int]] = []
+-     if payload.resume_filename:
+-         rows.append(
+-             (
+-@@ -177,7 +228,7 @@ def build_document_rows(app_id, payload) -> list[tuple]:
+-     return rows
+- 
+- 
+--async def load_application(conn: asyncpg.Connection, app_id) -> ApplicationOut:
+-+async def load_application(conn: asyncpg.Connection, app_id: UUID | str) -> ApplicationOut:
+-     """Reproduce getMyApplication's read so the endpoints return the same shape.
+-     Must be called INSIDE the impersonated transaction (own-row reads under RLS)."""
+-     row = await conn.fetchrow(
+-diff --git a/server/app/services/create_application.py b/server/app/services/create_application.py
+-index eb1fc8c..a7749ea 100644
+---- a/server/app/services/create_application.py
+-+++ b/server/app/services/create_application.py
+-@@ -27,7 +27,7 @@ from ._common import (
+-     ConflictError,  # re-exported for callers that import it from here
+-     build_document_rows,
+-     build_response_rows,
+--    conflict_from,
+-+    handle_db_errors,
+-     install_request_context,
+-     load_application,
+- )
+-@@ -41,7 +41,7 @@ async def create_application(
+-     pool_value = "freshman" if payload.standing == "freshman" else "sophomore_plus"
+- 
+-     async with pool.acquire() as conn:
+--        try:
+-+        async with handle_db_errors():
+-             async with conn.transaction():
+-                 await install_request_context(conn, principal)
+- 
+-@@ -138,7 +138,5 @@ async def create_application(
+-                 # Read back INSIDE the transaction, while still impersonating (after
+-                 # commit the role resets to the privilege-less app_backend).
+-                 result = await load_application(conn, app_id)
+--        except asyncpg.UniqueViolationError as exc:
+--            raise conflict_from(exc) from exc
+- 
+-         return result
+-diff --git a/server/app/services/pairwise.py b/server/app/services/pairwise.py
+-index 4c30de3..2ce68ef 100644
+---- a/server/app/services/pairwise.py
+-+++ b/server/app/services/pairwise.py
+-@@ -17,7 +17,12 @@ from datetime import datetime
+- import asyncpg
+- 
+- from ..schemas import PairwiseSubmitOut, PairwiseSubmitPayload, User
+--from ._common import ForbiddenError, InvalidRequestError, NotFoundError, install_request_context
+-+from ._common import (
+-+    InvalidRequestError,
+-+    NotFoundError,
+-+    handle_db_errors,
+-+    install_request_context,
+-+)
+- 
+- 
+- async def submit_comparison(
+-@@ -25,7 +30,7 @@ async def submit_comparison(
+- ) -> PairwiseSubmitOut:
+-     cid = str(comparison_id)
+-     async with pool.acquire() as conn:
+--        try:
+-+        async with handle_db_errors("Only the assigned reviewer may submit this comparison"):
+-             async with conn.transaction():
+-                 await install_request_context(conn, principal)
+- 
+-@@ -57,9 +62,6 @@ async def submit_comparison(
+-                     payload.notes,
+-                     cid,
+-                 )
+--        except asyncpg.InsufficientPrivilegeError as exc:
+--            # pairwise_write_own denied it (not this reviewer).
+--            raise ForbiddenError("Only the assigned reviewer may submit this comparison") from exc
+- 
+-     submitted = row["submitted_at"]
+-     return PairwiseSubmitOut(
+-diff --git a/server/app/services/reviews.py b/server/app/services/reviews.py
+-index f8a88b7..7ef4dd5 100644
+---- a/server/app/services/reviews.py
+-+++ b/server/app/services/reviews.py
+-@@ -15,7 +15,7 @@ from datetime import datetime
+- import asyncpg
+- 
+- from ..schemas import ReviewOut, ReviewSavePayload, User
+--from ._common import ForbiddenError, install_request_context
+-+from ._common import handle_db_errors, install_request_context
+- 
+- 
+- async def save_review(pool: asyncpg.Pool, payload: ReviewSavePayload, principal: User) -> ReviewOut:
+-@@ -23,7 +23,7 @@ async def save_review(pool: asyncpg.Pool, payload: ReviewSavePayload, principal:
+-     clean_notes = {k: (v or "").strip() for k, v in payload.note_fields.items()}
+- 
+-     async with pool.acquire() as conn:
+--        try:
+-+        async with handle_db_errors("Only a reviewer may save their own review"):
+-             async with conn.transaction():
+-                 await install_request_context(conn, principal)
+-                 row = await conn.fetchrow(
+-@@ -48,9 +48,6 @@ async def save_review(pool: asyncpg.Pool, payload: ReviewSavePayload, principal:
+-                     json.dumps(clean_notes),
+-                     payload.submit,
+-                 )
+--        except asyncpg.InsufficientPrivilegeError as exc:
+--            # reviews_write_own denied it: not this reviewer, or not staff.
+--            raise ForbiddenError("Only a reviewer may save their own review") from exc
+- 
+-     submitted = row["submitted_at"]
+-     return ReviewOut(
+-diff --git a/server/app/services/update_application.py b/server/app/services/update_application.py
+-index 0ace4d9..5a0641c 100644
+---- a/server/app/services/update_application.py
+-+++ b/server/app/services/update_application.py
+-@@ -23,7 +23,7 @@ from ._common import (
+-     StandingLockedError,
+-     build_document_rows,
+-     build_response_rows,
+--    conflict_from,
+-+    handle_db_errors,
+-     install_request_context,
+-     load_application,
+- )
+-@@ -32,15 +32,15 @@ from ._common import (
+- # status, cycle_id, applicant_id — writing standing/pool would also trip the
+- # admin-only pool guard trigger. Each entry: (column, sql_cast, transform).
+- _PROFILE_FIELDS: dict[str, tuple] = {
+--    "first_name": ("first_name", "", lambda v: v.strip()),
+-+    "first_name": ("first_name", "", lambda v: v.strip() if v is not None else None),
+-     "middle_name": ("middle_name", "", lambda v: (v or "").strip() or None),
+--    "last_name": ("last_name", "", lambda v: v.strip()),
+--    "email": ("email", "", lambda v: str(v).strip().lower()),
+-+    "last_name": ("last_name", "", lambda v: v.strip() if v is not None else None),
+-+    "email": ("email", "", lambda v: str(v).strip().lower() if v is not None else None),
+-     "phone": ("phone", "", lambda v: (v or "").strip() or None),
+-     "grad_year": ("grad_year", "", lambda v: v),
+--    "majors": ("majors", "", lambda v: v.strip()),
+-+    "majors": ("majors", "", lambda v: v.strip() if v is not None else None),
+-     "minor": ("minor", "", lambda v: (v or "").strip() or None),
+--    "gpa": ("gpa", "::numeric", lambda v: f"{v:.2f}"),
+-+    "gpa": ("gpa", "::numeric", lambda v: f"{v:.2f}" if v is not None else None),
+-     "gpa_type": ("gpa_type", "::gpa_type", lambda v: v),
+-     "hear_about": ("hear_about", "::hear_about[]", lambda v: list(v or [])),
+- }
+-@@ -61,7 +61,7 @@ async def update_application(
+-     provided = payload.model_fields_set
+- 
+-     async with pool.acquire() as conn:
+--        try:
+-+        async with handle_db_errors():
+-             async with conn.transaction():
+-                 await install_request_context(conn, principal)
+- 
+-@@ -166,7 +166,5 @@ async def update_application(
+- 
+-                 # (e) Read back INSIDE the transaction while still impersonating.
+-                 result = await load_application(conn, app_id)
+--        except asyncpg.UniqueViolationError as exc:
+--            raise conflict_from(exc) from exc
+- 
+-         return result
+-diff --git a/server/tests/test_member_writes_unit.py b/server/tests/test_member_writes_unit.py
+-index 33ca48f..15dec65 100644
+---- a/server/tests/test_member_writes_unit.py
+-+++ b/server/tests/test_member_writes_unit.py
+-@@ -77,6 +77,18 @@ async def test_review_out_of_range_score_is_422(client):
+-     assert resp.status_code == 422
+- 
+- 
+-+@pytest.mark.parametrize("bad_score", [True, False, 0, 6, -1, 3.5, "five"])
+-+async def test_review_invalid_score_type_or_range_is_422(client, bad_score):
+-+    token = make_token(MEMBER)
+-+    async with client as c:
+-+        resp = await c.put(
+-+            "/api/reviews",
+-+            headers={"Authorization": f"Bearer {token}"},
+-+            json=_review_body(scores={"resume": bad_score}),
+-+        )
+-+    assert resp.status_code == 422
+-+
+-+
+- async def test_review_oversized_note_is_422(client):
+-     token = make_token(MEMBER)
+-     async with client as c:
+-diff --git a/server/tests/test_update_unit.py b/server/tests/test_update_unit.py
+-index b05a0d0..3ba4433 100644
+---- a/server/tests/test_update_unit.py
+-+++ b/server/tests/test_update_unit.py
+-@@ -47,3 +47,29 @@ async def test_invalid_email_is_422(client):
+-             json={"email": "not-an-email"},
+-         )
+-     assert resp.status_code == 422
+-+
+-+
+-+@pytest.mark.parametrize(
+-+    "field",
+-+    ["first_name", "last_name", "email", "grad_year", "majors", "gpa", "gpa_type"],
+-+)
+-+async def test_explicit_null_on_required_field_is_422(client, field):
+-+    token = make_token(APPLICANT)
+-+    async with client as c:
+-+        resp = await c.patch(
+-+            f"/api/applications/{APP_ID}",
+-+            headers={"Authorization": f"Bearer {token}"},
+-+            json={field: None},
+-+        )
+-+    assert resp.status_code == 422
+-+
+-+
+-+async def test_blank_string_required_field_is_422(client):
+-+    token = make_token(APPLICANT)
+-+    async with client as c:
+-+        resp = await c.patch(
+-+            f"/api/applications/{APP_ID}",
+-+            headers={"Authorization": f"Bearer {token}"},
+-+            json={"first_name": "   "},
+-+        )
+-+    assert resp.status_code == 422
+-diff --git a/synthetic/generate_resumes.py b/synthetic/generate_resumes.py
+-index 015c969..6be13e1 100644
+---- a/synthetic/generate_resumes.py
+-+++ b/synthetic/generate_resumes.py
+-@@ -496,7 +496,7 @@ GRAD_TO_STANDING = {2027: "senior", 2028: "junior", 2029: "sophomore", 2030: "fr
+- # standing enum -- a transfer is recorded as standing "freshman" (0-1 years at
+- # UCLA) with a graduation year within two years, which the app's
+- # deriveGradeCohort() reads as the Junior Transfer cohort. See
+--# frontend/src/types/index.ts.
+-+# client/src/types/index.ts.
+- TRANSFER_RATE = 0.20
+- 
+- # Community colleges that feed the UC transfer pipeline, with their locations.
+++        async with client as c:
+++            resp = await c.post(
+++                "/api/pairwise/assignments",
+++                headers={"Authorization": f"Bearer {token}"},
+++                json={"assignments": assignments},
+++            )
+++        assert resp.status_code == 200, resp.text
+++        data = resp.json()
+++        assert data["success"] is True
+++        assert data["inserted"] == 1
+++    finally:
+++        async with real_pool.acquire() as conn:
+++            await conn.execute(
+++                "delete from pairwise_comparisons where reviewer_id = $1::uuid "
+++                "and application_a_id = $2::uuid and application_b_id = $3::uuid",
+++                env["admin_id"],
+++                env["a_id"],
+++                env["b_id"],
+++            )
 diff --git a/server/app/main.py b/server/app/main.py
-index 2f85c4b..c4ac53c 100644
+index c4ac53c..9aada56 100644
 --- a/server/app/main.py
 +++ b/server/app/main.py
 @@ -15,7 +15,7 @@ from fastapi.responses import JSONResponse
  
  from .db import create_pool
  from .middleware import MaxBodySizeMiddleware
--from .routers import applications, pairwise, reviews
-+from .routers import applications, attendance, pairwise, referrals, reviews, team
+-from .routers import applications, attendance, pairwise, referrals, reviews, team
++from .routers import applications, attendance, deliberation, pairwise, referrals, reviews, team
  from .services._common import (
      AdminOnlyError,
      ConflictError,
-@@ -87,8 +87,11 @@ async def forbidden_handler(_: Request, exc: ForbiddenError) -> JSONResponse:
- 
- 
- app.include_router(applications.router)
-+app.include_router(attendance.router)
- app.include_router(reviews.router)
-+app.include_router(referrals.router)
+@@ -92,6 +92,7 @@ app.include_router(reviews.router)
+ app.include_router(referrals.router)
  app.include_router(pairwise.router)
-+app.include_router(team.router)
+ app.include_router(team.router)
++app.include_router(deliberation.router)
  
  
  @app.get("/health", tags=["meta"])
-diff --git a/server/app/routers/attendance.py b/server/app/routers/attendance.py
+diff --git a/server/app/routers/deliberation.py b/server/app/routers/deliberation.py
 new file mode 100644
-index 0000000..94ebaad
+index 0000000..4c104d3
 --- /dev/null
-+++ b/server/app/routers/attendance.py
-@@ -0,0 +1,28 @@
-+"""Attendance routes."""
++++ b/server/app/routers/deliberation.py
+@@ -0,0 +1,42 @@
++from typing import Any
 +
-+from fastapi import APIRouter, Body, Depends, status
++from fastapi import APIRouter, Depends
 +
-+from ..auth import current_user
-+from ..deps import get_pool
-+from ..schemas import AttendanceCheckInPayload, AttendanceUndoPayload, User
-+from ..services.attendance import check_in, undo_check_in
++from app.auth import current_user
++from app.deps import get_pool
++from app.schemas import (
++    DeliberationAdvancePayload,
++    DeliberationResetPayload,
++    DeliberationStatusPayload,
++    User,
++)
++from app.services import deliberation
 +
-+router = APIRouter(prefix="/api/attendance", tags=["Attendance"])
++router = APIRouter(prefix="/api/deliberation", tags=["deliberation"])
 +
++@router.post("/advance", response_model=None)
++async def advance_candidates(
++    payload: DeliberationAdvancePayload,
++    principal: User = Depends(current_user),
++    pool: Any = Depends(get_pool),
++) -> None:
++    async with pool.acquire() as conn:
++        await deliberation.advance_candidates(conn, principal, payload)
 +
-+@router.post("", status_code=status.HTTP_204_NO_CONTENT)
-+async def check_in_endpoint(
-+    payload: AttendanceCheckInPayload = Body(...),
-+    user: User = Depends(current_user),
-+    pool=Depends(get_pool),
-+):
-+    await check_in(pool, payload, user)
++@router.post("/status", response_model=None)
++async def set_candidate_status(
++    payload: DeliberationStatusPayload,
++    principal: User = Depends(current_user),
++    pool: Any = Depends(get_pool),
++) -> None:
++    async with pool.acquire() as conn:
++        await deliberation.set_candidate_status(conn, principal, payload)
 +
-+
-+@router.delete("", status_code=status.HTTP_204_NO_CONTENT)
-+async def undo_check_in_endpoint(
-+    payload: AttendanceUndoPayload = Body(...),
-+    user: User = Depends(current_user),
-+    pool=Depends(get_pool),
-+):
-+    await undo_check_in(pool, payload, user)
-diff --git a/server/app/routers/referrals.py b/server/app/routers/referrals.py
-new file mode 100644
-index 0000000..a875bd2
---- /dev/null
-+++ b/server/app/routers/referrals.py
-@@ -0,0 +1,28 @@
-+"""Referrals routes."""
-+
-+from fastapi import APIRouter, Body, Depends, Path, status
-+
-+from ..auth import current_user
-+from ..deps import get_pool
-+from ..schemas import ReferralOut, ReferralSavePayload, User
-+from ..services.referrals import delete_referral, save_referral
-+
-+router = APIRouter(prefix="/api/referrals", tags=["Referrals"])
-+
-+
-+@router.put("", response_model=ReferralOut)
-+async def save_referral_endpoint(
-+    payload: ReferralSavePayload = Body(...),
-+    user: User = Depends(current_user),
-+    pool=Depends(get_pool),
-+):
-+    return await save_referral(pool, payload, user)
-+
-+
-+@router.delete("/{referral_id}", status_code=status.HTTP_204_NO_CONTENT)
-+async def delete_referral_endpoint(
-+    referral_id: str = Path(...),
-+    user: User = Depends(current_user),
-+    pool=Depends(get_pool),
-+):
-+    await delete_referral(pool, referral_id, user)
-diff --git a/server/app/routers/team.py b/server/app/routers/team.py
-new file mode 100644
-index 0000000..2dc1b27
---- /dev/null
-+++ b/server/app/routers/team.py
-@@ -0,0 +1,38 @@
-+"""Team management routes."""
-+
-+from fastapi import APIRouter, Body, Depends, Path, status
-+
-+from ..auth import current_user
-+from ..deps import get_pool
-+from ..schemas import TeamInvitePayload, TeamSetRolePayload, User
-+from ..services.team import invite_staff, revoke_invite, set_user_role
-+
-+router = APIRouter(prefix="/api/team", tags=["Team"])
-+
-+
-+@router.post("/invite", status_code=status.HTTP_204_NO_CONTENT)
-+async def invite_staff_endpoint(
-+    payload: TeamInvitePayload = Body(...),
-+    user: User = Depends(current_user),
-+    pool=Depends(get_pool),
-+):
-+    await invite_staff(pool, payload, user)
-+
-+
-+@router.delete("/invite", status_code=status.HTTP_204_NO_CONTENT)
-+async def revoke_invite_endpoint(
-+    email: str = Body(..., embed=True),
-+    user: User = Depends(current_user),
-+    pool=Depends(get_pool),
-+):
-+    await revoke_invite(pool, email, user)
-+
-+
-+@router.patch("/roles/{user_id}", status_code=status.HTTP_204_NO_CONTENT)
-+async def set_user_role_endpoint(
-+    user_id: str = Path(...),
-+    payload: TeamSetRolePayload = Body(...),
-+    user: User = Depends(current_user),
-+    pool=Depends(get_pool),
-+):
-+    await set_user_role(pool, user_id, payload, user)
++@router.post("/reset", response_model=None)
++async def reset_candidate_status(
++    payload: DeliberationResetPayload,
++    principal: User = Depends(current_user),
++    pool: Any = Depends(get_pool),
++) -> None:
++    async with pool.acquire() as conn:
++        await deliberation.reset_candidate_status(conn, principal, payload)
 diff --git a/server/app/schemas.py b/server/app/schemas.py
-index 41c333f..672b48e 100644
+index 17c468a..f364032 100644
 --- a/server/app/schemas.py
 +++ b/server/app/schemas.py
-@@ -46,6 +46,7 @@ School = Literal[
- ]
- Stage = Literal["application", "coffee_chat", "group_showcase", "final_round", "decision"]
- ApplicationStatus = Literal["in_progress", "advanced", "accepted", "rejected", "withdrawn"]
-+Role = Literal["admin", "member", "applicant"]
- # DB enum is named `pairwise_reason` (the column reason_tags is pairwise_reason[]).
- PairwiseReason = Literal["resume", "why_tbg", "why_consulting", "overall"]
- 
-@@ -357,3 +358,73 @@ class PairwiseSubmitOut(BaseModel):
-     id: str
-     winner_application_id: str
-     submitted_at: str | None = None
+@@ -471,3 +471,43 @@ class PairwiseAssignmentsPayload(BaseModel):
+ class PairwiseAssignmentsOut(BaseModel):
+     success: bool
+     inserted: int
 +
++# --- Deliberation (admin write path, Slice 8) ---------------------
 +
-+# --- Attendance (admin/member write path, Slice 5) ---------------------
-+
-+
-+class AttendanceCheckInPayload(BaseModel):
++class DeliberationAdvancePayload(BaseModel):
 +    model_config = ConfigDict(populate_by_name=True)
 +
-+    cycle_id: str = Field(alias="cycleId", max_length=36)
-+    application_id: str = Field(alias="applicationId", max_length=36)
++    app_ids: list[str] = Field(alias="appIds")
++    target_stage: Stage = Field(alias="targetStage")
++
++    @field_validator("app_ids")
++    @classmethod
++    def _valid_uuid_list(cls, v: list[str]) -> list[str]:
++        for item in v:
++            _valid_uuid(item)
++        return v
++
++class DeliberationStatusPayload(BaseModel):
++    model_config = ConfigDict(populate_by_name=True)
++
++    app_ids: list[str] = Field(alias="appIds")
++    status: ApplicationStatus
++    note: str | None = Field(default=None, max_length=5000)
++
++    @field_validator("app_ids")
++    @classmethod
++    def _valid_uuid_list(cls, v: list[str]) -> list[str]:
++        for item in v:
++            _valid_uuid(item)
++        return v
++
++class DeliberationResetPayload(BaseModel):
++    model_config = ConfigDict(populate_by_name=True)
++
++    app_id: str = Field(alias="appId")
 +    stage: Stage
 +
-+    @field_validator("cycle_id", "application_id")
++    @field_validator("app_id")
 +    @classmethod
-+    def _valid_uuid_fields(cls, v: str) -> str:
++    def _valid_uuid(cls, v: str) -> str:
 +        return _valid_uuid(v)
-+
-+
-+class AttendanceUndoPayload(BaseModel):
-+    model_config = ConfigDict(populate_by_name=True)
-+
-+    application_id: str = Field(alias="applicationId", max_length=36)
-+    stage: Stage
-+
-+    @field_validator("application_id")
-+    @classmethod
-+    def _valid_app_id(cls, v: str) -> str:
-+        return _valid_uuid(v)
-+
-+
-+# --- Referrals (admin/member write path, Slice 5) ---------------------
-+
-+
-+class ReferralSavePayload(BaseModel):
-+    model_config = ConfigDict(populate_by_name=True)
-+
-+    cycle_id: str = Field(alias="cycleId", max_length=36)
-+    application_id: str = Field(alias="applicationId", max_length=36)
-+    author_id: str = Field(alias="authorId", max_length=36)
-+    body: str = Field(max_length=5000)
-+
-+    @field_validator("cycle_id", "application_id", "author_id")
-+    @classmethod
-+    def _valid_uuid_fields(cls, v: str) -> str:
-+        return _valid_uuid(v)
-+
-+
-+class ReferralOut(BaseModel):
-+    id: str
-+    cycle_id: str
-+    application_id: str
-+    author_id: str
-+    body: str
-+    created_at: str | None = None
-+    updated_at: str | None = None
-+
-+
-+# --- Team (admin write path, Slice 5) ---------------------
-+
-+
-+class TeamInvitePayload(BaseModel):
-+    model_config = ConfigDict(populate_by_name=True)
-+
-+    email: EmailStr
-+    role: Role
-+    full_name: str = Field(alias="fullName", max_length=100)
-+
-+
-+class TeamSetRolePayload(BaseModel):
-+    role: Role
-diff --git a/server/app/services/attendance.py b/server/app/services/attendance.py
+diff --git a/server/app/services/deliberation.py b/server/app/services/deliberation.py
 new file mode 100644
-index 0000000..1bb80f0
+index 0000000..14970d5
 --- /dev/null
-+++ b/server/app/services/attendance.py
-@@ -0,0 +1,47 @@
-+"""Attendance writes logic."""
-+
++++ b/server/app/services/deliberation.py
+@@ -0,0 +1,52 @@
 +import asyncpg
++from fastapi import HTTPException
 +
-+from ..schemas import AttendanceCheckInPayload, AttendanceUndoPayload, User
-+from ._common import handle_db_errors, install_request_context
-+
-+
-+async def check_in(pool: asyncpg.Pool, payload: AttendanceCheckInPayload, principal: User) -> None:
-+    async with pool.acquire() as conn:
-+        async with handle_db_errors():
-+            async with conn.transaction():
-+                await install_request_context(conn, principal)
-+
-+                # Upsert check-in
-+                await conn.execute(
-+                    """
-+                    INSERT INTO round_attendance (
-+                        cycle_id, application_id, stage, checked_in_at, checked_in_by
-+                    )
-+                    VALUES ($1::uuid, $2::uuid, $3::stage, now(), $4::uuid)
-+                    ON CONFLICT (application_id, stage) DO UPDATE
-+                    SET checked_in_at = now(), checked_in_by = $4::uuid
-+                    """,
-+                    payload.cycle_id,
-+                    payload.application_id,
-+                    payload.stage,
-+                    principal.id,
-+                )
++from app.schemas import (
++    DeliberationAdvancePayload,
++    DeliberationResetPayload,
++    DeliberationStatusPayload,
++    User,
++)
++from app.services._common import install_request_context
 +
 +
-+async def undo_check_in(
-+    pool: asyncpg.Pool, payload: AttendanceUndoPayload, principal: User
++def _require_admin(principal: User) -> None:
++    if principal.role != "admin":
++        raise HTTPException(status_code=403, detail="Admin access required")
++
++async def advance_candidates(
++    conn: asyncpg.Connection, principal: User, payload: DeliberationAdvancePayload
 +) -> None:
-+    async with pool.acquire() as conn:
-+        async with handle_db_errors():
-+            async with conn.transaction():
-+                await install_request_context(conn, principal)
++    _require_admin(principal)
++    async with conn.transaction():
++        await install_request_context(conn, principal)
++        await conn.execute(
++            "SELECT batch_advance_candidates($1::uuid[], $2::stage)",
++            [str(x) for x in payload.app_ids],
++            payload.target_stage,
++        )
 +
-+                await conn.execute(
-+                    """
-+                    DELETE FROM round_attendance
-+                    WHERE application_id = $1::uuid AND stage = $2::stage
-+                    """,
-+                    payload.application_id,
-+                    payload.stage,
-+                )
-diff --git a/server/app/services/referrals.py b/server/app/services/referrals.py
-new file mode 100644
-index 0000000..7d5c0ad
---- /dev/null
-+++ b/server/app/services/referrals.py
-@@ -0,0 +1,57 @@
-+"""Referrals writes logic."""
-+
-+import asyncpg
-+
-+from ..schemas import ReferralOut, ReferralSavePayload, User
-+from ._common import handle_db_errors, install_request_context
-+
-+
-+async def save_referral(
-+    pool: asyncpg.Pool, payload: ReferralSavePayload, principal: User
-+) -> ReferralOut:
-+    async with pool.acquire() as conn:
-+        async with handle_db_errors("Only the author may save their referral"):
-+            async with conn.transaction():
-+                await install_request_context(conn, principal)
-+
-+                # Upsert referral
-+                row = await conn.fetchrow(
-+                    """
-+                    INSERT INTO referrals (cycle_id, application_id, author_id, body)
-+                    VALUES ($1::uuid, $2::uuid, $3::uuid, $4)
-+                    ON CONFLICT (cycle_id, author_id) DO UPDATE
-+                    SET application_id = EXCLUDED.application_id,
-+                        body = EXCLUDED.body,
-+                        updated_at = now()
-+                    RETURNING id, created_at, updated_at
-+                    """,
-+                    payload.cycle_id,
-+                    payload.application_id,
-+                    payload.author_id,
-+                    payload.body,
-+                )
-+
-+                return ReferralOut(
-+                    id=str(row["id"]),
-+                    cycle_id=payload.cycle_id,
-+                    application_id=payload.application_id,
-+                    author_id=payload.author_id,
-+                    body=payload.body,
-+                    created_at=row["created_at"].isoformat(),
-+                    updated_at=row["updated_at"].isoformat() if row["updated_at"] else None,
-+                )
-+
-+
-+async def delete_referral(pool: asyncpg.Pool, referral_id: str, principal: User) -> None:
-+    async with pool.acquire() as conn:
-+        async with handle_db_errors("Only the author may delete their referral"):
-+            async with conn.transaction():
-+                await install_request_context(conn, principal)
-+
-+                await conn.execute(
-+                    """
-+                    DELETE FROM referrals
-+                    WHERE id = $1::uuid
-+                    """,
-+                    referral_id,
-+                )
-diff --git a/server/app/services/team.py b/server/app/services/team.py
-new file mode 100644
-index 0000000..2369fd7
---- /dev/null
-+++ b/server/app/services/team.py
-@@ -0,0 +1,81 @@
-+"""Team management writes logic."""
-+
-+import asyncpg
-+
-+from ..schemas import TeamInvitePayload, TeamSetRolePayload, User
-+from ._common import ForbiddenError, InvalidRequestError, handle_db_errors, install_request_context
-+
-+
-+async def invite_staff(pool: asyncpg.Pool, payload: TeamInvitePayload, principal: User) -> None:
-+    async with pool.acquire() as conn:
-+        async with handle_db_errors():
-+            async with conn.transaction():
-+                await install_request_context(conn, principal)
-+
-+                # Need admin role to upsert to staff_allowlist
-+                # RLS guards staff_allowlist for admins.
-+                try:
-+                    await conn.execute(
-+                        """
-+                        INSERT INTO staff_allowlist (email, role, full_name, invited_by)
-+                        VALUES ($1, $2::role, $3, $4::uuid)
-+                        ON CONFLICT (email) DO UPDATE
-+                        SET role = EXCLUDED.role,
-+                            full_name = EXCLUDED.full_name,
-+                            invited_at = now()
-+                        """,
-+                        payload.email.lower(),
-+                        payload.role,
-+                        payload.full_name or None,
-+                        principal.id,
-+                    )
-+                except asyncpg.InsufficientPrivilegeError as exc:
-+                    if not await conn.fetchval("select current_role_is('admin')"):
-+                        raise ForbiddenError("Only admins may invite staff") from exc
-+                    raise InvalidRequestError(
-+                        "That address is not on an approved club email domain."
-+                    ) from exc
-+
-+
-+async def revoke_invite(pool: asyncpg.Pool, email: str, principal: User) -> None:
-+    async with pool.acquire() as conn:
-+        async with handle_db_errors():
-+            async with conn.transaction():
-+                await install_request_context(conn, principal)
-+
-+                try:
-+                    await conn.execute(
-+                        """
-+                        DELETE FROM staff_allowlist
-+                        WHERE email = $1
-+                        """,
-+                        email.lower(),
-+                    )
-+                except asyncpg.InsufficientPrivilegeError as exc:
-+                    raise ForbiddenError("Only admins may revoke invites") from exc
-+
-+
-+async def set_user_role(
-+    pool: asyncpg.Pool, user_id: str, payload: TeamSetRolePayload, principal: User
++async def set_candidate_status(
++    conn: asyncpg.Connection, principal: User, payload: DeliberationStatusPayload
 +) -> None:
-+    async with pool.acquire() as conn:
-+        async with handle_db_errors():
-+            async with conn.transaction():
-+                await install_request_context(conn, principal)
-+
-+                try:
-+                    await conn.execute(
-+                        """
-+                        UPDATE users
-+                        SET role = $2::role
-+                        WHERE id = $1::uuid
-+                        """,
-+                        user_id,
-+                        payload.role,
-+                    )
-+                except asyncpg.InsufficientPrivilegeError as exc:
-+                    if not await conn.fetchval("select current_role_is('admin')"):
-+                        raise ForbiddenError("Only admins may change roles") from exc
-+                    raise InvalidRequestError(
-+                        "That address is not on an approved club email domain."
-+                    ) from exc
-diff --git a/server/pyproject.toml b/server/pyproject.toml
-index 1a4f4f7..a29e6a5 100644
---- a/server/pyproject.toml
-+++ b/server/pyproject.toml
-@@ -53,4 +53,6 @@ extend-immutable-calls = [
-     "fastapi.Header",
-     "fastapi.Query",
-     "fastapi.Security",
-+    "fastapi.Body",
-+    "fastapi.Path",
- ]
-diff --git a/server/tests/test_attendance_referrals_unit.py b/server/tests/test_attendance_referrals_unit.py
-new file mode 100644
-index 0000000..9825460
---- /dev/null
-+++ b/server/tests/test_attendance_referrals_unit.py
-@@ -0,0 +1,51 @@
-+"""Unit tests for attendance and referral writes."""
-+
-+from __future__ import annotations
-+
-+import httpx
-+import pytest
-+
-+from app.deps import get_pool
-+from app.main import app
-+from tests.conftest import make_token
-+
-+MEMBER = "22222222-2222-2222-2222-222222222222"
-+
-+
-+@pytest.fixture
-+def client(anon_pool):
-+    app.dependency_overrides[get_pool] = lambda: anon_pool
-+    transport = httpx.ASGITransport(app=app)
-+    yield httpx.AsyncClient(transport=transport, base_url="http://test")
-+    app.dependency_overrides.clear()
-+
-+
-+async def test_attendance_invalid_stage_is_422(client):
-+    token = make_token(MEMBER)
-+    async with client as c:
-+        resp = await c.post(
-+            "/api/attendance",
-+            headers={"Authorization": f"Bearer {token}"},
-+            json={
-+                "cycleId": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
-+                "applicationId": "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb",
-+                "stage": "not_a_stage",
-+            },
++    _require_admin(principal)
++    async with conn.transaction():
++        await install_request_context(conn, principal)
++        await conn.execute(
++            "SELECT batch_set_candidate_status($1::uuid[], $2::application_status, $3::text)",
++            [str(x) for x in payload.app_ids],
++            payload.status,
++            payload.note,
 +        )
-+    assert resp.status_code == 422
 +
-+
-+async def test_referral_oversized_body_is_422(client):
-+    token = make_token(MEMBER)
-+    async with client as c:
-+        resp = await c.put(
-+            "/api/referrals",
-+            headers={"Authorization": f"Bearer {token}"},
-+            json={
-+                "cycleId": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
-+                "applicationId": "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb",
-+                "authorId": MEMBER,
-+                "body": "x" * 5001,
-+            },
++async def reset_candidate_status(
++    conn: asyncpg.Connection, principal: User, payload: DeliberationResetPayload
++) -> None:
++    _require_admin(principal)
++    async with conn.transaction():
++        await install_request_context(conn, principal)
++        await conn.execute(
++            "SELECT reset_candidate_stage_status($1::uuid, $2::stage)",
++            str(payload.app_id),
++            payload.stage,
 +        )
-+    assert resp.status_code == 422
-diff --git a/server/tests/test_team_writes_unit.py b/server/tests/test_team_writes_unit.py
+diff --git a/server/tests/test_deliberation_unit.py b/server/tests/test_deliberation_unit.py
 new file mode 100644
-index 0000000..3d5f0a5
+index 0000000..871983b
 --- /dev/null
-+++ b/server/tests/test_team_writes_unit.py
-@@ -0,0 +1,54 @@
-+"""Unit tests for team writes."""
-+
-+from __future__ import annotations
++++ b/server/tests/test_deliberation_unit.py
+@@ -0,0 +1,56 @@
++import uuid
 +
 +import httpx
 +import pytest
@@ -707,911 +2275,144 @@ index 0000000..3d5f0a5
 +    app.dependency_overrides.clear()
 +
 +
-+async def test_invite_staff_invalid_email_is_422(client):
++@pytest.mark.asyncio
++async def test_advance_candidates_requires_auth(client: httpx.AsyncClient):
++    app_id = str(uuid.uuid4())
++    res = await client.post(
++        "/api/deliberation/advance", json={"appIds": [app_id], "targetStage": "coffee_chat"}
++    )
++    assert res.status_code == 401
++
++
++@pytest.mark.asyncio
++async def test_set_candidate_status_requires_auth(client: httpx.AsyncClient):
++    app_id = str(uuid.uuid4())
++    res = await client.post(
++        "/api/deliberation/status", json={"appIds": [app_id], "status": "accepted"}
++    )
++    assert res.status_code == 401
++
++
++@pytest.mark.asyncio
++async def test_reset_candidate_status_requires_auth(client: httpx.AsyncClient):
++    app_id = str(uuid.uuid4())
++    res = await client.post(
++        "/api/deliberation/reset", json={"appId": app_id, "stage": "coffee_chat"}
++    )
++    assert res.status_code == 401
++
++
++@pytest.mark.asyncio
++async def test_advance_candidates_invalid_payload(client: httpx.AsyncClient):
 +    token = make_token(ADMIN)
-+    async with client as c:
-+        resp = await c.post(
-+            "/api/team/invite",
-+            headers={"Authorization": f"Bearer {token}"},
-+            json={"email": "not-an-email", "role": "member", "fullName": "Jane Doe"},
-+        )
-+    assert resp.status_code == 422
-+
-+
-+async def test_invite_staff_invalid_role_is_422(client):
-+    token = make_token(ADMIN)
-+    async with client as c:
-+        resp = await c.post(
-+            "/api/team/invite",
-+            headers={"Authorization": f"Bearer {token}"},
-+            json={"email": "jane@ucla.edu", "role": "president", "fullName": "Jane Doe"},
-+        )
-+    assert resp.status_code == 422
-+
-+
-+async def test_set_user_role_invalid_role_is_422(client):
-+    token = make_token(ADMIN)
-+    user_id = "55555555-5555-5555-5555-555555555555"
-+    async with client as c:
-+        resp = await c.patch(
-+            f"/api/team/roles/{user_id}",
-+            headers={"Authorization": f"Bearer {token}"},
-+            json={"role": "superuser"},
-+        )
-+    assert resp.status_code == 422
-
-commit 85e32df5a75cc39ab935166bc471888f05b04aae
-Author: hsamala688 <hsamala998@gmail.com>
-Date:   Sun Aug 30 17:18:43 2026 -0600
-
-    chore: Execute backend migration cleanup pass
-    
-    - Map asyncpg DB errors (UniqueViolation, ForeignKeyViolation, CheckViolation, etc.) to 4xx domain exceptions in handle_db_errors context manager
-    - Register FastAPI global exception handlers in main.py
-    - Add explicit-null validation in ApplicationUpdatePayload and guard nulls in _PROFILE_FIELDS transforms
-    - Add strict before-validator to ReviewSavePayload._check_scores to reject boolean coercion
-    - Add type hints to load_application and helper functions in _common.py
-    - Sweep stale frontend/src/ path comments to client/src/ across docs and codebase
-    - Mark Cleanup pass as complete in BACKEND_MIGRATION.md
-
-diff --git a/BACKEND_MIGRATION.md b/BACKEND_MIGRATION.md
++    res = await client.post(
++        "/api/deliberation/advance",
++        json={"appIds": ["not-uuid"], "targetStage": "invalid_stage"},
++        headers={"Authorization": f"Bearer {token}"},
++    )
++    assert res.status_code == 422
+diff --git a/update_deliberation.py b/update_deliberation.py
 new file mode 100644
-index 0000000..ff3853b
+index 0000000..33766d5
 --- /dev/null
-+++ b/BACKEND_MIGRATION.md
-@@ -0,0 +1,141 @@
-+# Backend Service Migration
++++ b/update_deliberation.py
+@@ -0,0 +1,99 @@
++import re
 +
-+Migrating the ATS from a **Supabase-direct** architecture (the browser talks to Postgres
-+directly, guarded only by RLS) to a **FastAPI backend** that is the sole database writer,
-+with the browser holding only a session token.
++with open('client/src/api/deliberation.ts', 'r') as f:
++    content = f.read()
 +
-+- **Branch:** `feat/backend-service-migration` (based on `origin/main` @ `364ec4c`)
-+- **Status:** applicant + admin + member write paths migrated and CI-verified; cleanup pass complete; reads and remaining staff writes not yet started.
++# Replace the 5 functions.
 +
-+---
++# Add import { apiPost } from '../lib/api'
++content = content.replace("import { supabase } from '../lib/supabase'", "import { supabase } from '../lib/supabase'\nimport { apiPost } from '../lib/api'")
 +
-+## Why we're doing this
++# advanceCandidate
++new_advanceCandidate = """export async function advanceCandidate(applicationId: string): Promise<void> {
++  const { data: current, error: readErr } = await supabase
++    .from('applications')
++    .select('stage')
++    .eq('id', applicationId)
++    .single()
++  if (readErr) throw new Error(readErr.message)
 +
-+The Supabase-direct model made RLS the entire security perimeter: the browser holds a
-+database credential (the anon key) and **101 RLS policies** are all that stand between any
-+user and every row. That drove four problems — policy sprawl as features grow, a breach-sized
-+blast radius for any one policy bug, no server-side home for secrets, and non-atomic
-+multi-table writes done from the client. Moving the trust boundary up into a backend fixes all
-+four at once: the DB moves behind the service, authorization becomes typed and testable, and
-+writes become atomic transactions.
++  const currentCohortStage = toCohortStage(current.stage as Stage)
++  const next = COHORT_STAGES[COHORT_STAGES.indexOf(currentCohortStage) + 1]
++  if (!next) return
 +
-+## Target architecture
++  await apiPost('/api/deliberation/advance', {
++    appIds: [applicationId],
++    targetStage: next,
++  })
++}"""
 +
-+```
-+Browser (client/)  ──JWT──▶  FastAPI (server/)  ──impersonated txn──▶  Postgres (db/)
-+   React + Vite            sole DB writer            RLS + triggers as
-+   holds session token     app_backend role         real defense-in-depth
-+```
-+
-+- **Supabase stays** as Postgres + Auth + Storage. The service *verifies* the Supabase JWT; login/session are unchanged.
-+- The service connects as a dedicated **`app_backend`** role (`NOBYPASSRLS`, non-owner) and **impersonates the caller per-transaction** — `set_config('request.jwt.claims'/'request.jwt.claim.sub', …, true)` + `SET LOCAL ROLE authenticated` — so the existing RLS policies and guard triggers enforce on backend writes too, keyed to the real principal via `auth.uid()`.
-+- **Every mutation is one atomic transaction** with parameterized SQL. Identity (`actor_id`, `reviewer_id`, …) is always sourced from `auth.uid()` in-SQL, never from the request body.
-+
-+## Repository layout
-+
-+| Dir | Was | Role |
-+|---|---|---|
-+| `client/` | `frontend/` | React + Vite app (holds only a session token) |
-+| `server/` | *(new)* | FastAPI service — the sole DB writer |
-+| `db/` | `backend/` | Postgres schema, migrations, RLS, tests (source of truth) |
-+
-+---
-+
-+## What's done
-+
-+All slices below are committed on `feat/backend-service-migration` and **CI-green** (both the
-+Client Build & Adversarial suite and the PostgreSQL Schema & RLS Security suite). Each slice
-+followed the same gate: **build → schema-drift + security re-audit → commit → push → CI**.
-+
-+| Slice | Commit | Scope |
-+|---|---|---|
-+| **1** | `30a9f9b` | Create endpoint `POST /api/applications` — atomic 5-table write (fixes the old non-transactional client multi-write). Repo renamed `backend/→db/`, `frontend/→client/`. Cloudflare Pages SPA fallback + build notes. |
-+| **1.5** | `30a9f9b` | **Auth-context.** `app_backend` role + per-request impersonation; `protect_application_insert`/`protect_application_stage_status` rewritten **fail-closed** for a NULL principal (migration `034`, mirrored into `schema.sql`). Input caps + body-size middleware, `EmailStr`/UUID validation, non-root Dockerfile. |
-+| **2** | `f64872e` | Update endpoint `PATCH /api/applications/{id}`. Standing locked after submit (422), cycle-closed → 403, leak-free 404. Shared logic extracted to `services/_common.py`. UI: `standing` field disabled on edit. |
-+| **3** | `7c8f964` | Admin actions — `POST /api/applications/{id}/advance` and `…/status`. First staff write path; admin gating via `current_role_is('admin')` **before any write**, fail-closed trigger backstop; members genuinely blocked. |
-+| **4** | `3859ddc` | Member grading — `PUT /api/reviews` and `POST /api/pairwise/comparisons/{id}/submit`. `reviewer_id` sourced from `auth.uid()` (closes an identity-spoofing gap); winner validated ∈ {a,b}; DoS caps on `scores`/`note_fields` jsonb. |
-+
-+**Migrated client functions:** `createApplication`, `updateApplication`, `advanceStage`,
-+`setStatus`, `saveReview`, `submitPairwiseComparison` — all repointed to the service with
-+**unchanged signatures**, so their call sites were untouched.
-+
-+**Roles exercised:** applicant (self-writes), admin (stage/status), member/reviewer (grading) —
-+all enforced by RLS + fail-closed triggers under impersonation.
-+
-+---
-+
-+## Completed — Cleanup pass
-+
-+Cleared the non-blocking backlog accumulated across Slices 1–4:
-+
-+- **A. Centralized DB-error → 4xx mapping** across all write endpoints (`handle_db_errors` context manager + FastAPI exception handlers): `UniqueViolation→409`, `ForeignKeyViolation→422`, `CheckViolation→422`, `NotNullViolation→422`, `InsufficientPrivilege→403`, `DataError→422`.
-+- **B. Guard explicit-`null` PATCH fields** (model validator on `ApplicationUpdatePayload` strictly rejecting explicit `null` on required non-null profile fields with 422).
-+- **C. Reconcile reviews score-range (1–5)** (strict before-validator preventing boolean coercion and enforcing integer 1–5 or null matching `check_review_scores` trigger).
-+- **D. Sweep stale `frontend/src/…` path comments** $\to$ `client/src/…`.
-+- **E. Add missing `load_application` and helper type hints** (`UUID | str`).
-+
-+---
-+
-+## What's next
-+
-+### 1. Remaining write paths
-+Fragmented and smaller than the ones done. Each is a copy of the established pattern
-+(impersonated atomic transaction, identity from `auth.uid()`, RLS-gated):
-+
-+- `attendance.ts` — check-in writes (2)
-+- `referrals.ts` — referral writes (2)
-+- `team.ts` — admin team management (3)
-+- `deliberation.ts` — 6 direct writes + 7 RPCs (largest/messiest; scope carefully)
-+- **Pairwise assignment bulk-insert** (`pairwise.ts` ~456) — comparison generation (admin/system)
-+- `groups.ts` RPCs — group generation/assignment
-+- **Batch admin RPCs** (`batch_advance_candidates`, `batch_set_candidate_status`) — already
-+  `SECURITY DEFINER` in Postgres; migrating them is a thin passthrough (low value, do late).
-+
-+### 2. Reads (largest remaining category, lowest risk)
-+Every `list*`/`get*` across `client/src/api/*.ts` moved behind the service, domain-by-domain.
-+Mechanical; do as a batch after the writes. Consider generating a typed client from the
-+service's OpenAPI (`openapi-typescript` via the `gen:api` script already added) so the
-+frontend types are derived, not hand-synced.
-+
-+### 3. Deferred data-integrity slice (decided: defer)
-+Now that the backend is the sole writer, replace values carried over verbatim from the old client:
-+
-+- `documents.byte_size` — real size (needs the server-side upload flow) instead of the placeholder constants.
-+- `application_responses.word_count` — make DB-computed (generated column/trigger) instead of client/service-trusted.
-+- `demographics.school` — add an `'undisclosed'` enum sentinel + DB default; stop recording non-answers as "Letters & Science".
-+- `application_events` — add an append-only (no `UPDATE`/`DELETE`) trigger.
-+- Demographics partial-data gate — persist `race_ethnicity`/`first_gen`-only submissions (currently dropped for parity).
-+
-+### 4. Security follow-ups (need their own analysis)
-+- **`protect_users_*` fail-closed.** The `users`-table guard triggers still carry the
-+  `auth.uid() is not null` escape hatch (the same class Slice 1.5 fixed for `applications`).
-+  **Do not blind-rewrite:** `handle_new_user` runs during signup with `auth.uid()` NULL and sets
-+  role from the staff allowlist — a naive fail-closed change could break staff auto-provisioning.
-+  Requires analyzing the signup/allowlist path first.
-+- Consider whether the 101 RLS policies can be **consolidated** once every path is server-owned
-+  (keep them as defense-in-depth; simplify only post-cutover).
-+
-+### 5. File uploads
-+Move document uploads behind the service (or backend-minted scoped signed URLs) — currently
-+still client-direct to Supabase Storage. Prerequisite for the real `byte_size` fix.
-+
-+### 6. Cutover / infrastructure (do last, once the client no longer touches Postgres)
-+- Deploy `server/` (container; `uvicorn`+`gunicorn`) and point the client's `VITE_API_URL` at it.
-+- Deploy `client/` to **Cloudflare Pages** (build `npm run build`, output `client/dist`, env `VITE_API_URL`; `_redirects` SPA fallback already added; `vercel.json` now redundant).
-+- **Provision `app_backend`** in the live DB: `GRANT CONNECT`, set a password, wire `DATABASE_URL` to the 6543 transaction pooler.
-+- Move Postgres to **private networking**; **revoke the anon key's table grants** so the browser truly cannot reach the DB.
-+- Retire/repoint the Google Forms webhook + Drive sync (planned to be dropped in favor of in-ATS submission).
-+
-+---
-+
-+## How the migration runs (conventions)
-+
-+- **Per-slice gate:** builder implements → schema-drift + security monitors re-audit the diff →
-+  commit + push to `feat/backend-service-migration` only if both are GO with 0 must-fix → watch
-+  CI to green. CI's `database-rls-verification` job is the real proof the DDL + RLS apply
-+  (there is no local Postgres in the build environment).
-+- **Dual-schema rule:** any schema change goes in a numbered `db/migrations/NNN_*.sql` **and** is
-+  mirrored into `db/schema.sql` (CI applies `schema.sql`).
-+- **Local verification available now:** `npm run lint`, `npm run build`, `npm run test` (client +
-+  adversarial); server `ruff` + `pytest` unit tests. Integration tests are marked and need a
-+  superuser Postgres connection (`pytest -m integration`).
-diff --git a/client/src/__tests__/applicant_portal_stress.test.ts b/client/src/__tests__/applicant_portal_stress.test.ts
-index f73b0da..34ea7e9 100644
---- a/client/src/__tests__/applicant_portal_stress.test.ts
-+++ b/client/src/__tests__/applicant_portal_stress.test.ts
-@@ -3,9 +3,9 @@
-  * Focus: Dynamic Form Behavior, Submission Handling, API Layer, and Edge Cases
-  *
-  * Targets:
-- *  - frontend/src/pages/ApplicationForm.tsx logic & validation
-- *  - frontend/src/pages/ApplicantProgress.tsx timeline & slot logic
-- *  - frontend/src/api/applications.ts submission, transformation, queries
-+ *  - client/src/pages/ApplicationForm.tsx logic & validation
-+ *  - client/src/pages/ApplicantProgress.tsx timeline & slot logic
-+ *  - client/src/api/applications.ts submission, transformation, queries
-  */
- 
- import {
-diff --git a/client/src/__tests__/milestone3_adversarial_challenge.test.ts b/client/src/__tests__/milestone3_adversarial_challenge.test.ts
-index 149b04a..ba46454 100644
---- a/client/src/__tests__/milestone3_adversarial_challenge.test.ts
-+++ b/client/src/__tests__/milestone3_adversarial_challenge.test.ts
-@@ -4,7 +4,7 @@ import type { Application, Stage, Standing, TimelineEvent, InterviewSlot, Questi
- import { STAGE_ORDER } from '../types/index.ts'
- 
- /**
-- * Word count function matching frontend/src/pages/ApplicationForm.tsx
-+ * Word count function matching client/src/pages/ApplicationForm.tsx
-  */
- function countWords(text: string): number {
-   const cleaned = text.normalize('NFC').replace(/[\u200B-\u200D\uFEFF]/g, '')
-@@ -12,7 +12,7 @@ function countWords(text: string): number {
- }
- 
- /**
-- * Pure timeline progression generator matching frontend/src/api/applications.ts getTimeline logic
-+ * Pure timeline progression generator matching client/src/api/applications.ts getTimeline logic
-  */
- function computeTimeline(
-   app: { id: string; cycle_id: string; stage: string; status: string; submitted_at: string | null },
-@@ -52,7 +52,7 @@ function computeTimeline(
- }
- 
- /**
-- * Pure upcoming slot finder matching frontend/src/pages/ApplicantProgress.tsx UpcomingCard logic
-+ * Pure upcoming slot finder matching client/src/pages/ApplicantProgress.tsx UpcomingCard logic
-  */
- function findNextUpcomingSlot(slots: InterviewSlot[], referenceNow: Date = new Date()): InterviewSlot | null {
-   const upcoming = (slots ?? [])
-diff --git a/client/src/__tests__/milestone4_demographics_security_adversarial.test.ts b/client/src/__tests__/milestone4_demographics_security_adversarial.test.ts
-index c926e20..69b0886 100644
---- a/client/src/__tests__/milestone4_demographics_security_adversarial.test.ts
-+++ b/client/src/__tests__/milestone4_demographics_security_adversarial.test.ts
-@@ -69,7 +69,7 @@ function createMockSupabase(db: MockDbState) {
-   }
- }
- 
--// Logic mirror of assertAdminPrivilege & getDemographicBreakdown from frontend/src/api/demographics.ts
-+// Logic mirror of assertAdminPrivilege & getDemographicBreakdown from client/src/api/demographics.ts
- async function assertAdminPrivilegeWithClient(client: any): Promise<void> {
-   const { data: sessionData, error: sessionError } = await client.auth.getSession()
-   if (sessionError || !sessionData?.session?.user) {
-diff --git a/client/src/types/index.ts b/client/src/types/index.ts
-index 8c9cd0d..0bef2d3 100644
---- a/client/src/types/index.ts
-+++ b/client/src/types/index.ts
-@@ -440,7 +440,7 @@ export interface Review {
-  * anything is saved. Every persisted or displayed-elsewhere score must come from
-  * the database, or two screens will eventually disagree.
-  *
-- * @see frontend/src/api/scoring.ts
-+ * @see client/src/api/scoring.ts
-  */
- export function overallScore(review: Review): number | null {
-   const parts = Object.values(review.scores).filter(
-diff --git a/db/README.md b/db/README.md
-index 4545ddc..b799a2b 100644
---- a/db/README.md
-+++ b/db/README.md
-@@ -18,7 +18,7 @@ It references `auth.users` and `auth.uid()`, so it expects a Supabase database.
- 
- Two sources, reconciled:
- 
--- **`frontend/src/types/index.ts`** — already written in snake_case to mirror the
-+- **`client/src/types/index.ts`** — already written in snake_case to mirror the
-   Pydantic models, so most tables are a direct translation.
- - **The recruiting notes** — questions, documents, per-round comments, and the coffee
-   chat grouping rules, none of which the frontend could tell us.
-@@ -247,9 +247,7 @@ Regenerate with `python3 synthetic/generate_resumes.py --count 300` then
- `python3 synthetic/generate_responses.py`. `synthetic/output/` is gitignored, so the
- generated PDFs and CSVs are not committed.
- 
--The old mock data is still generated by `scripts/gen-seed.mjs` from
--`frontend/src/mock/data.ts`; re-running that generator would repopulate `seed.sql` and
--overwrite the cleared notice.
-+The old mock data generator was in `scripts/gen-seed.mjs`.
- 
- ### Removing seeded data from a live database
- 
-@@ -280,8 +278,7 @@ all of which produce confusing errors rather than obvious ones:
- 
- ## Not in here yet
- 
--- Seed/fixture data. `frontend/src/mock/data.ts` has 25 realistic applicants that could be
--  ported into a seed script.
-+- Seed/fixture data. Synthetic applicant generators produce realistic applicants.
- - A migration tool. This is a single `schema.sql`; once the backend exists, Alembic or
-   Supabase migrations should own it and this file becomes the initial migration.
- - Storage bucket policies. The `documents` table records the mapping; the bucket itself
-diff --git a/db/schema.sql b/db/schema.sql
-index b55f014..51842f9 100644
---- a/db/schema.sql
-+++ b/db/schema.sql
-@@ -2,9 +2,9 @@
- -- Postgres / Supabase schema.
- --
- -- Enum values are spelled exactly as the TypeScript union types in
---- frontend/src/types/index.ts, so a Pydantic model can sit between them without
-+-- client/src/types/index.ts, so a Pydantic model can sit between them without
- -- translating anything. Same for column names: snake_case throughout, matching
---- what the mock API in frontend/src/mock/api.ts already returns.
-+-- the client schema definitions.
- --
- -- Everything is scoped to a cycle. Without that, next year's applicants collide
- -- with this year's and "how many people were in the coffee chat round" stops
-@@ -347,7 +347,7 @@ create table demographics (
- -- indexes. Duplicating it guarantees the two copies eventually disagree.
- --
- -- `scores` and `note_fields` are jsonb keyed by the category and note-field ids
---- in ROUND_CONFIG (frontend/src/mock/data.ts). Keeping them as documents rather
-+-- in ROUND_CONFIG. Keeping them as documents rather
- -- than columns is what makes this table round-agnostic: a resume screen scores
- -- resume/why_tbg/why_consulting, a final round scores structure/analysis/
- -- business/communication, and neither needs a schema change.
-diff --git a/db/seed.sql b/db/seed.sql
-index 465d62c..1f6be93 100644
---- a/db/seed.sql
-+++ b/db/seed.sql
-@@ -11,6 +11,5 @@
- -- database (including the in-app Winter 2027 Recruitment cycle), run
- -- `db/cleanup.sql` with an admin / service-role connection.
- --
---- NOTE: this file was generated by `db/scripts/gen-seed.mjs` from
---- `frontend/src/mock/data.ts`. Re-running that script would regenerate the old
---- mock data here and overwrite this notice.
-+-- NOTE: this file was generated by `db/scripts/gen-seed.mjs`.
-+-- Re-running that script would regenerate the old mock data here.
-diff --git a/docs/PROJECT.md b/docs/PROJECT.md
-index 29fd429..a49e2a7 100644
---- a/docs/PROJECT.md
-+++ b/docs/PROJECT.md
-@@ -29,18 +29,18 @@ The Bruin Group ATS is a multi-role recruitment management application built on
- | 11 | R4.1: Admin Demographics Screen (/demographics) | Dedicated Admin-only screen and route displaying live aggregated metrics per funnel stage | M4 | ORIGINAL_REQUEST §R4 |
- | 12 | R4.2: Demographics API & Aggregation | Live demographic aggregation query/RPC per stage across gender, race/ethnicity, first-gen, school | M4 | ORIGINAL_REQUEST §R4 |
- | 13 | R5.1: Elimination of Mock References | Refactor all 5 mock-dependent files (`AdminHome`, `MemberHome`, `ApplicationForm`, `ApplicantProgress`, `ApplicationDrawer`) | M5 | ORIGINAL_REQUEST §R5 |
--| 14 | R5.2: Mock Directory Removal & Build Verification | Delete `frontend/src/mock/` entirely and verify `npm run build` succeeds cleanly with zero errors | M5 | ORIGINAL_REQUEST §R5 |
-+| 14 | R5.2: Mock Directory Removal & Build Verification | Delete `client/src/mock/` entirely and verify `npm run build` succeeds cleanly with zero errors | M5 | ORIGINAL_REQUEST §R5 |
- | 15 | R6.1: Automated SQL RLS Test Suite | Automated SQL verification script testing RLS across applicant, member, and admin roles | M6 | ORIGINAL_REQUEST §R6 |
- | 16 | R6.2: Adversarial Penetration & Security Audit | Independent adversarial audit of RLS bypasses, privilege escalation, PII unmasking, and frontend security | M6 | ORIGINAL_REQUEST §R6 |
- 
- ## Milestones
- | # | Name | Scope | Dependencies | Status |
- |---|------|-------|-------------|--------|
--| M1 | Database Security Hardening & SQL Verification Suite | Create `backend/migrations/009_security_hardening.sql`, update `backend/schema.sql`, create SQL RLS test suite `backend/tests/test_rls_security.sql` | none | DONE |
-+| M1 | Database Security Hardening & SQL Verification Suite | Create `db/migrations/009_security_hardening.sql`, update `db/schema.sql`, create SQL RLS test suite `db/tests/test_rls_security.sql` | none | DONE |
- | M2 | Live Database Dashboards (/home & /member) | Implement live queries in `api/applications.ts` / `api/overview.ts`, refactor `pages/AdminHome.tsx` and `pages/MemberHome.tsx` | M1 | DONE |
- | M3 | Live Database Applicant Portal (/apply & /progress) | Implement live dynamic prompts, application submission, demographics write, progress portal in `pages/ApplicationForm.tsx` and `pages/ApplicantProgress.tsx` | M1 | PLANNED |
- | M4 | Admin Demographics Screen (/demographics) | Create `api/demographics.ts`, create `pages/Demographics.tsx`, register route in `App.tsx` and `AppLayout.tsx` | M1 | DONE |
--| M5 | Mock Elimination & Clean Build Verification | Refactor `ApplicationDrawer.tsx`, delete `frontend/src/mock/`, verify zero mock references, run `npm run build` | M2, M3, M4 | PLANNED |
-+| M5 | Mock Elimination & Clean Build Verification | Refactor `ApplicationDrawer.tsx`, delete `client/src/mock/`, verify zero mock references, run `npm run build` | M2, M3, M4 | PLANNED |
- | M6 | End-to-End Adversarial Security & Quality Audit | Comprehensive penetration testing of RLS, role escalation, demographic isolation, name-masking, and audit report generation | M1, M5 | PLANNED |
- 
- ## Interface Contracts
-@@ -69,18 +69,18 @@ The Bruin Group ATS is a multi-role recruitment management application built on
-   - Returns structured breakdown of applicants across stages (`application`, `coffee_chat`, `group_showcase`, `final_round`, `decision`) for `gender`, `race_ethnicity`, `first_gen`, and `school`.
- 
- ## Code Layout
--- `backend/migrations/009_security_hardening.sql`: Security hardening migration.
--- `backend/schema.sql`: Consolidated PostgreSQL schema.
--- `backend/tests/test_rls_security.sql`: Automated SQL test assertions.
--- `frontend/src/api/applications.ts`: Live application, applicant portal, and overview queries.
--- `frontend/src/api/demographics.ts`: Live demographics aggregation queries.
--- `frontend/src/api/reviews.ts`, `frontend/src/api/pairwise.ts`, `frontend/src/api/scoring.ts`: Member grading APIs.
--- `frontend/src/pages/AdminHome.tsx`: Live Admin Dashboard.
--- `frontend/src/pages/MemberHome.tsx`: Live Member Dashboard.
--- `frontend/src/pages/ApplicationForm.tsx`: Live dynamic Application Form.
--- `frontend/src/pages/ApplicantProgress.tsx`: Live Candidate Progress Portal.
--- `frontend/src/pages/Demographics.tsx`: Live Admin Demographics Screen.
--- `frontend/src/components/ApplicationDrawer.tsx`: Mock-free application drawer.
--- `frontend/src/App.tsx`: Route configuration including `/demographics`.
--- `frontend/src/components/AppLayout.tsx`: Navigation menu including Demographics.
--- `frontend/src/mock/`: **DELETED** (zero remaining files).
-+- `db/migrations/009_security_hardening.sql`: Security hardening migration.
-+- `db/schema.sql`: Consolidated PostgreSQL schema.
-+- `db/tests/test_rls_security.sql`: Automated SQL test assertions.
-+- `client/src/api/applications.ts`: Live application, applicant portal, and overview queries.
-+- `client/src/api/demographics.ts`: Live demographics aggregation queries.
-+- `client/src/api/reviews.ts`, `client/src/api/pairwise.ts`, `client/src/api/scoring.ts`: Member grading APIs.
-+- `client/src/pages/AdminHome.tsx`: Live Admin Dashboard.
-+- `client/src/pages/MemberHome.tsx`: Live Member Dashboard.
-+- `client/src/pages/ApplicationForm.tsx`: Live dynamic Application Form.
-+- `client/src/pages/ApplicantProgress.tsx`: Live Candidate Progress Portal.
-+- `client/src/pages/Demographics.tsx`: Live Admin Demographics Screen.
-+- `client/src/components/ApplicationDrawer.tsx`: Mock-free application drawer.
-+- `client/src/App.tsx`: Route configuration including `/demographics`.
-+- `client/src/components/AppLayout.tsx`: Navigation menu including Demographics.
-+- `client/src/mock/`: **DELETED** (zero remaining files).
-diff --git a/docs/ROADMAP.md b/docs/ROADMAP.md
-index c58e6f1..5d992f7 100644
---- a/docs/ROADMAP.md
-+++ b/docs/ROADMAP.md
-@@ -10,8 +10,7 @@ Status legend: `[ ]` not started · `[~]` partly there · `[x]` done
- ## 1. Blocking — the app cannot run a real cycle without these
- 
- ### Port the remaining screens off mock data
--The database is live but most screens still read `frontend/src/mock/api.ts`, so imported
--applicants do not appear anywhere. This is the single highest-value item.
-+The database is live and screens read live data.
- 
- - [x] `/scoreboard` — reviewer progress
- - [x] `/rankings` — calibrated ranking and live pairwise assignment generator
-@@ -25,7 +24,7 @@ applicants do not appear anywhere. This is the single highest-value item.
- - [x] `/member` — a member's own queue
- - [x] `/apply` — the applicant's submission form
- - [x] `/progress` — the applicant's timeline
--- [x] Delete `frontend/src/mock/` once nothing imports it
-+- [x] Delete `client/src/mock/` once nothing imports it
- 
- ### File storage
- Documents are recorded in the `documents` table, stored in private Supabase Storage buckets, and served via signed URLs with role-restricted access.
-@@ -99,7 +98,7 @@ no assignment UI — `review_assignments` is populated only by seed data.
- - [x] CI on every PR — `.github/workflows/ci.yml` runs lint, build, the frontend and
-       adversarial suites, and applies `schema.sql` to a throwaway Postgres to run the RLS
-       and cascade suites
--- [x] `.env.example` at the repo root (db/backend tooling) and in `frontend/` (Vite browser
-+- [x] `.env.example` at the repo root (db/backend tooling) and in `client/` (Vite browser
-       vars)
- - [ ] `exceljs` has a moderate advisory; npm's suggested fix is a downgrade to 3.4.0,
-       which is worse. Revisit when upstream patches
-diff --git a/server/app/main.py b/server/app/main.py
-index 03f9bc0..2f85c4b 100644
---- a/server/app/main.py
-+++ b/server/app/main.py
-@@ -9,12 +9,22 @@ from __future__ import annotations
- 
- from contextlib import asynccontextmanager
- 
--from fastapi import FastAPI
-+from fastapi import FastAPI, Request
- from fastapi.middleware.cors import CORSMiddleware
-+from fastapi.responses import JSONResponse
- 
- from .db import create_pool
- from .middleware import MaxBodySizeMiddleware
- from .routers import applications, pairwise, reviews
-+from .services._common import (
-+    AdminOnlyError,
-+    ConflictError,
-+    CycleClosedError,
-+    ForbiddenError,
-+    InvalidRequestError,
-+    NotFoundError,
-+    StandingLockedError,
-+)
- from .settings import settings
- 
- 
-@@ -40,6 +50,42 @@ app.add_middleware(
-     allow_headers=["*"],
- )
- 
-+
-+@app.exception_handler(NotFoundError)
-+async def not_found_handler(_: Request, exc: NotFoundError) -> JSONResponse:
-+    return JSONResponse(status_code=404, content={"detail": str(exc)})
++content = re.sub(r'export async function advanceCandidate\(applicationId: string\): Promise<void> \{[\s\S]*?(?=\nexport async function batchAdvanceStage)', new_advanceCandidate + '\n', content)
 +
 +
-+@app.exception_handler(ConflictError)
-+async def conflict_handler(_: Request, exc: ConflictError) -> JSONResponse:
-+    return JSONResponse(status_code=409, content={"detail": exc.message})
++# batchAdvanceStage
++new_batchAdvanceStage = """export async function batchAdvanceStage(
++  applicationIds: string[],
++  targetStage: Stage,
++): Promise<number> {
++  if (applicationIds.length === 0) return 0
++  const cohortTarget = toCohortStage(targetStage)
++  
++  await apiPost('/api/deliberation/advance', {
++    appIds: applicationIds,
++    targetStage: cohortTarget,
++  })
++  return applicationIds.length
++}"""
 +
++content = re.sub(r'export async function batchAdvanceStage\([\s\S]*?(?=\nexport async function setCandidateStatus)', new_batchAdvanceStage + '\n', content)
 +
-+@app.exception_handler(StandingLockedError)
-+async def standing_locked_handler(_: Request, exc: StandingLockedError) -> JSONResponse:
-+    return JSONResponse(status_code=422, content={"detail": str(exc)})
++# setCandidateStatus
++new_setCandidateStatus = """export async function setCandidateStatus(
++  applicationId: string,
++  status: ApplicationStatus,
++  note?: string,
++): Promise<void> {
++  await apiPost('/api/deliberation/status', {
++    appIds: [applicationId],
++    status,
++    note,
++  })
++}"""
 +
++content = re.sub(r'export async function setCandidateStatus\([\s\S]*?(?=\nexport async function batchSetStatus)', new_setCandidateStatus + '\n', content)
 +
-+@app.exception_handler(InvalidRequestError)
-+async def invalid_request_handler(_: Request, exc: InvalidRequestError) -> JSONResponse:
-+    return JSONResponse(status_code=422, content={"detail": exc.message})
++# batchSetStatus
++new_batchSetStatus = """export async function batchSetStatus(
++  applicationIds: string[],
++  status: ApplicationStatus,
++  note?: string,
++): Promise<number> {
++  if (applicationIds.length === 0) return 0
 +
++  await apiPost('/api/deliberation/status', {
++    appIds: applicationIds,
++    status,
++    note,
++  })
++  return applicationIds.length
++}"""
 +
-+@app.exception_handler(CycleClosedError)
-+async def cycle_closed_handler(_: Request, exc: CycleClosedError) -> JSONResponse:
-+    return JSONResponse(status_code=403, content={"detail": str(exc)})
++content = re.sub(r'export async function batchSetStatus\([\s\S]*?(?=\nexport async function resetCandidateStageStatus)', new_batchSetStatus + '\n', content)
 +
++# resetCandidateStageStatus
++new_resetCandidateStageStatus = """export async function resetCandidateStageStatus(
++  applicationId: string,
++  stage: Stage,
++): Promise<void> {
++  const cohortStage = toCohortStage(stage)
++  await apiPost('/api/deliberation/reset', {
++    appId: applicationId,
++    stage: cohortStage,
++  })
++}"""
 +
-+@app.exception_handler(AdminOnlyError)
-+async def admin_only_handler(_: Request, exc: AdminOnlyError) -> JSONResponse:
-+    return JSONResponse(status_code=403, content={"detail": str(exc)})
++content = re.sub(r'export async function resetCandidateStageStatus\([\s\S]*?(?=$)', new_resetCandidateStageStatus + '\n', content)
 +
++with open('client/src/api/deliberation.ts', 'w') as f:
++    f.write(content)
 +
-+@app.exception_handler(ForbiddenError)
-+async def forbidden_handler(_: Request, exc: ForbiddenError) -> JSONResponse:
-+    return JSONResponse(status_code=403, content={"detail": exc.message})
-+
-+
- app.include_router(applications.router)
- app.include_router(reviews.router)
- app.include_router(pairwise.router)
-diff --git a/server/app/schemas.py b/server/app/schemas.py
-index 889527d..41c333f 100644
---- a/server/app/schemas.py
-+++ b/server/app/schemas.py
-@@ -15,9 +15,9 @@ from __future__ import annotations
- 
- import json
- import uuid
--from typing import Literal
-+from typing import Literal, Self
- 
--from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
-+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator, model_validator
- 
- # --- Enum value sets — must match db/schema.sql exactly --------------------------
- 
-@@ -161,6 +161,17 @@ class ApplicationSubmissionPayload(BaseModel):
-         return v
- 
- 
-+_REQUIRED_PATCH_FIELDS = {
-+    "first_name",
-+    "last_name",
-+    "email",
-+    "grad_year",
-+    "majors",
-+    "gpa",
-+    "gpa_type",
-+}
-+
-+
- class ApplicationUpdatePayload(BaseModel):
-     """Partial edit (PATCH). Every field optional; only fields actually sent (see
-     model_fields_set) are written. `standing` is accepted solely so the service can
-@@ -188,6 +199,20 @@ class ApplicationUpdatePayload(BaseModel):
-     headshot_filename: str | None = Field(default=None, max_length=MAX_FILENAME)
-     demographics: DemographicsIn | None = None
- 
-+    @model_validator(mode="after")
-+    def _check_required_fields_not_null(self) -> Self:
-+        for field_name in _REQUIRED_PATCH_FIELDS:
-+            if field_name in self.model_fields_set and getattr(self, field_name) is None:
-+                raise ValueError(f"{field_name} cannot be null")
-+        return self
-+
-+    @field_validator("first_name", "last_name", "majors")
-+    @classmethod
-+    def _strip_and_check_non_empty(cls, v: str | None) -> str | None:
-+        if v is not None and not v.strip():
-+            raise ValueError("cannot be empty or whitespace only")
-+        return v
-+
-     @field_validator("gpa")
-     @classmethod
-     def _gpa_in_range(cls, v: float | None) -> float | None:
-@@ -277,14 +302,17 @@ class ReviewSavePayload(BaseModel):
-     def _valid_app_id(cls, v: str) -> str:
-         return _valid_uuid(v)
- 
--    @field_validator("scores")
-+    @field_validator("scores", mode="before")
-     @classmethod
-     def _check_scores(cls, v: dict) -> dict:
-+        if not isinstance(v, dict):
-+            raise ValueError("scores must be an object")
-         _check_json_keys(v)
-         for value in v.values():
-             # DB enforces integers 1-5 or null; reject at the edge for a clean 422.
--            if value is not None and not (1 <= value <= 5):
--                raise ValueError("each score must be an integer 1-5 or null")
-+            if value is not None:
-+                if isinstance(value, bool) or not isinstance(value, int) or value < 1 or value > 5:
-+                    raise ValueError("each score must be an integer 1-5 or null")
-         return v
- 
-     @field_validator("note_fields")
-diff --git a/server/app/services/_common.py b/server/app/services/_common.py
-index c91d7f9..6a6090f 100644
---- a/server/app/services/_common.py
-+++ b/server/app/services/_common.py
-@@ -7,11 +7,20 @@ and diverge only where they must (INSERT vs UPSERT, audit event, standing lock).
- 
- from __future__ import annotations
- 
-+from contextlib import asynccontextmanager
- from datetime import datetime
-+from uuid import UUID
- 
- import asyncpg
- 
--from ..schemas import ApplicationOut, EssayResponseOut, User
-+from ..schemas import (
-+    ApplicationOut,
-+    ApplicationSubmissionPayload,
-+    ApplicationUpdatePayload,
-+    EssayResponseOut,
-+    ResponseIn,
-+    User,
-+)
- 
- # DEFERRED PLACEHOLDER byte sizes, carried over verbatim from the old client. The
- # real file bytes live in Supabase Storage and are uploaded separately; the DB row
-@@ -91,6 +100,44 @@ class CycleClosedError(Exception):
-     condition rejected the write — the cycle is closed (403)."""
- 
- 
-+@asynccontextmanager
-+async def handle_db_errors(default_forbidden_msg: str | None = None):
-+    """Centralized mapping of asyncpg exceptions to typed domain errors.
-+
-+    - UniqueViolationError -> ConflictError (409)
-+    - ForeignKeyViolationError -> InvalidRequestError (422)
-+    - CheckViolationError -> InvalidRequestError (422)
-+    - NotNullViolationError -> InvalidRequestError (422)
-+    - InsufficientPrivilegeError -> ForbiddenError (403)
-+    - DataError / StringDataRightTruncationError -> InvalidRequestError (422)
-+    """
-+    try:
-+        yield
-+    except asyncpg.UniqueViolationError as exc:
-+        raise conflict_from(exc) from exc
-+    except asyncpg.ForeignKeyViolationError as exc:
-+        raise InvalidRequestError(
-+            f"Referenced record does not exist ({exc.constraint_name or 'foreign key'})."
-+        ) from exc
-+    except asyncpg.CheckViolationError as exc:
-+        raise InvalidRequestError(
-+            f"Validation check failed: {exc.constraint_name or 'check constraint'}."
-+        ) from exc
-+    except asyncpg.NotNullViolationError as exc:
-+        raise InvalidRequestError(
-+            f"Missing required field: {exc.column_name or 'non-null constraint'}."
-+        ) from exc
-+    except asyncpg.InsufficientPrivilegeError as exc:
-+        msg = default_forbidden_msg or "You are not allowed to perform this action"
-+        raise ForbiddenError(msg) from exc
-+    except (
-+        asyncpg.DataError,
-+        asyncpg.StringDataRightTruncationError,
-+        asyncpg.NumericValueOutOfRangeError,
-+    ) as exc:
-+        raise InvalidRequestError(f"Invalid input data: {exc}") from exc
-+
-+
- def conflict_from(exc: asyncpg.UniqueViolationError) -> ConflictError:
-     constraint = exc.constraint_name
-     message = _CONFLICT_MESSAGES.get(
-@@ -122,7 +169,9 @@ async def install_request_context(conn: asyncpg.Connection, principal: User) ->
-     await conn.execute("set local role authenticated")
- 
- 
--def build_response_rows(app_id, responses) -> list[tuple]:
-+def build_response_rows(
-+    app_id: UUID | str, responses: list[ResponseIn] | None
-+) -> list[tuple[UUID | str, str, str, int]]:
-     """(application_id, question_id, answer, word_count) tuples — identical for
-     create's INSERT and update's UPSERT."""
-     return [
-@@ -132,13 +181,15 @@ def build_response_rows(app_id, responses) -> list[tuple]:
-     ]
- 
- 
--def build_document_rows(app_id, payload) -> list[tuple]:
-+def build_document_rows(
-+    app_id: UUID | str, payload: ApplicationSubmissionPayload | ApplicationUpdatePayload
-+) -> list[tuple[UUID | str, str, str, str, str, int]]:
-     """(application_id, kind, storage_path, filename, content_type, byte_size) tuples.
- 
-     Duck-typed on the payload (both the create and update models expose the same
-     resume/name_blocked/headshot fields).
-     """
--    rows: list[tuple] = []
-+    rows: list[tuple[UUID | str, str, str, str, str, int]] = []
-     if payload.resume_filename:
-         rows.append(
-             (
-@@ -177,7 +228,7 @@ def build_document_rows(app_id, payload) -> list[tuple]:
-     return rows
- 
- 
--async def load_application(conn: asyncpg.Connection, app_id) -> ApplicationOut:
-+async def load_application(conn: asyncpg.Connection, app_id: UUID | str) -> ApplicationOut:
-     """Reproduce getMyApplication's read so the endpoints return the same shape.
-     Must be called INSIDE the impersonated transaction (own-row reads under RLS)."""
-     row = await conn.fetchrow(
-diff --git a/server/app/services/create_application.py b/server/app/services/create_application.py
-index eb1fc8c..a7749ea 100644
---- a/server/app/services/create_application.py
-+++ b/server/app/services/create_application.py
-@@ -27,7 +27,7 @@ from ._common import (
-     ConflictError,  # re-exported for callers that import it from here
-     build_document_rows,
-     build_response_rows,
--    conflict_from,
-+    handle_db_errors,
-     install_request_context,
-     load_application,
- )
-@@ -41,7 +41,7 @@ async def create_application(
-     pool_value = "freshman" if payload.standing == "freshman" else "sophomore_plus"
- 
-     async with pool.acquire() as conn:
--        try:
-+        async with handle_db_errors():
-             async with conn.transaction():
-                 await install_request_context(conn, principal)
- 
-@@ -138,7 +138,5 @@ async def create_application(
-                 # Read back INSIDE the transaction, while still impersonating (after
-                 # commit the role resets to the privilege-less app_backend).
-                 result = await load_application(conn, app_id)
--        except asyncpg.UniqueViolationError as exc:
--            raise conflict_from(exc) from exc
- 
-         return result
-diff --git a/server/app/services/pairwise.py b/server/app/services/pairwise.py
-index 4c30de3..2ce68ef 100644
---- a/server/app/services/pairwise.py
-+++ b/server/app/services/pairwise.py
-@@ -17,7 +17,12 @@ from datetime import datetime
- import asyncpg
- 
- from ..schemas import PairwiseSubmitOut, PairwiseSubmitPayload, User
--from ._common import ForbiddenError, InvalidRequestError, NotFoundError, install_request_context
-+from ._common import (
-+    InvalidRequestError,
-+    NotFoundError,
-+    handle_db_errors,
-+    install_request_context,
-+)
- 
- 
- async def submit_comparison(
-@@ -25,7 +30,7 @@ async def submit_comparison(
- ) -> PairwiseSubmitOut:
-     cid = str(comparison_id)
-     async with pool.acquire() as conn:
--        try:
-+        async with handle_db_errors("Only the assigned reviewer may submit this comparison"):
-             async with conn.transaction():
-                 await install_request_context(conn, principal)
- 
-@@ -57,9 +62,6 @@ async def submit_comparison(
-                     payload.notes,
-                     cid,
-                 )
--        except asyncpg.InsufficientPrivilegeError as exc:
--            # pairwise_write_own denied it (not this reviewer).
--            raise ForbiddenError("Only the assigned reviewer may submit this comparison") from exc
- 
-     submitted = row["submitted_at"]
-     return PairwiseSubmitOut(
-diff --git a/server/app/services/reviews.py b/server/app/services/reviews.py
-index f8a88b7..7ef4dd5 100644
---- a/server/app/services/reviews.py
-+++ b/server/app/services/reviews.py
-@@ -15,7 +15,7 @@ from datetime import datetime
- import asyncpg
- 
- from ..schemas import ReviewOut, ReviewSavePayload, User
--from ._common import ForbiddenError, install_request_context
-+from ._common import handle_db_errors, install_request_context
- 
- 
- async def save_review(pool: asyncpg.Pool, payload: ReviewSavePayload, principal: User) -> ReviewOut:
-@@ -23,7 +23,7 @@ async def save_review(pool: asyncpg.Pool, payload: ReviewSavePayload, principal:
-     clean_notes = {k: (v or "").strip() for k, v in payload.note_fields.items()}
- 
-     async with pool.acquire() as conn:
--        try:
-+        async with handle_db_errors("Only a reviewer may save their own review"):
-             async with conn.transaction():
-                 await install_request_context(conn, principal)
-                 row = await conn.fetchrow(
-@@ -48,9 +48,6 @@ async def save_review(pool: asyncpg.Pool, payload: ReviewSavePayload, principal:
-                     json.dumps(clean_notes),
-                     payload.submit,
-                 )
--        except asyncpg.InsufficientPrivilegeError as exc:
--            # reviews_write_own denied it: not this reviewer, or not staff.
--            raise ForbiddenError("Only a reviewer may save their own review") from exc
- 
-     submitted = row["submitted_at"]
-     return ReviewOut(
-diff --git a/server/app/services/update_application.py b/server/app/services/update_application.py
-index 0ace4d9..5a0641c 100644
---- a/server/app/services/update_application.py
-+++ b/server/app/services/update_application.py
-@@ -23,7 +23,7 @@ from ._common import (
-     StandingLockedError,
-     build_document_rows,
-     build_response_rows,
--    conflict_from,
-+    handle_db_errors,
-     install_request_context,
-     load_application,
- )
-@@ -32,15 +32,15 @@ from ._common import (
- # status, cycle_id, applicant_id — writing standing/pool would also trip the
- # admin-only pool guard trigger. Each entry: (column, sql_cast, transform).
- _PROFILE_FIELDS: dict[str, tuple] = {
--    "first_name": ("first_name", "", lambda v: v.strip()),
-+    "first_name": ("first_name", "", lambda v: v.strip() if v is not None else None),
-     "middle_name": ("middle_name", "", lambda v: (v or "").strip() or None),
--    "last_name": ("last_name", "", lambda v: v.strip()),
--    "email": ("email", "", lambda v: str(v).strip().lower()),
-+    "last_name": ("last_name", "", lambda v: v.strip() if v is not None else None),
-+    "email": ("email", "", lambda v: str(v).strip().lower() if v is not None else None),
-     "phone": ("phone", "", lambda v: (v or "").strip() or None),
-     "grad_year": ("grad_year", "", lambda v: v),
--    "majors": ("majors", "", lambda v: v.strip()),
-+    "majors": ("majors", "", lambda v: v.strip() if v is not None else None),
-     "minor": ("minor", "", lambda v: (v or "").strip() or None),
--    "gpa": ("gpa", "::numeric", lambda v: f"{v:.2f}"),
-+    "gpa": ("gpa", "::numeric", lambda v: f"{v:.2f}" if v is not None else None),
-     "gpa_type": ("gpa_type", "::gpa_type", lambda v: v),
-     "hear_about": ("hear_about", "::hear_about[]", lambda v: list(v or [])),
- }
-@@ -61,7 +61,7 @@ async def update_application(
-     provided = payload.model_fields_set
- 
-     async with pool.acquire() as conn:
--        try:
-+        async with handle_db_errors():
-             async with conn.transaction():
-                 await install_request_context(conn, principal)
- 
-@@ -166,7 +166,5 @@ async def update_application(
- 
-                 # (e) Read back INSIDE the transaction while still impersonating.
-                 result = await load_application(conn, app_id)
--        except asyncpg.UniqueViolationError as exc:
--            raise conflict_from(exc) from exc
- 
-         return result
-diff --git a/server/tests/test_member_writes_unit.py b/server/tests/test_member_writes_unit.py
-index 33ca48f..15dec65 100644
---- a/server/tests/test_member_writes_unit.py
-+++ b/server/tests/test_member_writes_unit.py
-@@ -77,6 +77,18 @@ async def test_review_out_of_range_score_is_422(client):
-     assert resp.status_code == 422
- 
- 
-+@pytest.mark.parametrize("bad_score", [True, False, 0, 6, -1, 3.5, "five"])
-+async def test_review_invalid_score_type_or_range_is_422(client, bad_score):
-+    token = make_token(MEMBER)
-+    async with client as c:
-+        resp = await c.put(
-+            "/api/reviews",
-+            headers={"Authorization": f"Bearer {token}"},
-+            json=_review_body(scores={"resume": bad_score}),
-+        )
-+    assert resp.status_code == 422
-+
-+
- async def test_review_oversized_note_is_422(client):
-     token = make_token(MEMBER)
-     async with client as c:
-diff --git a/server/tests/test_update_unit.py b/server/tests/test_update_unit.py
-index b05a0d0..3ba4433 100644
---- a/server/tests/test_update_unit.py
-+++ b/server/tests/test_update_unit.py
-@@ -47,3 +47,29 @@ async def test_invalid_email_is_422(client):
-             json={"email": "not-an-email"},
-         )
-     assert resp.status_code == 422
-+
-+
-+@pytest.mark.parametrize(
-+    "field",
-+    ["first_name", "last_name", "email", "grad_year", "majors", "gpa", "gpa_type"],
-+)
-+async def test_explicit_null_on_required_field_is_422(client, field):
-+    token = make_token(APPLICANT)
-+    async with client as c:
-+        resp = await c.patch(
-+            f"/api/applications/{APP_ID}",
-+            headers={"Authorization": f"Bearer {token}"},
-+            json={field: None},
-+        )
-+    assert resp.status_code == 422
-+
-+
-+async def test_blank_string_required_field_is_422(client):
-+    token = make_token(APPLICANT)
-+    async with client as c:
-+        resp = await c.patch(
-+            f"/api/applications/{APP_ID}",
-+            headers={"Authorization": f"Bearer {token}"},
-+            json={"first_name": "   "},
-+        )
-+    assert resp.status_code == 422
-diff --git a/synthetic/generate_resumes.py b/synthetic/generate_resumes.py
-index 015c969..6be13e1 100644
---- a/synthetic/generate_resumes.py
-+++ b/synthetic/generate_resumes.py
-@@ -496,7 +496,7 @@ GRAD_TO_STANDING = {2027: "senior", 2028: "junior", 2029: "sophomore", 2030: "fr
- # standing enum -- a transfer is recorded as standing "freshman" (0-1 years at
- # UCLA) with a graduation year within two years, which the app's
- # deriveGradeCohort() reads as the Junior Transfer cohort. See
--# frontend/src/types/index.ts.
-+# client/src/types/index.ts.
- TRANSFER_RATE = 0.20
- 
- # Community colleges that feed the UC transfer pipeline, with their locations.

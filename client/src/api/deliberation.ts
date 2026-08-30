@@ -1,4 +1,5 @@
 import { supabase } from '../lib/supabase'
+import { apiPost } from '../lib/api'
 import type {
   Application,
   ApplicationStatus,
@@ -458,146 +459,47 @@ async function signResumePaths(
 export async function advanceCandidate(applicationId: string): Promise<void> {
   const { data: current, error: readErr } = await supabase
     .from('applications')
-    .select('stage, status')
+    .select('stage')
     .eq('id', applicationId)
     .single()
   if (readErr) throw new Error(readErr.message)
 
-  const currentCohortStage = toCohortStage(current.stage)
+  const currentCohortStage = toCohortStage(current.stage as Stage)
   const next = COHORT_STAGES[COHORT_STAGES.indexOf(currentCohortStage) + 1]
   if (!next) return
 
-  // Try RPC first
-  try {
-    const { error: rpcErr } = await supabase.rpc('batch_advance_candidates', {
-      p_app_ids: [applicationId],
-      p_target_stage: next,
-    })
-    if (!rpcErr) return
-  } catch (_err) {
-    // Fall back to direct update
-  }
-
-  const { error } = await supabase
-    .from('applications')
-    .update({ stage: next, status: 'in_progress' })
-    .eq('id', applicationId)
-  if (error) throw new Error(error.message)
-
-  await logEvent({
-    applicationId,
-    fromStage: current.stage,
-    toStage: next,
-    fromStatus: current.status,
-    toStatus: 'in_progress',
-    note: `Deliberation: Advanced to ${next}`,
+  await apiPost('/api/deliberation/advance', {
+    appIds: [applicationId],
+    targetStage: next,
   })
 }
 
-/**
- * Bulk advances multiple candidates to the target stage in an atomic transaction.
- */
 export async function batchAdvanceStage(
   applicationIds: string[],
   targetStage: Stage,
 ): Promise<number> {
   if (applicationIds.length === 0) return 0
-
   const cohortTarget = toCohortStage(targetStage)
-
-  // Try atomic PostgreSQL RPC first
-  try {
-    const { data: count, error: rpcErr } = await supabase.rpc(
-      'batch_advance_candidates',
-      {
-        p_app_ids: applicationIds,
-        p_target_stage: cohortTarget,
-      },
-    )
-    if (!rpcErr && typeof count === 'number') {
-      return count
-    }
-  } catch (_err) {
-    // Fall back to direct updates
-  }
-
-  const { data: apps, error: readErr } = await supabase
-    .from('applications')
-    .select('id, stage, status')
-    .in('id', applicationIds)
-  if (readErr) throw new Error(readErr.message)
-
-  const { error: updateErr } = await supabase
-    .from('applications')
-    .update({ stage: cohortTarget, status: 'in_progress' })
-    .in('id', applicationIds)
-  if (updateErr) throw new Error(updateErr.message)
-
-  await Promise.all(
-    (apps ?? []).map((app) =>
-      logEvent({
-        applicationId: app.id,
-        fromStage: app.stage,
-        toStage: cohortTarget,
-        fromStatus: app.status,
-        toStatus: 'in_progress',
-        note: `Deliberation batch: Advanced to ${cohortTarget}`,
-      }),
-    ),
-  )
-
+  
+  await apiPost('/api/deliberation/advance', {
+    appIds: applicationIds,
+    targetStage: cohortTarget,
+  })
   return applicationIds.length
 }
 
-/**
- * Sets status (e.g. accepted, rejected, in_progress) for a candidate.
- */
 export async function setCandidateStatus(
   applicationId: string,
   status: ApplicationStatus,
   note?: string,
 ): Promise<void> {
-  // Try atomic PostgreSQL RPC first
-  try {
-    const { error: rpcErr } = await supabase.rpc('batch_set_candidate_status', {
-      p_app_ids: [applicationId],
-      p_status: status,
-      p_note: note ?? null,
-    })
-    if (!rpcErr) return
-  } catch (_err) {
-    // Fall back to direct update
-  }
-
-  const { data: current, error: readErr } = await supabase
-    .from('applications')
-    .select('stage, status')
-    .eq('id', applicationId)
-    .single()
-  if (readErr) throw new Error(readErr.message)
-
-  const decided = status === 'accepted' || status === 'rejected'
-  const toStage = decided && current.stage === 'group_showcase' ? 'decision' : current.stage
-
-  const { error } = await supabase
-    .from('applications')
-    .update({ status, stage: toStage })
-    .eq('id', applicationId)
-  if (error) throw new Error(error.message)
-
-  await logEvent({
-    applicationId,
-    fromStage: current.stage,
-    toStage,
-    fromStatus: current.status,
-    toStatus: status,
-    note: note ?? `Deliberation: status set to ${status}`,
+  await apiPost('/api/deliberation/status', {
+    appIds: [applicationId],
+    status,
+    note,
   })
 }
 
-/**
- * Bulk updates status for multiple candidates in an atomic transaction.
- */
 export async function batchSetStatus(
   applicationIds: string[],
   status: ApplicationStatus,
@@ -605,93 +507,22 @@ export async function batchSetStatus(
 ): Promise<number> {
   if (applicationIds.length === 0) return 0
 
-  // Try atomic PostgreSQL RPC first
-  try {
-    const { data: count, error: rpcErr } = await supabase.rpc(
-      'batch_set_candidate_status',
-      {
-        p_app_ids: applicationIds,
-        p_status: status,
-        p_note: note ?? null,
-      },
-    )
-    if (!rpcErr && typeof count === 'number') {
-      return count
-    }
-  } catch (_err) {
-    // Fall back to direct updates
-  }
-
-  const { data: apps, error: readErr } = await supabase
-    .from('applications')
-    .select('id, stage, status')
-    .in('id', applicationIds)
-  if (readErr) throw new Error(readErr.message)
-
-  const decided = status === 'accepted' || status === 'rejected'
-
-  await Promise.all(
-    (apps ?? []).map(async (app) => {
-      const toStage = decided && app.stage === 'group_showcase' ? 'decision' : app.stage
-      const { error: updateErr } = await supabase
-        .from('applications')
-        .update({ status, stage: toStage })
-        .eq('id', app.id)
-      if (updateErr) throw new Error(updateErr.message)
-
-      await logEvent({
-        applicationId: app.id,
-        fromStage: app.stage,
-        toStage,
-        fromStatus: app.status,
-        toStatus: status,
-        note: note ?? `Deliberation batch: status set to ${status}`,
-      })
-    }),
-  )
-
+  await apiPost('/api/deliberation/status', {
+    appIds: applicationIds,
+    status,
+    note,
+  })
   return applicationIds.length
 }
 
-/**
- * Reverts a candidate's status back to in_progress at the specified stage.
- */
 export async function resetCandidateStageStatus(
   applicationId: string,
   stage: Stage,
 ): Promise<void> {
   const cohortStage = toCohortStage(stage)
-
-  // Try atomic PostgreSQL RPC first
-  try {
-    const { error: rpcErr } = await supabase.rpc('reset_candidate_stage_status', {
-      p_app_id: applicationId,
-      p_stage: cohortStage,
-    })
-    if (!rpcErr) return
-  } catch (_err) {
-    // Fall back to direct update
-  }
-
-  const { data: current, error: readErr } = await supabase
-    .from('applications')
-    .select('stage, status')
-    .eq('id', applicationId)
-    .single()
-  if (readErr) throw new Error(readErr.message)
-
-  const { error } = await supabase
-    .from('applications')
-    .update({ stage: cohortStage, status: 'in_progress' })
-    .eq('id', applicationId)
-  if (error) throw new Error(error.message)
-
-  await logEvent({
-    applicationId,
-    fromStage: current.stage,
-    toStage: cohortStage,
-    fromStatus: current.status,
-    toStatus: 'in_progress',
-    note: `Deliberation: Reset to ${cohortStage} in_progress`,
+  await apiPost('/api/deliberation/reset', {
+    appId: applicationId,
+    stage: cohortStage,
   })
 }
+
