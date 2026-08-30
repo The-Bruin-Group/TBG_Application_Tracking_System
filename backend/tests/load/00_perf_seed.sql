@@ -93,22 +93,19 @@ begin
   cross join generate_series(0, p_reviews_per_app - 1) j
   join _perf_rev r on r.idx = 1 + ((a.idx + j) % p_reviewers);
 
-  -- Pairwise comparisons: distinct app pairs per reviewer, a<b enforced by
-  -- ordering the pair, winner set and submitted.
+  -- Pairwise comparisons: give each reviewer ~p_comparisons/p_reviewers distinct
+  -- pairs. Within a reviewer, a = app[c] varies per c (distinct); b sits a
+  -- reviewer-specific, non-zero offset away so a<>b. a<b enforced by ordering.
   insert into pairwise_comparisons (
     cycle_id, reviewer_id, pool,
     application_a_id, application_b_id, winner_application_id, submitted_at
   )
   select v_cycle, r.id, 'sophomore_plus',
-         least(x.a_id, x.b_id), greatest(x.a_id, x.b_id), x.a_id, now()
-  from (
-    select 1 + (i % p_reviewers) as rev_idx, aa.app_id as a_id, bb.app_id as b_id
-    from generate_series(1, p_comparisons) i
-    join _perf_app aa on aa.idx = 1 + (i % p_apps)
-    join _perf_app bb on bb.idx = 1 + ((i * 3 + 1) % p_apps)
-    where aa.app_id <> bb.app_id
-  ) x
-  join _perf_rev r on r.idx = x.rev_idx
+         least(aa.app_id, bb.app_id), greatest(aa.app_id, bb.app_id), aa.app_id, now()
+  from _perf_rev r
+  cross join generate_series(1, greatest(1, p_comparisons / p_reviewers)) c
+  join _perf_app aa on aa.idx = 1 + ((c - 1) % p_apps)
+  join _perf_app bb on bb.idx = 1 + ((c - 1 + 1 + (r.idx % (p_apps - 1))) % p_apps)
   on conflict (reviewer_id, application_a_id, application_b_id) do nothing;
 
   raise notice 'perf_seed: % applicants, % reviewers, % reviews, % comparisons seeded into cycle %',
