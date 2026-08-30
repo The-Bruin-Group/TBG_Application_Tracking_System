@@ -46,9 +46,9 @@ DATABASE_URL="postgresql://postgres:password@localhost:5432/tbg_ats_test" npm ru
 > a **bare** PostgreSQL (no Supabase), first stand up the platform objects the
 > schema assumes — the `auth`/`storage` schemas, PostgREST roles, and base grants:
 > ```bash
-> psql "$DATABASE_URL" -f backend/tests/ci/00_auth_shim.sql   # before schema.sql
+> psql "$DATABASE_URL" -f db/tests/ci/00_auth_shim.sql   # before schema.sql
 > npm run db:schema
-> psql "$DATABASE_URL" -f backend/tests/ci/01_grants.sql      # after schema.sql
+> psql "$DATABASE_URL" -f db/tests/ci/01_grants.sql      # after schema.sql
 > ```
 > This mirrors exactly what `.github/workflows/ci.yml` does.
 
@@ -61,8 +61,8 @@ To prevent breaking changes, data loss, and RLS leaks, follow this strict migrat
 ### The Golden Rules of Database Changes
 1. **Never edit tables or policies directly in the Supabase Dashboard in production.**
 2. **Every schema change must be dual-committed**:
-   * Create an incremental migration: `backend/migrations/XXX_descriptive_name.sql`
-   * Update the master consolidated schema: `backend/schema.sql`
+   * Create an incremental migration: `db/migrations/XXX_descriptive_name.sql`
+   * Update the master consolidated schema: `db/schema.sql`
 3. **Every new table must have RLS enabled**:
    ```sql
    alter table public.new_table enable row level security;
@@ -158,5 +158,5 @@ If an authorization issue or potential PII leak is reported:
    ```sql
    select tablename, rowsecurity from pg_tables where schemaname = 'public';
    ```
-2. **Test as Member/Applicant**: Run `backend/tests/test_rls_security.sql` to identify any failing security assertions.
+2. **Test as Member/Applicant**: Run `db/tests/test_rls_security.sql` to identify any failing security assertions.
 3. **Rollback**: If a bad migration was deployed, re-apply the previous migration state or restore from the latest Supabase backup.

@@ -57,18 +57,18 @@ jobs:
         run: npm install
 
       - name: Apply Supabase Compatibility Shim
-        run: psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f backend/tests/ci/00_auth_shim.sql
+        run: psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f db/tests/ci/00_auth_shim.sql
 
       - name: Apply Database Schema
         run: npm run db:schema
 
       - name: Grant Supabase Base Privileges
-        run: psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f backend/tests/ci/01_grants.sql
+        run: psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f db/tests/ci/01_grants.sql
 
       - name: Seed Load Dataset (${{ env.TIER }})
         run: |
           echo "Seeding tier: $TIER"
-          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -v tier="$TIER" -f backend/tests/load/00_perf_seed.sql
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -v tier="$TIER" -f db/tests/load/00_perf_seed.sql
 
       - name: Run Scalability Timing Suite
-        run: psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f backend/tests/load/01_perf_suite.sql
+        run: psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f db/tests/load/01_perf_suite.sql

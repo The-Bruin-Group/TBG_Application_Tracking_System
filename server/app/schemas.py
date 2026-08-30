@@ -1,0 +1,191 @@
+"""Request/response models.
+
+These mirror `ApplicationSubmissionPayload` and `Application` in
+client/src/api/applications.ts, and the enum value sets in db/schema.sql. Keeping
+the Literal sets identical to the Postgres enums means an invalid value is
+rejected at the edge (422) instead of surfacing as a database error mid-write.
+
+Every string is length-capped and every list item-capped: without caps a single
+request could carry megabytes of essay text or millions of array elements and
+exhaust memory/CPU before the DB is ever touched (a cheap DoS). Caps are generous
+relative to real applications but finite.
+"""
+
+from __future__ import annotations
+
+import json
+import uuid
+from typing import Literal
+
+from pydantic import BaseModel, EmailStr, Field, field_validator
+
+# --- Enum value sets — must match db/schema.sql exactly --------------------------
+
+Standing = Literal["freshman", "sophomore", "junior", "senior"]
+GpaType = Literal["high_school", "college"]
+HearAbout = Literal["friend", "tbg_event", "eaf", "social_media", "other"]
+Gender = Literal["woman", "man", "nonbinary", "self_described", "undisclosed"]
+RaceEthnicity = Literal[
+    "asian",
+    "black",
+    "hispanic_latino",
+    "mena",
+    "native_american",
+    "pacific_islander",
+    "white",
+    "undisclosed",
+]
+FirstGen = Literal["yes", "no", "undisclosed"]
+School = Literal[
+    "letters_science",
+    "engineering",
+    "arts_architecture",
+    "music",
+    "theater_film",
+    "nursing",
+]
+Stage = Literal["application", "coffee_chat", "group_showcase", "final_round", "decision"]
+ApplicationStatus = Literal["in_progress", "advanced", "accepted", "rejected", "withdrawn"]
+
+# --- Caps -----------------------------------------------------------------------
+# An essay answer: ~3,000+ words is far past any real prompt, still finite.
+MAX_ANSWER_CHARS = 20_000
+MAX_NAME = 100
+MAX_FILENAME = 255
+MAX_STORAGE_PATH = 1024
+MAX_RESPONSES = 100
+MAX_HEAR_ABOUT = 10
+MAX_RACE = 10
+
+
+def _valid_uuid(v: str) -> str:
+    # Raises ValueError -> 422, instead of letting a malformed id reach Postgres as a 500.
+    uuid.UUID(v)
+    return v
+
+
+# --- Auth -----------------------------------------------------------------------
+
+
+class User(BaseModel):
+    """The verified principal, plus the claims needed to reconstruct the request's
+    JWT context for RLS impersonation on the DB side."""
+
+    id: str
+    role: str | None = None
+    email: str | None = None
+    aud: str | None = None
+    exp: int | None = None
+
+    def pg_claims(self) -> str:
+        """JSON claims blob for `set_config('request.jwt.claims', …)`. Role is pinned
+        to 'authenticated' — the Postgres role we SET LOCAL ROLE to — regardless of
+        any client-supplied role claim."""
+        return json.dumps(
+            {
+                "sub": self.id,
+                "role": "authenticated",
+                "email": self.email,
+                "aud": self.aud or "authenticated",
+                "exp": self.exp,
+            }
+        )
+
+
+# --- Request payload ------------------------------------------------------------
+
+
+class ResponseIn(BaseModel):
+    prompt_id: str = Field(max_length=36)
+    prompt: str | None = Field(default=None, max_length=2000)
+    answer: str = Field(default="", max_length=MAX_ANSWER_CHARS)
+
+    @field_validator("prompt_id")
+    @classmethod
+    def _check_prompt_id(cls, v: str) -> str:
+        return _valid_uuid(v)
+
+
+class DemographicsIn(BaseModel):
+    gender: Gender | None = None
+    race_ethnicity: list[RaceEthnicity] | None = Field(default=None, max_length=MAX_RACE)
+    first_gen: FirstGen | None = None
+    school: School | None = None
+
+
+class ApplicationSubmissionPayload(BaseModel):
+    # `id` is accepted for parity with the client type but ignored on create.
+    id: str | None = Field(default=None, max_length=36)
+    cycle_id: str = Field(max_length=36)
+    applicant_id: str = Field(max_length=36)
+    first_name: str = Field(min_length=1, max_length=MAX_NAME)
+    middle_name: str | None = Field(default=None, max_length=MAX_NAME)
+    last_name: str = Field(min_length=1, max_length=MAX_NAME)
+    email: EmailStr = Field(max_length=254)
+    phone: str | None = Field(default=None, max_length=40)
+    grad_year: int = Field(ge=2000, le=2100)
+    standing: Standing
+    majors: str = Field(min_length=1, max_length=200)
+    minor: str | None = Field(default=None, max_length=200)
+    gpa: float
+    gpa_type: GpaType
+    hear_about: list[HearAbout] = Field(default_factory=list, max_length=MAX_HEAR_ABOUT)
+    additional_comments: str | None = Field(default=None, max_length=5000)
+    responses: list[ResponseIn] = Field(default_factory=list, max_length=MAX_RESPONSES)
+    resume_filename: str | None = Field(default=None, max_length=MAX_FILENAME)
+    resume_url: str | None = Field(default=None, max_length=MAX_STORAGE_PATH)
+    name_blocked_resume_filename: str | None = Field(default=None, max_length=MAX_FILENAME)
+    name_blocked_resume_url: str | None = Field(default=None, max_length=MAX_STORAGE_PATH)
+    headshot_filename: str | None = Field(default=None, max_length=MAX_FILENAME)
+    demographics: DemographicsIn | None = None
+
+    @field_validator("cycle_id", "applicant_id")
+    @classmethod
+    def _check_ids(cls, v: str) -> str:
+        return _valid_uuid(v)
+
+    @field_validator("gpa")
+    @classmethod
+    def _gpa_in_range(cls, v: float) -> float:
+        # Matches the applications_gpa check constraint (0 <= gpa <= 4.30).
+        if v < 0 or v > 4.30:
+            raise ValueError("gpa must be between 0 and 4.30")
+        return v
+
+
+# --- Response model (mirrors the TS `Application` shape createApplication returns) -
+
+
+class EssayResponseOut(BaseModel):
+    prompt_id: str
+    prompt: str
+    answer: str
+
+
+class ApplicationOut(BaseModel):
+    id: str
+    applicant_id: str
+    full_name: str
+    first_name: str
+    middle_name: str | None = None
+    last_name: str
+    email: str
+    phone: str | None = None
+    grad_year: int
+    standing: Standing
+    major: str
+    majors: str
+    minor: str | None = None
+    gpa: float
+    gpa_type: GpaType
+    hear_about: list[HearAbout] = Field(default_factory=list)
+    submitted_at: str | None = None
+    stage: Stage
+    status: ApplicationStatus
+    resume_url: str = ""
+    resume_filename: str = ""
+    name_blocked_resume_url: str = ""
+    name_blocked_resume_filename: str = ""
+    headshot_filename: str = ""
+    responses: list[EssayResponseOut] = Field(default_factory=list)
+    assigned_reviewer_ids: list[str] = Field(default_factory=list)
