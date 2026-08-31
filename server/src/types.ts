@@ -1,0 +1,378 @@
+import { z } from 'zod'
+
+export interface Fetcher {
+  fetch: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>
+}
+
+// Cloudflare Workers environment bindings
+export interface Bindings {
+  SUPABASE_URL?: string
+  SUPABASE_ANON_KEY?: string
+  SUPABASE_SERVICE_ROLE_KEY?: string
+  SUPABASE_JWT_SECRET?: string
+  ASSETS?: Fetcher
+}
+
+export interface User {
+  id: string
+  role?: string
+  email?: string
+  aud?: string
+  exp?: number
+}
+
+export interface Variables {
+  user: User
+  token: string
+}
+
+export interface AppContext {
+  Bindings: Bindings
+  Variables: Variables
+}
+
+// --- Enum types and schemas matching db/schema.sql ---
+
+export const StandingEnum = z.enum(['freshman', 'sophomore', 'junior', 'senior'])
+export type Standing = z.infer<typeof StandingEnum>
+
+export const GpaTypeEnum = z.enum(['high_school', 'college'])
+export type GpaType = z.infer<typeof GpaTypeEnum>
+
+export const HearAboutEnum = z.enum(['friend', 'tbg_event', 'eaf', 'social_media', 'other'])
+export type HearAbout = z.infer<typeof HearAboutEnum>
+
+export const GenderEnum = z.enum(['woman', 'man', 'nonbinary', 'self_described', 'undisclosed'])
+export type Gender = z.infer<typeof GenderEnum>
+
+export const RaceEthnicityEnum = z.enum([
+  'asian',
+  'black',
+  'hispanic_latino',
+  'mena',
+  'native_american',
+  'pacific_islander',
+  'white',
+  'undisclosed',
+])
+export type RaceEthnicity = z.infer<typeof RaceEthnicityEnum>
+
+export const FirstGenEnum = z.enum(['yes', 'no', 'undisclosed'])
+export type FirstGen = z.infer<typeof FirstGenEnum>
+
+export const SchoolEnum = z.enum([
+  'letters_science',
+  'engineering',
+  'arts_architecture',
+  'music',
+  'theater_film',
+  'nursing',
+  'undisclosed',
+])
+export type School = z.infer<typeof SchoolEnum>
+
+export const StageEnum = z.enum(['application', 'coffee_chat', 'group_showcase', 'final_round', 'decision'])
+export type Stage = z.infer<typeof StageEnum>
+
+export const AttendanceStageEnum = z.enum(['coffee_chat', 'group_showcase'])
+export type AttendanceStage = z.infer<typeof AttendanceStageEnum>
+
+export const ApplicationStatusEnum = z.enum(['in_progress', 'advanced', 'accepted', 'rejected', 'withdrawn'])
+export type ApplicationStatus = z.infer<typeof ApplicationStatusEnum>
+
+export const RoleEnum = z.enum(['admin', 'member', 'applicant'])
+export type Role = z.infer<typeof RoleEnum>
+
+export const StaffRoleEnum = z.enum(['admin', 'member'])
+export type StaffRole = z.infer<typeof StaffRoleEnum>
+
+export const PairwiseReasonEnum = z.enum(['resume', 'why_tbg', 'why_consulting', 'overall'])
+export type PairwiseReason = z.infer<typeof PairwiseReasonEnum>
+
+export const ApplicantPoolEnum = z.enum(['freshman', 'sophomore_plus'])
+export type ApplicantPool = z.infer<typeof ApplicantPoolEnum>
+
+// --- Request/Response Zod Schemas ---
+
+export const ResponseInSchema = z.object({
+  prompt_id: z.string().uuid(),
+  prompt: z.string().max(2000).nullable().optional(),
+  answer: z.string().max(20000).default(''),
+})
+export type ResponseIn = z.infer<typeof ResponseInSchema>
+
+export const DemographicsInSchema = z.object({
+  gender: GenderEnum.nullable().optional(),
+  race_ethnicity: z.array(RaceEthnicityEnum).max(10).nullable().optional(),
+  first_gen: FirstGenEnum.nullable().optional(),
+  school: SchoolEnum.nullable().optional(),
+})
+export type DemographicsIn = z.infer<typeof DemographicsInSchema>
+
+export const ApplicationSubmissionSchema = z.object({
+  id: z.string().uuid().nullable().optional(),
+  cycle_id: z.string().uuid(),
+  applicant_id: z.string().uuid(),
+  first_name: z.string().min(1).max(100).transform((v) => v.trim()),
+  middle_name: z.string().max(100).nullable().optional().transform((v) => (v ? v.trim() : null)),
+  last_name: z.string().min(1).max(100).transform((v) => v.trim()),
+  email: z.string().email().max(254).transform((v) => v.trim().toLowerCase()),
+  phone: z.string().max(40).nullable().optional().transform((v) => (v ? v.trim() : null)),
+  grad_year: z.number().int().min(2000).max(2100),
+  standing: StandingEnum,
+  majors: z.string().min(1).max(200).transform((v) => v.trim()),
+  minor: z.string().max(200).nullable().optional().transform((v) => (v ? v.trim() : null)),
+  gpa: z.number().min(0).max(4.30),
+  gpa_type: GpaTypeEnum,
+  hear_about: z.array(HearAboutEnum).max(10).default([]),
+  additional_comments: z.string().max(5000).nullable().optional(),
+  responses: z.array(ResponseInSchema).max(100).default([]),
+  resume_filename: z.string().max(255).nullable().optional(),
+  resume_url: z.string().max(1024).nullable().optional(),
+  name_blocked_resume_filename: z.string().max(255).nullable().optional(),
+  name_blocked_resume_url: z.string().max(1024).nullable().optional(),
+  headshot_filename: z.string().max(255).nullable().optional(),
+  demographics: DemographicsInSchema.nullable().optional(),
+})
+export type ApplicationSubmissionPayload = z.infer<typeof ApplicationSubmissionSchema>
+
+export const ApplicationUpdateSchema = z.object({
+  first_name: z.string().min(1).max(100).transform((v) => v.trim()).optional(),
+  middle_name: z.string().max(100).nullable().optional().transform((v) => (v ? v.trim() : null)),
+  last_name: z.string().min(1).max(100).transform((v) => v.trim()).optional(),
+  email: z.string().email().max(254).transform((v) => v.trim().toLowerCase()).optional(),
+  phone: z.string().max(40).nullable().optional().transform((v) => (v ? v.trim() : null)),
+  grad_year: z.number().int().min(2000).max(2100).optional(),
+  standing: StandingEnum.optional(),
+  majors: z.string().min(1).max(200).transform((v) => v.trim()).optional(),
+  minor: z.string().max(200).nullable().optional().transform((v) => (v ? v.trim() : null)),
+  gpa: z.number().min(0).max(4.30).optional(),
+  gpa_type: GpaTypeEnum.optional(),
+  hear_about: z.array(HearAboutEnum).max(10).optional(),
+  additional_comments: z.string().max(5000).nullable().optional(),
+  responses: z.array(ResponseInSchema).max(100).optional(),
+  resume_filename: z.string().max(255).nullable().optional(),
+  resume_url: z.string().max(1024).nullable().optional(),
+  name_blocked_resume_filename: z.string().max(255).nullable().optional(),
+  name_blocked_resume_url: z.string().max(1024).nullable().optional(),
+  headshot_filename: z.string().max(255).nullable().optional(),
+  demographics: DemographicsInSchema.nullable().optional(),
+})
+export type ApplicationUpdatePayload = z.infer<typeof ApplicationUpdateSchema>
+
+export const StatusUpdateSchema = z.object({
+  status: ApplicationStatusEnum,
+})
+export type StatusUpdatePayload = z.infer<typeof StatusUpdateSchema>
+
+export const ReviewSaveSchema = z.object({
+  applicationId: z.string().uuid().optional(),
+  application_id: z.string().uuid().optional(),
+  reviewerId: z.string().uuid().optional(),
+  reviewer_id: z.string().uuid().optional(),
+  stage: StageEnum,
+  scores: z.record(z.string().max(100), z.number().int().min(1).max(5).nullable()).default({}),
+  noteFields: z.record(z.string().max(100), z.string().max(5000)).default({}),
+  note_fields: z.record(z.string().max(100), z.string().max(5000)).optional(),
+  submit: z.boolean().default(false),
+}).transform((data) => {
+  const applicationId = data.applicationId || data.application_id
+  if (!applicationId) throw new Error('Missing applicationId')
+  const noteFields = data.note_fields || data.noteFields
+  return {
+    application_id: applicationId,
+    reviewer_id: data.reviewer_id || data.reviewerId,
+    stage: data.stage,
+    scores: data.scores,
+    note_fields: noteFields,
+    submit: data.submit,
+  }
+})
+export type ReviewSavePayload = z.infer<typeof ReviewSaveSchema>
+
+export const PairwiseAssignmentCreateSchema = z.object({
+  cycle_id: z.string().uuid(),
+  reviewer_id: z.string().uuid(),
+  pool: ApplicantPoolEnum,
+  application_a_id: z.string().uuid(),
+  application_b_id: z.string().uuid(),
+}).refine((data) => data.application_a_id !== data.application_b_id, {
+  message: 'application_a_id and application_b_id cannot be the same',
+})
+
+export const PairwiseAssignmentsSchema = z.object({
+  assignments: z.array(PairwiseAssignmentCreateSchema),
+})
+export type PairwiseAssignmentsPayload = z.infer<typeof PairwiseAssignmentsSchema>
+
+export const PairwiseSubmitSchema = z.object({
+  winnerApplicationId: z.string().uuid().optional(),
+  winner_application_id: z.string().uuid().optional(),
+  reasonTags: z.array(PairwiseReasonEnum).max(10).default([]),
+  reason_tags: z.array(PairwiseReasonEnum).max(10).optional(),
+  notes: z.string().max(5000).default(''),
+}).transform((data) => {
+  const winner = data.winnerApplicationId || data.winner_application_id
+  if (!winner) throw new Error('Missing winnerApplicationId')
+  return {
+    winner_application_id: winner,
+    reason_tags: data.reason_tags || data.reasonTags,
+    notes: data.notes,
+  }
+})
+export type PairwiseSubmitPayload = z.infer<typeof PairwiseSubmitSchema>
+
+export const AttendanceCheckInSchema = z.object({
+  cycleId: z.string().uuid().optional(),
+  cycle_id: z.string().uuid().optional(),
+  applicationId: z.string().uuid().optional(),
+  application_id: z.string().uuid().optional(),
+  stage: AttendanceStageEnum,
+}).transform((data) => {
+  const cycleId = data.cycleId || data.cycle_id
+  const applicationId = data.applicationId || data.application_id
+  if (!cycleId || !applicationId) throw new Error('Missing cycleId or applicationId')
+  return {
+    cycle_id: cycleId,
+    application_id: applicationId,
+    stage: data.stage,
+  }
+})
+export type AttendanceCheckInPayload = z.infer<typeof AttendanceCheckInSchema>
+
+export const AttendanceUndoSchema = z.object({
+  applicationId: z.string().uuid().optional(),
+  application_id: z.string().uuid().optional(),
+  stage: AttendanceStageEnum,
+}).transform((data) => {
+  const applicationId = data.applicationId || data.application_id
+  if (!applicationId) throw new Error('Missing applicationId')
+  return {
+    application_id: applicationId,
+    stage: data.stage,
+  }
+})
+export type AttendanceUndoPayload = z.infer<typeof AttendanceUndoSchema>
+
+export const ReferralSaveSchema = z.object({
+  cycleId: z.string().uuid().optional(),
+  cycle_id: z.string().uuid().optional(),
+  applicationId: z.string().uuid().optional(),
+  application_id: z.string().uuid().optional(),
+  body: z.string().min(1).max(5000).transform((v) => v.trim()),
+}).transform((data) => {
+  const cycleId = data.cycleId || data.cycle_id
+  const applicationId = data.applicationId || data.application_id
+  if (!cycleId || !applicationId) throw new Error('Missing cycleId or applicationId')
+  return {
+    cycle_id: cycleId,
+    application_id: applicationId,
+    body: data.body,
+  }
+})
+export type ReferralSavePayload = z.infer<typeof ReferralSaveSchema>
+
+export const TeamInviteSchema = z.object({
+  email: z.string().email().transform((v) => v.trim().toLowerCase()),
+  role: StaffRoleEnum,
+  fullName: z.string().max(100).optional(),
+  full_name: z.string().max(100).optional(),
+}).transform((data) => ({
+  email: data.email,
+  role: data.role,
+  full_name: data.full_name || data.fullName || null,
+}))
+export type TeamInvitePayload = z.infer<typeof TeamInviteSchema>
+
+export const TeamSetRoleSchema = z.object({
+  role: StaffRoleEnum,
+})
+export type TeamSetRolePayload = z.infer<typeof TeamSetRoleSchema>
+
+export const DeliberationAdvanceSchema = z.object({
+  appIds: z.array(z.string().uuid()).optional(),
+  app_ids: z.array(z.string().uuid()).optional(),
+  targetStage: StageEnum.optional(),
+  target_stage: StageEnum.optional(),
+}).transform((data) => {
+  const appIds = data.appIds || data.app_ids
+  const targetStage = data.targetStage || data.target_stage
+  if (!appIds || !targetStage) throw new Error('Missing appIds or targetStage')
+  return {
+    app_ids: appIds,
+    target_stage: targetStage,
+  }
+})
+export type DeliberationAdvancePayload = z.infer<typeof DeliberationAdvanceSchema>
+
+export const DeliberationStatusSchema = z.object({
+  appIds: z.array(z.string().uuid()).optional(),
+  app_ids: z.array(z.string().uuid()).optional(),
+  status: ApplicationStatusEnum,
+  note: z.string().max(5000).nullable().optional(),
+}).transform((data) => {
+  const appIds = data.appIds || data.app_ids
+  if (!appIds) throw new Error('Missing appIds')
+  return {
+    app_ids: appIds,
+    status: data.status,
+    note: data.note || null,
+  }
+})
+export type DeliberationStatusPayload = z.infer<typeof DeliberationStatusSchema>
+
+export const DeliberationResetSchema = z.object({
+  appId: z.string().uuid().optional(),
+  app_id: z.string().uuid().optional(),
+  stage: StageEnum,
+}).transform((data) => {
+  const appId = data.appId || data.app_id
+  if (!appId) throw new Error('Missing appId')
+  return {
+    app_id: appId,
+    stage: data.stage,
+  }
+})
+export type DeliberationResetPayload = z.infer<typeof DeliberationResetSchema>
+
+export const GenerateGroupsSchema = z.object({
+  cycleId: z.string().uuid().optional(),
+  cycle_id: z.string().uuid().optional(),
+  stage: AttendanceStageEnum,
+  size: z.number().int().min(2).max(12).default(5),
+}).transform((data) => {
+  const cycleId = data.cycleId || data.cycle_id
+  if (!cycleId) throw new Error('Missing cycleId')
+  return {
+    cycle_id: cycleId,
+    stage: data.stage,
+    size: data.size,
+  }
+})
+export type GenerateGroupsPayload = z.infer<typeof GenerateGroupsSchema>
+
+export const ClaimGroupSchema = z.object({
+  groupId: z.string().uuid().optional(),
+  group_id: z.string().uuid().optional(),
+}).transform((data) => {
+  const groupId = data.groupId || data.group_id
+  if (!groupId) throw new Error('Missing groupId')
+  return {
+    group_id: groupId,
+  }
+})
+export type ClaimGroupPayload = z.infer<typeof ClaimGroupSchema>
+
+export const ResetGroupsSchema = z.object({
+  cycleId: z.string().uuid().optional(),
+  cycle_id: z.string().uuid().optional(),
+  stage: AttendanceStageEnum,
+}).transform((data) => {
+  const cycleId = data.cycleId || data.cycle_id
+  if (!cycleId) throw new Error('Missing cycleId')
+  return {
+    cycle_id: cycleId,
+    stage: data.stage,
+  }
+})
+export type ResetGroupsPayload = z.infer<typeof ResetGroupsSchema>
