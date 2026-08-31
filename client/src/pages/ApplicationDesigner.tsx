@@ -299,11 +299,6 @@ export default function ApplicationDesigner() {
                       onChange={(v) => patch(row.uid, { is_required: v })}
                       label="Required"
                     />
-                    <Toggle
-                      checked={row.is_scored}
-                      onChange={(v) => patch(row.uid, { is_scored: v })}
-                      label="Scored by reviewers"
-                    />
                     <label className="flex items-center gap-2 text-xs font-medium text-slate-600">
                       Word limit
                       <input
@@ -349,10 +344,11 @@ export default function ApplicationDesigner() {
                       <div className="mt-0.5 text-xs text-slate-500">{row.help_text}</div>
                     )}
                     <div className="mt-1.5 h-16 rounded-lg border border-dashed border-slate-200 bg-slate-50" />
-                    <div className="mt-1 flex justify-between text-[10px] text-slate-400">
-                      <span>{row.is_scored ? 'Scored' : 'Not scored'}</span>
-                      {row.word_limit.trim() && <span>up to {row.word_limit} words</span>}
-                    </div>
+                    {row.word_limit.trim() && (
+                      <div className="mt-1 flex justify-end text-[10px] text-slate-400">
+                        <span>up to {row.word_limit} words</span>
+                      </div>
+                    )}
                     {i < rows.length - 1 && <div className="mt-4 border-b border-slate-100" />}
                   </div>
                 ))
