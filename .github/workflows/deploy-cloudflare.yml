@@ -48,13 +48,16 @@ jobs:
           # ever set to a value with a path.
 
       # Everything below runs only on pushes to main / manual dispatch — never on PRs.
+      # Deploy with the repo's own pinned wrangler (already installed by `npm ci`).
+      # cloudflare/wrangler-action installs its own default wrangler@3.x, which has a
+      # peer-dependency conflict with @cloudflare/workers-types@5 and fails ERESOLVE.
+      # wrangler reads the credentials from these env vars automatically.
       - name: Deploy to Cloudflare Workers
         if: ${{ github.event_name != 'pull_request' }}
-        uses: cloudflare/wrangler-action@v3
-        with:
-          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          command: deploy
+        run: npx wrangler deploy
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
 
       - name: Smoke test the deployment
         if: ${{ github.event_name != 'pull_request' }}
