@@ -4,25 +4,25 @@
   "version": "1.0.0",
   "description": "The Bruin Group Applicant Tracking System",
   "workspaces": [
-    "frontend"
+    "client"
   ],
   "scripts": {
-    "dev": "npm run dev --workspace=frontend",
-    "build": "npm run build --workspace=frontend",
-    "lint": "npm run lint --workspace=frontend",
+    "dev": "npm run dev --workspace=client",
+    "build": "npm run build --workspace=client",
+    "lint": "npm run lint --workspace=client",
     "test": "npm run test:all",
-    "test:frontend": "npm run test --workspace=frontend",
-    "test:adversarial": "node backend/tests/adversarial/test_milestone2_adversarial.mjs && node backend/tests/adversarial/test_milestone4_adversarial.mjs",
-    "test:all": "npm run test:frontend && npm run test:adversarial",
-    "db:schema": "psql \"$DATABASE_URL\" -v ON_ERROR_STOP=1 -f backend/schema.sql",
-    "db:seed": "psql \"$DATABASE_URL\" -v ON_ERROR_STOP=1 -f backend/seed.sql",
-    "db:test": "psql \"$DATABASE_URL\" -v ON_ERROR_STOP=1 -f backend/tests/test_rls_security.sql",
-    "db:load": "psql \"$DATABASE_URL\" -v ON_ERROR_STOP=1 -v tier=${TIER:-large} -f backend/tests/load/00_perf_seed.sql && psql \"$DATABASE_URL\" -v ON_ERROR_STOP=1 -f backend/tests/load/01_perf_suite.sql"
+    "test:client": "npm run test --workspace=client",
+    "test:adversarial": "node db/tests/adversarial/test_milestone2_adversarial.mjs && node db/tests/adversarial/test_milestone4_adversarial.mjs",
+    "test:all": "npm run test:client && npm run test:adversarial",
+    "db:schema": "psql \"$DATABASE_URL\" -v ON_ERROR_STOP=1 -f db/schema.sql",
+    "db:seed": "psql \"$DATABASE_URL\" -v ON_ERROR_STOP=1 -f db/seed.sql",
+    "db:test": "psql \"$DATABASE_URL\" -v ON_ERROR_STOP=1 -f db/tests/test_rls_security.sql",
+    "db:load": "psql \"$DATABASE_URL\" -v ON_ERROR_STOP=1 -v tier=${TIER:-large} -f db/tests/load/00_perf_seed.sql && psql \"$DATABASE_URL\" -v ON_ERROR_STOP=1 -f db/tests/load/01_perf_suite.sql"
   },
   "devDependencies": {
     "supabase": "^2.115.0"
   },
   "dependencies": {
-    "@vercel/analytics": "^1.5.0"
+    "pg": "^8.23.0"
   }
 }

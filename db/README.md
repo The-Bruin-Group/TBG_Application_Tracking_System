@@ -1,0 +1,286 @@
+# Backend & Database
+
+`schema.sql` is the full Postgres/Supabase schema — 17 tables, enums, constraints,
+triggers, and row-level security policies. It has been run against a live Postgres and
+its constraints tested; see [Verification](#verification).
+
+Apply it with:
+
+```bash
+npm run db:schema
+# or directly:
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f db/schema.sql
+```
+
+It references `auth.users` and `auth.uid()`, so it expects a Supabase database.
+
+## Where the shapes came from
+
+Two sources, reconciled:
+
+- **`client/src/types/index.ts`** — already written in snake_case to mirror the
+  Pydantic models, so most tables are a direct translation.
+- **The recruiting notes** — questions, documents, per-round comments, and the coffee
+  chat grouping rules, none of which the frontend could tell us.
+
+Where the two disagreed, the notes below say which won and why.
+
+## Decisions worth knowing about
+
+**Comments are one table, not two.** The notes keep comments on the application
+(`[round: member: comments]`) *and* on the member (`ArrayOfCommentsCoffeeChat`, keyed by
+application). Those are the same fact read from two directions. It's a single `reviews`
+table with two indexes — `reviews_by_application_idx` and `reviews_by_reviewer_idx` — so
+both reads are fast and there is no second copy to fall out of sync.
+
+**Responses are keyed by question, not by array position.** The notes describe
+`Responses array → ((0) answer to question 1, ...)`. Positional storage breaks the moment a
+prompt is inserted, removed, or reordered between cycles — every historical answer shifts
+by one. `application_responses` is keyed by `question_id`; the question number from the
+notes lives on as `questions.position`, for display order only. This matches what the
+frontend already does deliberately: scores key off `prompt_id`, never the prompt text.
+
+**All four questions are rows, and `is_scored` sorts them out.** Why TBG and Why
+Consulting are scored; the fun question and additional comments are not. That flag is what
+lets them share a table without implying reviewers have to grade them. Two consequences
+for the frontend:
+
+- `additional_comments` is currently a column on `Application` and would become a
+  response row like the others.
+- There is no fun question in `ApplicationForm.tsx` yet, and no `fun` category in
+  `ROUND_CONFIG` — adding the question means deciding whether it's scored (currently
+  modelled as not).
+
+**Scores and notes are `jsonb`, not columns.** Each round grades different things.
+Keeping `scores` and `note_fields` as documents keyed by the ids in `ROUND_CONFIG` is what
+makes one `reviews` table serve all five rounds. A trigger still enforces that every score
+is an integer 1–5 or null, so the scoreboard's calibration numbers can't be poisoned by a
+bad client.
+
+**Everything is scoped to a cycle.** The notes have no cycle concept. Without one, next
+year's applicants collide with this year's. A partial unique index enforces that exactly
+one cycle is active at a time.
+
+**`pool` is stored, not derived.** The frontend computes freshman vs sophomore+ from
+graduation year in a helper. The coffee chat grouping rules depend on it and the
+derivation differs between a fall and a winter cycle, so it's a column.
+
+**Demographics is its own table with an admin-only policy.** The notes omit demographics
+entirely, but there's a whole screen for it — and right now the application form never
+collects it, so it would arrive empty regardless. The important part is the policy:
+`demographics_admin_only` enforces at the database what `forReviewer()` currently promises
+in the browser. Client-side filtering is one devtools tab away from useless.
+
+**Documents get a read policy per kind.** A member can fetch
+`name_blocked_resume` and nothing else; the regular resume and the headshot carry
+identity. This is the rule that makes name-blind pairwise review actually name-blind.
+
+**Names are hidden from members during the resume round, and only then.** That round is
+decided by name-blind pairwise comparison; from the coffee chat onward reviewers meet the
+candidates in person, so names are theirs to see. RLS filters rows but not columns, so
+this takes two parts working together:
+
+- Members have **no** `select` policy on `applications`. Giving them one — even a
+  reasonable-looking `is_staff()` — silently undoes the blinding, because they could read
+  `first_name` straight off the table.
+- They read the `reviewer_applications` view instead. It is owned by the migration role,
+  so it bypasses RLS and does its own access control, which is what lets it null out
+  identifying columns while `reviewer_may_see_names()` is false.
+
+The `users` table needed the same treatment: it carries every applicant's name and email,
+so a member reaching applicant rows there was a second route around the blinding. Members
+now see staff at all times and applicants only once the round allows names.
+
+Verified against the live database with a real member session: at the resume round they
+get 25 applications with 0 names and 0 applicant accounts; at group showcase, 25 of each.
+Admins are unaffected throughout.
+
+**Rankings are not a table.** The Bradley–Terry fit is cheap at this pool size, and a
+stale ranking is worse than no ranking. Compute it on read; promote to a materialized view
+only if comparison volume makes that hurt.
+
+**There's an audit table.** `application_events` records who advanced, accepted, or
+rejected someone, and when. One table, and it answers the question that always gets asked
+after decisions go out.
+
+**RLS is on for all 17 tables, with no exceptions.** The anon key is public by design, so
+a table without RLS is readable *and writable* by anyone who opens devtools. Reference
+tables get the same treatment as sensitive ones — without a policy on `cycles`, a stranger
+could advance your cycle to Decision.
+
+**Signups are mirrored into `public.users` by a trigger.** Supabase writes to `auth.users`,
+which nothing else can reference. `on_auth_user_created` copies the new row across, taking
+names from the signup metadata. The role always starts at `applicant` and is raised by an
+admin from the team screen, so signing up can never make you staff.
+
+**The two RLS helper functions are `security definer` on purpose.** A policy on `users`
+that called a normal function querying `users` would recurse forever. This is a well-known
+Supabase footgun — there's a comment on them in the schema saying so.
+
+## The coffee chat rules, as encoded
+
+- `pnm_groups.capacity` defaults to 5, enforced by a trigger rather than by hope.
+- `pnm_groups.pool` is `freshman` or `sophomore_plus` normally, and `mixed` for the
+  leftover group — the case where neither pool can fill a group on its own.
+- `pnm_group_members` has a composite key on `(stage, application_id)`, so a PNM can't
+  land in two coffee chat groups. A composite foreign key on `(group_id, stage)` stops a
+  showcase row from pointing at a coffee chat group.
+- Group showcase uses the same tables with no pool constraint, since that round is fully
+  random.
+
+### Open question
+
+The note "they are mandated to choose from tbg members, then we just randomly assign them
+to a randomly generated PNM group" reads two ways, and the assigner differs:
+
+1. **The picks are preferences** — a PNM's chosen member should host the group they land
+   in, and the randomness is only in which *other PNMs* are in the group.
+2. **The picks are collected but not used for grouping** — everything is random, and the
+   picks are for something else (interest signal, conflict-of-interest checks).
+
+The schema supports both: `coffee_chat_preferences` stores ranked picks either way, and
+`pnm_group_hosts` assigns members to groups. Only the assignment algorithm changes.
+Reading 1 is the assumption unless told otherwise.
+
+## Verification
+
+The schema was applied to a throwaway Postgres database with `auth.users` and `auth.uid()`
+stubbed, then exercised with twelve tests. All twelve behaved as intended, and every one of
+the 17 tables came back with RLS enabled and at least two policies attached:
+
+| # | Test | Result |
+| --- | --- | --- |
+| 1 | Five PNMs fit in one group | inserted |
+| 2 | Sixth PNM in a full group | rejected — `group … is full (capacity 5)` |
+| 3 | Same PNM in two coffee chat groups | rejected — unique violation |
+| 4 | Showcase member row pointing at a coffee chat group | rejected — FK violation |
+| 5 | Draft review with an unscored (null) category | inserted |
+| 6 | Review score of 7 | rejected — `scores must be integers 1-5` |
+| 7 | Pairwise pair stored out of order | rejected — check violation |
+| 8 | Pairwise winner not one of the two applications | rejected — check violation |
+| 9 | A second active cycle | rejected — unique violation |
+| 10 | Two applications for one person in one cycle | rejected — unique violation |
+| 11 | `full_name` generated column | correct |
+| 12 | Signup into `auth.users` mirrors to `public.users` | row created, role `applicant` |
+
+The scratch database was dropped afterward.
+
+## Who is allowed to be staff
+
+`staff_allowlist` decides it, and nothing else can. At signup the trigger looks the new
+email up there and assigns that role; everyone else becomes an `applicant`. A crafted
+signup asking for `role: "admin"` in its metadata is ignored — verified.
+
+That is what stops a UCLA student who finds the URL from seeing anything. They can create
+an account, but an applicant account reaches exactly one record: their own application,
+which does not exist.
+
+To grant club access, add the address before the person signs up:
+
+```sql
+insert into staff_allowlist (email, role, full_name)
+values ('you@bruingroup.org', 'admin', 'Your Name');
+```
+
+Their role is applied automatically when they register. `claimed_at` records when.
+
+**Email confirmation must stay on** (Supabase → Authentication → Providers → Email). An
+imported application links itself to whoever signs up with its email address, so
+confirmation is what proves they own that inbox.
+
+## Importing a roster
+
+`import_applications(rows jsonb, dry_run boolean)` takes parsed spreadsheet rows and
+writes them into the active cycle. It is `security definer` and refuses anyone who is not
+an admin.
+
+Validation runs over every row before anything is written — email format, in-file
+duplicates (case-insensitive), graduation year, GPA range, required fields — and returns
+a per-row, per-field error list. If any row fails, nothing is written. A mis-mapped column
+cannot leave half a cohort behind.
+
+Matching is on `(cycle_id, lower(email))`, so re-importing a corrected spreadsheet updates
+rather than duplicates, and a blank cell never wipes an essay that is already there.
+
+Because imported applicants have no accounts, `applications.applicant_id` is nullable.
+When one of them later signs up with the same email, the trigger hands the application
+over.
+
+## Applying it
+
+**A fresh database needs `schema.sql` alone.** Every migration in `migrations/` is folded
+into it, so applying both would fail on duplicate objects. The migrations exist only for
+databases that are already deployed and need a specific delta:
+
+| | |
+| --- | --- |
+| `001_stage_aware_name_visibility.sql` | Name-blind resume round for members |
+| `002_staff_allowlist_and_import.sql` | Allowlist, nullable applicant, spreadsheet import |
+| `003_admin_write_policies.sql` | Admin delete/insert on applications, demographics edits |
+
+From the Supabase dashboard, SQL Editor → paste `schema.sql` → Run. Or from a terminal,
+with the connection string from Connect → Direct connection string:
+
+```bash
+psql "postgresql://postgres:[PASSWORD]@db.[PROJECT_REF].supabase.co:5432/postgres" \
+  -v ON_ERROR_STOP=1 -f db/schema.sql
+```
+
+Afterwards, Database → Tables should show 17, and Enumerated Types should show 15.
+
+Development and test data no longer live in `seed.sql` — it is intentionally cleared (see
+[seed.sql](#seedsql) below). The project now uses the synthetic dataset under `synthetic/`.
+
+## seed.sql
+
+`db/seed.sql` is **intentionally cleared** — applying it (or `npm run db:seed`) inserts
+nothing. The project now uses the synthetic dataset under `synthetic/` for development and
+testing instead of the old mock fixtures:
+
+| | |
+| --- | --- |
+| Applicants | 300 generated resumes (`synthetic/output/pdf`) + LaTeX sources |
+| Written answers | `why_tbg` / `why_consulting` per applicant, each under the 250-word limit |
+| Import sheet | `synthetic/output/responses.csv`, columns aligned to the spreadsheet importer |
+
+Regenerate with `python3 synthetic/generate_resumes.py --count 300` then
+`python3 synthetic/generate_responses.py`. `synthetic/output/` is gitignored, so the
+generated PDFs and CSVs are not committed.
+
+The old mock data generator was in `scripts/gen-seed.mjs`.
+
+### Removing seeded data from a live database
+
+`db/cleanup.sql` removes previously-seeded data from a deployed database: the
+`Fall 2026 Recruitment` cycle, the in-app `Winter 2027 Recruitment` test cycle, the two
+`@bruingroup.org` test members, and the 26 mock `@ucla.edu` applicant accounts. It targets
+entities by cycle name and exact email — never a `@ucla.edu` wildcard — so imported
+synthetic applicants (which share the domain) are left untouched, and it runs in a
+transaction. Use an admin / service-role connection:
+
+```bash
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f db/cleanup.sql
+```
+
+### Seeding Supabase auth, the hard-won details
+
+Applied and verified against the live project. Three things the first attempt got wrong,
+all of which produce confusing errors rather than obvious ones:
+
+- **The token columns must be `''`, not NULL.** `confirmation_token`, `recovery_token`,
+  `email_change`, and friends get scanned into Go strings by GoTrue, and a NULL makes
+  *every* login fail with `Database error querying schema` — an error that points at the
+  schema rather than the data.
+- **Each user needs an `auth.identities` row.** Without one the password grant fails even
+  though the account exists and the password is right.
+- **`auth.identities.email` is a generated column**, so it must be left out of the insert
+  and derived from `identity_data` instead.
+
+## Not in here yet
+
+- Seed/fixture data. Synthetic applicant generators produce realistic applicants.
+- A migration tool. This is a single `schema.sql`; once the backend exists, Alembic or
+  Supabase migrations should own it and this file becomes the initial migration.
+- Storage bucket policies. The `documents` table records the mapping; the bucket itself
+  needs matching rules so a signed URL can't be requested for a document the caller
+  isn't allowed to read.

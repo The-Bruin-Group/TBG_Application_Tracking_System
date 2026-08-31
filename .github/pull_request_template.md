@@ -19,8 +19,8 @@ Closes #
 - [ ] **Role Policies**: Added explicit `SELECT`, `INSERT`, `UPDATE`, `DELETE` policies for all 3 roles (`applicant`, `member`, `admin`)
 - [ ] **Name-Blinding Invariant**: Verified no candidate PII (names, emails, phones) is exposed to members during Round 1 (`application` stage)
 - [ ] **Demographic Isolation**: Verified demographic data is restricted strictly to the `admin` role
-- [ ] **Dual Schema Sync**: Schema changes are reflected in both a numbered migration (`backend/migrations/XXX_name.sql`) AND merged into `backend/schema.sql`
-- [ ] **SQL Test Assertions**: Added corresponding test assertions in `backend/tests/test_rls_security.sql`
+- [ ] **Dual Schema Sync**: Schema changes are reflected in both a numbered migration (`db/migrations/XXX_name.sql`) AND merged into `db/schema.sql`
+- [ ] **SQL Test Assertions**: Added corresponding test assertions in `db/tests/test_rls_security.sql`
 
 ## Testing & Quality Assurance
 

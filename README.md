@@ -30,9 +30,12 @@ never by client-side filtering that a devtools tab can undo.
 
 ## Tech stack
 
-- **Frontend** — React 19, TypeScript, Vite, Tailwind CSS v4, React Router. Deployed on Vercel.
-- **Backend** — Supabase: Postgres, Auth, and row-level security. No application server; the
-  browser talks to Postgres through supabase-js, and RLS is the authorization layer.
+- **Client** — React 19, TypeScript, Vite, Tailwind CSS v4, React Router. Deployed on Cloudflare Pages.
+- **Server** — FastAPI (Python) application backend. Being introduced incrementally as the
+  sole DB client: writes move here (starting with application submission) behind a typed,
+  authorized API. Reads still go direct-to-Postgres for now.
+- **Database** — Supabase: Postgres, Auth, and row-level security. RLS remains the
+  authorization backstop during the migration.
 
 ## Roles & access
 
@@ -56,7 +59,7 @@ exactly one record — their own application. Staff roles are granted on the Tea
 Application → Coffee Chat → Group Showcase → Final Round → Decision
 ```
 
-Defined once in `frontend/src/types/index.ts` and derived by every screen. An applicant's
+Defined once in `client/src/types/index.ts` and derived by every screen. An applicant's
 `stage` (where one person is) and a cycle's `current_stage` (what the club is working on as
 a whole) are distinct.
 
@@ -67,7 +70,7 @@ npm install
 npm run dev        # http://localhost:5173
 ```
 
-Create `frontend/.env.local` from `frontend/.env.example` with your Supabase project
+Create `client/.env.local` from `client/.env.example` with your Supabase project
 credentials (Settings → API):
 
 ```
@@ -77,19 +80,22 @@ VITE_SUPABASE_ANON_KEY=<anon key>
 
 The URL must be the bare project root — no path, no trailing slash. The anon key is public
 by design; every table is behind row-level security. Database setup, migrations, and seed
-data are covered in [`backend/README.md`](backend/README.md).
+data are covered in [`db/README.md`](db/README.md).
 
 ## Project structure
 
 ```
-backend/
+db/                The database as source of truth
   schema.sql     Full current schema — a fresh database needs only this
   seed.sql       Development applicants
   migrations/    Ordered deltas for already-deployed databases
   tests/         SQL RLS assertions and adversarial security suites
-frontend/src/
-  api/           Live Postgres reads/writes
-  lib/           Supabase client
+server/            FastAPI application backend (sole DB client, incremental migration)
+  app/           settings, db pool, auth, routers, services, schemas
+  tests/         pytest endpoint + transaction tests
+client/src/        React + Vite frontend
+  api/           API layer (direct Postgres reads; writes moving to server/)
+  lib/           Supabase client + server API helper
   types/         Domain types (snake_case, matching the database)
   context/       Session (auth) and Cycle state
   components/    Layout, drawers, shared UI primitives
@@ -101,8 +107,8 @@ docs/            Design system, roadmap, test infra, Google Forms sync
 ## Testing
 
 ```bash
-npm test               # frontend suites + adversarial security harnesses
-npm run test:frontend  # Node test runner (frontend/src/__tests__)
+npm test               # client suites + adversarial security harnesses
+npm run test:client    # Node test runner (client/src/__tests__)
 npm run build          # tsc + vite — the type-check and bundle gate
 npm run db:test        # re-runs RLS policies per role against $DATABASE_URL
 ```

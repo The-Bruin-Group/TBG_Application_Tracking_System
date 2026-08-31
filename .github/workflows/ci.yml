@@ -11,8 +11,8 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  frontend-and-adversarial:
-    name: Frontend Build & Adversarial Tests
+  client-and-adversarial:
+    name: Client Build & Adversarial Tests
     runs-on: ubuntu-latest
 
     steps:
@@ -35,8 +35,8 @@ jobs:
       - name: TypeScript & Vite Build
         run: npm run build
 
-      - name: Frontend Unit & Integration Tests
-        run: npm run test:frontend
+      - name: Client Unit & Integration Tests
+        run: npm run test:client
 
       - name: Adversarial Security & Penetration Suite
         run: npm run test:adversarial
@@ -80,13 +80,13 @@ jobs:
           DATABASE_URL: postgresql://postgres:postgrespassword@localhost:5432/tbg_ats_test
         run: |
           echo "Standing up the auth schema and PostgREST roles Supabase provides..."
-          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f backend/tests/ci/00_auth_shim.sql
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f db/tests/ci/00_auth_shim.sql
 
       - name: Apply Database Schema
         env:
           DATABASE_URL: postgresql://postgres:postgrespassword@localhost:5432/tbg_ats_test
         run: |
-          echo "Applying backend/schema.sql to test database..."
+          echo "Applying db/schema.sql to test database..."
           npm run db:schema
 
       - name: Grant Supabase Base Privileges
@@ -94,14 +94,14 @@ jobs:
           DATABASE_URL: postgresql://postgres:postgrespassword@localhost:5432/tbg_ats_test
         run: |
           echo "Granting the base-table privileges Supabase gives authenticated/anon..."
-          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f backend/tests/ci/01_grants.sql
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f db/tests/ci/01_grants.sql
 
       - name: Verify First-Cycle Round-Config Bootstrap
         env:
           DATABASE_URL: postgresql://postgres:postgrespassword@localhost:5432/tbg_ats_test
         run: |
           echo "Asserting a fresh cycle auto-seeds its rubric (empty database)..."
-          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f backend/tests/test_round_config_seed.sql
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f db/tests/test_round_config_seed.sql
 
       - name: Run SQL RLS Security Verification Suite
         env:
@@ -115,4 +115,4 @@ jobs:
           DATABASE_URL: postgresql://postgres:postgrespassword@localhost:5432/tbg_ats_test
         run: |
           echo "Running cycle deletion & cascade lifecycle suite..."
-          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f backend/tests/test_delete_cycle.sql
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f db/tests/test_delete_cycle.sql

@@ -6,12 +6,13 @@ This runbook serves as the operational guide for incoming Tech Directors, Tech L
 
 ## 1. System Architecture & Core Philosophy
 
-The Bruin Group ATS operates on a **two-tier architecture**:
-* **Frontend**: React 19, TypeScript, Vite, Tailwind CSS v4 deployed on Vercel.
-* **Backend**: PostgreSQL on Supabase with PostgREST and Row-Level Security (RLS). There is **no intermediate API server** — client code interacts directly with the database using `@supabase/supabase-js`.
+The Bruin Group ATS operates on a modern **three-tier architecture**:
+* **Frontend**: React 19, TypeScript, Vite, Tailwind CSS v4 deployed on **Cloudflare Pages** (with edge SPA routing via `_redirects` and edge security/caching headers via `_headers`).
+* **Backend API**: FastAPI service (`server/`) deployed in a container (acting as the sole transactional database writer).
+* **Database & Auth**: PostgreSQL on Supabase with PostgREST, Row-Level Security (RLS) defense-in-depth, and Supabase Auth + Storage.
 
 > [!IMPORTANT]
-> **Fairness and access control are enforced in PostgreSQL, never in React.**
+> **Fairness and access control are enforced in PostgreSQL and the backend API, never in React.**
 > Role gating, demographic isolation, and name-blindness during Round 1 are enforced by database policies and security-barrier views. Never trust client-side filters for security.
 
 ---
@@ -46,9 +47,9 @@ DATABASE_URL="postgresql://postgres:password@localhost:5432/tbg_ats_test" npm ru
 > a **bare** PostgreSQL (no Supabase), first stand up the platform objects the
 > schema assumes — the `auth`/`storage` schemas, PostgREST roles, and base grants:
 > ```bash
-> psql "$DATABASE_URL" -f backend/tests/ci/00_auth_shim.sql   # before schema.sql
+> psql "$DATABASE_URL" -f db/tests/ci/00_auth_shim.sql   # before schema.sql
 > npm run db:schema
-> psql "$DATABASE_URL" -f backend/tests/ci/01_grants.sql      # after schema.sql
+> psql "$DATABASE_URL" -f db/tests/ci/01_grants.sql      # after schema.sql
 > ```
 > This mirrors exactly what `.github/workflows/ci.yml` does.
 
@@ -61,8 +62,8 @@ To prevent breaking changes, data loss, and RLS leaks, follow this strict migrat
 ### The Golden Rules of Database Changes
 1. **Never edit tables or policies directly in the Supabase Dashboard in production.**
 2. **Every schema change must be dual-committed**:
-   * Create an incremental migration: `backend/migrations/XXX_descriptive_name.sql`
-   * Update the master consolidated schema: `backend/schema.sql`
+   * Create an incremental migration: `db/migrations/XXX_descriptive_name.sql`
+   * Update the master consolidated schema: `db/schema.sql`
 3. **Every new table must have RLS enabled**:
    ```sql
    alter table public.new_table enable row level security;
@@ -158,5 +159,50 @@ If an authorization issue or potential PII leak is reported:
    ```sql
    select tablename, rowsecurity from pg_tables where schemaname = 'public';
    ```
-2. **Test as Member/Applicant**: Run `backend/tests/test_rls_security.sql` to identify any failing security assertions.
+2. **Test as Member/Applicant**: Run `db/tests/test_rls_security.sql` to identify any failing security assertions.
 3. **Rollback**: If a bad migration was deployed, re-apply the previous migration state or restore from the latest Supabase backup.
+
+---
+
+## 9. Cloudflare Pages & Supabase Production Deployment Guide
+
+### Setting Up Cloudflare Pages (Frontend)
+
+1. **Create Cloudflare Pages Project**:
+   - In Cloudflare Dashboard, go to **Workers & Pages** $\rightarrow$ **Create Application** $\rightarrow$ **Pages** $\rightarrow$ **Connect to Git**.
+   - Select the `The_Bruin_Group_ATS` repository.
+2. **Build Settings**:
+   - **Framework preset**: `None` (or `Vite`)
+   - **Build command**: `npm run build --workspace=client`
+   - **Build output directory**: `client/dist`
+   - **Root directory**: `/`
+3. **Environment Variables** (Settings $\rightarrow$ Environment variables):
+   | Variable | Value | Description |
+   |---|---|---|
+   | `VITE_SUPABASE_URL` | `https://<project-ref>.supabase.co` | Supabase project URL |
+   | `VITE_SUPABASE_ANON_KEY` | `<anon-jwt>` | Public Supabase client key |
+   | `VITE_API_URL` | `https://api.ats.thebruingroup.org` | Public URL of the FastAPI backend |
+   | `NODE_VERSION` | `22` | Node.js runtime version |
+4. **SPA Routing & Security Headers**:
+   - `client/public/_redirects` provides SPA client-side fallback (`/* /index.html 200`).
+   - `client/public/_headers` enforces edge security headers and immutable asset caching.
+5. **Web Analytics**:
+   - In Pages $\rightarrow$ Settings $\rightarrow$ Web Analytics, toggle ON Cloudflare Web Analytics for zero-overhead, cookie-free telemetry.
+
+### Supabase URL & Auth Configuration
+
+After your Cloudflare Pages domain (e.g. `https://the-bruin-group-ats.pages.dev` or custom domain `https://ats.thebruingroup.org`) is live:
+1. Navigate to **Supabase Dashboard** $\rightarrow$ **Authentication** $\rightarrow$ **URL Configuration**.
+2. Set **Site URL** to your primary production domain (e.g., `https://ats.thebruingroup.org` or `https://the-bruin-group-ats.pages.dev`).
+3. Add redirect URLs under **Redirect URLs**:
+   - `https://ats.thebruingroup.org/**`
+   - `https://the-bruin-group-ats.pages.dev/**`
+   - `https://*.the-bruin-group-ats.pages.dev/**` (for preview deployments)
+   - `http://localhost:5173/**` (for local development)
+
+### Backend API CORS Configuration
+
+The FastAPI backend (`server/`) allows Cloudflare Pages origins:
+- `CORS_ORIGIN`: Set to your custom production domain (e.g., `https://ats.thebruingroup.org,https://the-bruin-group-ats.pages.dev`).
+- Preview branches ending in `.pages.dev` are automatically matched via regex in `server/app/settings.py`.
+
