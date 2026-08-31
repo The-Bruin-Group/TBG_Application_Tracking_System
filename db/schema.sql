@@ -82,8 +82,10 @@ create trigger users_updated_at before update on users
 create or replace function protect_users_role() returns trigger
 language plpgsql security definer set search_path = public as $$
 begin
+  if current_setting('ats.bypass_users_protect', true) = '1' then return new; end if;
+
   if (new.role is distinct from old.role or new.is_active is distinct from old.is_active) then
-    if not current_role_is('admin') and auth.uid() is not null then
+    if not current_role_is('admin') then
       raise exception 'only administrators can modify user roles or active status' using errcode = '42501';
     end if;
   end if;
@@ -97,7 +99,9 @@ create trigger users_role_protection before update on users
 create or replace function protect_users_insert() returns trigger
 language plpgsql security definer set search_path = public as $$
 begin
-  if not current_role_is('admin') and auth.uid() is not null then
+  if current_setting('ats.bypass_users_protect', true) = '1' then return new; end if;
+
+  if not current_role_is('admin') then
     if new.role is distinct from 'applicant' then
       new.role := 'applicant';
     end if;
@@ -114,20 +118,6 @@ create trigger users_insert_protection before insert on users
 -- key that points at it fails. Name fields come from the signup metadata; the
 -- role always starts as 'applicant' and is raised by an admin from the team
 -- screen, so signing up can never make you staff.
-create or replace function handle_new_user() returns trigger
-language plpgsql security definer set search_path = public as $$
-begin
-  insert into public.users (id, first_name, last_name, email)
-  values (
-    new.id,
-    coalesce(new.raw_user_meta_data ->> 'first_name', ''),
-    coalesce(new.raw_user_meta_data ->> 'last_name', ''),
-    new.email
-  )
-  on conflict (id) do nothing;
-  return new;
-end;
-$$;
 
 create trigger on_auth_user_created after insert on auth.users
   for each row execute function handle_new_user();
@@ -1349,54 +1339,7 @@ create unique index if not exists applications_cycle_email_idx
 -- Signup: assign role from the allowlist, and claim any imported application
 -- ---------------------------------------------------------------------------
 
-create or replace function handle_new_user() returns trigger
-language plpgsql security definer set search_path = public as $$
-declare
-  allowed_role role;
-  first_name   text := coalesce(new.raw_user_meta_data ->> 'first_name', '');
-  last_name    text := coalesce(new.raw_user_meta_data ->> 'last_name', '');
-begin
-  -- Staff roles come only from the allowlist. Anything a client puts in the
-  -- signup metadata is ignored, so `role: 'admin'` in a crafted request does
-  -- nothing.
-  select a.role into allowed_role
-  from staff_allowlist a
-  where a.email = new.email;
 
-  -- Fall back to the allowlist's name if the signup form did not collect one.
-  if first_name = '' and allowed_role is not null then
-    select split_part(coalesce(a.full_name, ''), ' ', 1),
-           nullif(substr(coalesce(a.full_name, ''), strpos(coalesce(a.full_name, ''), ' ') + 1), '')
-      into first_name, last_name
-    from staff_allowlist a where a.email = new.email;
-  end if;
-
-  insert into public.users (id, first_name, last_name, email, role)
-  values (
-    new.id,
-    coalesce(nullif(first_name, ''), split_part(new.email, '@', 1)),
-    coalesce(nullif(last_name, ''), ''),
-    new.email,
-    coalesce(allowed_role, 'applicant')
-  )
-  on conflict (id) do nothing;
-
-  if allowed_role is not null then
-    update staff_allowlist set claimed_at = now() where email = new.email;
-  end if;
-
-  -- An application imported from the spreadsheet has no account attached. When
-  -- its owner signs up with the same address, hand it over. Supabase's email
-  -- confirmation is what makes this safe — see db/README.md.
-  update applications
-     set applicant_id = new.id
-   where applicant_id is null
-     and lower(email) = lower(new.email::text)
-     and cycle_id = (select id from cycles where is_active limit 1);
-
-  return new;
-end;
-$$;
 
 -- ---------------------------------------------------------------------------
 -- Spreadsheet import
@@ -2109,7 +2052,7 @@ declare
 begin
   select a.role into allowed_role
   from staff_allowlist a
-  where a.email = new.email;
+  where lower(a.email) = lower(new.email::text);
 
   -- Belt and braces: the allowlist should never hold an off-domain address, but
   -- if one predates the rule it does not grant anything.
@@ -2121,8 +2064,10 @@ begin
     select split_part(coalesce(a.full_name, ''), ' ', 1),
            nullif(substr(coalesce(a.full_name, ''), strpos(coalesce(a.full_name, ''), ' ') + 1), '')
       into first_name, last_name
-    from staff_allowlist a where a.email = new.email;
+    from staff_allowlist a where lower(a.email) = lower(new.email::text);
   end if;
+
+  perform set_config('ats.bypass_users_protect', '1', true);
 
   insert into public.users (id, first_name, last_name, email, role)
   values (
@@ -2135,7 +2080,7 @@ begin
   on conflict (id) do nothing;
 
   if allowed_role is not null then
-    update staff_allowlist set claimed_at = now() where email = new.email;
+    update staff_allowlist set claimed_at = now() where lower(email) = lower(new.email::text);
   end if;
 
   update applications
@@ -2144,6 +2089,7 @@ begin
      and lower(email) = lower(new.email::text)
      and cycle_id = (select id from cycles where is_active limit 1);
 
+  perform set_config('ats.bypass_users_protect', '', true);
   return new;
 end;
 $$;

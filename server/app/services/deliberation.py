@@ -16,6 +16,7 @@ async def _require_admin(conn: asyncpg.Connection) -> None:
     if not is_admin:
         raise ForbiddenError("admin only")
 
+
 async def advance_candidates(
     pool: asyncpg.Pool, principal: User, payload: DeliberationAdvancePayload
 ) -> None:
@@ -29,6 +30,7 @@ async def advance_candidates(
                     [uuid.UUID(x) for x in payload.app_ids],
                     payload.target_stage,
                 )
+
 
 async def set_candidate_status(
     pool: asyncpg.Pool, principal: User, payload: DeliberationStatusPayload
@@ -45,6 +47,7 @@ async def set_candidate_status(
                     payload.status,
                     payload.note,
                 )
+
 
 async def reset_candidate_status(
     pool: asyncpg.Pool, principal: User, payload: DeliberationResetPayload

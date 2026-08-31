@@ -14,6 +14,7 @@ from app.services import deliberation
 
 router = APIRouter(prefix="/api/deliberation", tags=["deliberation"])
 
+
 @router.post("/advance", response_model=None)
 async def advance_candidates(
     payload: DeliberationAdvancePayload,
@@ -22,6 +23,7 @@ async def advance_candidates(
 ) -> None:
     await deliberation.advance_candidates(pool, principal, payload)
 
+
 @router.post("/status", response_model=None)
 async def set_candidate_status(
     payload: DeliberationStatusPayload,
@@ -29,6 +31,7 @@ async def set_candidate_status(
     pool: Any = Depends(get_pool),
 ) -> None:
     await deliberation.set_candidate_status(pool, principal, payload)
+
 
 @router.post("/reset", response_model=None)
 async def reset_candidate_status(
