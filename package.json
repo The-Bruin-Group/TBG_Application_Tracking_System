@@ -9,6 +9,9 @@
   "scripts": {
     "dev": "npm run dev --workspace=client",
     "build": "npx esbuild server/src/index.ts --bundle --outfile=dist/worker.js --format=esm --platform=browser --target=es2022 && npm run build --workspace=client",
+    "deploy": "npm run build && npx wrangler deploy && npm run smoke",
+    "smoke": "node scripts/smoke.mjs",
+    "tail": "npx wrangler tail",
     "lint": "npm run lint --workspace=client",
     "test": "npm run test:all",
     "test:client": "npm run test --workspace=client",

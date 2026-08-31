@@ -2,6 +2,17 @@
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "tbg-application-tracking-system",
   "main": "dist/worker.js",
+  // Public runtime config for the Worker. These mirror the client's VITE_SUPABASE_*
+  // values — the anon key is public by design (row-level security gates every read),
+  // so they live here as plain vars rather than secrets. Keeping them in config means
+  // they survive every `wrangler deploy` (a dashboard-set var can be dropped on
+  // deploy). SUPABASE_JWT_SECRET is intentionally NOT here: tokens are ES256, verified
+  // against the project JWKS at ${SUPABASE_URL}/auth/v1/.well-known/jwks.json.
+  "vars": {
+    "SUPABASE_URL": "https://dtdidkixvwgknzczowgy.supabase.co",
+    "SUPABASE_ANON_KEY": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImR0ZGlka2l4dndna256Y3pvd2d5Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODQ3NTEyMDksImV4cCI6MjEwMDMyNzIwOX0.CmU8b4w8oATuB3h56LYPBmM-rMtp0qiieufU60IVxYc",
+    "ALLOWED_ORIGINS": "https://tbg-application-tracking-system.hsamala2.workers.dev"
+  },
   "assets": {
     "directory": "client/dist",
     "not_found_handling": "single-page-application",

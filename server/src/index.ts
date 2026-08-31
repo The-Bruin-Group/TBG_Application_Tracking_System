@@ -43,9 +43,28 @@ app.onError((err, c) => {
   return c.json({ detail: 'Internal Server Error' }, 500)
 })
 
-// Health endpoint
-app.get('/health', (c) => {
-  return c.json({ status: 'ok' })
+// Health + config readiness. Reports which required runtime config is present
+// (booleans only — never the values) and whether the Supabase JWKS the auth
+// middleware depends on is reachable, so a single `curl /health` diagnoses a
+// misconfigured Worker instead of leaving you to infer it from downstream 401s.
+app.get('/health', async (c) => {
+  const url = (c.env.SUPABASE_URL || '').trim().replace(/\/+$/, '')
+  const config = {
+    supabase_url: Boolean(url),
+    supabase_anon_key: Boolean((c.env.SUPABASE_ANON_KEY || '').trim()),
+    allowed_origins: Boolean((c.env.ALLOWED_ORIGINS || '').trim()),
+    jwks_reachable: false,
+  }
+  if (url) {
+    try {
+      const resp = await fetch(`${url}/auth/v1/.well-known/jwks.json`)
+      config.jwks_reachable = resp.ok
+    } catch {
+      config.jwks_reachable = false
+    }
+  }
+  const ready = config.supabase_url && config.supabase_anon_key && config.jwks_reachable
+  return c.json({ status: ready ? 'ok' : 'misconfigured', config }, ready ? 200 : 503)
 })
 
 // Mount API routes

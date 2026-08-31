@@ -1,5 +1,8 @@
 name: Deploy to Cloudflare Workers
 
+# PRs to main run the build + typecheck as a required check. Pushes to main (and
+# manual dispatch) additionally deploy the Worker and smoke-test the result, so a
+# misconfigured deploy fails the run instead of surfacing later as a 401/405.
 on:
   push:
     branches: [main]
@@ -8,17 +11,15 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: cloudflare-pages-${{ github.ref }}
+  group: cloudflare-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   deploy:
-    name: Build & Deploy to Cloudflare Workers
+    name: Build, typecheck & deploy
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      deployments: write
-      pull-requests: write
 
     steps:
       - name: Checkout repository
@@ -33,20 +34,28 @@ jobs:
       - name: Install dependencies
         run: npm ci || npm install
 
-      - name: Build client for production
-        run: npm run build --workspace=client
+      - name: Typecheck server
+        run: npx tsc --noEmit -p server/tsconfig.json
+
+      - name: Build worker + client
+        run: npm run build
         env:
           VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
           VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
-          VITE_API_URL: ${{ secrets.VITE_API_URL }}
+          # VITE_API_URL is intentionally NOT set — the Worker serves the API
+          # same-origin, so the client must call relative /api paths. The client
+          # prebuild guard (scripts/check-build-env.mjs) fails the build if it is
+          # ever set to a value with a path.
 
+      # Everything below runs only on pushes to main / manual dispatch — never on PRs.
       - name: Deploy to Cloudflare Workers
+        if: ${{ github.event_name != 'pull_request' }}
         uses: cloudflare/wrangler-action@v3
-        if: ${{ env.CLOUDFLARE_API_TOKEN != '' }}
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           command: deploy
+
+      - name: Smoke test the deployment
+        if: ${{ github.event_name != 'pull_request' }}
+        run: npm run smoke

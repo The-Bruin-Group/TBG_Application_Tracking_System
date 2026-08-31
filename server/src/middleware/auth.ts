@@ -182,7 +182,11 @@ export const authMiddleware: MiddlewareHandler<AppContext> = async (c, next) => 
     c.set('user', user)
     c.set('token', token)
     await next()
-  } catch {
+  } catch (err) {
+    // Surface the specific reason to `wrangler tail` (expired / unknown kid /
+    // missing config / bad signature) — none of these messages contain secrets
+    // or token contents — while the client still gets a generic 401.
+    console.warn('auth: rejected token —', err instanceof Error ? err.message : 'unknown')
     return c.json({ detail: 'Invalid or missing authentication token' }, 401)
   }
 }
