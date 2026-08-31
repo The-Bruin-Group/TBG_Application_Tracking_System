@@ -130,7 +130,7 @@ export async function generatePnmGroups(
   stage: Stage,
   size: number = DEFAULT_GROUP_SIZE,
 ): Promise<GenerateGroupsResult> {
-  return await apiPost<GenerateGroupsResult>('/groups/generate', {
+  return await apiPost<GenerateGroupsResult>('/api/groups/generate', {
     cycleId,
     stage,
     size,
@@ -138,7 +138,7 @@ export async function generatePnmGroups(
 }
 
 export async function claimPnmGroupReviews(groupId: string): Promise<ClaimGroupResult> {
-  return await apiPost<ClaimGroupResult>('/groups/claim', {
+  return await apiPost<ClaimGroupResult>('/api/groups/claim', {
     groupId,
   })
 }
@@ -157,7 +157,7 @@ export async function resetPnmGroups(
   cycleId: string,
   stage: Stage,
 ): Promise<ResetGroupsResult> {
-  return await apiPost<ResetGroupsResult>('/groups/reset', {
+  return await apiPost<ResetGroupsResult>('/api/groups/reset', {
     cycleId,
     stage,
   })
