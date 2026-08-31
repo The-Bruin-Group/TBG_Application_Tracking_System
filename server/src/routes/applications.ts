@@ -6,8 +6,9 @@ import {
   ApplicationUpdateSchema,
   StatusUpdateSchema,
 } from '../types'
-import { authMiddleware, getDbUserRole } from '../middleware/auth'
+import { authMiddleware, getDbUserRole, requireAdminMiddleware } from '../middleware/auth'
 import { getSupabaseClient } from '../lib/supabase'
+import { readBody } from '../lib/http'
 
 const router = new Hono<AppContext>()
 
@@ -110,19 +111,8 @@ router.post('/', async (c) => {
   const token = c.get('token')
   const supabase = getSupabaseClient(c.env, token)
 
-  let rawBody: unknown
-  try {
-    rawBody = await c.req.json()
-  } catch {
-    return c.json({ detail: 'Invalid JSON body' }, 422)
-  }
-
-  const parseResult = ApplicationSubmissionSchema.safeParse(rawBody)
-  if (!parseResult.success) {
-    return c.json({ detail: parseResult.error.issues }, 422)
-  }
-
-  const payload = parseResult.data
+  const [payload, err] = await readBody(c, ApplicationSubmissionSchema)
+  if (err) return err
 
   // Guard against applicant_id spoofing
   if (user.id !== payload.applicant_id) {
@@ -272,19 +262,8 @@ router.patch('/:id', async (c) => {
   const token = c.get('token')
   const supabase = getSupabaseClient(c.env, token)
 
-  let rawBody: unknown
-  try {
-    rawBody = await c.req.json()
-  } catch {
-    return c.json({ detail: 'Invalid JSON body' }, 422)
-  }
-
-  const parseResult = ApplicationUpdateSchema.safeParse(rawBody)
-  if (!parseResult.success) {
-    return c.json({ detail: parseResult.error.issues }, 422)
-  }
-
-  const payload = parseResult.data
+  const [payload, err] = await readBody(c, ApplicationUpdateSchema)
+  if (err) return err
 
   // Fetch target under RLS
   const { data: current, error: fetchError } = await supabase
@@ -438,16 +417,11 @@ router.patch('/:id', async (c) => {
 /**
  * POST /api/applications/:id/advance: Admin advance stage.
  */
-router.post('/:id/advance', async (c) => {
+router.post('/:id/advance', requireAdminMiddleware, async (c) => {
   const appId = c.req.param('id')
   const user = c.get('user')
   const token = c.get('token')
   const supabase = getSupabaseClient(c.env, token)
-
-  const role = await getDbUserRole(c)
-  if (role !== 'admin') {
-    return c.json({ detail: 'admin only' }, 403)
-  }
 
   const { data: current, error: fetchError } = await supabase
     .from('applications')
@@ -490,30 +464,15 @@ router.post('/:id/advance', async (c) => {
 /**
  * POST /api/applications/:id/status: Admin set status.
  */
-router.post('/:id/status', async (c) => {
+router.post('/:id/status', requireAdminMiddleware, async (c) => {
   const appId = c.req.param('id')
   const user = c.get('user')
   const token = c.get('token')
   const supabase = getSupabaseClient(c.env, token)
 
-  const role = await getDbUserRole(c)
-  if (role !== 'admin') {
-    return c.json({ detail: 'admin only' }, 403)
-  }
-
-  let rawBody: unknown
-  try {
-    rawBody = await c.req.json()
-  } catch {
-    return c.json({ detail: 'Invalid JSON body' }, 422)
-  }
-
-  const parseResult = StatusUpdateSchema.safeParse(rawBody)
-  if (!parseResult.success) {
-    return c.json({ detail: parseResult.error.issues }, 422)
-  }
-
-  const { status } = parseResult.data
+  const [payload, err] = await readBody(c, StatusUpdateSchema)
+  if (err) return err
+  const { status } = payload
 
   const { data: current, error: fetchError } = await supabase
     .from('applications')

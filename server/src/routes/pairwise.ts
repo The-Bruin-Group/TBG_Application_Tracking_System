@@ -1,8 +1,13 @@
 import { Hono } from 'hono'
 import type { AppContext } from '../types'
 import { PairwiseAssignmentsSchema, PairwiseSubmitSchema } from '../types'
-import { authMiddleware, getDbUserRole } from '../middleware/auth'
+import {
+  authMiddleware,
+  getDbUserRole,
+  requireAdminMiddleware,
+} from '../middleware/auth'
 import { getSupabaseClient } from '../lib/supabase'
+import { readBody } from '../lib/http'
 
 const router = new Hono<AppContext>()
 
@@ -11,28 +16,13 @@ router.use('*', authMiddleware)
 /**
  * POST /api/pairwise/assignments: Admin bulk insert assignments.
  */
-router.post('/assignments', async (c) => {
-  const token = c.get('token')
-  const supabase = getSupabaseClient(c.env, token)
+router.post('/assignments', requireAdminMiddleware, async (c) => {
+  const supabase = getSupabaseClient(c.env, c.get('token'))
 
-  const role = await getDbUserRole(c)
-  if (role !== 'admin') {
-    return c.json({ detail: 'admin only' }, 403)
-  }
+  const [payload, err] = await readBody(c, PairwiseAssignmentsSchema)
+  if (err) return err
 
-  let rawBody: unknown
-  try {
-    rawBody = await c.req.json()
-  } catch {
-    return c.json({ detail: 'Invalid JSON body' }, 422)
-  }
-
-  const parseResult = PairwiseAssignmentsSchema.safeParse(rawBody)
-  if (!parseResult.success) {
-    return c.json({ detail: parseResult.error.issues }, 422)
-  }
-
-  const { assignments } = parseResult.data
+  const { assignments } = payload
   if (!assignments || assignments.length === 0) {
     return c.json({ success: true, inserted: 0 })
   }
@@ -67,31 +57,23 @@ router.post('/assignments', async (c) => {
 
 /**
  * POST /api/pairwise/comparisons/:id/submit: Submit comparison winner.
+ *
+ * Staff only, and — unless admin — only the reviewer the comparison is assigned
+ * to. The role is needed for that owner check, so it stays inline here rather
+ * than using requireStaffMiddleware.
  */
 router.post('/comparisons/:id/submit', async (c) => {
   const compId = c.req.param('id')
   const user = c.get('user')
-  const token = c.get('token')
-  const supabase = getSupabaseClient(c.env, token)
+  const supabase = getSupabaseClient(c.env, c.get('token'))
 
   const role = await getDbUserRole(c)
   if (role !== 'admin' && role !== 'member') {
     return c.json({ detail: 'staff only' }, 403)
   }
 
-  let rawBody: unknown
-  try {
-    rawBody = await c.req.json()
-  } catch {
-    return c.json({ detail: 'Invalid JSON body' }, 422)
-  }
-
-  const parseResult = PairwiseSubmitSchema.safeParse(rawBody)
-  if (!parseResult.success) {
-    return c.json({ detail: parseResult.error.issues }, 422)
-  }
-
-  const payload = parseResult.data
+  const [payload, err] = await readBody(c, PairwiseSubmitSchema)
+  if (err) return err
 
   // Fetch comparison under RLS
   const { data: current, error: fetchError } = await supabase

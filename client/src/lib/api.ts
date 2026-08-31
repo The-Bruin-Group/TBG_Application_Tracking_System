@@ -1,7 +1,7 @@
 import { supabase } from './supabase'
 
 /**
- * Thin client for the FastAPI backend (server/).
+ * Thin client for the Cloudflare Worker backend (server/).
  *
  * Auth still lives with Supabase: we read the current session's access token and
  * forward it as a Bearer header. The server verifies that JWT and authorizes the
@@ -31,7 +31,7 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
   })
 
   if (!resp.ok) {
-    // FastAPI puts the message under `detail`; fall back to text/status.
+    // The server puts the message under `detail`; fall back to text/status.
     let message = `${resp.status} ${resp.statusText}`
     try {
       const data = await resp.json()

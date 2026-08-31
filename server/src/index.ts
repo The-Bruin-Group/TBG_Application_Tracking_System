@@ -13,20 +13,34 @@ import teamRouter from './routes/team'
 
 const app = new Hono<AppContext>()
 
-// CORS middleware
-app.use(
-  '*',
+// Local dev origins the Vite client runs on. Production origins come from the
+// ALLOWED_ORIGINS env var (comma-separated). Same-origin requests — the SPA is
+// served by this same Worker — send no Origin header and are unaffected.
+const DEV_ORIGINS = ['http://localhost:5173', 'http://127.0.0.1:5173']
+
+// CORS middleware — reflect only allowlisted origins, never a blanket '*'. This
+// API returns applicant PII behind a Bearer token; a wildcard would let any site
+// call it with a borrowed token.
+app.use('*', (c, next) =>
   cors({
-    origin: '*',
+    origin: (origin) => {
+      const configured = (c.env.ALLOWED_ORIGINS || '')
+        .split(',')
+        .map((o) => o.trim())
+        .filter(Boolean)
+      const allowed = [...DEV_ORIGINS, ...configured]
+      return allowed.includes(origin) ? origin : ''
+    },
     allowMethods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
     allowHeaders: ['Content-Type', 'Authorization'],
-  })
+  })(c, next)
 )
 
-// Global error handler
+// Global error handler — log the detail server-side, return a generic message so
+// internal error text (Postgres constraints, stack context) never reaches clients.
 app.onError((err, c) => {
   console.error('Unhandled server error:', err)
-  return c.json({ detail: err.message || 'Internal Server Error' }, 500)
+  return c.json({ detail: 'Internal Server Error' }, 500)
 })
 
 // Health endpoint

@@ -1212,42 +1212,11 @@ create policy application_events_insert on application_events for insert
 -- ---------------------------------------------------------------------------
 -- Reviewer-facing view
 -- ---------------------------------------------------------------------------
-
--- Members have no SELECT policy on `applications`; they read this instead.
--- Owned by the migration role, so it bypasses RLS and does its own access
--- control — which is what lets it mask columns, something RLS cannot do.
--- security_barrier stops a hand-written predicate from leaking a masked value.
-create or replace view reviewer_applications with (security_barrier = true) as
-select
-  a.id,
-  a.cycle_id,
-  a.pool,
-  a.grad_year,
-  a.standing,
-  a.majors,
-  a.minor,
-  a.gpa,
-  a.gpa_type,
-  a.hear_about,
-  a.stage,
-  a.status,
-  a.submitted_at,
-  -- Stable pseudonym, derived from the id, so two reviewers discussing
-  -- "Candidate 4F2A" mean the same person.
-  'Candidate ' || upper(right(a.id::text, 4)) as display_code,
-  case when reviewer_may_see_names() then a.first_name end as first_name,
-  case when reviewer_may_see_names() then a.last_name  end as last_name,
-  case when reviewer_may_see_names() then a.full_name  end as full_name,
-  case when reviewer_may_see_names() then a.email      end as email,
-  case when reviewer_may_see_names() then a.phone      end as phone,
-  reviewer_may_see_names() as names_visible
-from applications a
-where is_staff();
-
-comment on view reviewer_applications is
-  'Reviewer-facing applications. Identifying columns are null during the resume round.';
-
-grant select on reviewer_applications to authenticated;
+--
+-- `reviewer_applications` (the name-masking view reviewers read for the blind
+-- pairwise round) is defined once, further down, next to the per-cycle
+-- `reviewer_may_see_names(uuid)` helper it depends on. See "Name-blinding
+-- follows each application's own cycle".
 
 -- ---------------------------------------------------------------------------
 -- Admin write policies

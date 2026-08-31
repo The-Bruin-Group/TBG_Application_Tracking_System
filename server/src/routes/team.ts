@@ -3,6 +3,7 @@ import type { AppContext } from '../types'
 import { TeamInviteSchema, TeamSetRoleSchema } from '../types'
 import { authMiddleware, requireAdminMiddleware } from '../middleware/auth'
 import { getSupabaseClient } from '../lib/supabase'
+import { readBody } from '../lib/http'
 
 const router = new Hono<AppContext>()
 
@@ -17,19 +18,8 @@ router.post('/invite', async (c) => {
   const token = c.get('token')
   const supabase = getSupabaseClient(c.env, token)
 
-  let rawBody: unknown
-  try {
-    rawBody = await c.req.json()
-  } catch {
-    return c.json({ detail: 'Invalid JSON body' }, 422)
-  }
-
-  const parseResult = TeamInviteSchema.safeParse(rawBody)
-  if (!parseResult.success) {
-    return c.json({ detail: parseResult.error.issues }, 422)
-  }
-
-  const payload = parseResult.data
+  const [payload, err] = await readBody(c, TeamInviteSchema)
+  if (err) return err
 
   const { error: upsertError } = await supabase
     .from('staff_allowlist')
@@ -85,19 +75,8 @@ router.patch('/roles/:userId', async (c) => {
   const token = c.get('token')
   const supabase = getSupabaseClient(c.env, token)
 
-  let rawBody: unknown
-  try {
-    rawBody = await c.req.json()
-  } catch {
-    return c.json({ detail: 'Invalid JSON body' }, 422)
-  }
-
-  const parseResult = TeamSetRoleSchema.safeParse(rawBody)
-  if (!parseResult.success) {
-    return c.json({ detail: parseResult.error.issues }, 422)
-  }
-
-  const payload = parseResult.data
+  const [payload, err] = await readBody(c, TeamSetRoleSchema)
+  if (err) return err
 
   const { error: updateError } = await supabase
     .from('users')

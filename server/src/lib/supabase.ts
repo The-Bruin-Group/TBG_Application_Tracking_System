@@ -30,22 +30,3 @@ export function getSupabaseClient(env: Bindings, token?: string): SupabaseClient
     },
   })
 }
-
-/**
- * Instantiates an admin Supabase client using the service role key if available.
- */
-export function getAdminSupabaseClient(env: Bindings): SupabaseClient {
-  const url = getEnvVar(env, 'SUPABASE_URL').trim().replace(/\/+$/, '')
-  const key = (
-    getEnvVar(env, 'SUPABASE_SERVICE_ROLE_KEY') ||
-    getEnvVar(env, 'SUPABASE_ANON_KEY')
-  ).trim()
-
-  return createClient(url, key, {
-    auth: {
-      persistSession: false,
-      autoRefreshToken: false,
-      detectSessionInUrl: false,
-    },
-  })
-}

@@ -1,39 +1,24 @@
 import { Hono } from 'hono'
 import type { AppContext } from '../types'
 import { ReviewSaveSchema } from '../types'
-import { authMiddleware, getDbUserRole } from '../middleware/auth'
+import { authMiddleware, requireStaffMiddleware } from '../middleware/auth'
 import { getSupabaseClient } from '../lib/supabase'
+import { readBody } from '../lib/http'
 
 const router = new Hono<AppContext>()
 
 router.use('*', authMiddleware)
+router.use('*', requireStaffMiddleware)
 
 /**
  * PUT /api/reviews: Upserts review score/notes with reviewer_id = auth.uid().
  */
 router.put('/', async (c) => {
   const user = c.get('user')
-  const token = c.get('token')
-  const supabase = getSupabaseClient(c.env, token)
+  const supabase = getSupabaseClient(c.env, c.get('token'))
 
-  const role = await getDbUserRole(c)
-  if (role !== 'admin' && role !== 'member') {
-    return c.json({ detail: 'Only a reviewer may save their own review' }, 403)
-  }
-
-  let rawBody: unknown
-  try {
-    rawBody = await c.req.json()
-  } catch {
-    return c.json({ detail: 'Invalid JSON body' }, 422)
-  }
-
-  const parseResult = ReviewSaveSchema.safeParse(rawBody)
-  if (!parseResult.success) {
-    return c.json({ detail: parseResult.error.issues }, 422)
-  }
-
-  const payload = parseResult.data
+  const [payload, err] = await readBody(c, ReviewSaveSchema)
+  if (err) return err
 
   const cleanNotes: Record<string, string> = {}
   for (const [k, v] of Object.entries(payload.note_fields || {})) {

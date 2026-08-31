@@ -1,39 +1,27 @@
 import { Hono } from 'hono'
 import type { AppContext } from '../types'
 import { ReferralSaveSchema } from '../types'
-import { authMiddleware, getDbUserRole } from '../middleware/auth'
+import {
+  authMiddleware,
+  getDbUserRole,
+  requireStaffMiddleware,
+} from '../middleware/auth'
 import { getSupabaseClient } from '../lib/supabase'
+import { readBody } from '../lib/http'
 
 const router = new Hono<AppContext>()
 
 router.use('*', authMiddleware)
 
 /**
- * PUT /api/referrals: Save referral with author_id = auth.uid().
+ * PUT /api/referrals: Save referral with author_id = auth.uid() (staff only).
  */
-router.put('/', async (c) => {
+router.put('/', requireStaffMiddleware, async (c) => {
   const user = c.get('user')
-  const token = c.get('token')
-  const supabase = getSupabaseClient(c.env, token)
+  const supabase = getSupabaseClient(c.env, c.get('token'))
 
-  const role = await getDbUserRole(c)
-  if (role !== 'admin' && role !== 'member') {
-    return c.json({ detail: 'Only staff may submit referrals' }, 403)
-  }
-
-  let rawBody: unknown
-  try {
-    rawBody = await c.req.json()
-  } catch {
-    return c.json({ detail: 'Invalid JSON body' }, 422)
-  }
-
-  const parseResult = ReferralSaveSchema.safeParse(rawBody)
-  if (!parseResult.success) {
-    return c.json({ detail: parseResult.error.issues }, 422)
-  }
-
-  const payload = parseResult.data
+  const [payload, err] = await readBody(c, ReferralSaveSchema)
+  if (err) return err
 
   const { data: row, error: upsertError } = await supabase
     .from('referrals')
@@ -70,12 +58,15 @@ router.put('/', async (c) => {
 
 /**
  * DELETE /api/referrals/:id: Delete referral.
+ *
+ * Staff only; the role decides whether the delete is scoped to the caller's own
+ * referral (member) or any (admin), so it stays inline rather than using the
+ * staff middleware.
  */
 router.delete('/:id', async (c) => {
   const referralId = c.req.param('id')
   const user = c.get('user')
-  const token = c.get('token')
-  const supabase = getSupabaseClient(c.env, token)
+  const supabase = getSupabaseClient(c.env, c.get('token'))
 
   const role = await getDbUserRole(c)
   if (role !== 'admin' && role !== 'member') {
@@ -83,7 +74,7 @@ router.delete('/:id', async (c) => {
   }
 
   let query = supabase.from('referrals').delete().eq('id', referralId)
-  
+
   // Defense-in-depth: only admins can delete other people's referrals
   if (role !== 'admin') {
     query = query.eq('author_id', user.id)

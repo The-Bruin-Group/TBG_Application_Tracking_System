@@ -30,10 +30,13 @@ never by client-side filtering that a devtools tab can undo.
 
 ## Tech stack
 
-- **Client** — React 19, TypeScript, Vite, Tailwind CSS v4, React Router. Deployed on Cloudflare Pages.
-- **Server** — FastAPI (Python) application backend. Being introduced incrementally as the
-  sole DB client: writes move here (starting with application submission) behind a typed,
-  authorized API. Reads still go direct-to-Postgres for now.
+- **Client** — React 19, TypeScript, Vite, Tailwind CSS v4, React Router. Served as static
+  assets by the Worker.
+- **Server** — a Cloudflare Worker (TypeScript, [Hono](https://hono.dev)) that also serves
+  the client bundle. Being introduced incrementally as the sole DB client: writes move here
+  (starting with application submission) behind a typed, Zod-validated, authorized API. It
+  verifies the Supabase JWT and forwards it so Postgres RLS evaluates as the caller. Reads
+  still go direct-to-Postgres for now.
 - **Database** — Supabase: Postgres, Auth, and row-level security. RLS remains the
   authorization backstop during the migration.
 
@@ -44,11 +47,16 @@ Three roles, enforced by database policy:
 | | applicant | member | admin |
 | --- | :---: | :---: | :---: |
 | Own application | ✓ | | ✓ |
-| Applicant roster | | masked view | ✓ |
-| Applicant names during resume round | | **no** | ✓ |
+| Applicant roster | | ✓ | ✓ |
+| Applicant names during resume round | | roster only¹ | ✓ |
 | Demographics | | **no** | ✓ |
 | Grading queue | | own assignments | all |
 | Cycles, import, team | | | ✓ |
+
+¹ Members see applicant names on the Applicants roster, but the **pairwise
+comparison that decides the resume-round ranking is name-blind** — candidates
+appear there as stable pseudonyms (`Candidate 4F2A`) via the `reviewer_applications`
+view. Demographics stay admin-only throughout.
 
 Anyone may sign up; an account with no staff-allowlist entry is an applicant and can reach
 exactly one record — their own application. Staff roles are granted on the Team screen.
@@ -90,9 +98,13 @@ db/                The database as source of truth
   seed.sql       Development applicants
   migrations/    Ordered deltas for already-deployed databases
   tests/         SQL RLS assertions and adversarial security suites
-server/            FastAPI application backend (sole DB client, incremental migration)
-  app/           settings, db pool, auth, routers, services, schemas
-  tests/         pytest endpoint + transaction tests
+server/            Cloudflare Worker backend (Hono; sole DB client, incremental migration)
+  src/
+    index.ts     Worker entry: CORS, routing, static-asset fallback
+    middleware/  JWT verification and role guards
+    lib/         Supabase client + request-body validation helpers
+    routes/      One router per resource
+    types.ts     Zod request/response schemas + shared types
 client/src/        React + Vite frontend
   api/           API layer (direct Postgres reads; writes moving to server/)
   lib/           Supabase client + server API helper

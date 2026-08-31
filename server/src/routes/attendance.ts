@@ -1,39 +1,24 @@
 import { Hono } from 'hono'
 import type { AppContext } from '../types'
 import { AttendanceCheckInSchema, AttendanceUndoSchema } from '../types'
-import { authMiddleware, getDbUserRole } from '../middleware/auth'
+import { authMiddleware, requireStaffMiddleware } from '../middleware/auth'
 import { getSupabaseClient } from '../lib/supabase'
+import { readBody } from '../lib/http'
 
 const router = new Hono<AppContext>()
 
 router.use('*', authMiddleware)
+router.use('*', requireStaffMiddleware)
 
 /**
- * POST /api/attendance: Check in applicant.
+ * POST /api/attendance: Check in applicant (staff only).
  */
 router.post('/', async (c) => {
   const user = c.get('user')
-  const token = c.get('token')
-  const supabase = getSupabaseClient(c.env, token)
+  const supabase = getSupabaseClient(c.env, c.get('token'))
 
-  const role = await getDbUserRole(c)
-  if (role !== 'admin' && role !== 'member') {
-    return c.json({ detail: 'staff only' }, 403)
-  }
-
-  let rawBody: unknown
-  try {
-    rawBody = await c.req.json()
-  } catch {
-    return c.json({ detail: 'Invalid JSON body' }, 422)
-  }
-
-  const parseResult = AttendanceCheckInSchema.safeParse(rawBody)
-  if (!parseResult.success) {
-    return c.json({ detail: parseResult.error.issues }, 422)
-  }
-
-  const payload = parseResult.data
+  const [payload, err] = await readBody(c, AttendanceCheckInSchema)
+  if (err) return err
 
   const { error: upsertError } = await supabase
     .from('round_attendance')
@@ -56,30 +41,13 @@ router.post('/', async (c) => {
 })
 
 /**
- * DELETE /api/attendance: Undo check in.
+ * DELETE /api/attendance: Undo check in (staff only).
  */
 router.delete('/', async (c) => {
-  const token = c.get('token')
-  const supabase = getSupabaseClient(c.env, token)
+  const supabase = getSupabaseClient(c.env, c.get('token'))
 
-  const role = await getDbUserRole(c)
-  if (role !== 'admin' && role !== 'member') {
-    return c.json({ detail: 'staff only' }, 403)
-  }
-
-  let rawBody: unknown
-  try {
-    rawBody = await c.req.json()
-  } catch {
-    return c.json({ detail: 'Invalid JSON body' }, 422)
-  }
-
-  const parseResult = AttendanceUndoSchema.safeParse(rawBody)
-  if (!parseResult.success) {
-    return c.json({ detail: parseResult.error.issues }, 422)
-  }
-
-  const payload = parseResult.data
+  const [payload, err] = await readBody(c, AttendanceUndoSchema)
+  if (err) return err
 
   const { error: deleteError } = await supabase
     .from('round_attendance')

@@ -5,8 +5,13 @@ import {
   GenerateGroupsSchema,
   ResetGroupsSchema,
 } from '../types'
-import { authMiddleware, getDbUserRole } from '../middleware/auth'
+import {
+  authMiddleware,
+  requireAdminMiddleware,
+  requireStaffMiddleware,
+} from '../middleware/auth'
 import { getSupabaseClient } from '../lib/supabase'
+import { readBody } from '../lib/http'
 
 const router = new Hono<AppContext>()
 
@@ -15,28 +20,11 @@ router.use('*', authMiddleware)
 /**
  * POST /api/groups/generate: Generate interview groups (admin only).
  */
-router.post('/generate', async (c) => {
-  const token = c.get('token')
-  const supabase = getSupabaseClient(c.env, token)
+router.post('/generate', requireAdminMiddleware, async (c) => {
+  const supabase = getSupabaseClient(c.env, c.get('token'))
 
-  const role = await getDbUserRole(c)
-  if (role !== 'admin') {
-    return c.json({ detail: 'admin only' }, 403)
-  }
-
-  let rawBody: unknown
-  try {
-    rawBody = await c.req.json()
-  } catch {
-    return c.json({ detail: 'Invalid JSON body' }, 422)
-  }
-
-  const parseResult = GenerateGroupsSchema.safeParse(rawBody)
-  if (!parseResult.success) {
-    return c.json({ detail: parseResult.error.issues }, 422)
-  }
-
-  const payload = parseResult.data
+  const [payload, err] = await readBody(c, GenerateGroupsSchema)
+  if (err) return err
 
   const { data, error: rpcError } = await supabase.rpc('generate_pnm_groups', {
     p_cycle: payload.cycle_id,
@@ -58,28 +46,11 @@ router.post('/generate', async (c) => {
 /**
  * POST /api/groups/claim: Claim reviewer group (staff only).
  */
-router.post('/claim', async (c) => {
-  const token = c.get('token')
-  const supabase = getSupabaseClient(c.env, token)
+router.post('/claim', requireStaffMiddleware, async (c) => {
+  const supabase = getSupabaseClient(c.env, c.get('token'))
 
-  const role = await getDbUserRole(c)
-  if (role !== 'admin' && role !== 'member') {
-    return c.json({ detail: 'staff only' }, 403)
-  }
-
-  let rawBody: unknown
-  try {
-    rawBody = await c.req.json()
-  } catch {
-    return c.json({ detail: 'Invalid JSON body' }, 422)
-  }
-
-  const parseResult = ClaimGroupSchema.safeParse(rawBody)
-  if (!parseResult.success) {
-    return c.json({ detail: parseResult.error.issues }, 422)
-  }
-
-  const payload = parseResult.data
+  const [payload, err] = await readBody(c, ClaimGroupSchema)
+  if (err) return err
 
   const { data, error: rpcError } = await supabase.rpc('claim_pnm_group_reviews', {
     p_group: payload.group_id,
@@ -100,28 +71,11 @@ router.post('/claim', async (c) => {
 /**
  * POST /api/groups/reset: Reset groups (admin only).
  */
-router.post('/reset', async (c) => {
-  const token = c.get('token')
-  const supabase = getSupabaseClient(c.env, token)
+router.post('/reset', requireAdminMiddleware, async (c) => {
+  const supabase = getSupabaseClient(c.env, c.get('token'))
 
-  const role = await getDbUserRole(c)
-  if (role !== 'admin') {
-    return c.json({ detail: 'admin only' }, 403)
-  }
-
-  let rawBody: unknown
-  try {
-    rawBody = await c.req.json()
-  } catch {
-    return c.json({ detail: 'Invalid JSON body' }, 422)
-  }
-
-  const parseResult = ResetGroupsSchema.safeParse(rawBody)
-  if (!parseResult.success) {
-    return c.json({ detail: parseResult.error.issues }, 422)
-  }
-
-  const payload = parseResult.data
+  const [payload, err] = await readBody(c, ResetGroupsSchema)
+  if (err) return err
 
   const { data, error: rpcError } = await supabase.rpc('reset_pnm_groups', {
     p_cycle: payload.cycle_id,
