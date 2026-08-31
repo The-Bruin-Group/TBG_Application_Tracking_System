@@ -49,4 +49,4 @@ jobs:
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          command: pages deploy client/dist --project-name=the-bruin-group-ats --branch=${{ github.head_ref || github.ref_name }}
+          command: pages deploy client/dist --project-name=tbg-application-tracking-system --branch=${{ github.head_ref || github.ref_name }}
