@@ -10,10 +10,5 @@
   "compatibility_date": "2026-08-30",
   "compatibility_flags": [
     "nodejs_compat"
-  ],
-  "alias": {
-    "hono": "./node_modules/hono",
-    "hono/cors": "./node_modules/hono/dist/middleware/cors/index.js",
-    "zod": "./node_modules/zod"
-  }
+  ]
 }
