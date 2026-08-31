@@ -268,6 +268,7 @@ export async function getPairwiseSummary(
     total: compList.length,
     submitted: compList.filter((c) => c.submitted_at !== null).length,
     open: compList.filter((c) => c.submitted_at === null).length,
+    total_applicants: appIds.length,
     connected_components: components.length,
     largest_component_size: components[0]?.length ?? 0,
     disconnected_applicant_ids: components.slice(1).flat(),

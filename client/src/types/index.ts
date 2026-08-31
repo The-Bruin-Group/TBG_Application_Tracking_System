@@ -387,6 +387,7 @@ export interface PairwiseAssignmentSummary {
   total: number
   submitted: number
   open: number
+  total_applicants: number
   connected_components: number
   largest_component_size: number
   disconnected_applicant_ids: string[]
