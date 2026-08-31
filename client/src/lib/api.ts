@@ -9,11 +9,7 @@ import { supabase } from './supabase'
  * through here; everything else still uses supabase-js directly for now.
  */
 
-const rawBase = import.meta.env.VITE_API_URL as string | undefined
-
-if (!rawBase) {
-  throw new Error('Missing VITE_API_URL. Copy it into client/.env.local (the server/ base URL).')
-}
+const rawBase = (import.meta.env.VITE_API_URL as string | undefined) ?? ''
 
 // No trailing slash, so `${API_BASE}${path}` with a leading-slash path is clean.
 const API_BASE = rawBase.replace(/\/+$/, '')
