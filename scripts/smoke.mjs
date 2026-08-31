@@ -1,37 +1,47 @@
 // Post-deploy smoke test.
 //
-// Hits the deployed Worker's /health and asserts it reports itself configured
-// (required env present + Supabase JWKS reachable). Exits non-zero if the Worker
-// is unreachable or misconfigured, so `npm run deploy` fails loudly instead of
-// leaving a broken deploy to be discovered as a 401 in the UI.
+// Polls the deployed Worker's /health until it reports itself configured
+// (required env present + Supabase JWKS reachable). Polling — rather than a
+// single request — tolerates the short window between `wrangler deploy` returning
+// and the new version propagating to every edge PoP, which otherwise makes the
+// check hit the previous version and fail spuriously. Exits non-zero only if the
+// Worker never becomes healthy within the timeout, so a genuinely bad deploy
+// still fails the run.
 const base = (process.env.DEPLOY_URL || 'https://tbg-application-tracking-system.hsamala2.workers.dev')
   .replace(/\/+$/, '')
+const ATTEMPTS = Number(process.env.SMOKE_ATTEMPTS || 12)
+const DELAY_MS = Number(process.env.SMOKE_DELAY_MS || 5000)
+const REQUIRED = ['supabase_url', 'supabase_anon_key', 'jwks_reachable']
 
-let resp
-try {
-  resp = await fetch(`${base}/health`)
-} catch (err) {
-  console.error(`[smoke] FAILED — ${base}/health unreachable: ${err.message}`)
-  process.exit(1)
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+
+let last = 'no response'
+for (let attempt = 1; attempt <= ATTEMPTS; attempt++) {
+  try {
+    const resp = await fetch(`${base}/health`)
+    let body = {}
+    try {
+      body = await resp.json()
+    } catch {
+      /* non-JSON body → treated as not-yet-ready below */
+    }
+    const config = body.config || {}
+    const missing = REQUIRED.filter((key) => !config[key])
+    last = `${resp.status} ${JSON.stringify(body)}`
+
+    if (resp.status === 200 && missing.length === 0) {
+      console.log(`[smoke] OK — Worker healthy and configured (attempt ${attempt}).`)
+      process.exit(0)
+    }
+    const why = missing.length ? ` — waiting on: ${missing.join(', ')}` : ''
+    console.log(`[smoke] attempt ${attempt}/${ATTEMPTS}: ${last}${why}`)
+  } catch (err) {
+    last = `unreachable: ${err.message}`
+    console.log(`[smoke] attempt ${attempt}/${ATTEMPTS}: ${last}`)
+  }
+
+  if (attempt < ATTEMPTS) await sleep(DELAY_MS)
 }
 
-let body = {}
-try {
-  body = await resp.json()
-} catch {
-  /* non-JSON body falls through to the failure below */
-}
-
-console.log(`[smoke] GET ${base}/health -> ${resp.status} ${JSON.stringify(body)}`)
-
-const config = body.config || {}
-const required = ['supabase_url', 'supabase_anon_key', 'jwks_reachable']
-const missing = required.filter((key) => !config[key])
-
-if (resp.status !== 200 || missing.length > 0) {
-  const why = missing.length ? `missing/false: ${missing.join(', ')}` : `status ${resp.status}`
-  console.error(`[smoke] FAILED — ${why}`)
-  process.exit(1)
-}
-
-console.log('[smoke] OK — Worker healthy and configured.')
+console.error(`[smoke] FAILED after ${ATTEMPTS} attempts — last: ${last}`)
+process.exit(1)
