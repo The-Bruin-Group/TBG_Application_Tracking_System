@@ -1,14 +1,15 @@
 # Project: The Bruin Group ATS — Database Security Hardening, Live Portal & Mock Elimination
 
 ## Architecture
-The Bruin Group ATS is a multi-role recruitment management application built on Vite + React + TypeScript + Tailwind CSS on the frontend and PostgreSQL + Row Level Security (RLS) on Supabase for the backend.
+The Bruin Group ATS is a multi-role recruitment management application. The frontend is Vite + React + TypeScript + Tailwind CSS. It is served — together with the API — by a single **Cloudflare Worker** (`server/`, TypeScript + Hono) that sits in front of **PostgreSQL + Row Level Security (RLS) on Supabase**. The Worker is the transactional writer: it verifies the Supabase JWT and forwards the caller's bearer token so RLS evaluates as the caller. Writes have migrated onto it incrementally (applications, attendance, deliberation, groups, pairwise, referrals, reviews, team); reads still go direct-to-Postgres from the client. Hosting is a single Worker deployed with `wrangler deploy` (see `docs/MAINTAINER_RUNBOOK.md`).
 - **Frontend Architecture**:
   - `src/App.tsx`: Role-gated routing (`applicant`, `member`, `admin`), dynamic home routing (`HOME_BY_ROLE`), navigation protection (`RequireRole`, `ADMIN_ONLY`).
   - `src/components/AppLayout.tsx`: Role-specific navigation menus (`NAV_BY_ROLE`).
   - `src/api/`: Supabase client-side API modules (`supabase.ts`, `applications.ts`, `reviews.ts`, `scoring.ts`, `pairwise.ts`, `cycles.ts`, `team.ts`, `demographics.ts`, `interviews.ts`).
   - `src/pages/`: Role-specific view components (`AdminHome`, `MemberHome`, `ApplicationForm`, `ApplicantProgress`, `Demographics`, `Applicants`, `Cycles`, `Team`, `PairwiseCompare`, `GradingQueue`, etc.).
 - **Backend Architecture**:
-  - PostgreSQL schema (`backend/schema.sql`, `backend/migrations/`): 17 tables, 15 enums, 3 security barrier views (`reviewer_applications`, `review_scores`, `application_scores`), 21 RPC functions, triggers, and comprehensive RLS policies.
+  - Cloudflare Worker (`server/src/`, Hono): CORS + JWT verification middleware (`middleware/auth.ts`), one router per resource under `routes/`, Zod-validated request bodies. Bundled to `dist/worker.js`; also serves the client bundle as static assets.
+  - PostgreSQL schema (`db/schema.sql`, `db/migrations/`): 17 tables, 15 enums, 3 security barrier views (`reviewer_applications`, `review_scores`, `application_scores`), 21 RPC functions, triggers, and comprehensive RLS policies.
   - Role model: 3 discrete roles (`applicant`, `member`, `admin`) governed by `users.role` with immutable role boundaries and staff allowlisting.
   - Name blindness: `reviewer_applications` view masks candidate personal identifiable information (PII) during the `application` (resume) stage.
   - Demographic isolation: `demographics` table isolated to `admin` role only via RLS.

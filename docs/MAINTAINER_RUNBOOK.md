@@ -6,9 +6,9 @@ This runbook serves as the operational guide for incoming Tech Directors, Tech L
 
 ## 1. System Architecture & Core Philosophy
 
-The Bruin Group ATS operates on a modern **three-tier architecture**:
-* **Frontend**: React 19, TypeScript, Vite, Tailwind CSS v4 deployed on **Cloudflare Pages** (with edge SPA routing via `_redirects` and edge security/caching headers via `_headers`).
-* **Backend API**: FastAPI service (`server/`) deployed in a container (acting as the sole transactional database writer).
+The Bruin Group ATS runs as a **single Cloudflare Worker in front of Supabase**:
+* **Frontend**: React 19, TypeScript, Vite, Tailwind CSS v4. Built to `client/dist` and served as static assets by the Worker (SPA fallback and asset caching are handled by the Worker's `assets` binding — see `wrangler.jsonc` — plus edge security headers via `client/public/_headers`). There is no separate Pages project.
+* **Backend API**: a Cloudflare Worker (`server/`, TypeScript + [Hono](https://hono.dev)), bundled by esbuild to `dist/worker.js`. The **same** Worker serves the SPA and the API — `run_worker_first` in `wrangler.jsonc` routes `/api/*`, `/groups/*`, and `/health` to the Worker before the asset layer; everything else is served from assets. It is the transactional database writer: it verifies the Supabase JWT (HS256) and forwards the caller's bearer token so PostgREST + Postgres RLS evaluate as the caller. Writes for applications, attendance, deliberation, groups, pairwise, referrals, reviews, and team already route through it; reads still go direct-to-Postgres from the client for now.
 * **Database & Auth**: PostgreSQL on Supabase with PostgREST, Row-Level Security (RLS) defense-in-depth, and Supabase Auth + Storage.
 
 > [!IMPORTANT]
@@ -164,45 +164,65 @@ If an authorization issue or potential PII leak is reported:
 
 ---
 
-## 9. Cloudflare Pages & Supabase Production Deployment Guide
+## 9. Cloudflare Worker & Supabase Production Deployment Guide
 
-### Setting Up Cloudflare Pages (Frontend)
+The frontend and API ship as **one Cloudflare Worker**. `npm run build` bundles the
+Worker (`server/src/index.ts` → `dist/worker.js`) and the client (`client/dist`);
+`wrangler deploy` uploads both — the Worker plus the static assets it serves.
 
-1. **Create Cloudflare Pages Project**:
-   - In Cloudflare Dashboard, go to **Workers & Pages** $\rightarrow$ **Create Application** $\rightarrow$ **Pages** $\rightarrow$ **Connect to Git**.
-   - Select the `The_Bruin_Group_ATS` repository.
-2. **Build Settings**:
-   - **Framework preset**: `None` (or `Vite`)
-   - **Build command**: `npm run build --workspace=client`
-   - **Build output directory**: `client/dist`
-   - **Root directory**: `/`
-3. **Environment Variables** (Settings $\rightarrow$ Environment variables):
-   | Variable | Value | Description |
-   |---|---|---|
-   | `VITE_SUPABASE_URL` | `https://<project-ref>.supabase.co` | Supabase project URL |
-   | `VITE_SUPABASE_ANON_KEY` | `<anon-jwt>` | Public Supabase client key |
-   | `VITE_API_URL` | `https://api.ats.thebruingroup.org` | Public URL of the FastAPI backend |
-   | `NODE_VERSION` | `22` | Node.js runtime version |
-4. **SPA Routing & Security Headers**:
-   - `client/public/_redirects` provides SPA client-side fallback (`/* /index.html 200`).
-   - `client/public/_headers` enforces edge security headers and immutable asset caching.
-5. **Web Analytics**:
-   - In Pages $\rightarrow$ Settings $\rightarrow$ Web Analytics, toggle ON Cloudflare Web Analytics for zero-overhead, cookie-free telemetry.
+### Deploying the Worker (CI)
+
+CI/CD lives in `.github/workflows/deploy-cloudflare.yml` (on push to `main`):
+1. Builds the client with the `VITE_*` secrets baked in at build time.
+2. Runs `wrangler deploy` via `cloudflare/wrangler-action@v3`, which reads
+   `wrangler.jsonc` (Worker name, `main: dist/worker.js`, the `assets` binding, and
+   `run_worker_first` for `/api/*`, `/groups/*`, `/health`).
+
+Required GitHub Actions secrets (**Settings → Secrets and variables → Actions**):
+
+| Secret | Purpose |
+|---|---|
+| `VITE_SUPABASE_URL` | Supabase project URL, baked into the client bundle |
+| `VITE_SUPABASE_ANON_KEY` | Public Supabase anon key, baked into the client bundle |
+| `VITE_API_URL` | Base URL the client uses for API calls. Leave **empty** so calls are same-origin (the Worker serves the API); set only if the API is split onto a different host |
+| `CLOUDFLARE_API_TOKEN` | Token with Workers Scripts edit permission |
+| `CLOUDFLARE_ACCOUNT_ID` | Target Cloudflare account |
+
+### Worker Runtime Secrets (server-side)
+
+The Worker's own config is **never** in the client bundle — set it as Wrangler
+secrets/vars (`wrangler secret put <NAME>`, or the dashboard under the Worker's
+**Settings → Variables**). See `server/.env.example`:
+
+| Variable | Purpose |
+|---|---|
+| `SUPABASE_URL` | Supabase project URL |
+| `SUPABASE_ANON_KEY` | Public anon key (the Worker forwards the caller's JWT on top) |
+| `SUPABASE_JWT_SECRET` | HS256 secret used to **verify** the bearer token on every request; auth fails closed if unset |
+| `ALLOWED_ORIGINS` | Comma-separated browser origins allowed by CORS (production frontend origin). `localhost:5173` / `127.0.0.1:5173` are always allowed for dev |
+
+> [!NOTE]
+> CORS is enforced in `server/src/index.ts` — allowlisted origins are reflected,
+> never a blanket `*`. Same-origin requests (the SPA served by this same Worker)
+> send no `Origin` header and are unaffected. If the project uses asymmetric JWT
+> signing keys (RS256/ES256) instead of the shared secret, adjust the verification
+> in `server/src/middleware/auth.ts` to the JWKS flow before deploying.
+
+### Local Worker Development
+
+`npm run dev` runs only the Vite client (port 5173). To exercise the API locally,
+run the Worker with `wrangler dev` and copy `server/.env.example` to
+`server/.dev.vars` for its secrets. Point the client at it by setting `VITE_API_URL`
+in `client/.env.local` to the local Worker address.
 
 ### Supabase URL & Auth Configuration
 
-After your Cloudflare Pages domain (e.g. `https://the-bruin-group-ats.pages.dev` or custom domain `https://ats.thebruingroup.org`) is live:
+After your production Worker domain (e.g. `https://<worker>.workers.dev` or a custom
+domain like `https://ats.thebruingroup.org`) is live:
 1. Navigate to **Supabase Dashboard** $\rightarrow$ **Authentication** $\rightarrow$ **URL Configuration**.
-2. Set **Site URL** to your primary production domain (e.g., `https://ats.thebruingroup.org` or `https://the-bruin-group-ats.pages.dev`).
+2. Set **Site URL** to your primary production domain.
 3. Add redirect URLs under **Redirect URLs**:
    - `https://ats.thebruingroup.org/**`
-   - `https://the-bruin-group-ats.pages.dev/**`
-   - `https://*.the-bruin-group-ats.pages.dev/**` (for preview deployments)
+   - `https://<worker>.workers.dev/**`
    - `http://localhost:5173/**` (for local development)
-
-### Backend API CORS Configuration
-
-The FastAPI backend (`server/`) allows Cloudflare Pages origins:
-- `CORS_ORIGIN`: Set to your custom production domain (e.g., `https://ats.thebruingroup.org,https://the-bruin-group-ats.pages.dev`).
-- Preview branches ending in `.pages.dev` are automatically matched via regex in `server/app/settings.py`.
 

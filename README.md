@@ -35,10 +35,11 @@ never by client-side filtering that a devtools tab can undo.
 - **Client** — React 19, TypeScript, Vite, Tailwind CSS v4, React Router. Served as static
   assets by the Worker.
 - **Server** — a Cloudflare Worker (TypeScript, [Hono](https://hono.dev)) that also serves
-  the client bundle. Being introduced incrementally as the sole DB client: writes move here
-  (starting with application submission) behind a typed, Zod-validated, authorized API. It
-  verifies the Supabase JWT and forwards it so Postgres RLS evaluates as the caller. Reads
-  still go direct-to-Postgres for now.
+  the client bundle. Being introduced incrementally as the sole DB writer behind a typed,
+  Zod-validated, authorized API: writes for applications, attendance, deliberation, groups,
+  pairwise, referrals, reviews, and team already route through it. It verifies the Supabase
+  JWT and forwards it so Postgres RLS evaluates as the caller. Reads still go
+  direct-to-Postgres for now.
 - **Database** — Supabase: Postgres, Auth, and row-level security. RLS remains the
   authorization backstop during the migration.
 
