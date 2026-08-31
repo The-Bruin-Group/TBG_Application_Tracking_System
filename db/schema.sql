@@ -284,7 +284,7 @@ create trigger protect_application_insert_trg before insert on applications
 -- the moment a prompt is inserted or reordered between cycles.
 create table application_responses (
   application_id uuid not null references applications(id) on delete cascade,
-  question_id    uuid not null references questions(id) on delete restrict,
+  question_id    uuid not null references questions(id) on delete cascade,
   answer         text not null default '',
   word_count     integer not null default 0,
   updated_at     timestamptz not null default now(),
