@@ -29,6 +29,9 @@ class Settings(BaseSettings):
     # URL, plus http://localhost:5173 in dev).
     cors_origin: str = "http://localhost:5173"
 
+    # Optional regex pattern for allowed origins (e.g. Cloudflare Pages preview deployments)
+    cors_origin_regex: str | None = r"^https:\/\/(?:[a-zA-Z0-9-]+\.)*pages\.dev$"
+
     port: int = 8000
     env: str = "development"
 

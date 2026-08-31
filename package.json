@@ -23,7 +23,6 @@
     "supabase": "^2.115.0"
   },
   "dependencies": {
-    "@vercel/analytics": "^1.5.0",
     "pg": "^8.23.0"
   }
 }

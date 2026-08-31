@@ -356,7 +356,7 @@ function ComparisonPane({
         notes: item.comparison.notes ?? '',
       })
 
-      // Track Vercel analytics event
+      // Track analytics event
       analytics.submitComparison({ pool: item.comparison.pool })
 
       // Trigger celebratory UCLA Gold & Blue confetti and smooth transition

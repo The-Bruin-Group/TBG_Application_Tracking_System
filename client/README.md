@@ -33,17 +33,17 @@ See the [Oxlint rules documentation](https://oxc.rs/docs/guide/usage/linter/rule
 
 ## Deploying to Cloudflare Pages
 
-This app deploys to **Cloudflare Pages** (moved off Vercel).
+This app deploys to **Cloudflare Pages**.
 
-- **Build command:** `npm run build --workspace=client` (run from the repo root so the
-  workspace install resolves), or `npm run build` inside `client/`.
+- **Build command:** `npm run build --workspace=client` (from repo root) or `npm run build` (inside `client/`).
 - **Build output directory:** `client/dist` (or `dist` if the project root is set to `client/`).
+- **Node version:** 22 (pinned in `.node-version`).
 - **Environment variables** (Pages → Settings → Environment variables):
   - `VITE_SUPABASE_URL`
   - `VITE_SUPABASE_ANON_KEY`
   - `VITE_API_URL` — base URL of the FastAPI `server/` service.
 - **SPA routing:** `public/_redirects` (`/*  /index.html  200`) is copied into `dist/` at
   build time so client-side routes (React Router) resolve on hard refresh.
+- **Security & Caching:** `public/_headers` configures production security headers and immutable caching for `/assets/*`.
+- **Local Preview:** Test the production bundle locally with `npx wrangler pages dev client/dist`.
 
-`vercel.json` is left in place for reference but is unused on Cloudflare — its rewrite is
-replaced by `public/_redirects`.

@@ -1,24 +1,34 @@
-import { inject, track } from '@vercel/analytics'
+/**
+ * Provider-agnostic analytics and telemetry module for TBG ATS.
+ *
+ * Cloudflare Pages automatically injects Cloudflare Web Analytics at the edge
+ * if enabled in the Cloudflare Dashboard (Pages -> Settings -> Web Analytics).
+ * This module provides semantic application event tracking that safely logs in
+ * development and gracefully no-ops in production when no custom telemetry
+ * collector is attached.
+ */
 
-// Initialize Vercel Web Analytics globally across all pages and route changes
-if (typeof window !== 'undefined') {
-  try {
-    inject({ mode: 'auto' })
-  } catch {
-    // Graceful no-op in non-production environments
-  }
-}
+export type AnalyticsProperties = Record<string, string | number | boolean | null | undefined>
 
 /**
- * Tracks custom recruitment events to Vercel Web Analytics.
- * Gracefully no-ops in environments where Vercel Analytics is disabled or offline.
+ * Tracks custom recruitment events.
+ * Safely forwards to any global analytics handlers or logs during dev.
  */
-export function trackEvent(
-  name: string,
-  properties?: Record<string, string | number | boolean | null>,
-) {
+export function trackEvent(name: string, properties?: AnalyticsProperties) {
   try {
-    track(name, properties)
+    if (typeof window !== 'undefined') {
+      // If a custom analytics collector or beacon is attached to window
+      const win = window as unknown as {
+        __tbg_analytics_track?: (name: string, props?: AnalyticsProperties) => void
+      }
+      if (typeof win.__tbg_analytics_track === 'function') {
+        win.__tbg_analytics_track(name, properties)
+      } else if (import.meta.env.DEV) {
+        // Log telemetry events in local development for observability
+        // eslint-disable-next-line no-console
+        console.debug(`[Analytics] ${name}`, properties ?? {})
+      }
+    }
   } catch {
     // Graceful no-op
   }
@@ -28,7 +38,7 @@ export function trackEvent(
  * Pre-defined semantic analytics tracking functions across ATS workflows
  */
 export const analytics = {
-  pageView: (pageName: string, meta?: Record<string, string | number | boolean | null>) =>
+  pageView: (pageName: string, meta?: AnalyticsProperties) =>
     trackEvent('page_view', { page: pageName, ...meta }),
 
   submitComparison: (meta: { pool?: string; is_tie?: boolean }) =>
