@@ -150,7 +150,7 @@ const ADMIN_ONLY_ROUTES = [
   '/scoreboard',
   '/applicants',
   '/demographics',
-  '/import',
+  '/application',
   '/cycles',
   '/team',
 ]
@@ -172,7 +172,7 @@ const NAV_BY_ROLE: Record<Role, Array<{ heading: string; items: Array<{ to: stri
       items: [
         { to: '/applicants', label: 'Applicants' },
         { to: '/demographics', label: 'Demographics' },
-        { to: '/import', label: 'Import applicants', stages: ['application'] },
+        { to: '/application', label: 'Application', stages: ['application'] },
         { to: '/cycles', label: 'Cycles' },
         { to: '/team', label: 'Team' },
       ],

@@ -270,46 +270,6 @@ export async function setStatus(
   await apiPost(`/api/applications/${applicationId}/status`, { status })
 }
 
-export interface GoogleFormSyncConfig {
-  ok: boolean
-  cycle_id: string
-  cycle_name: string
-  is_active: boolean
-  webhook_secret: string
-}
-
-export async function getGoogleFormSyncConfig(
-  cycleId?: string,
-): Promise<GoogleFormSyncConfig> {
-  const { data, error } = await supabase.rpc('get_google_form_sync_config', {
-    p_cycle: cycleId ?? null,
-  })
-  if (error) throw new Error(error.message)
-  return data as GoogleFormSyncConfig
-}
-
-export async function rotateWebhookSecret(cycleId: string): Promise<string> {
-  const { data, error } = await supabase.rpc('rotate_cycle_webhook_secret', {
-    p_cycle: cycleId,
-  })
-  if (error) throw new Error(error.message)
-  return (data as { webhook_secret: string }).webhook_secret
-}
-
-export async function testGoogleFormSync(
-  payload: Record<string, any>,
-  secret?: string,
-  cycleId?: string,
-): Promise<any> {
-  const { data, error } = await supabase.rpc('sync_form_submission', {
-    payload,
-    p_secret: secret ?? null,
-    p_cycle: cycleId ?? null,
-  })
-  if (error) throw new Error(error.message)
-  return data
-}
-
 export interface Question {
   id: string
   cycle_id: string

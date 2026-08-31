@@ -8,7 +8,7 @@ import { Spinner } from './components/ui'
 const AdminHome = lazy(() => import('./pages/AdminHome'))
 const Applicants = lazy(() => import('./pages/Applicants'))
 const CheckIn = lazy(() => import('./pages/CheckIn'))
-const ImportApplicants = lazy(() => import('./pages/ImportApplicants'))
+const ApplicationDesigner = lazy(() => import('./pages/ApplicationDesigner'))
 const Login = lazy(() => import('./pages/Login'))
 const ApplicantProgress = lazy(() => import('./pages/ApplicantProgress'))
 const ApplicationCompare = lazy(() => import('./pages/ApplicationCompare'))
@@ -56,7 +56,7 @@ const ADMIN_ONLY: { path: string; element: React.ReactNode }[] = [
   { path: '/deliberation', element: <Deliberation /> },
   { path: '/scoreboard', element: <Scoreboard /> },
   { path: '/demographics', element: <Demographics /> },
-  { path: '/import', element: <ImportApplicants /> },
+  { path: '/application', element: <ApplicationDesigner /> },
   { path: '/check-in', element: <CheckIn /> },
   { path: '/cycles', element: <Cycles /> },
   { path: '/team', element: <Team /> },

@@ -303,8 +303,8 @@ export default function Cycles() {
 
             {cycle.current_stage === 'application' && (
               <p className="mt-4 rounded-lg bg-info-bg px-3 py-2 text-sm text-info-fg">
-                <Link to="/import" className="font-medium text-bruin-700 underline">
-                  Import the applicant roster once application closes
+                <Link to="/application" className="font-medium text-bruin-700 underline">
+                  Design the application PNMs will fill out
                 </Link>
               </p>
             )}

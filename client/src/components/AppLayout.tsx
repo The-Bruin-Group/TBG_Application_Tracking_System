@@ -93,7 +93,7 @@ const NAV_BY_ROLE: Record<Role, NavGroup[]> = {
       heading: 'Cycle Management',
       items: [
         { to: '/cycles', label: 'Cycles', icon: ClockIcon },
-        { to: '/import', label: 'Import Applicants', icon: DocIcon, stages: ['application'] },
+        { to: '/application', label: 'Application', icon: DocIcon, stages: ['application'] },
       ],
     },
   ],

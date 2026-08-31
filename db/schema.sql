@@ -1301,192 +1301,87 @@ create unique index if not exists applications_cycle_email_idx
 -- ---------------------------------------------------------------------------
 
 
-
 -- ---------------------------------------------------------------------------
--- Spreadsheet import
+-- Application designer: save a cycle's prompt set (admin only)
 -- ---------------------------------------------------------------------------
 
--- Takes an array of row objects keyed by the application's own column names.
--- Validates everything first and writes nothing unless every row passes, so a
--- mis-mapped column cannot leave a half-imported cohort behind.
---
--- Returns { ok, created, updated, dry_run, errors: [{ row, field, message }] }.
-create or replace function import_applications(rows jsonb, dry_run boolean default true)
+-- Replaces the full ordered question set for a cycle in one transaction: updates
+-- prompts the admin kept (matched by id), inserts new ones (generating a stable
+-- key), deletes prompts the admin removed, and renumbers `position` to array
+-- order. Deleting a prompt cascades its application_responses, so the designer
+-- warns before removing a prompt that already has answers.
+create or replace function save_cycle_questions(p_cycle uuid, p_questions jsonb)
 returns jsonb
 language plpgsql security definer set search_path = public as $$
 declare
-  target_cycle uuid;
-  r            jsonb;
-  idx          integer := 0;
-  errors       jsonb := '[]'::jsonb;
-  created      integer := 0;
-  updated      integer := 0;
-  email_seen   text[] := '{}';
-  v_email      text;
-  v_grad       integer;
-  v_gpa        numeric;
-  existing     uuid;
-  app_id       uuid;
-  q            record;
-  answer       text;
+  item     jsonb;
+  idx      int := 0;
+  keep_ids uuid[] := '{}';
+  q_id     uuid;
+  new_key  text;
 begin
   if not current_role_is('admin') then
-    raise exception 'only an admin may import applications' using errcode = '42501';
+    raise exception 'only administrators may edit the application' using errcode = '42501';
   end if;
 
-  select id into target_cycle from cycles where is_active limit 1;
-  if target_cycle is null then
-    raise exception 'no active cycle to import into' using errcode = '22000';
+  if p_questions is null or jsonb_typeof(p_questions) <> 'array' then
+    raise exception 'p_questions must be a JSON array' using errcode = '22000';
   end if;
 
-  if jsonb_typeof(rows) <> 'array' then
-    raise exception 'rows must be a json array' using errcode = '22000';
-  end if;
+  -- Push existing positions out of the way so the unique (cycle_id, position)
+  -- constraint cannot collide while we renumber to array order.
+  update questions set position = position + 1000 where cycle_id = p_cycle;
 
-  -- ---- pass 1: validate ---------------------------------------------------
-  for r in select * from jsonb_array_elements(rows) loop
+  for item in select * from jsonb_array_elements(p_questions) loop
+    q_id := nullif(item ->> 'id', '')::uuid;
+
+    if q_id is not null and exists (
+      select 1 from questions where id = q_id and cycle_id = p_cycle
+    ) then
+      update questions set
+        prompt      = coalesce(nullif(item ->> 'prompt', ''), prompt),
+        help_text   = nullif(item ->> 'help_text', ''),
+        is_scored   = coalesce((item ->> 'is_scored')::boolean, is_scored),
+        is_required = coalesce((item ->> 'is_required')::boolean, is_required),
+        word_limit  = nullif(item ->> 'word_limit', '')::smallint,
+        position    = idx
+      where id = q_id;
+      keep_ids := keep_ids || q_id;
+    else
+      new_key := coalesce(
+        nullif(item ->> 'key', ''),
+        'q_' || substr(md5(gen_random_uuid()::text), 1, 10)
+      );
+      insert into questions (
+        cycle_id, key, position, prompt, help_text, is_scored, is_required, word_limit
+      ) values (
+        p_cycle,
+        new_key,
+        idx,
+        coalesce(nullif(item ->> 'prompt', ''), 'Untitled prompt'),
+        nullif(item ->> 'help_text', ''),
+        coalesce((item ->> 'is_scored')::boolean, true),
+        coalesce((item ->> 'is_required')::boolean, true),
+        nullif(item ->> 'word_limit', '')::smallint
+      )
+      returning id into q_id;
+      keep_ids := keep_ids || q_id;
+    end if;
+
     idx := idx + 1;
-
-    v_email := lower(trim(coalesce(r ->> 'email', '')));
-    if v_email = '' then
-      errors := errors || jsonb_build_object('row', idx, 'field', 'email', 'message', 'Email is required');
-    elsif v_email !~ '^[^@[:space:]]+@[^@[:space:]]+\.[^@[:space:]]+$' then
-      errors := errors || jsonb_build_object('row', idx, 'field', 'email', 'message', format('"%s" is not an email address', v_email));
-    elsif v_email = any(email_seen) then
-      errors := errors || jsonb_build_object('row', idx, 'field', 'email', 'message', format('"%s" appears more than once in this file', v_email));
-    else
-      email_seen := email_seen || v_email;
-    end if;
-
-    if coalesce(trim(r ->> 'first_name'), '') = '' then
-      errors := errors || jsonb_build_object('row', idx, 'field', 'first_name', 'message', 'First name is required');
-    end if;
-    if coalesce(trim(r ->> 'last_name'), '') = '' then
-      errors := errors || jsonb_build_object('row', idx, 'field', 'last_name', 'message', 'Last name is required');
-    end if;
-
-    begin
-      v_grad := (r ->> 'grad_year')::integer;
-      if v_grad < 2000 or v_grad > 2100 then
-        errors := errors || jsonb_build_object('row', idx, 'field', 'grad_year', 'message', format('"%s" is not a graduation year', r ->> 'grad_year'));
-      end if;
-    exception when others then
-      errors := errors || jsonb_build_object('row', idx, 'field', 'grad_year', 'message', format('"%s" is not a number', coalesce(r ->> 'grad_year', '')));
-    end;
-
-    begin
-      v_gpa := (r ->> 'gpa')::numeric;
-      if v_gpa < 0 or v_gpa > 4.3 then
-        errors := errors || jsonb_build_object('row', idx, 'field', 'gpa', 'message', format('GPA %s is outside 0.00-4.30', v_gpa));
-      end if;
-    exception when others then
-      errors := errors || jsonb_build_object('row', idx, 'field', 'gpa', 'message', format('"%s" is not a number', coalesce(r ->> 'gpa', '')));
-    end;
-
-    if coalesce(trim(r ->> 'majors'), '') = '' then
-      errors := errors || jsonb_build_object('row', idx, 'field', 'majors', 'message', 'Major is required');
-    end if;
-
-    if (r ->> 'standing') is not null
-       and (r ->> 'standing') not in ('freshman', 'sophomore', 'junior', 'senior') then
-      errors := errors || jsonb_build_object('row', idx, 'field', 'standing', 'message', format('"%s" is not a standing', r ->> 'standing'));
-    end if;
   end loop;
 
-  if jsonb_array_length(errors) > 0 then
-    return jsonb_build_object('ok', false, 'dry_run', dry_run, 'created', 0, 'updated', 0, 'errors', errors);
-  end if;
+  delete from questions where cycle_id = p_cycle and not (id = any(keep_ids));
 
-  -- ---- count what would happen, for the preview ---------------------------
-  for r in select * from jsonb_array_elements(rows) loop
-    v_email := lower(trim(r ->> 'email'));
-    if exists (select 1 from applications a where a.cycle_id = target_cycle and lower(a.email) = v_email) then
-      updated := updated + 1;
-    else
-      created := created + 1;
-    end if;
-  end loop;
-
-  if dry_run then
-    return jsonb_build_object('ok', true, 'dry_run', true, 'created', created, 'updated', updated, 'errors', '[]'::jsonb);
-  end if;
-
-  -- ---- pass 2: write ------------------------------------------------------
-  for r in select * from jsonb_array_elements(rows) loop
-    v_email := lower(trim(r ->> 'email'));
-    v_grad  := (r ->> 'grad_year')::integer;
-
-    select a.id into existing
-    from applications a
-    where a.cycle_id = target_cycle and lower(a.email) = v_email;
-
-    insert into applications (
-      id, cycle_id, applicant_id, first_name, middle_name, last_name, email, phone,
-      grad_year, standing, pool, majors, minor, gpa, gpa_type, hear_about,
-      stage, status, submitted_at
-    ) values (
-      coalesce(existing, gen_random_uuid()),
-      target_cycle,
-      (select u.id from users u where u.email = v_email),
-      trim(r ->> 'first_name'),
-      nullif(trim(coalesce(r ->> 'middle_name', '')), ''),
-      trim(r ->> 'last_name'),
-      v_email,
-      nullif(trim(coalesce(r ->> 'phone', '')), ''),
-      v_grad,
-      coalesce((r ->> 'standing')::standing,
-               case
-                 when v_grad - extract(year from now())::int >= 4 then 'freshman'::standing
-                 when v_grad - extract(year from now())::int = 3 then 'sophomore'::standing
-                 when v_grad - extract(year from now())::int = 2 then 'junior'::standing
-                 else 'senior'::standing
-               end),
-      case when v_grad >= extract(year from now())::int + 4 then 'freshman'::applicant_pool
-           else 'sophomore_plus'::applicant_pool end,
-      trim(r ->> 'majors'),
-      nullif(trim(coalesce(r ->> 'minor', '')), ''),
-      (r ->> 'gpa')::numeric,
-      coalesce((r ->> 'gpa_type')::gpa_type, 'college'::gpa_type),
-      '{}'::hear_about[],
-      'application'::stage,
-      'in_progress'::application_status,
-      coalesce((r ->> 'submitted_at')::timestamptz, now())
-    )
-    on conflict (id) do update set
-      first_name  = excluded.first_name,
-      middle_name = excluded.middle_name,
-      last_name   = excluded.last_name,
-      phone       = excluded.phone,
-      grad_year   = excluded.grad_year,
-      standing    = excluded.standing,
-      pool        = excluded.pool,
-      majors      = excluded.majors,
-      minor       = excluded.minor,
-      gpa         = excluded.gpa,
-      gpa_type    = excluded.gpa_type
-    returning id into app_id;
-
-    -- Written answers, keyed by question. A blank cell clears nothing; it just
-    -- is not written, so a partial re-import cannot wipe an essay.
-    for q in select id, key from questions where cycle_id = target_cycle loop
-      answer := trim(coalesce(r ->> q.key, ''));
-      continue when answer = '';
-
-      insert into application_responses (application_id, question_id, answer, word_count)
-      values (app_id, q.id, answer, array_length(regexp_split_to_array(answer, '\s+'), 1))
-      on conflict (application_id, question_id) do update set
-        answer = excluded.answer,
-        word_count = excluded.word_count,
-        updated_at = now();
-    end loop;
-  end loop;
-
-  return jsonb_build_object('ok', true, 'dry_run', false, 'created', created, 'updated', updated, 'errors', '[]'::jsonb);
+  return (
+    select coalesce(jsonb_agg(to_jsonb(q) order by q.position), '[]'::jsonb)
+    from questions q where q.cycle_id = p_cycle
+  );
 end;
 $$;
 
-revoke all on function import_applications(jsonb, boolean) from public, anon;
-grant execute on function import_applications(jsonb, boolean) to authenticated;
+revoke all on function save_cycle_questions(uuid, jsonb) from public, anon;
+grant execute on function save_cycle_questions(uuid, jsonb) to authenticated;
 
 
 -- ---------------------------------------------------------------------------
@@ -1745,194 +1640,6 @@ $$;
 revoke all on function delete_cycle(uuid) from public, anon;
 grant execute on function delete_cycle(uuid) to authenticated;
 
--- ---------------------------------------------------------------------------
--- Import into a named cycle
--- ---------------------------------------------------------------------------
-
--- The two-argument version is dropped rather than kept alongside: leaving both
--- makes a two-argument call ambiguous to PostgREST.
-drop function if exists import_applications(jsonb, boolean);
-
-create or replace function import_applications(
-  rows jsonb,
-  dry_run boolean default true,
-  p_cycle uuid default null
-) returns jsonb
-language plpgsql security definer set search_path = public as $$
-declare
-  target_cycle uuid;
-  r            jsonb;
-  idx          integer := 0;
-  errors       jsonb := '[]'::jsonb;
-  created      integer := 0;
-  updated      integer := 0;
-  email_seen   text[] := '{}';
-  v_email      text;
-  v_grad       integer;
-  v_gpa        numeric;
-  existing     uuid;
-  app_id       uuid;
-  q            record;
-  answer       text;
-  ref_year     integer;
-begin
-  if not current_role_is('admin') then
-    raise exception 'only an admin may import applications' using errcode = '42501';
-  end if;
-
-  target_cycle := coalesce(p_cycle, (select id from cycles where is_active limit 1));
-  if target_cycle is null then
-    raise exception 'No cycle to import into. Create one first.' using errcode = '22000';
-  end if;
-
-  -- Standing and pool are relative to the cycle's own year, not today's date —
-  -- otherwise importing last year's roster misclassifies everyone.
-  select year into ref_year from cycles where id = target_cycle;
-
-  if jsonb_typeof(rows) <> 'array' then
-    raise exception 'rows must be a json array' using errcode = '22000';
-  end if;
-
-  for r in select * from jsonb_array_elements(rows) loop
-    idx := idx + 1;
-
-    v_email := lower(trim(coalesce(r ->> 'email', '')));
-    if v_email = '' then
-      errors := errors || jsonb_build_object('row', idx, 'field', 'email', 'message', 'Email is required');
-    elsif v_email !~ '^[^@[:space:]]+@[^@[:space:]]+\.[^@[:space:]]+$' then
-      errors := errors || jsonb_build_object('row', idx, 'field', 'email', 'message', format('"%s" is not an email address', v_email));
-    elsif v_email = any(email_seen) then
-      errors := errors || jsonb_build_object('row', idx, 'field', 'email', 'message', format('"%s" appears more than once in this file', v_email));
-    else
-      email_seen := email_seen || v_email;
-    end if;
-
-    if coalesce(trim(r ->> 'first_name'), '') = '' then
-      errors := errors || jsonb_build_object('row', idx, 'field', 'first_name', 'message', 'First name is required');
-    end if;
-    if coalesce(trim(r ->> 'last_name'), '') = '' then
-      errors := errors || jsonb_build_object('row', idx, 'field', 'last_name', 'message', 'Last name is required');
-    end if;
-
-    begin
-      v_grad := (r ->> 'grad_year')::integer;
-      if v_grad < 2000 or v_grad > 2100 then
-        errors := errors || jsonb_build_object('row', idx, 'field', 'grad_year', 'message', format('"%s" is not a graduation year', r ->> 'grad_year'));
-      end if;
-    exception when others then
-      errors := errors || jsonb_build_object('row', idx, 'field', 'grad_year', 'message', format('"%s" is not a number', coalesce(r ->> 'grad_year', '')));
-    end;
-
-    begin
-      v_gpa := (r ->> 'gpa')::numeric;
-      if v_gpa < 0 or v_gpa > 4.3 then
-        errors := errors || jsonb_build_object('row', idx, 'field', 'gpa', 'message', format('GPA %s is outside 0.00-4.30', v_gpa));
-      end if;
-    exception when others then
-      errors := errors || jsonb_build_object('row', idx, 'field', 'gpa', 'message', format('"%s" is not a number', coalesce(r ->> 'gpa', '')));
-    end;
-
-    if coalesce(trim(r ->> 'majors'), '') = '' then
-      errors := errors || jsonb_build_object('row', idx, 'field', 'majors', 'message', 'Major is required');
-    end if;
-
-    if (r ->> 'standing') is not null
-       and (r ->> 'standing') not in ('freshman', 'sophomore', 'junior', 'senior') then
-      errors := errors || jsonb_build_object('row', idx, 'field', 'standing', 'message', format('"%s" is not a standing', r ->> 'standing'));
-    end if;
-  end loop;
-
-  if jsonb_array_length(errors) > 0 then
-    return jsonb_build_object('ok', false, 'dry_run', dry_run, 'created', 0, 'updated', 0, 'errors', errors);
-  end if;
-
-  for r in select * from jsonb_array_elements(rows) loop
-    v_email := lower(trim(r ->> 'email'));
-    if exists (select 1 from applications a where a.cycle_id = target_cycle and lower(a.email) = v_email) then
-      updated := updated + 1;
-    else
-      created := created + 1;
-    end if;
-  end loop;
-
-  if dry_run then
-    return jsonb_build_object('ok', true, 'dry_run', true, 'created', created, 'updated', updated, 'errors', '[]'::jsonb);
-  end if;
-
-  for r in select * from jsonb_array_elements(rows) loop
-    v_email := lower(trim(r ->> 'email'));
-    v_grad  := (r ->> 'grad_year')::integer;
-
-    select a.id into existing
-    from applications a
-    where a.cycle_id = target_cycle and lower(a.email) = v_email;
-
-    insert into applications (
-      id, cycle_id, applicant_id, first_name, middle_name, last_name, email, phone,
-      grad_year, standing, pool, majors, minor, gpa, gpa_type, hear_about,
-      stage, status, submitted_at
-    ) values (
-      coalesce(existing, gen_random_uuid()),
-      target_cycle,
-      (select u.id from users u where u.email = v_email),
-      trim(r ->> 'first_name'),
-      nullif(trim(coalesce(r ->> 'middle_name', '')), ''),
-      trim(r ->> 'last_name'),
-      v_email,
-      nullif(trim(coalesce(r ->> 'phone', '')), ''),
-      v_grad,
-      coalesce((r ->> 'standing')::standing,
-               case
-                 when v_grad - ref_year >= 4 then 'freshman'::standing
-                 when v_grad - ref_year = 3 then 'sophomore'::standing
-                 when v_grad - ref_year = 2 then 'junior'::standing
-                 else 'senior'::standing
-               end),
-      case when v_grad - ref_year >= 4 then 'freshman'::applicant_pool
-           else 'sophomore_plus'::applicant_pool end,
-      trim(r ->> 'majors'),
-      nullif(trim(coalesce(r ->> 'minor', '')), ''),
-      (r ->> 'gpa')::numeric,
-      coalesce((r ->> 'gpa_type')::gpa_type, 'college'::gpa_type),
-      '{}'::hear_about[],
-      'application'::stage,
-      'in_progress'::application_status,
-      coalesce((r ->> 'submitted_at')::timestamptz, now())
-    )
-    on conflict (id) do update set
-      first_name  = excluded.first_name,
-      middle_name = excluded.middle_name,
-      last_name   = excluded.last_name,
-      phone       = excluded.phone,
-      grad_year   = excluded.grad_year,
-      standing    = excluded.standing,
-      pool        = excluded.pool,
-      majors      = excluded.majors,
-      minor       = excluded.minor,
-      gpa         = excluded.gpa,
-      gpa_type    = excluded.gpa_type
-    returning id into app_id;
-
-    for q in select id, key from questions where cycle_id = target_cycle loop
-      answer := trim(coalesce(r ->> q.key, ''));
-      continue when answer = '';
-
-      insert into application_responses (application_id, question_id, answer, word_count)
-      values (app_id, q.id, answer, array_length(regexp_split_to_array(answer, '\s+'), 1))
-      on conflict (application_id, question_id) do update set
-        answer = excluded.answer,
-        word_count = excluded.word_count,
-        updated_at = now();
-    end loop;
-  end loop;
-
-  return jsonb_build_object('ok', true, 'dry_run', false, 'created', created, 'updated', updated, 'errors', '[]'::jsonb);
-end;
-$$;
-
-revoke all on function import_applications(jsonb, boolean, uuid) from public, anon;
-grant execute on function import_applications(jsonb, boolean, uuid) to authenticated;
-
 
 -- ---------------------------------------------------------------------------
 -- Staff email domains (identical to db/migrations/005)
@@ -2068,7 +1775,6 @@ create trigger on_auth_user_created after insert on auth.users
 -- ---------------------------------------------------------------------------
 -- Scoring in the database (identical to db/migrations/006)
 -- ---------------------------------------------------------------------------
-
 
 
 -- ---------------------------------------------------------------------------
@@ -2583,7 +2289,6 @@ comment on function copy_round_config(uuid, uuid) is
   'Copies round categories and rubric bands from one cycle to another. Restricted to administrators.';
 
 
-
 -- ---------------------------------------------------------------------------
 -- A new cycle inherits the rubric automatically
 -- ---------------------------------------------------------------------------
@@ -2638,7 +2343,6 @@ create trigger cycles_seed_round_config
   for each row execute function seed_round_config();
 
 
-
 -- ---------------------------------------------------------------------------
 -- Fix: NULL category_key defeated the unique constraint
 -- ---------------------------------------------------------------------------
@@ -2666,450 +2370,6 @@ alter table rubric_bands
 create unique index if not exists rubric_bands_unique_idx
   on rubric_bands (cycle_id, stage, coalesce(category_key, ''), score);
 
-
--- ---------------------------------------------------------------------------
--- Migration 008: Google Form real-time webhook sync
--- ---------------------------------------------------------------------------
-
-alter table cycles
-  add column if not exists webhook_secret text not null default encode(gen_random_bytes(16), 'hex');
-
-comment on column cycles.webhook_secret is
-  'Secret token passed by Google Apps Script webhook to authorize form submissions.';
-
-create or replace function get_google_form_sync_config(p_cycle uuid default null)
-returns jsonb
-language plpgsql stable security definer set search_path = public as $$
-declare
-  target_cycle record;
-begin
-  if not current_role_is('admin') then
-    raise exception 'only administrators may view sync configuration' using errcode = '42501';
-  end if;
-
-  if p_cycle is not null then
-    select id, name, webhook_secret, is_active, year into target_cycle
-    from cycles where id = p_cycle;
-  else
-    select id, name, webhook_secret, is_active, year into target_cycle
-    from cycles where is_active limit 1;
-  end if;
-
-  if target_cycle.id is null then
-    return jsonb_build_object('ok', false, 'error', 'No cycle found');
-  end if;
-
-  return jsonb_build_object(
-    'ok', true,
-    'cycle_id', target_cycle.id,
-    'cycle_name', target_cycle.name,
-    'is_active', target_cycle.is_active,
-    'webhook_secret', target_cycle.webhook_secret
-  );
-end;
-$$;
-
-revoke all on function get_google_form_sync_config(uuid) from public, anon;
-grant execute on function get_google_form_sync_config(uuid) to authenticated;
-
-create or replace function rotate_cycle_webhook_secret(p_cycle uuid)
-returns jsonb
-language plpgsql security definer set search_path = public as $$
-declare
-  new_secret text;
-begin
-  if not current_role_is('admin') then
-    raise exception 'only admins may rotate webhook secrets' using errcode = '42501';
-  end if;
-
-  new_secret := encode(gen_random_bytes(16), 'hex');
-
-  update cycles
-  set webhook_secret = new_secret
-  where id = p_cycle;
-
-  if not found then
-    raise exception 'cycle not found' using errcode = '22000';
-  end if;
-
-  return jsonb_build_object('ok', true, 'cycle_id', p_cycle, 'webhook_secret', new_secret);
-end;
-$$;
-
-revoke all on function rotate_cycle_webhook_secret(uuid) from public, anon;
-grant execute on function rotate_cycle_webhook_secret(uuid) to authenticated;
-
-create or replace function sync_form_submission(
-  payload jsonb,
-  p_secret text default null,
-  p_cycle uuid default null
-)
-returns jsonb
-language plpgsql security definer set search_path = public as $$
-declare
-  target_cycle record;
-  k            text;
-  v            text;
-  norm_k       text;
-  
-  -- Extracted core fields
-  v_first_name   text := '';
-  v_middle_name  text := null;
-  v_last_name    text := '';
-  v_email        text := '';
-  v_phone        text := null;
-  v_grad_year    integer := null;
-  v_standing     text := null;
-  v_majors       text := '';
-  v_minor        text := null;
-  v_gpa          numeric := null;
-  v_gpa_type     text := null;
-  v_hear_about   text[] := '{}';
-  
-  -- Extracted documents & essays
-  v_resume_url               text := null;
-  v_name_blocked_resume_url  text := null;
-  v_headshot_url             text := null;
-  v_why_tbg                  text := null;
-  v_why_consulting           text := null;
-  v_fun                      text := null;
-  v_additional_comments      text := null;
-  
-  -- Demographics (optional)
-  v_gender       text := null;
-  v_race         text := null;
-  v_first_gen    text := null;
-  v_school       text := null;
-  
-  -- Internal variables
-  existing_app   uuid;
-  app_id         uuid;
-  action_type    text := 'created';
-  q              record;
-  ans            text;
-  warnings       text[] := '{}';
-  ref_year       integer;
-  clean_gpa      text;
-  clean_grad     text;
-begin
-  if p_cycle is not null then
-    select id, name, season, year, webhook_secret into target_cycle
-    from cycles where id = p_cycle;
-  else
-    select id, name, season, year, webhook_secret into target_cycle
-    from cycles where is_active limit 1;
-  end if;
-
-  if target_cycle.id is null then
-    return jsonb_build_object('ok', false, 'error', 'No recruitment cycle found to sync into.');
-  end if;
-
-  if not is_staff() then
-    if p_secret is null or p_secret <> target_cycle.webhook_secret then
-      return jsonb_build_object('ok', false, 'error', 'Unauthorized: invalid or missing webhook secret.');
-    end if;
-  end if;
-
-  if payload is null or jsonb_typeof(payload) <> 'object' then
-    return jsonb_build_object('ok', false, 'error', 'Invalid payload: must be a JSON object.');
-  end if;
-
-  ref_year := target_cycle.year;
-
-  for k in select jsonb_object_keys(payload) loop
-    v := trim(coalesce(payload ->> k, ''));
-    if v = '' then
-      continue;
-    end if;
-    norm_k := lower(trim(k));
-    
-    if norm_k = 'email' or (norm_k like '%email%' or norm_k like '%e-mail%') then
-      if v_email = '' then v_email := lower(v); end if;
-    elsif norm_k = 'first_name' or (norm_k like '%first%name%' or norm_k like '%firstname%' or norm_k = 'first') then
-      if v_first_name = '' then v_first_name := v; end if;
-    elsif norm_k = 'last_name' or (norm_k like '%last%name%' or norm_k like '%lastname%' or norm_k like '%surname%' or norm_k = 'last') then
-      if v_last_name = '' then v_last_name := v; end if;
-    elsif norm_k = 'middle_name' or norm_k like '%middle%name%' or norm_k = 'middle' then
-      if v_middle_name is null then v_middle_name := v; end if;
-    elsif (norm_k = 'full_name' or norm_k = 'name' or norm_k like '%full%name%') and v_first_name = '' and v_last_name = '' then
-      v_first_name := split_part(v, ' ', 1);
-      v_last_name := nullif(trim(substr(v, length(v_first_name) + 1)), '');
-      if v_last_name is null then v_last_name := v_first_name; end if;
-    elsif norm_k = 'phone' or norm_k like '%phone%' or norm_k like '%mobile%' or norm_k like '%cell%' then
-      if v_phone is null then v_phone := v; end if;
-    elsif norm_k = 'grad_year' or norm_k like '%grad%year%' or norm_k like '%graduation%' or norm_k like '%class of%' then
-      if v_grad_year is null then
-        clean_grad := substring(v from '[0-9]{4}');
-        if clean_grad is not null then
-          v_grad_year := clean_grad::integer;
-        end if;
-      end if;
-    elsif norm_k = 'standing' or norm_k like '%standing%' or norm_k like '%year in school%' then
-      if v_standing is null then
-        if norm_k like '%freshman%' or lower(v) like '%freshman%' or lower(v) like '%1st%' then v_standing := 'freshman';
-        elsif norm_k like '%sophomore%' or lower(v) like '%sophomore%' or lower(v) like '%2nd%' then v_standing := 'sophomore';
-        elsif norm_k like '%junior%' or lower(v) like '%junior%' or lower(v) like '%3rd%' then v_standing := 'junior';
-        elsif norm_k like '%senior%' or lower(v) like '%senior%' or lower(v) like '%4th%' then v_standing := 'senior';
-        end if;
-      end if;
-    elsif norm_k = 'majors' or norm_k = 'major' or norm_k like '%major%' or norm_k like '%field of study%' or norm_k like '%course of study%' then
-      if v_majors = '' then v_majors := v; end if;
-    elsif norm_k = 'minor' or norm_k like '%minor%' then
-      if v_minor is null then v_minor := v; end if;
-    elsif norm_k = 'gpa' or norm_k like '%gpa%' or norm_k like '%grade point%' then
-      if v_gpa is null then
-        clean_gpa := substring(v from '[0-9]+\.?[0-9]*');
-        if clean_gpa is not null then
-          begin
-            v_gpa := clean_gpa::numeric;
-          exception when others then
-            v_gpa := null;
-          end;
-        end if;
-      end if;
-    elsif norm_k = 'gpa_type' or norm_k like '%gpa%type%' then
-      if lower(v) like '%high%school%' or lower(v) like '%hs%' then
-        v_gpa_type := 'high_school';
-      else
-        v_gpa_type := 'college';
-      end if;
-    elsif (norm_k like '%resume%' or norm_k like '%cv%') and not (norm_k like '%blind%' or norm_k like '%block%' or norm_k like '%redact%') then
-      if v_resume_url is null and (v like 'http://%' or v like 'https://%') then
-        v_resume_url := v;
-      end if;
-    elsif (norm_k like '%resume%' or norm_k like '%cv%') and (norm_k like '%blind%' or norm_k like '%block%' or norm_k like '%redact%') then
-      if v_name_blocked_resume_url is null and (v like 'http://%' or v like 'https://%') then
-        v_name_blocked_resume_url := v;
-      end if;
-    elsif norm_k like '%headshot%' or norm_k like '%photo%' or norm_k like '%picture%' then
-      if v_headshot_url is null and (v like 'http://%' or v like 'https://%') then
-        v_headshot_url := v;
-      end if;
-    elsif norm_k = 'why_tbg' or norm_k like '%why%tbg%' or norm_k like '%why%bruin%group%' then
-      if v_why_tbg is null then v_why_tbg := v; end if;
-    elsif norm_k = 'why_consulting' or norm_k like '%why%consulting%' then
-      if v_why_consulting is null then v_why_consulting := v; end if;
-    elsif norm_k = 'fun' or norm_k like '%fun%' or norm_k like '%not on%resume%' or norm_k like '%about you%' then
-      if v_fun is null then v_fun := v; end if;
-    elsif norm_k = 'additional_comments' or norm_k like '%additional%' or norm_k like '%anything else%' or norm_k like '%comments%' then
-      if v_additional_comments is null then v_additional_comments := v; end if;
-    elsif norm_k like '%gender%' or norm_k like '%pronoun%' then
-      v_gender := lower(v);
-    elsif norm_k like '%race%' or norm_k like '%ethnicity%' then
-      v_race := lower(v);
-    elsif norm_k like '%first%gen%' or norm_k like '%first-generation%' then
-      v_first_gen := lower(v);
-    elsif norm_k like '%school%' or norm_k like '%college of%' then
-      v_school := lower(v);
-    end if;
-  end loop;
-
-  if v_email = '' then
-    return jsonb_build_object('ok', false, 'error', 'Email address could not be found in form submission.');
-  end if;
-
-  if v_email !~ '^[^@[:space:]]+@[^@[:space:]]+\.[^@[:space:]]+$' then
-    return jsonb_build_object('ok', false, 'error', format('Invalid email format: "%s"', v_email));
-  end if;
-
-  if v_first_name = '' then
-    v_first_name := split_part(v_email, '@', 1);
-    warnings := warnings || 'First name not found; defaulted from email.';
-  end if;
-
-  if v_last_name = '' then
-    v_last_name := 'Applicant';
-    warnings := warnings || 'Last name not found; defaulted to "Applicant".';
-  end if;
-
-  if v_grad_year is null then
-    v_grad_year := ref_year + 4;
-    warnings := warnings || format('Graduation year not found; defaulted to %s.', v_grad_year);
-  end if;
-
-  if v_majors = '' then
-    v_majors := 'Undeclared';
-    warnings := warnings || 'Major not found; defaulted to "Undeclared".';
-  end if;
-
-  if v_gpa is null then
-    v_gpa := 3.50;
-    warnings := warnings || 'GPA not found; defaulted to 3.50.';
-  end if;
-
-  if v_gpa < 0 or v_gpa > 4.3 then
-    v_gpa := 4.00;
-    warnings := warnings || 'GPA was outside standard 0.00-4.30 range; clamped to 4.00.';
-  end if;
-
-  if v_standing is null then
-    v_standing := case
-      when v_grad_year - ref_year >= 4 then 'freshman'
-      when v_grad_year - ref_year = 3 then 'sophomore'
-      when v_grad_year - ref_year = 2 then 'junior'
-      else 'senior'
-    end;
-  end if;
-
-  if v_gpa_type is null then
-    v_gpa_type := case when v_standing = 'freshman' and target_cycle.season = 'fall' then 'high_school' else 'college' end;
-  end if;
-
-  select a.id into existing_app
-  from applications a
-  where a.cycle_id = target_cycle.id and lower(a.email) = v_email;
-
-  if existing_app is not null then
-    action_type := 'updated';
-  end if;
-
-  insert into applications (
-    id, cycle_id, applicant_id, first_name, middle_name, last_name, email, phone,
-    grad_year, standing, pool, majors, minor, gpa, gpa_type, hear_about,
-    stage, status, submitted_at
-  ) values (
-    coalesce(existing_app, gen_random_uuid()),
-    target_cycle.id,
-    (select u.id from users u where u.email = v_email),
-    v_first_name,
-    v_middle_name,
-    v_last_name,
-    v_email,
-    v_phone,
-    v_grad_year,
-    v_standing::standing,
-    case when v_grad_year - ref_year >= 4 then 'freshman'::applicant_pool else 'sophomore_plus'::applicant_pool end,
-    v_majors,
-    v_minor,
-    v_gpa,
-    v_gpa_type::gpa_type,
-    v_hear_about::hear_about[],
-    'application'::stage,
-    'in_progress'::application_status,
-    now()
-  )
-  on conflict (id) do update set
-    first_name  = excluded.first_name,
-    middle_name = coalesce(excluded.middle_name, applications.middle_name),
-    last_name   = excluded.last_name,
-    phone       = coalesce(excluded.phone, applications.phone),
-    grad_year   = excluded.grad_year,
-    standing    = excluded.standing,
-    pool        = excluded.pool,
-    majors      = excluded.majors,
-    minor       = coalesce(excluded.minor, applications.minor),
-    gpa         = excluded.gpa,
-    gpa_type    = excluded.gpa_type,
-    updated_at  = now()
-  returning id into app_id;
-
-  for q in select id, key, prompt from questions where cycle_id = target_cycle.id loop
-    ans := null;
-
-    if q.key = 'why_tbg' and v_why_tbg is not null then ans := v_why_tbg;
-    elsif q.key = 'why_consulting' and v_why_consulting is not null then ans := v_why_consulting;
-    elsif q.key = 'fun' and v_fun is not null then ans := v_fun;
-    elsif q.key = 'additional_comments' and v_additional_comments is not null then ans := v_additional_comments;
-    elsif payload ->> q.key is not null and trim(payload ->> q.key) <> '' then ans := trim(payload ->> q.key);
-    end if;
-
-    if ans is null then
-      for k in select jsonb_object_keys(payload) loop
-        if lower(k) like '%' || lower(q.key) || '%' then
-          ans := trim(coalesce(payload ->> k, ''));
-          exit;
-        end if;
-      end loop;
-    end if;
-
-    if ans is not null and ans <> '' then
-      insert into application_responses (application_id, question_id, answer, word_count, updated_at)
-      values (app_id, q.id, ans, array_length(regexp_split_to_array(ans, '\s+'), 1), now())
-      on conflict (application_id, question_id) do update set
-        answer = excluded.answer,
-        word_count = excluded.word_count,
-        updated_at = now();
-    end if;
-  end loop;
-
-  if v_resume_url is not null and v_resume_url <> '' then
-    insert into documents (
-      application_id, kind, storage_path, filename, content_type, byte_size, uploaded_at
-    ) values (
-      app_id,
-      'resume'::document_kind,
-      v_resume_url,
-      'Resume (Google Drive)',
-      'application/pdf',
-      1,
-      now()
-    )
-    on conflict (application_id, kind) do update set
-      storage_path = excluded.storage_path,
-      uploaded_at = now();
-  end if;
-
-  if v_name_blocked_resume_url is not null and v_name_blocked_resume_url <> '' then
-    insert into documents (
-      application_id, kind, storage_path, filename, content_type, byte_size, uploaded_at
-    ) values (
-      app_id,
-      'name_blocked_resume'::document_kind,
-      v_name_blocked_resume_url,
-      'Redacted Resume (Google Drive)',
-      'application/pdf',
-      1,
-      now()
-    )
-    on conflict (application_id, kind) do update set
-      storage_path = excluded.storage_path,
-      uploaded_at = now();
-  end if;
-
-  if v_headshot_url is not null and v_headshot_url <> '' then
-    insert into documents (
-      application_id, kind, storage_path, filename, content_type, byte_size, uploaded_at
-    ) values (
-      app_id,
-      'headshot'::document_kind,
-      v_headshot_url,
-      'Headshot (Google Drive)',
-      'image/jpeg',
-      1,
-      now()
-    )
-    on conflict (application_id, kind) do update set
-      storage_path = excluded.storage_path,
-      uploaded_at = now();
-  end if;
-
-  insert into application_events (
-    application_id, actor_id, from_stage, to_stage, from_status, to_status, note
-  ) values (
-    app_id,
-    null,
-    null,
-    'application'::stage,
-    null,
-    'in_progress'::application_status,
-    format('Synced via Google Forms (%s)', action_type)
-  );
-
-  return jsonb_build_object(
-    'ok', true,
-    'action', action_type,
-    'application_id', app_id,
-    'email', v_email,
-    'name', v_first_name || ' ' || v_last_name,
-    'cycle_id', target_cycle.id,
-    'cycle_name', target_cycle.name,
-    'warnings', warnings
-  );
-end;
-$$;
-
-revoke all on function sync_form_submission(jsonb, text, uuid) from public;
-grant execute on function sync_form_submission(jsonb, text, uuid) to anon, authenticated;
 
 -- ---------------------------------------------------------------------------
 -- Migration 009: Demographics Aggregation RPC (get_demographics_breakdown)
