@@ -46,35 +46,6 @@ export interface DeliberationCandidateDetail {
 }
 
 /** The signed-in staff member, for the audit trail's actor. */
-async function currentActorId(): Promise<string | null> {
-  const { data } = await supabase.auth.getUser()
-  return data.user?.id ?? null
-}
-
-/** Record a stage or status change in the append-only audit log. */
-async function logEvent(input: {
-  applicationId: string
-  fromStage?: string
-  toStage?: string
-  fromStatus?: string
-  toStatus?: string
-  note?: string
-}): Promise<void> {
-  try {
-    const actorId = await currentActorId()
-    await supabase.from('application_events').insert({
-      application_id: input.applicationId,
-      actor_id: actorId,
-      from_stage: input.fromStage ?? null,
-      to_stage: input.toStage ?? null,
-      from_status: input.fromStatus ?? null,
-      to_status: input.toStatus ?? null,
-      note: input.note ?? null,
-    })
-  } catch (err) {
-    console.warn('Non-fatal: failed to log deliberation event', err)
-  }
-}
 
 /**
  * Maps any cycle/review stage to its cohort stage.

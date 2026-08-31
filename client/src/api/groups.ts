@@ -123,7 +123,7 @@ export const MIN_GROUP_SIZE = 2
 export const MAX_GROUP_SIZE = 12
 export const DEFAULT_GROUP_SIZE = 5
 
-import { apiPost } from './_common'
+import { apiPost } from '../lib/api'
 
 export async function generatePnmGroups(
   cycleId: string,

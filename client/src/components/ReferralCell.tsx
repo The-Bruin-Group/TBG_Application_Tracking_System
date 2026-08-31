@@ -62,7 +62,6 @@ export default function ReferralCell({
         <WriteReferralModal
           app={app}
           cycleId={cycleId}
-          currentUserId={currentUserId}
           existing={mineIsHere ? mine : null}
           onClose={() => setMode(null)}
           onSaved={() => {
@@ -137,14 +136,12 @@ function ModalShell({
 function WriteReferralModal({
   app,
   cycleId,
-  currentUserId,
   existing,
   onClose,
   onSaved,
 }: {
   app: Application
   cycleId: string
-  currentUserId: string
   existing: Referral | null
   onClose: () => void
   onSaved: () => void
