@@ -188,23 +188,16 @@ Their role is applied automatically when they register. `claimed_at` records whe
 imported application links itself to whoever signs up with its email address, so
 confirmation is what proves they own that inbox.
 
-## Importing a roster
+## Designing the application
 
-`import_applications(rows jsonb, dry_run boolean)` takes parsed spreadsheet rows and
-writes them into the active cycle. It is `security definer` and refuses anyone who is not
-an admin.
+Applications are collected only through the in-app form. An admin defines a cycle's written
+prompts on the Application screen, which calls `save_cycle_questions(p_cycle uuid, p_questions
+jsonb)` (migration 037). It is `security definer`, admin-only, and replaces the cycle's whole
+ordered prompt set in one transaction — updating prompts kept (by id), inserting new ones
+with a generated `key`, deleting removed ones, and renumbering `position` to array order.
 
-Validation runs over every row before anything is written — email format, in-file
-duplicates (case-insensitive), graduation year, GPA range, required fields — and returns
-a per-row, per-field error list. If any row fails, nothing is written. A mis-mapped column
-cannot leave half a cohort behind.
-
-Matching is on `(cycle_id, lower(email))`, so re-importing a corrected spreadsheet updates
-rather than duplicates, and a blank cell never wipes an essay that is already there.
-
-Because imported applicants have no accounts, `applications.applicant_id` is nullable.
-When one of them later signs up with the same email, the trigger hands the application
-over.
+The earlier ingestion paths — the `import_applications` spreadsheet importer and the Google
+Forms webhook sync (`sync_form_submission`) — were removed in migration 037.
 
 ## Applying it
 

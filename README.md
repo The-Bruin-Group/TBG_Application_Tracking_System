@@ -24,8 +24,10 @@ never by client-side filtering that a devtools tab can undo.
   visible to the whole team during the application round.
 - **Cycles** — one live recruiting season at a time, with its own prompts and rubric;
   admins can view past cycles without disturbing the live one.
-- **Roster import** — load applicants from `.xlsx`/`.csv` with column mapping, or feed a
-  cycle directly from a linked Google Form.
+- **Application designer** — an admin defines a cycle's written prompts on the Application
+  screen (add, edit, reorder, remove, set required/scored/word-limit); applicants answer
+  them in-app. Applications are collected only through the app — no external forms or
+  spreadsheet import.
 - **Demographics** — cohort composition at every round, served from an admin-only table.
 
 ## Tech stack
@@ -113,7 +115,7 @@ client/src/        React + Vite frontend
   components/    Layout, drawers, shared UI primitives
   pages/         One file per screen
   __tests__/     Node test suites
-docs/            Design system, roadmap, test infra, Google Forms sync
+docs/            Design system, roadmap, test infra
 ```
 
 ## Testing

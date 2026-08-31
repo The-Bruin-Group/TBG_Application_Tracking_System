@@ -37,6 +37,14 @@ type StageFilter = Stage | 'all'
 const REVIEW_ROUNDS: Stage[] = ['coffee_chat', 'group_showcase', 'final_round']
 
 /**
+ * Stages where a candidate's assigned reviewers are worth showing. Reviewers are
+ * assigned from the group showcase onward, so the application and coffee-chat
+ * rounds have none to show.
+ */
+const REVIEWER_STAGES: Stage[] = ['group_showcase', 'final_round', 'decision']
+const reviewersVisibleFor = (stage: Stage) => REVIEWER_STAGES.includes(stage)
+
+/**
  * The full applicant table — search, filter, and the per-applicant drawer where
  * advance/accept/reject happen. Cycle-level state lives on /cycles; this screen
  * is about individuals.
@@ -154,15 +162,20 @@ export default function Applicants() {
 
   const selected = (apps ?? []).find((a) => a.id === selectedId) ?? null
 
-  /** Reviewers are an admin-facing concern; members don't see the assignment column. */
-  const showReviewers = role === 'admin'
+  /**
+   * Reviewers are assigned in the interview rounds, so the assignment column is
+   * meaningless during the application and coffee-chat rounds — it shows only for
+   * candidates at or past the group showcase. Admin-facing; members never see it.
+   */
+  const showReviewers = role === 'admin' && visible.some((a) => reviewersVisibleFor(a.stage))
 
   /**
-   * Referrals are only relevant while the cycle is in the application round —
-   * once it advances to Coffee Chat they drop off the Applicants screen. Shown
+   * Referrals belong to the application round: a candidate keeps a referral only
+   * while they're in it. The column shows while any visible candidate is still in
+   * the application stage, and each cell renders only for those candidates. Shown
    * to both admins and members.
    */
-  const showReferrals = cycle?.current_stage === 'application'
+  const showReferrals = visible.some((a) => a.stage === 'application')
 
   async function handleAdvance(id: string) {
     await advanceStage(id)
@@ -186,9 +199,9 @@ export default function Applicants() {
 
   /**
    * The score is keyed to each candidate's own round for everyone. The
-   * application round shows the Bradley-Terry comparison strength directly (admins
-   * also get the pool rank); review and decision rounds show a 1–5 star scale —
-   * admins with the raw average + bias-adjusted detail, members the mean.
+   * application round shows only the Bradley-Terry comparison strength; review and
+   * decision rounds show a 1–5 star scale — admins with the raw average +
+   * bias-adjusted detail, members the mean.
    */
   function renderScore(app: Application) {
     const stage = app.stage
@@ -200,9 +213,7 @@ export default function Applicants() {
           <div className="text-sm font-semibold tabular text-slate-800">
             {bt.score.toFixed(2)}
           </div>
-          <div className="mt-0.5 text-[10px] tabular text-slate-400">
-            {isAdmin ? `BT strength · #${bt.rank}` : 'BT strength'}
-          </div>
+          <div className="mt-0.5 text-[10px] tabular text-slate-400">BT strength</div>
         </div>
       )
     }
@@ -316,21 +327,23 @@ export default function Applicants() {
                       <td className="px-5 py-3.5">{renderScore(app)}</td>
                       {showReviewers && (
                         <td className="px-5 py-3.5">
-                          <div className="flex gap-1.5">
-                            {app.assigned_reviewer_ids.map((id) => {
-                              const name = userById.get(id)?.full_name
-                              return (
-                                <span key={id} title={name}>
-                                  <Avatar name={name ?? '?'} size="sm" />
-                                </span>
-                              )
-                            })}
-                          </div>
+                          {reviewersVisibleFor(app.stage) && (
+                            <div className="flex gap-1.5">
+                              {app.assigned_reviewer_ids.map((id) => {
+                                const name = userById.get(id)?.full_name
+                                return (
+                                  <span key={id} title={name}>
+                                    <Avatar name={name ?? '?'} size="sm" />
+                                  </span>
+                                )
+                              })}
+                            </div>
+                          )}
                         </td>
                       )}
                       {showReferrals && (
                         <td className="px-5 py-3.5">
-                          {cycle && user && (
+                          {app.stage === 'application' && cycle && user && (
                             <ReferralCell
                               app={app}
                               cycleId={cycle.id}
