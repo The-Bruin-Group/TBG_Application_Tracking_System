@@ -36,9 +36,6 @@ type StageFilter = Stage | 'all'
 
 const REVIEW_ROUNDS: Stage[] = ['coffee_chat', 'group_showcase', 'final_round']
 
-/** Bradley-Terry strength (0–1) mapped onto the 1–5 star scale members see. */
-const btToStars = (score: number) => Math.max(1, Math.min(5, 1 + 4 * score))
-
 /**
  * The full applicant table — search, filter, and the per-applicant drawer where
  * advance/accept/reject happen. Cycle-level state lives on /cycles; this screen
@@ -188,22 +185,23 @@ export default function Applicants() {
   )
 
   /**
-   * The score is keyed to each candidate's own round for everyone. Admins get
-   * the detail — Bradley-Terry strength for the application round, raw average +
-   * bias-adjusted for review rounds — while members see one consistent 1–5 star
-   * scale (BT mapped onto stars, review/decision rounds as their mean).
+   * The score is keyed to each candidate's own round for everyone. The
+   * application round shows the Bradley-Terry comparison strength directly (admins
+   * also get the pool rank); review and decision rounds show a 1–5 star scale —
+   * admins with the raw average + bias-adjusted detail, members the mean.
    */
   function renderScore(app: Application) {
     const stage = app.stage
     if (stage === 'application') {
       const bt = btByApp.get(app.id)
       if (!bt) return notScored
-      if (!isAdmin) return <RatingStars value={btToStars(bt.score)} />
       return (
         <div>
-          <RatingStars value={btToStars(bt.score)} />
+          <div className="text-sm font-semibold tabular text-slate-800">
+            {bt.score.toFixed(2)}
+          </div>
           <div className="mt-0.5 text-[10px] tabular text-slate-400">
-            BT {bt.score.toFixed(2)} · #{bt.rank}
+            {isAdmin ? `BT strength · #${bt.rank}` : 'BT strength'}
           </div>
         </div>
       )
