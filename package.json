@@ -4,8 +4,7 @@
   "version": "1.0.0",
   "description": "The Bruin Group Applicant Tracking System",
   "workspaces": [
-    "client",
-    "server"
+    "client"
   ],
   "scripts": {
     "dev": "npm run dev --workspace=client",
@@ -22,5 +21,12 @@
   },
   "devDependencies": {
     "supabase": "^2.115.0"
+  },
+  "dependencies": {
+    "@cloudflare/workers-types": "^5.20260831.1",
+    "@supabase/supabase-js": "^2.112.4",
+    "hono": "^4.13.5",
+    "typescript": "^7.0.2",
+    "zod": "^4.5.4"
   }
 }
