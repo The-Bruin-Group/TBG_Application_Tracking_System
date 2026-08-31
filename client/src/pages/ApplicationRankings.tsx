@@ -31,11 +31,12 @@ import {
   Button,
   Card,
   EmptyState,
+  ProgressBar,
   RatingStars,
   Spinner,
   StatusBadge,
 } from '../components/ui'
-import { CheckIcon } from '../components/icons'
+import { CheckIcon, ClockIcon, XIcon } from '../components/icons'
 
 type CohortFilter = GradeCohort | 'all'
 
@@ -310,13 +311,14 @@ export default function ApplicationRankings() {
                   Pairwise Assignment Generator
                 </h2>
                 <p className="mt-0.5 text-sm text-slate-500">
-                  Creates balanced candidate pairs within each pool and assigns them to active members.
+                  Hands out name-blind “which is stronger?” comparisons until the pool links
+                  into a single ranking.
                 </p>
               </div>
 
               <div className="flex flex-wrap items-center gap-3">
                 <label className="flex items-center gap-2 text-sm font-medium text-slate-700">
-                  <span>Target coverage:</span>
+                  <span>Comparisons per candidate:</span>
                   <input
                     type="number"
                     min={1}
@@ -333,82 +335,23 @@ export default function ApplicationRankings() {
             </div>
 
             {genError && (
-              <div className="mt-4 rounded-lg border border-danger/30 bg-danger-bg p-3 text-sm text-danger-fg">
-                {genError}
+              <div className="mt-4 flex items-start gap-2.5 rounded-lg border border-danger/30 bg-danger-bg p-3 text-sm text-danger-fg">
+                <span className="mt-0.5 shrink-0">
+                  <XIcon />
+                </span>
+                <div>
+                  <span className="font-semibold">Couldn’t generate assignments.</span>{' '}
+                  The server rejected the request ({genError}). Nothing was created.
+                </div>
               </div>
             )}
 
-            <div className="mt-5 grid gap-5 lg:grid-cols-[1fr_2fr]">
-              <div className="flex flex-col justify-center rounded-lg border border-slate-200 p-4">
-                {summaryLoading || !assignmentSummary ? (
-                  <Spinner label="Loading graph coverage" />
-                ) : (
-                  <div className="grid grid-cols-3 gap-3 text-center">
-                    <MiniStat label="Total pairs" value={assignmentSummary.total} />
-                    <MiniStat
-                      label="Components"
-                      value={assignmentSummary.connected_components}
-                      warn={assignmentSummary.connected_components > 1}
-                    />
-                    <MiniStat
-                      label="Low coverage"
-                      value={assignmentSummary.low_coverage_applicant_ids.length}
-                      warn={assignmentSummary.low_coverage_applicant_ids.length > 0}
-                    />
-                  </div>
-                )}
-
-                {lastSummary && (
-                  <p className="mt-3 flex items-center justify-center gap-1.5 text-sm font-medium text-success-fg">
-                    <CheckIcon /> Created {lastSummary.created} new comparison
-                    {lastSummary.created === 1 ? '' : 's'}.
-                  </p>
-                )}
-                {assignmentSummary && assignmentSummary.connected_components > 1 && (
-                  <p className="mt-3 text-center text-xs leading-relaxed text-warning-fg">
-                    Pair graph is fragmented ({assignmentSummary.connected_components} separate components). Generate more assignments to unify rankings across the pool.
-                  </p>
-                )}
-              </div>
-
-              <div className="overflow-x-auto rounded-lg border border-slate-200">
-                <table className="w-full text-left text-sm">
-                  <thead className="border-b border-slate-200 bg-slate-50 text-[11px] font-semibold uppercase tracking-[0.05em] text-slate-500">
-                    <tr>
-                      <th className="px-3 py-2">Reviewer</th>
-                      <th className="px-3 py-2 text-right">Assigned</th>
-                      <th className="px-3 py-2 text-right">Open</th>
-                      <th className="px-3 py-2 text-right">Submitted</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {(!assignmentSummary?.reviewer_load || assignmentSummary.reviewer_load.length === 0) ? (
-                      <tr>
-                        <td colSpan={4} className="px-3 py-4 text-center text-sm text-slate-400">
-                          No active reviewers found.
-                        </td>
-                      </tr>
-                    ) : (
-                      assignmentSummary.reviewer_load.map((row) => (
-                        <tr key={row.reviewer.id}>
-                          <td className="px-3 py-2 font-medium text-slate-800">
-                            {row.reviewer.full_name}
-                          </td>
-                          <td className="px-3 py-2 text-right tabular text-slate-600">
-                            {row.assigned}
-                          </td>
-                          <td className="px-3 py-2 text-right tabular text-slate-600">
-                            {row.open}
-                          </td>
-                          <td className="px-3 py-2 text-right tabular text-emerald-600">
-                            {row.submitted}
-                          </td>
-                        </tr>
-                      ))
-                    )}
-                  </tbody>
-                </table>
-              </div>
+            <div className="mt-5">
+              {summaryLoading || !assignmentSummary ? (
+                <Spinner label="Loading coverage" />
+              ) : (
+                <PairwiseCoverageSummary summary={assignmentSummary} lastSummary={lastSummary} />
+              )}
             </div>
           </Card>
 
@@ -744,22 +687,157 @@ export default function ApplicationRankings() {
   )
 }
 
-function MiniStat({
-  label,
-  value,
-  warn = false,
+/**
+ * Reads the pairwise coverage summary and says, in plain language, whether the
+ * pool can be ranked yet and what to do about it — leading with a verdict, then
+ * two progress meters (coverage and connectivity) and per-reviewer progress,
+ * rather than raw graph-theory counts.
+ */
+function PairwiseCoverageSummary({
+  summary,
+  lastSummary,
 }: {
-  label: string
-  value: number
-  warn?: boolean
+  summary: PairwiseAssignmentSummary
+  lastSummary: PairwiseAssignmentSummary | null
 }) {
+  const total = summary.total_applicants
+  const under = summary.low_coverage_applicant_ids.length
+  const covered = Math.max(0, total - under)
+  const groups = summary.connected_components
+  const target = summary.target_comparisons_per_applicant
+  const ready = total > 0 && groups <= 1 && under === 0
+
+  const assigned = summary.total
+  const judged = summary.submitted
+  const judgedPct = assigned > 0 ? Math.round((judged / assigned) * 100) : 0
+
   return (
-    <div>
-      <div className={`tabular text-2xl font-semibold ${warn ? 'text-warning-fg' : 'text-slate-900'}`}>
-        {value}
+    <div className="space-y-5">
+      {/* Verdict — the one-line answer */}
+      <div
+        className={`rounded-xl border p-4 ${
+          ready ? 'border-success/30 bg-success-bg' : 'border-warning/30 bg-warning-bg'
+        }`}
+      >
+        <div
+          className={`flex items-center gap-2 text-sm font-semibold ${
+            ready ? 'text-success-fg' : 'text-warning-fg'
+          }`}
+        >
+          {ready ? <CheckIcon /> : <ClockIcon />}
+          {ready ? 'Ready to rank' : 'Not ready to rank yet'}
+        </div>
+        <p
+          className={`mt-1 text-xs leading-relaxed ${
+            ready ? 'text-success-fg' : 'text-warning-fg'
+          }`}
+        >
+          {ready ? (
+            'Every candidate has enough comparisons and the whole pool is connected into one ranking.'
+          ) : (
+            <>
+              {groups > 1 && (
+                <>
+                  The pool is in <strong>{groups} separate groups</strong> that can’t be ranked
+                  against each other
+                  {under > 0 ? ', and ' : '. '}
+                </>
+              )}
+              {under > 0 && (
+                <>
+                  <strong>
+                    {under} candidate{under === 1 ? '' : 's'}
+                  </strong>{' '}
+                  still {under === 1 ? 'needs' : 'need'} more comparisons.{' '}
+                </>
+              )}
+              Generate more assignments to close the gap.
+            </>
+          )}
+        </p>
+        {lastSummary && (
+          <p className="mt-2 flex items-center gap-1.5 text-xs font-medium text-success-fg">
+            <CheckIcon /> Created {lastSummary.created} new comparison
+            {lastSummary.created === 1 ? '' : 's'} just now.
+          </p>
+        )}
       </div>
-      <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-        {label}
+
+      {/* Two progress meters, each against its goal */}
+      <div className="grid gap-5 sm:grid-cols-2">
+        <div>
+          <div className="mb-1.5 flex items-baseline justify-between text-xs">
+            <span className="font-semibold text-slate-700">Enough comparisons</span>
+            <span className="tabular text-slate-500">
+              {covered} / {total} candidates
+            </span>
+          </div>
+          <ProgressBar
+            total={total}
+            segments={[{ value: covered, className: 'bg-bruin-500', label: 'Covered' }]}
+          />
+          <div className="mt-1 text-[11px] text-slate-400">
+            Goal: every candidate at {target}+ comparisons
+          </div>
+        </div>
+
+        <div>
+          <div className="mb-1.5 flex items-baseline justify-between text-xs">
+            <span className="font-semibold text-slate-700">Connected into one ranking</span>
+            <span className="tabular text-slate-500">
+              {groups} group{groups === 1 ? '' : 's'} · goal 1
+            </span>
+          </div>
+          <ProgressBar
+            total={total}
+            segments={[
+              {
+                value: summary.largest_component_size,
+                className: ready ? 'bg-success' : 'bg-bruin-500',
+                label: 'Largest group',
+              },
+            ]}
+          />
+          <div className="mt-1 text-[11px] text-slate-400">
+            {groups <= 1
+              ? 'The whole pool is one connected group.'
+              : `Largest group covers ${summary.largest_component_size} of ${total} candidates`}
+          </div>
+        </div>
+      </div>
+
+      {/* Reviewing progress */}
+      <div>
+        <div className="mb-2 flex items-baseline justify-between">
+          <span className="text-xs font-semibold text-slate-700">Reviewing progress</span>
+          <span className="tabular text-xs text-slate-500">
+            {judged} of {assigned} comparisons judged ({judgedPct}%)
+          </span>
+        </div>
+        {summary.reviewer_load.length === 0 ? (
+          <p className="rounded-lg border border-slate-200 px-3 py-4 text-center text-sm text-slate-400">
+            No active reviewers found.
+          </p>
+        ) : (
+          <div className="space-y-2.5 rounded-lg border border-slate-200 p-3">
+            {summary.reviewer_load.map((row) => (
+              <div key={row.reviewer.id} className="flex items-center gap-3">
+                <span className="w-32 shrink-0 truncate text-sm font-medium text-slate-800">
+                  {row.reviewer.full_name}
+                </span>
+                <div className="flex-1">
+                  <ProgressBar
+                    total={row.assigned}
+                    segments={[{ value: row.submitted, className: 'bg-success', label: 'Judged' }]}
+                  />
+                </div>
+                <span className="w-24 shrink-0 text-right tabular text-xs text-slate-500">
+                  {row.submitted} / {row.assigned} done
+                </span>
+              </div>
+            ))}
+          </div>
+        )}
       </div>
     </div>
   )
