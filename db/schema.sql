@@ -113,14 +113,6 @@ $$;
 create trigger users_insert_protection before insert on users
   for each row execute function protect_users_insert();
 
--- Supabase writes signups to auth.users, which nothing else can reference.
--- Without this mirror, a new signup has no public.users row and every foreign
--- key that points at it fails. Name fields come from the signup metadata; the
--- role always starts as 'applicant' and is raised by an admin from the team
--- screen, so signing up can never make you staff.
-
-create trigger on_auth_user_created after insert on auth.users
-  for each row execute function handle_new_user();
 
 -- ---------------------------------------------------------------------------
 -- Cycles
@@ -2093,6 +2085,15 @@ begin
   return new;
 end;
 $$;
+
+-- Supabase writes signups to auth.users, which nothing else can reference.
+-- Without this mirror, a new signup has no public.users row and every foreign
+-- key that points at it fails. Name fields come from the signup metadata; the
+-- role always starts as 'applicant' and is raised by an admin from the team
+-- screen, so signing up can never make you staff.
+
+create trigger on_auth_user_created after insert on auth.users
+  for each row execute function handle_new_user();
 
 
 -- ---------------------------------------------------------------------------
