@@ -102,7 +102,7 @@ async def create_application(
 
                 # --- demographics (optional; create stamps submitted_at) ---
                 demo = payload.demographics
-                if demo and (demo.school or demo.gender):
+                if demo and any([demo.gender, demo.race_ethnicity, demo.first_gen, demo.school]):
                     await conn.execute(
                         """
                         insert into demographics (
@@ -118,7 +118,7 @@ async def create_application(
                         demo.gender or "undisclosed",
                         list(demo.race_ethnicity or ["undisclosed"]),
                         demo.first_gen or "undisclosed",
-                        demo.school or "letters_science",
+                        demo.school or "undisclosed",
                     )
 
                 # --- audit event ---

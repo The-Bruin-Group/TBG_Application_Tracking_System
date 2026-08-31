@@ -43,6 +43,7 @@ School = Literal[
     "music",
     "theater_film",
     "nursing",
+    "undisclosed",
 ]
 Stage = Literal["application", "coffee_chat", "group_showcase", "final_round", "decision"]
 AttendanceStage = Literal["coffee_chat", "group_showcase"]

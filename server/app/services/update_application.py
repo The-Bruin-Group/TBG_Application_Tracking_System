@@ -151,7 +151,7 @@ async def update_application(
                     )
 
                 demo = payload.demographics
-                if demo and (demo.school or demo.gender):
+                if demo and any([demo.gender, demo.race_ethnicity, demo.first_gen, demo.school]):
                     # Update upsert does NOT stamp submitted_at (client parity).
                     await conn.execute(
                         """
@@ -171,7 +171,7 @@ async def update_application(
                         demo.gender or "undisclosed",
                         list(demo.race_ethnicity or ["undisclosed"]),
                         demo.first_gen or "undisclosed",
-                        demo.school or "letters_science",
+                        demo.school or "undisclosed",
                     )
 
                 # (e) Read back INSIDE the transaction while still impersonating.

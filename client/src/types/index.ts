@@ -138,6 +138,7 @@ export type School =
   | 'music'
   | 'theater_film'
   | 'nursing'
+  | 'undisclosed'
 
 export const SCHOOL_LABELS: Record<School, string> = {
   letters_science: 'Letters & Science',
@@ -146,6 +147,7 @@ export const SCHOOL_LABELS: Record<School, string> = {
   music: 'Herb Alpert Music',
   theater_film: 'Theater, Film & TV',
   nursing: 'Nursing',
+  undisclosed: 'Prefer not to say',
 }
 
 export type FirstGen = 'yes' | 'no' | 'undisclosed'

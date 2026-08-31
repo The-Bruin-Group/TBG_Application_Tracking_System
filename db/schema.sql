@@ -34,7 +34,7 @@ create type document_kind     as enum ('resume', 'name_blocked_resume', 'headsho
 create type gender            as enum ('woman', 'man', 'nonbinary', 'self_described', 'undisclosed');
 create type race_ethnicity    as enum ('asian', 'black', 'hispanic_latino', 'mena', 'native_american', 'pacific_islander', 'white', 'undisclosed');
 create type first_gen         as enum ('yes', 'no', 'undisclosed');
-create type school            as enum ('letters_science', 'engineering', 'arts_architecture', 'music', 'theater_film', 'nursing');
+create type school            as enum ('letters_science', 'engineering', 'arts_architecture', 'music', 'theater_film', 'nursing', 'undisclosed');
 
 create type pairwise_reason   as enum ('resume', 'why_tbg', 'why_consulting', 'overall');
 
@@ -309,6 +309,23 @@ create table application_responses (
   primary key (application_id, question_id)
 );
 
+create or replace function compute_word_count()
+returns trigger as $$
+begin
+    if new.answer is null or btrim(new.answer) = '' then
+        new.word_count := 0;
+    else
+        new.word_count := coalesce(array_length(regexp_split_to_array(btrim(new.answer), '\s+'), 1), 0);
+    end if;
+    return new;
+end;
+$$ language plpgsql;
+
+create trigger trg_compute_word_count
+before insert or update on application_responses
+for each row
+execute function compute_word_count();
+
 -- The blob-storage mapping: the row is the document_id, `storage_path` points
 -- into the Supabase bucket. One document of each kind per application.
 create table documents (
@@ -333,7 +350,7 @@ create table demographics (
   gender         gender not null default 'undisclosed',
   race_ethnicity race_ethnicity[] not null default '{undisclosed}',
   first_gen      first_gen not null default 'undisclosed',
-  school         school not null,
+  school         school not null default 'undisclosed',
   submitted_at   timestamptz not null default now()
 );
 
@@ -837,6 +854,17 @@ create table application_events (
 
 create index application_events_idx on application_events (application_id, occurred_at);
 
+create or replace function prevent_audit_mutation()
+returns trigger as $$
+begin
+    raise exception 'application_events is append-only';
+end;
+$$ language plpgsql;
+
+create trigger trg_prevent_audit_mutation
+before update on application_events
+for each row
+execute function prevent_audit_mutation();
 -- ---------------------------------------------------------------------------
 -- Row level security
 -- ---------------------------------------------------------------------------
