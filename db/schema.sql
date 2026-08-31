@@ -2052,7 +2052,7 @@ declare
 begin
   select a.role into allowed_role
   from staff_allowlist a
-  where lower(a.email) = lower(new.email::text);
+  where a.email = new.email;
 
   -- Belt and braces: the allowlist should never hold an off-domain address, but
   -- if one predates the rule it does not grant anything.
@@ -2064,7 +2064,7 @@ begin
     select split_part(coalesce(a.full_name, ''), ' ', 1),
            nullif(substr(coalesce(a.full_name, ''), strpos(coalesce(a.full_name, ''), ' ') + 1), '')
       into first_name, last_name
-    from staff_allowlist a where lower(a.email) = lower(new.email::text);
+    from staff_allowlist a where a.email = new.email;
   end if;
 
   perform set_config('ats.bypass_users_protect', '1', true);
@@ -2080,7 +2080,7 @@ begin
   on conflict (id) do nothing;
 
   if allowed_role is not null then
-    update staff_allowlist set claimed_at = now() where lower(email) = lower(new.email::text);
+    update staff_allowlist set claimed_at = now() where email = new.email;
   end if;
 
   update applications
