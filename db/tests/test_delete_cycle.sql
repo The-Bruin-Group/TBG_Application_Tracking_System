@@ -6,10 +6,14 @@
 --   - Authorization: only an admin may delete a cycle (member/applicant → 42501)
 --   - Guard: the live (is_active) cycle cannot be deleted, must be closed first
 --   - Guard: deleting a non-existent cycle raises "No such cycle."
---   - Happy path: a non-live cycle and its ENTIRE subtree are destroyed,
---     including the storage.objects bytes that no FK cascade would reach, and
---     the application_responses that would otherwise trip the ON DELETE RESTRICT
---     on questions (proving the applications-first delete ordering works).
+--   - Happy path: a non-live cycle and its ENTIRE public-schema subtree are
+--     destroyed, including the application_responses that would otherwise trip
+--     the ON DELETE RESTRICT on questions (proving the applications-first delete
+--     ordering works). Per migration 040 the RPC no longer deletes the
+--     storage.objects rows itself — Supabase rejects direct DML on the storage
+--     tables — so it returns those paths in `storage_paths` for the caller to
+--     purge via the Storage API. Test 5 asserts both: no public-schema orphans,
+--     and the resume path surfaced in `storage_paths`.
 --
 -- Style mirrors test_rls_security.sql: one transaction, self-contained fixture
 -- built for a disposable Spring 2099 cycle, rolled back at the end. Reuses the
@@ -104,7 +108,7 @@ begin
   -- -------------------------------------------------------------------------
   -- Fixture: a disposable NON-LIVE cycle carrying one application with a
   -- response (exercises the RESTRICT ordering), a document row, and a matching
-  -- storage.objects entry (exercises the storage purge). Built as postgres so
+  -- storage.objects entry (exercises the returned storage_paths). Built as postgres so
   -- RLS/protection triggers do not interfere; the whole tx rolls back.
   -- -------------------------------------------------------------------------
   perform _test_reset_auth_context();
@@ -234,6 +238,9 @@ begin
   v_json_val := delete_cycle(v_cycle_id);
   perform _test_reset_auth_context();
 
+  -- Public-schema subtree must be fully gone. storage.objects is intentionally
+  -- NOT included: per migration 040 the RPC leaves the blob for the client to
+  -- remove via the Storage API and returns its path in storage_paths instead.
   select count(*) into v_count from (
     select 1 from cycles              where id = v_cycle_id
     union all
@@ -244,15 +251,16 @@ begin
     select 1 from application_responses where application_id = v_app_id
     union all
     select 1 from documents           where application_id = v_app_id
-    union all
-    select 1 from storage.objects     where bucket_id = 'documents' and name = v_storage_path
   ) survivors;
 
-  if (v_json_val ->> 'deleted')::boolean = true and v_count = 0 then
+  if (v_json_val ->> 'deleted')::boolean = true
+     and v_count = 0
+     and ((v_json_val -> 'storage_paths') ? v_storage_path) then
     v_pass_count := v_pass_count + 1;
-    raise notice '  [PASS] Test 5: Cycle, applications, responses, questions, documents, and storage objects all destroyed';
+    raise notice '  [PASS] Test 5: public-schema subtree destroyed and resume path returned in storage_paths for client purge';
   else
-    raise exception '  [FAIL] Test 5: delete_cycle left % orphaned row(s) behind (json=%)', v_count, v_json_val;
+    raise exception '  [FAIL] Test 5: delete_cycle left % public-schema orphan(s), or storage_paths missing % (json=%)',
+      v_count, v_storage_path, v_json_val;
   end if;
 
   -- -------------------------------------------------------------------------
