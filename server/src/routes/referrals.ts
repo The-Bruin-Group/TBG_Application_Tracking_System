@@ -33,7 +33,7 @@ router.put('/', requireStaffMiddleware, async (c) => {
         body: payload.body,
         updated_at: new Date().toISOString(),
       },
-      { onConflict: 'cycle_id,author_id' }
+      { onConflict: 'application_id,author_id' }
     )
     .select('id, cycle_id, application_id, author_id, body, created_at, updated_at')
     .single()

@@ -15,11 +15,9 @@ import { useCycle } from '../context/CycleContext'
 import type { GradeCohort, Stage } from '../types'
 import {
   COHORT_STAGES,
-  GPA_TYPE_LABELS,
   GRADE_COHORT_LABELS,
   ROUND_CONFIG,
   STAGE_LABELS,
-  STANDING_LABELS,
   deriveGradeCohort,
 } from '../types'
 import { useAsync } from '../components/useAsync'
@@ -644,14 +642,7 @@ export default function Deliberation() {
                       <p className="text-xs text-slate-500">
                         {[
                           activeCandidate.application.major,
-                          activeCandidate.application.standing &&
-                            STANDING_LABELS[activeCandidate.application.standing],
                           `Class of ${activeCandidate.application.grad_year}`,
-                          `${
-                            activeCandidate.application.gpa_type
-                              ? GPA_TYPE_LABELS[activeCandidate.application.gpa_type]
-                              : 'GPA'
-                          } ${activeCandidate.application.gpa.toFixed(2)}`,
                         ]
                           .filter(Boolean)
                           .join(' · ')}

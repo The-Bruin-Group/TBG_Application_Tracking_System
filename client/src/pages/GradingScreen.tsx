@@ -5,7 +5,7 @@ import { getRoundCategories, getRubricBands, type RoundCategory, type RubricBand
 import { useAuthedSession } from '../context/SessionContext'
 import { useCycle } from '../context/CycleContext'
 import type { Application, Review, RubricBand, Stage } from '../types'
-import { GPA_TYPE_LABELS, STAGE_LABELS, STANDING_LABELS, isComplete, overallScore } from '../types'
+import { STAGE_LABELS, isComplete, overallScore } from '../types'
 import { resolveDocumentUrl } from '../lib/documents'
 import PdfViewer from '../components/PdfViewer'
 import { useAsync } from '../components/useAsync'
@@ -429,13 +429,9 @@ function CandidateIdentity({ app, size = 'lg' }: { app: Application; size?: 'lg'
     .map((p) => p[0])
     .slice(0, 2)
     .join('')
-  const standing = app.standing ? STANDING_LABELS[app.standing] : null
   const meta = [
     app.major,
-    'UCLA',
-    standing,
     `Class of ${app.grad_year}`,
-    `${app.gpa_type ? GPA_TYPE_LABELS[app.gpa_type] : 'GPA'} ${app.gpa.toFixed(2)}`,
   ]
     .filter(Boolean)
     .join(' · ')
@@ -573,7 +569,6 @@ function QueueRowButton({
         </span>
         <span className="block truncate text-xs text-slate-500">
           {app.major || STAGE_LABELS[app.stage]}
-          {app.standing ? ` · ${STANDING_LABELS[app.standing] ?? ''}` : ''}
         </span>
       </span>
     </button>

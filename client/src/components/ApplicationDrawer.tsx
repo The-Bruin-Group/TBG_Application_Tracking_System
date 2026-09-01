@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { Application, Review, Stage, User } from '../types'
-import { COHORT_STAGES, GPA_TYPE_LABELS, ROUND_CONFIG, STAGE_LABELS, STANDING_LABELS } from '../types'
+import { COHORT_STAGES, ROUND_CONFIG, STAGE_LABELS } from '../types'
 import {
   Avatar,
   Button,
@@ -131,9 +131,7 @@ export default function ApplicationDrawer({
                 <p className="text-sm text-slate-500">
                   {[
                     app.major,
-                    app.standing && STANDING_LABELS[app.standing],
                     `Class of ${app.grad_year}`,
-                    `${app.gpa_type ? GPA_TYPE_LABELS[app.gpa_type] : 'GPA'} ${app.gpa.toFixed(2)}`,
                   ]
                     .filter(Boolean)
                     .join(' · ')}
