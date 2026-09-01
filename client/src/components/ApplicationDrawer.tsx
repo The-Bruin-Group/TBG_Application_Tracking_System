@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { Application, Review, Stage, User } from '../types'
-import { COHORT_STAGES, GPA_TYPE_LABELS, ROUND_CONFIG, STAGE_LABELS, STANDING_LABELS } from '../types'
+import { COHORT_STAGES, ROUND_CONFIG, STAGE_LABELS } from '../types'
 import {
   Avatar,
   Button,

@@ -5,7 +5,7 @@ import { getRoundCategories, getRubricBands, type RoundCategory, type RubricBand
 import { useAuthedSession } from '../context/SessionContext'
 import { useCycle } from '../context/CycleContext'
 import type { Application, Review, RubricBand, Stage } from '../types'
-import { GPA_TYPE_LABELS, STAGE_LABELS, STANDING_LABELS, isComplete, overallScore } from '../types'
+import { STAGE_LABELS, isComplete, overallScore } from '../types'
 import { resolveDocumentUrl } from '../lib/documents'
 import PdfViewer from '../components/PdfViewer'
 import { useAsync } from '../components/useAsync'
@@ -569,7 +569,6 @@ function QueueRowButton({
         </span>
         <span className="block truncate text-xs text-slate-500">
           {app.major || STAGE_LABELS[app.stage]}
-          {app.standing ? ` · ${STANDING_LABELS[app.standing] ?? ''}` : ''}
         </span>
       </span>
     </button>

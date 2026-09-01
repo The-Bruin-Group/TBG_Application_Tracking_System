@@ -15,11 +15,9 @@ import { useCycle } from '../context/CycleContext'
 import type { GradeCohort, Stage } from '../types'
 import {
   COHORT_STAGES,
-  GPA_TYPE_LABELS,
   GRADE_COHORT_LABELS,
   ROUND_CONFIG,
   STAGE_LABELS,
-  STANDING_LABELS,
   deriveGradeCohort,
 } from '../types'
 import { useAsync } from '../components/useAsync'
