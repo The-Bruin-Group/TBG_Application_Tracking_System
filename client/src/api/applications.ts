@@ -1,5 +1,5 @@
 import { supabase } from '../lib/supabase'
-import { apiPatch, apiPost } from '../lib/api'
+import { apiDelete, apiPatch, apiPost } from '../lib/api'
 import { getSignedDocumentUrls } from '../lib/documents'
 import type {
   Application,
@@ -553,14 +553,14 @@ export async function updateMyContactInfo(
 
 /**
  * Permanently deletes the authenticated applicant's account, wiping all their
- * application records, essays, uploaded documents, demographics, and auth credentials.
+ * application records, essays, uploaded documents, demographics, and auth
+ * credentials. Routed through the Worker (not a direct RPC): the DB rows are
+ * deleted server-side, then the applicant's document blobs are purged with the
+ * service role — SQL can't delete storage objects and a submitted applicant
+ * can't remove their own resume via the Storage API.
  */
 export async function deleteMyAccount(): Promise<void> {
-  const { data, error } = await supabase.rpc('delete_my_account')
-  if (error) throw new Error(error.message)
-  if (data && data.ok === false) {
-    throw new Error(data.error || 'Failed to delete account')
-  }
+  await apiDelete('/api/account')
 
   // Clear any cached localStorage drafts
   try {

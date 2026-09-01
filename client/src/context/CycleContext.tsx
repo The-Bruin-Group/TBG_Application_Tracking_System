@@ -8,6 +8,7 @@ import {
   type ReactNode,
 } from 'react'
 import { supabase } from '../lib/supabase'
+import { removeDocuments } from '../lib/documents'
 import { useSession } from './SessionContext'
 import type { Cycle, Season, Stage } from '../types'
 import { STAGE_ORDER } from '../types'
@@ -173,9 +174,17 @@ export function CycleProvider({ children }: { children: ReactNode }) {
       // Hard delete. Always through the RPC — it also purges storage and orders
       // the cascade safely — so there is no direct-table fallback like closeCycle.
       deleteCycle: async (id) => {
-        const { error } = await supabase.rpc('delete_cycle', { p_cycle: id })
+        const { data, error } = await supabase.rpc('delete_cycle', { p_cycle: id })
         if (error) return { error: error.message }
+        // The RPC deleted the DB rows and returned the cohort's document paths.
+        // The blobs themselves must be removed through the Storage API — Supabase
+        // rejects direct SQL deletes on storage.objects.
+        const paths = (data as { storage_paths?: string[] } | null)?.storage_paths ?? []
+        const { error: rmError } = await removeDocuments(paths)
         await refetch()
+        if (rmError) {
+          return { error: `Cycle deleted, but some document files could not be removed: ${rmError}` }
+        }
         return { error: null }
       },
 

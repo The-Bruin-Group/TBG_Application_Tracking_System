@@ -2,6 +2,7 @@ import { Hono } from 'hono'
 import { cors } from 'hono/cors'
 import type { AppContext } from './types'
 
+import accountRouter from './routes/account'
 import applicationsRouter from './routes/applications'
 import attendanceRouter from './routes/attendance'
 import deliberationRouter from './routes/deliberation'
@@ -52,6 +53,8 @@ app.get('/health', async (c) => {
   const config = {
     supabase_url: Boolean(url),
     supabase_anon_key: Boolean((c.env.SUPABASE_ANON_KEY || '').trim()),
+    // Presence only, never the value. Account deletion's storage purge needs it.
+    supabase_service_role_key: Boolean((c.env.SUPABASE_SERVICE_ROLE_KEY || '').trim()),
     allowed_origins: Boolean((c.env.ALLOWED_ORIGINS || '').trim()),
     jwks_reachable: false,
   }
@@ -68,6 +71,7 @@ app.get('/health', async (c) => {
 })
 
 // Mount API routes
+app.route('/api/account', accountRouter)
 app.route('/api/applications', applicationsRouter)
 app.route('/api/attendance', attendanceRouter)
 app.route('/api/deliberation', deliberationRouter)
