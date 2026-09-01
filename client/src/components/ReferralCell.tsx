@@ -34,21 +34,14 @@ export default function ReferralCell({
   const [mode, setMode] = useState<null | 'write' | 'view'>(null)
 
   const forApp = forAppProp ?? referrals.filter((r) => r.application_id === app.id)
-  const mine = mineProp !== undefined ? mineProp : (referrals.find((r) => r.author_id === currentUserId) ?? null)
-  const mineIsHere = mine?.application_id === app.id
-  const usedElsewhere = !!mine && !mineIsHere
+  const mine = mineProp !== undefined ? mineProp : (forApp.find((r) => r.author_id === currentUserId) ?? null)
+  const mineIsHere = !!mine
 
   return (
     <div className="flex items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
       <Button
         variant={mineIsHere ? 'gold' : 'secondary'}
         size="sm"
-        disabled={usedElsewhere}
-        title={
-          usedElsewhere
-            ? 'You have already used your one referral this cycle. Edit or remove it first to refer someone else.'
-            : undefined
-        }
         onClick={() => setMode('write')}
       >
         {mineIsHere ? 'Edit referral' : 'Refer'}
@@ -186,7 +179,7 @@ function WriteReferralModal({
     >
       <div className="space-y-4 px-5 py-4">
         <p className="text-xs text-slate-500">
-          You get one referral per cycle. Say why you are vouching for this candidate — other
+          Say why you are vouching for this candidate — other
           members and admins will see this along with your name.
         </p>
         <textarea

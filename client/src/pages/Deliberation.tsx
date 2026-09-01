@@ -644,14 +644,7 @@ export default function Deliberation() {
                       <p className="text-xs text-slate-500">
                         {[
                           activeCandidate.application.major,
-                          activeCandidate.application.standing &&
-                            STANDING_LABELS[activeCandidate.application.standing],
                           `Class of ${activeCandidate.application.grad_year}`,
-                          `${
-                            activeCandidate.application.gpa_type
-                              ? GPA_TYPE_LABELS[activeCandidate.application.gpa_type]
-                              : 'GPA'
-                          } ${activeCandidate.application.gpa.toFixed(2)}`,
                         ]
                           .filter(Boolean)
                           .join(' · ')}

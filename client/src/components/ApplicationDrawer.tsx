@@ -131,9 +131,7 @@ export default function ApplicationDrawer({
                 <p className="text-sm text-slate-500">
                   {[
                     app.major,
-                    app.standing && STANDING_LABELS[app.standing],
                     `Class of ${app.grad_year}`,
-                    `${app.gpa_type ? GPA_TYPE_LABELS[app.gpa_type] : 'GPA'} ${app.gpa.toFixed(2)}`,
                   ]
                     .filter(Boolean)
                     .join(' · ')}

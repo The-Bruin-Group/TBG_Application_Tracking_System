@@ -45,6 +45,14 @@ export default function ApplicationCompare() {
   const { cycle } = useCycle()
   const [showOnlyMine, setShowOnlyMine] = useState(true)
   const [queueOpen, setQueueOpen] = useState(false)
+  const [celebrating, setCelebrating] = useState(false)
+
+  function handleCelebrate() {
+    setCelebrating(true)
+    setTimeout(() => {
+      setCelebrating(false)
+    }, 1400)
+  }
 
   const targetReviewerId = role === 'admin' && !showOnlyMine ? null : user.id
 
@@ -264,24 +272,53 @@ export default function ApplicationCompare() {
         </Card>
       )}
 
-      <ComparisonPane
-        key={selected.comparison.id}
-        item={selected}
-        role={role}
-        currentIndex={selectedIndex}
-        totalCount={queue.length}
-        hasPrev={selectedIndex > 0}
-        hasNext={selectedIndex < queue.length - 1}
-        onPrev={() => step(-1)}
-        onNextPair={() => step(1)}
-        assignedReviewerName={
-          userById.get(selected.comparison.reviewer_id)?.full_name ?? 'Unknown reviewer'
-        }
-        onSaved={() => {
-          refetch()
-          goNext(selected.comparison.id)
-        }}
-      />
+      <div className="relative">
+        {celebrating && (
+          <div className="absolute inset-0 z-40 overflow-hidden rounded-xl">
+            <ConfettiCanvas
+              durationMs={1500}
+              particleCount={85}
+              onComplete={() => {}}
+            />
+            <div className="absolute inset-0 flex flex-col items-center justify-center bg-slate-900/40 backdrop-blur-xs transition-all duration-300">
+              <div className="flex scale-100 flex-col items-center gap-3 rounded-2xl border border-gold-300/40 bg-white/95 px-8 py-6 text-center shadow-2xl backdrop-blur-md">
+                <div className="flex h-14 w-14 items-center justify-center rounded-full bg-gradient-to-tr from-gold-400 to-amber-300 text-bruin-900 shadow-md">
+                  <CheckIcon className="h-7 w-7" />
+                </div>
+                <div>
+                  <h3 className="font-display text-lg font-bold text-slate-900">
+                    Choice Recorded!
+                  </h3>
+                  <p className="mt-0.5 text-xs font-medium text-slate-500">
+                    Prepping next candidate pair…
+                  </p>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+        <ComparisonPane
+          key={selected.comparison.id}
+          item={selected}
+          role={role}
+          currentIndex={selectedIndex}
+          totalCount={queue.length}
+          hasPrev={selectedIndex > 0}
+          hasNext={selectedIndex < queue.length - 1}
+          onPrev={() => step(-1)}
+          onNextPair={() => step(1)}
+          assignedReviewerName={
+            userById.get(selected.comparison.reviewer_id)?.full_name ?? 'Unknown reviewer'
+          }
+          isMine={selected.comparison.reviewer_id === user.id}
+          onCelebrate={handleCelebrate}
+          isParentCelebrating={celebrating}
+          onSaved={() => {
+            refetch()
+            goNext(selected.comparison.id)
+          }}
+        />
+      </div>
 
       {/* Slide-over Queue Panel */}
       {queueOpen && (
@@ -314,6 +351,9 @@ function ComparisonPane({
   onNextPair,
   assignedReviewerName,
   onSaved,
+  onCelebrate,
+  isParentCelebrating,
+  isMine,
 }: {
   item: PairwiseComparisonQueueItem
   role: 'admin' | 'member' | 'applicant'
@@ -325,23 +365,24 @@ function ComparisonPane({
   onNextPair: () => void
   assignedReviewerName: string
   onSaved: () => void
+  onCelebrate: () => void
+  isParentCelebrating: boolean
+  isMine: boolean
 }) {
   const [winnerId, setWinnerId] = useState<string | null>(
     item.comparison.winner_application_id,
   )
   const [saving, setSaving] = useState(false)
-  const [celebrating, setCelebrating] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
   // Reset winner state if active comparison item changes
   useEffect(() => {
     setWinnerId(item.comparison.winner_application_id)
     setError(null)
-    setCelebrating(false)
   }, [item.comparison.id, item.comparison.winner_application_id])
 
   const submitted = item.comparison.submitted_at !== null
-  const canSubmit = winnerId !== null && !saving && !celebrating
+  const canSubmit = winnerId !== null && !saving && !isParentCelebrating && isMine
   const poolLabel = getPairComparisonLabel(item)
 
   async function save() {
@@ -359,52 +400,18 @@ function ComparisonPane({
       // Track analytics event
       analytics.submitComparison({ pool: item.comparison.pool })
 
-      // Trigger celebratory UCLA Gold & Blue confetti and smooth transition
-      setCelebrating(true)
-
-      // Allow celebration animation to play before transitioning to next pair
-      setTimeout(() => {
-        setCelebrating(false)
-        onSaved()
-      }, 1400)
+      // Trigger celebratory UCLA Gold & Blue confetti and smooth transition immediately
+      onCelebrate()
+      onSaved()
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to submit this comparison.')
-      setCelebrating(false)
     } finally {
       setSaving(false)
     }
   }
 
   return (
-    <Card className="relative overflow-hidden shadow-sm">
-      {/* UCLA Gold and Blue Confetti Burst */}
-      {celebrating && (
-        <ConfettiCanvas
-          durationMs={1500}
-          particleCount={85}
-          onComplete={() => setCelebrating(false)}
-        />
-      )}
-
-      {/* Celebratory Transition Overlay */}
-      {celebrating && (
-        <div className="absolute inset-0 z-40 flex flex-col items-center justify-center bg-slate-900/40 backdrop-blur-xs transition-all duration-300">
-          <div className="flex scale-100 flex-col items-center gap-3 rounded-2xl border border-gold-300/40 bg-white/95 px-8 py-6 text-center shadow-2xl backdrop-blur-md">
-            <div className="flex h-14 w-14 items-center justify-center rounded-full bg-gradient-to-tr from-gold-400 to-amber-300 text-bruin-900 shadow-md">
-              <CheckIcon className="h-7 w-7" />
-            </div>
-            <div>
-              <h3 className="font-display text-lg font-bold text-slate-900">
-                Choice Recorded!
-              </h3>
-              <p className="mt-0.5 text-xs font-medium text-slate-500">
-                Prepping next candidate pair…
-              </p>
-            </div>
-          </div>
-        </div>
-      )}
-
+    <Card className="relative shadow-sm">
       {/* Top Banner with Navigation & Grade Cohort Context */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-slate-50/70 px-5 py-3.5">
         <div className="flex items-center gap-3">
@@ -413,7 +420,7 @@ function ComparisonPane({
             <button
               type="button"
               onClick={onPrev}
-              disabled={!hasPrev || celebrating}
+              disabled={!hasPrev || isParentCelebrating}
               aria-label="Previous pair"
               className="flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 transition-colors hover:bg-slate-100 disabled:opacity-30"
             >
@@ -424,7 +431,7 @@ function ComparisonPane({
             <button
               type="button"
               onClick={onNextPair}
-              disabled={!hasNext || celebrating}
+              disabled={!hasNext || isParentCelebrating}
               aria-label="Next pair"
               className="flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 transition-colors hover:bg-slate-100 disabled:opacity-30"
             >
@@ -464,18 +471,20 @@ function ComparisonPane({
       </div>
 
       {/* Side-by-side Candidate Cards */}
-      <div className="grid gap-0 border-b border-slate-200 lg:grid-cols-2 lg:divide-x lg:divide-slate-200">
+      <div className="grid gap-0 lg:grid-cols-2 lg:divide-x lg:divide-slate-200">
         <CandidateCard
           candidate={item.application_a}
           label="Candidate 1"
           selected={winnerId === item.application_a.id}
           onSelect={() => setWinnerId(item.application_a.id)}
+          isMine={isMine}
         />
         <CandidateCard
           candidate={item.application_b}
           label="Candidate 2"
           selected={winnerId === item.application_b.id}
           onSelect={() => setWinnerId(item.application_b.id)}
+          isMine={isMine}
         />
       </div>
 
@@ -499,9 +508,11 @@ function ComparisonPane({
 
         <div className="flex items-center gap-3"> 
           <Button onClick={save} disabled={!canSubmit} className="min-w-36">
-            {saving ? (
+            {!isMine ? (
+              'Not Assigned'
+            ) : saving ? (
               'Submitting…'
-            ) : celebrating ? (
+            ) : isParentCelebrating ? (
               <>
                 <CheckIcon /> Recorded!
               </>
@@ -524,11 +535,13 @@ function CandidateCard({
   label = 'Candidate 1',
   selected,
   onSelect,
+  isMine,
 }: {
   candidate: PairwiseApplicationSummary
   label?: string
   selected: boolean
   onSelect: () => void
+  isMine: boolean
 }) {
   const previewUrl = resolveDocumentUrl(candidate.name_blocked_resume_url)
   const isGoogleDrive = previewUrl?.includes('drive.google.com')
@@ -537,29 +550,80 @@ function CandidateCard({
   const cohortLabel = GRADE_COHORT_LABELS[cohort]
 
   return (
-    <section className={`space-y-4 p-6 transition-colors ${selected ? 'bg-bruin-50/40' : ''}`}>
-      <div className="flex flex-wrap items-start justify-between gap-3">
+    <section className={`flex flex-col h-full transition-colors ${selected ? 'bg-bruin-50/40' : ''}`}>
+      <div className="flex flex-col space-y-4 p-6 flex-1">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <div className="flex items-center gap-2">
+              <h2 className="font-display text-xl font-bold text-slate-900">
+                {label}
+              </h2>
+              {selected && (
+                <span className="inline-flex items-center rounded-full bg-bruin-600 px-2 py-0.5 text-[10px] font-bold text-white uppercase tracking-wider">
+                  Selected
+                </span>
+              )}
+            </div>
+            <p className="mt-0.5 text-xs text-slate-500">
+              <span className="font-semibold text-slate-700">{cohortLabel}</span> ·{' '}
+              {candidate.major} · GPA {candidate.gpa.toFixed(2)}
+            </p>
+          </div>
+        </div>
+
+        {/* Name-blind resume via PdfViewer */}
         <div>
-          <div className="flex items-center gap-2">
-            <h2 className="font-display text-xl font-bold text-slate-900">
-              {label}
-            </h2>
-            {selected && (
-              <span className="inline-flex items-center rounded-full bg-bruin-600 px-2 py-0.5 text-[10px] font-bold text-white uppercase tracking-wider">
-                Selected
-              </span>
+          <div className="mb-2 flex items-center justify-between">
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+              Candidate resume ({cohortLabel})
+            </span>
+            {previewUrl && (
+              <a
+                href={previewUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1 text-xs font-medium text-bruin-600 hover:underline"
+              >
+                {isGoogleDrive ? 'Open in Google Drive' : 'Open in new tab'}
+                <ExternalLinkIcon />
+              </a>
             )}
           </div>
-          <p className="mt-0.5 text-xs text-slate-500">
-            <span className="font-semibold text-slate-700">{cohortLabel}</span> ·{' '}
-            {candidate.major} · GPA {candidate.gpa.toFixed(2)}
-          </p>
+
+          <PdfViewer
+            key={candidate.id}
+            url={candidate.name_blocked_resume_url}
+            title={`${label} Redacted Resume`}
+            className="w-full shadow-inner"
+          />
+
+          {candidate.responses && candidate.responses.length > 0 && (
+            <div className="mt-6 flex flex-col gap-4 border-t border-slate-200 pt-5">
+              <h3 className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                Free Responses
+              </h3>
+              {candidate.responses.map((resp, i) => (
+                <div key={resp.prompt_id || i} className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+                  <p className="mb-2 text-xs font-semibold text-slate-900">{resp.prompt}</p>
+                  <p className="whitespace-pre-wrap text-sm text-slate-700">{resp.answer}</p>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
+      </div>
+      
+      {/* Sticky footer for the button */}
+      <div className={`sticky bottom-0 mt-auto border-t border-slate-200 p-4 backdrop-blur-sm z-10 flex justify-center shadow-[0_-4px_6px_-1px_rgba(0,0,0,0.05)] ${selected ? 'bg-bruin-100/95' : 'bg-bruin-50/95'}`}>
         <Button
           variant={selected ? 'primary' : 'secondary'}
-          size="sm"
           onClick={onSelect}
-          className={selected ? 'bg-bruin-600 text-white hover:bg-bruin-700' : ''}
+          disabled={!isMine}
+          className={`w-full max-w-xs ${
+            selected 
+              ? 'bg-bruin-600 text-white hover:bg-bruin-700' 
+              : '!bg-transparent !border-slate-200 !shadow-none text-slate-500 hover:text-slate-700 hover:!bg-white/60 hover:!border-slate-300'
+          }`}
         >
           {selected ? (
             <>
@@ -569,33 +633,6 @@ function CandidateCard({
             'Choose as stronger'
           )}
         </Button>
-      </div>
-
-      {/* Name-blind resume via PdfViewer */}
-      <div>
-        <div className="mb-2 flex items-center justify-between">
-          <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-            Candidate resume ({cohortLabel})
-          </span>
-          {previewUrl && (
-            <a
-              href={previewUrl}
-              target="_blank"
-              rel="noreferrer"
-              className="inline-flex items-center gap-1 text-xs font-medium text-bruin-600 hover:underline"
-            >
-              {isGoogleDrive ? 'Open in Google Drive' : 'Open in new tab'}
-              <ExternalLinkIcon />
-            </a>
-          )}
-        </div>
-
-        <PdfViewer
-          key={candidate.id}
-          url={candidate.name_blocked_resume_url}
-          title={`${label} Redacted Resume`}
-          className="w-full shadow-inner"
-        />
       </div>
     </section>
   )
