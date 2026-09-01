@@ -20,7 +20,10 @@
     "db:schema": "psql \"$DATABASE_URL\" -v ON_ERROR_STOP=1 -f db/schema.sql",
     "db:seed": "psql \"$DATABASE_URL\" -v ON_ERROR_STOP=1 -f db/seed.sql",
     "db:test": "psql \"$DATABASE_URL\" -v ON_ERROR_STOP=1 -f db/tests/test_rls_security.sql",
-    "db:load": "psql \"$DATABASE_URL\" -v ON_ERROR_STOP=1 -v tier=${TIER:-large} -f db/tests/load/00_perf_seed.sql && psql \"$DATABASE_URL\" -v ON_ERROR_STOP=1 -f db/tests/load/01_perf_suite.sql"
+    "db:load": "psql \"$DATABASE_URL\" -v ON_ERROR_STOP=1 -v tier=${TIER:-large} -f db/tests/load/00_perf_seed.sql && psql \"$DATABASE_URL\" -v ON_ERROR_STOP=1 -f db/tests/load/01_perf_suite.sql",
+    "db:migrate:plan": "bash db/migrate.sh plan",
+    "db:migrate": "bash db/migrate.sh apply",
+    "db:migrate:baseline": "bash db/migrate.sh baseline"
   },
   "devDependencies": {
     "supabase": "^2.115.0"
