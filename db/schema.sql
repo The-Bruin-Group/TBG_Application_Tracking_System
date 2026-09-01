@@ -3090,7 +3090,7 @@ grant execute on function update_my_contact_info(uuid, citext, text) to authenti
 -- tables (42501), and an applicant lacks RLS permission to remove their own
 -- submitted resume through the Storage API. So this returns the paths in
 -- `storage_paths` and the caller (the Worker's DELETE /api/account) removes the
--- bytes with the service role. See db/migrations/040.
+-- bytes with the service role. See db/migrations/041.
 create or replace function delete_my_account()
 returns jsonb
 language plpgsql

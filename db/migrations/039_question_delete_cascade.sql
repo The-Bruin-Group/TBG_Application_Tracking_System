@@ -1,4 +1,4 @@
--- 038 — Let removing a prompt cascade to its answers
+-- 039 — Let removing a prompt cascade to its answers
 --
 -- save_cycle_questions() deletes prompts the admin removed from a cycle, and its
 -- comment (and the designer UI's warning) promise this also removes those

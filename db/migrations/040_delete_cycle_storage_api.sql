@@ -1,4 +1,4 @@
--- 039 — delete_cycle: stop deleting storage rows in SQL; return the paths instead
+-- 040 — delete_cycle: stop deleting storage rows in SQL; return the paths instead
 --
 -- delete_cycle purged the cohort's resume/headshot blobs with a direct
 -- `delete from storage.objects`, on the assumption that a security-definer
@@ -15,7 +15,7 @@
 -- (supabase.storage.from('documents').remove(...)), which the existing
 -- documents_bucket_delete RLS policy already permits for admins.
 --
--- (Migration 038 made application_responses.question_id ON DELETE CASCADE, so the
+-- (Migration 039 made application_responses.question_id ON DELETE CASCADE, so the
 --  applications-before-cycle ordering is no longer required for correctness, but
 --  it is kept — it is harmless and keeps the delete order explicit.)
 

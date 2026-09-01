@@ -1,6 +1,6 @@
--- 040 — delete_my_account: stop deleting storage rows in SQL; return the paths
+-- 041 — delete_my_account: stop deleting storage rows in SQL; return the paths
 --
--- The same Supabase guard that broke delete_cycle (migration 039) also broke
+-- The same Supabase guard that broke delete_cycle (migration 040) also broke
 -- delete_my_account: its `delete from storage.objects` raised
 --
 --   42501: Direct deletion from storage tables is not allowed.
