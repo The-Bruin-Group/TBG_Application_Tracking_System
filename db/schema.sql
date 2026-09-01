@@ -3086,15 +3086,21 @@ $$;
 grant execute on function update_my_contact_info(uuid, citext, text) to authenticated;
 
 -- Migration 032: Applicant Account Deletion RPC
+-- Storage blobs are NOT deleted here: Supabase rejects direct DML on the storage
+-- tables (42501), and an applicant lacks RLS permission to remove their own
+-- submitted resume through the Storage API. So this returns the paths in
+-- `storage_paths` and the caller (the Worker's DELETE /api/account) removes the
+-- bytes with the service role. See db/migrations/040.
 create or replace function delete_my_account()
 returns jsonb
 language plpgsql
 security definer
-set search_path = public, auth, storage
+set search_path = public, auth
 as $$
 declare
   v_user_id uuid := auth.uid();
-  v_role role;
+  v_role    role;
+  v_paths   text[];
 begin
   if v_user_id is null then
     raise exception 'not authenticated' using errcode = '42501';
@@ -3106,17 +3112,13 @@ begin
     raise exception 'staff accounts cannot be self-deleted via applicant portal' using errcode = '42501';
   end if;
 
-  -- 2. Delete Supabase Storage objects (resumes, blind resumes, headshots)
-  delete from storage.objects
-  where bucket_id = 'documents'
-    and (
-      split_part(name, '/', 1)::uuid = v_user_id
-      or exists (
-        select 1 from public.applications a
-        where a.applicant_id = v_user_id
-          and a.id = split_part(name, '/', 1)::uuid
-      )
-    );
+  -- 2. Gather the applicant's document storage paths before their rows cascade
+  --    away; the caller removes the bytes through the Storage API.
+  select coalesce(array_agg(d.storage_path), '{}')
+    into v_paths
+    from documents d
+    join applications a on a.id = d.application_id
+   where a.applicant_id = v_user_id;
 
   -- 3. Delete from public.users (Cascades to applications, responses, demographics, documents, etc.)
   delete from public.users where id = v_user_id;
@@ -3124,7 +3126,11 @@ begin
   -- 4. Delete Supabase Auth record
   delete from auth.users where id = v_user_id;
 
-  return jsonb_build_object('ok', true, 'deleted_user_id', v_user_id);
+  return jsonb_build_object(
+    'ok', true,
+    'deleted_user_id', v_user_id,
+    'storage_paths', to_jsonb(v_paths)
+  );
 end;
 $$;
 

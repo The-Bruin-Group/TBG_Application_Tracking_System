@@ -9,6 +9,11 @@ export interface Bindings {
   SUPABASE_URL?: string
   SUPABASE_ANON_KEY?: string
   SUPABASE_JWT_SECRET?: string
+  // Service-role key — full DB/storage access, bypasses RLS. Set as a Worker
+  // secret (`wrangler secret put SUPABASE_SERVICE_ROLE_KEY`), never a plain var.
+  // Used only server-side for privileged cleanup (e.g. purging a deleted
+  // applicant's storage blobs) and never forwarded to the browser.
+  SUPABASE_SERVICE_ROLE_KEY?: string
   ALLOWED_ORIGINS?: string
   ASSETS?: Fetcher
 }
