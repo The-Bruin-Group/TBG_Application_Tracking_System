@@ -30,3 +30,26 @@ export function getSupabaseClient(env: Bindings, token?: string): SupabaseClient
     },
   })
 }
+
+/**
+ * Instantiates a Supabase client with the SERVICE ROLE key — full access,
+ * bypasses RLS. For privileged server-side cleanup only (e.g. purging a deleted
+ * applicant's storage blobs that the applicant cannot remove themselves). Never
+ * expose this client or its key to the browser. Throws if the key is unset so a
+ * misconfigured Worker fails loudly rather than silently skipping the cleanup.
+ */
+export function getSupabaseServiceClient(env: Bindings): SupabaseClient {
+  const url = getEnvVar(env, 'SUPABASE_URL').trim().replace(/\/+$/, '')
+  const key = getEnvVar(env, 'SUPABASE_SERVICE_ROLE_KEY').trim()
+  if (!key) {
+    throw new Error('SUPABASE_SERVICE_ROLE_KEY not configured')
+  }
+
+  return createClient(url, key, {
+    auth: {
+      persistSession: false,
+      autoRefreshToken: false,
+      detectSessionInUrl: false,
+    },
+  })
+}
