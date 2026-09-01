@@ -56,6 +56,18 @@ if [ -n "$THROUGH" ]; then
   THROUGH_NUM=$((10#$THROUGH))
 fi
 
+# GitHub Actions job summary. Lines are collected and flushed to the rendered
+# summary panel ($GITHUB_STEP_SUMMARY) on exit — including error exits — so the
+# run page shows what happened without scrolling the raw log. No-op locally.
+SUMMARY_MD=""
+sm() { SUMMARY_MD="${SUMMARY_MD}$1"$'\n'; }
+flush_summary() {
+  [ -n "${GITHUB_STEP_SUMMARY:-}" ] && [ -n "$SUMMARY_MD" ] && printf '%s' "$SUMMARY_MD" >> "$GITHUB_STEP_SUMMARY"
+  return 0
+}
+trap flush_summary EXIT
+sm "### DB migrations — \`$MODE\`"
+
 psql_do() { psql "$DATABASE_URL" -v ON_ERROR_STOP=1 "$@"; }
 
 # Portable md5 of a file -> lowercase hex, no filename.
@@ -111,6 +123,9 @@ for f in "${FILES[@]}"; do
       echo "ERROR: drift — applied migration '$ver' no longer matches its file." >&2
       echo "       recorded checksum $recorded, file checksum $sum." >&2
       echo "       Do not edit an applied migration; add a new one instead." >&2
+      sm "❌ **Drift detected** — applied migration \`$ver\` no longer matches its file."
+      sm ""
+      sm "Do not edit an applied migration; add a new one instead."
       exit 1
     fi
   else
@@ -134,11 +149,20 @@ fi
 echo "== migration plan =="
 echo "database : $(psql_do -Atc "select current_database() || ' @ ' || inet_server_addr()" 2>/dev/null || echo '(unknown)')"
 echo "applied  : ${APPLIED_COUNT} migration(s) already recorded"
+sm "- **Database:** \`$(psql_do -Atc "select current_database()" 2>/dev/null || echo unknown)\`"
+sm "- **Already applied:** ${APPLIED_COUNT}"
 if [ "${#PENDING[@]}" -eq 0 ]; then
   echo "pending  : none — database is up to date"
+  sm "- **Pending:** none — database is up to date ✅"
 else
   echo "pending  : ${#PENDING[@]} migration(s), in order:"
-  for f in "${PENDING[@]}"; do echo "           - $(basename "$f")"; done
+  # Only list the pending files in plan mode; apply/baseline print their own
+  # action list below, so listing pending here too would just duplicate it.
+  [ "$MODE" = "plan" ] && sm "- **Pending (${#PENDING[@]}):**"
+  for f in "${PENDING[@]}"; do
+    echo "           - $(basename "$f")"
+    [ "$MODE" = "plan" ] && sm "  - \`$(basename "$f")\`"
+  done
 fi
 
 # ---------------------------------------------------------------------------
@@ -156,17 +180,26 @@ if [ "$MODE" = "baseline" ]; then
   if [ -n "$THROUGH" ]; then
     echo "== baseline bound: through migration $THROUGH (later migrations stay pending) =="
   fi
-  if [ "${#TO_BASELINE[@]}" -eq 0 ]; then echo "== baseline: nothing to record =="; exit 0; fi
+  if [ "${#TO_BASELINE[@]}" -eq 0 ]; then
+    echo "== baseline: nothing to record =="
+    sm "- Nothing to baseline — no untracked migrations at or below the bound."
+    exit 0
+  fi
   echo "== baseline: recording ${#TO_BASELINE[@]} migration(s) as applied WITHOUT running them =="
+  [ -n "$THROUGH" ] && sm "- **Bound:** through \`$THROUGH\` (later migrations stay pending)"
+  sm "- **Recorded as applied (not run): ${#TO_BASELINE[@]}**"
   for f in "${TO_BASELINE[@]}"; do
     base="$(basename "$f")"; ver="${base%.sql}"; sum="$(checksum "$f")"
     psql_do -q -c "insert into public.schema_migrations(version, filename, checksum, applied_by)
                    values ('$ver', '$base', '$sum', '$ACTOR|baseline')"
     echo "  baselined $base"
+    sm "  - \`$base\`"
   done
   echo "== baseline complete =="
+  sm "- ✅ Baseline complete."
   if [ -n "$THROUGH" ]; then
     echo "   remaining pending will run on the next 'apply'."
+    sm "- Remaining pending migrations will run on the next \`apply\`."
   fi
   exit 0
 fi
@@ -175,12 +208,13 @@ fi
 # 6. plan — stop here without touching the database further.
 # ---------------------------------------------------------------------------
 if [ "$MODE" = "plan" ]; then exit 0; fi
-if [ "${#PENDING[@]}" -eq 0 ]; then exit 0; fi
+if [ "${#PENDING[@]}" -eq 0 ]; then sm "- Nothing to apply — database is up to date ✅"; exit 0; fi
 
 # ---------------------------------------------------------------------------
 # 7. apply — run each pending migration, atomic with its tracking row.
 # ---------------------------------------------------------------------------
 echo "== applying ${#PENDING[@]} migration(s) =="
+sm "- **Applying ${#PENDING[@]} migration(s):**"
 has_txn_control() { grep -iqE '^[[:space:]]*(begin|start[[:space:]]+transaction|commit|rollback)[[:space:]]*;' "$1"; }
 
 for f in "${PENDING[@]}"; do
@@ -195,9 +229,17 @@ for f in "${PENDING[@]}"; do
     # Wrap file + tracking in one transaction so it is all-or-nothing.
     { printf 'begin;\n'; cat "$f"; printf '\n%s\ncommit;\n' "$track"; } > "$bundle"
   fi
-  psql_do -q -f "$bundle"
+  # If a migration fails, ON_ERROR_STOP aborts the run; record which one in the
+  # summary before the EXIT trap flushes it.
+  if ! psql_do -q -f "$bundle"; then
+    rm -f "$bundle"
+    sm "  - ❌ \`$base\` — failed (aborted here; earlier migrations in this run are committed)"
+    exit 1
+  fi
   rm -f "$bundle"
   echo "  ok $base"
+  sm "  - ✅ \`$base\`"
 done
 
 echo "== apply complete: ${#PENDING[@]} migration(s) applied =="
+sm "- ✅ **Apply complete: ${#PENDING[@]} migration(s) applied.**"
