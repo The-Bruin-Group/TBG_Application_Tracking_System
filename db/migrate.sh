@@ -32,6 +32,11 @@
 set -euo pipefail
 
 MODE="${1:-plan}"
+# baseline only: the highest migration number to record as already-applied
+# (inclusive). Later migrations stay pending so 'apply' runs them for real. Give
+# the leading number, e.g. "037". Also settable via BASELINE_THROUGH. Empty =
+# baseline every untracked file.
+THROUGH="${2:-${BASELINE_THROUGH:-}}"
 MIG_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/migrations" && pwd)"
 ACTOR="${MIGRATION_ACTOR:-${GITHUB_ACTOR:-$(whoami)}}"
 
@@ -43,6 +48,13 @@ case "$MODE" in plan|apply|baseline) ;; *)
   echo "ERROR: unknown mode '$MODE' (expected plan | apply | baseline)." >&2
   exit 2 ;;
 esac
+
+# Leading numeric prefix of a migration filename, base-10 (037 -> 37).
+mig_num() { local n="${1%%_*}"; echo $((10#$n)); }
+if [ -n "$THROUGH" ]; then
+  case "$THROUGH" in *[!0-9]*) THROUGH="${THROUGH%%_*}" ;; esac  # accept "037" or "037_name"
+  THROUGH_NUM=$((10#$THROUGH))
+fi
 
 psql_do() { psql "$DATABASE_URL" -v ON_ERROR_STOP=1 "$@"; }
 
@@ -133,15 +145,29 @@ fi
 # 5. baseline — record every not-yet-recorded file as applied, run nothing.
 # ---------------------------------------------------------------------------
 if [ "$MODE" = "baseline" ]; then
-  if [ "${#PENDING[@]}" -eq 0 ]; then echo "== baseline: nothing to record =="; exit 0; fi
-  echo "== baseline: recording ${#PENDING[@]} migration(s) as applied WITHOUT running them =="
+  # Restrict to files at or below the --through bound, if given.
+  TO_BASELINE=()
   for f in "${PENDING[@]}"; do
+    if [ -n "$THROUGH" ] && [ "$(mig_num "$(basename "$f")")" -gt "$THROUGH_NUM" ]; then
+      continue
+    fi
+    TO_BASELINE+=("$f")
+  done
+  if [ -n "$THROUGH" ]; then
+    echo "== baseline bound: through migration $THROUGH (later migrations stay pending) =="
+  fi
+  if [ "${#TO_BASELINE[@]}" -eq 0 ]; then echo "== baseline: nothing to record =="; exit 0; fi
+  echo "== baseline: recording ${#TO_BASELINE[@]} migration(s) as applied WITHOUT running them =="
+  for f in "${TO_BASELINE[@]}"; do
     base="$(basename "$f")"; ver="${base%.sql}"; sum="$(checksum "$f")"
     psql_do -q -c "insert into public.schema_migrations(version, filename, checksum, applied_by)
                    values ('$ver', '$base', '$sum', '$ACTOR|baseline')"
     echo "  baselined $base"
   done
   echo "== baseline complete =="
+  if [ -n "$THROUGH" ]; then
+    echo "   remaining pending will run on the next 'apply'."
+  fi
   exit 0
 fi
 

@@ -22,6 +22,10 @@ on:
         type: choice
         default: plan
         options: [plan, apply, baseline]
+      baseline_through:
+        description: 'baseline only: highest migration number to record as already-applied, inclusive (e.g. 037). Leave blank to baseline every untracked file. Ignored for plan/apply.'
+        type: string
+        default: ''
 
 concurrency:
   group: db-migrate
@@ -52,4 +56,5 @@ jobs:
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           MIGRATION_ACTOR: ${{ github.actor }}
+          BASELINE_THROUGH: ${{ github.event.inputs.baseline_through }}
         run: bash db/migrate.sh "${{ github.event.inputs.mode }}"
