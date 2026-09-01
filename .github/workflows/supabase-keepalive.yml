@@ -18,6 +18,11 @@ jobs:
         run: |
           if [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_ANON_KEY" ]; then
             echo "Skipping ping: VITE_SUPABASE_URL or VITE_SUPABASE_ANON_KEY secret not set in repository settings."
+            {
+              echo "### Supabase Keepalive Heartbeat"
+              echo ""
+              echo "- ⏭️ Skipped — VITE_SUPABASE_URL or VITE_SUPABASE_ANON_KEY secret not set."
+            } >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
 
@@ -30,7 +35,19 @@ jobs:
           echo "Response HTTP status: $RESPONSE_CODE"
           if [ "$RESPONSE_CODE" -ge 200 ] && [ "$RESPONSE_CODE" -lt 400 ]; then
             echo "Database heartbeat successful. Project is active."
+            {
+              echo "### Supabase Keepalive Heartbeat"
+              echo ""
+              echo "- **HTTP status:** $RESPONSE_CODE"
+              echo "- ✅ Database heartbeat successful — project is active."
+            } >> "$GITHUB_STEP_SUMMARY"
           else
             echo "Warning: Database returned non-success HTTP status ($RESPONSE_CODE)."
+            {
+              echo "### Supabase Keepalive Heartbeat"
+              echo ""
+              echo "- **HTTP status:** $RESPONSE_CODE"
+              echo "- ❌ Non-success status — check the Supabase project URL/key and that the project is active."
+            } >> "$GITHUB_STEP_SUMMARY"
             exit 1
           fi

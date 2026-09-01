@@ -66,9 +66,36 @@ jobs:
         run: psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f db/tests/ci/01_grants.sql
 
       - name: Seed Load Dataset (${{ env.TIER }})
+        id: seed
         run: |
           echo "Seeding tier: $TIER"
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -v tier="$TIER" -f db/tests/load/00_perf_seed.sql
 
       - name: Run Scalability Timing Suite
-        run: psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f db/tests/load/01_perf_suite.sql
+        id: suite
+        run: |
+          set -o pipefail
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f db/tests/load/01_perf_suite.sql 2>&1 \
+            | tee "$RUNNER_TEMP/perf_report.txt"
+
+      - name: Job summary
+        if: always()
+        run: |
+          res() { case "$1" in success) echo "✅ pass";; failure) echo "❌ fail";; skipped) echo "⏭️ skipped";; cancelled) echo "🚫 cancelled";; *) echo "$1";; esac; }
+          {
+            echo "### Scalability Load Test"
+            echo ""
+            echo "- **Tier:** \`$TIER\`"
+            echo "- **Seed:** $(res '${{ steps.seed.outcome }}')"
+            echo "- **Timing suite:** $(res '${{ steps.suite.outcome }}')"
+            if [ -f "$RUNNER_TEMP/perf_report.txt" ]; then
+              echo ""
+              echo "<details><summary>Timing report</summary>"
+              echo ""
+              echo '```'
+              # psql prints the report as NOTICE lines; strip the "NOTICE:" prefix.
+              sed 's/^psql:[^ ]*: *//; s/^NOTICE:  //' "$RUNNER_TEMP/perf_report.txt"
+              echo '```'
+              echo "</details>"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"

@@ -35,9 +35,11 @@ jobs:
         run: npm ci || npm install
 
       - name: Typecheck server
+        id: typecheck
         run: npx tsc --noEmit -p server/tsconfig.json
 
       - name: Build worker + client
+        id: build
         run: npm run build
         env:
           VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
@@ -53,6 +55,7 @@ jobs:
       # peer-dependency conflict with @cloudflare/workers-types@5 and fails ERESOLVE.
       # wrangler reads the credentials from these env vars automatically.
       - name: Deploy to Cloudflare Workers
+        id: deploy
         if: ${{ github.event_name != 'pull_request' }}
         run: npx wrangler deploy
         env:
@@ -60,5 +63,23 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
 
       - name: Smoke test the deployment
+        id: smoke
         if: ${{ github.event_name != 'pull_request' }}
         run: npm run smoke
+
+      - name: Job summary
+        if: always()
+        run: |
+          res() { case "$1" in success) echo "✅ pass";; failure) echo "❌ fail";; skipped) echo "⏭️ skipped (PR — deploy runs on push to main)";; cancelled) echo "🚫 cancelled";; '') echo "⏭️ skipped (PR — deploy runs on push to main)";; *) echo "$1";; esac; }
+          {
+            echo "### Deploy to Cloudflare Workers"
+            echo ""
+            echo "- **Trigger:** \`${{ github.event_name }}\`"
+            echo ""
+            echo "| Step | Result |"
+            echo "|---|---|"
+            echo "| Typecheck server | $(res '${{ steps.typecheck.outcome }}') |"
+            echo "| Build worker + client | $(res '${{ steps.build.outcome }}') |"
+            echo "| Deploy Worker | $(res '${{ steps.deploy.outcome }}') |"
+            echo "| Smoke test | $(res '${{ steps.smoke.outcome }}') |"
+          } >> "$GITHUB_STEP_SUMMARY"

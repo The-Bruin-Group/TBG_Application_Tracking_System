@@ -30,16 +30,35 @@ jobs:
         run: npm install
 
       - name: Lint
+        id: lint
         run: npm run lint
 
       - name: TypeScript & Vite Build
+        id: build
         run: npm run build
 
       - name: Client Unit & Integration Tests
+        id: test_client
         run: npm run test:client
 
       - name: Adversarial Security & Penetration Suite
+        id: test_adversarial
         run: npm run test:adversarial
+
+      - name: Job summary
+        if: always()
+        run: |
+          res() { case "$1" in success) echo "✅ pass";; failure) echo "❌ fail";; skipped) echo "⏭️ skipped";; cancelled) echo "🚫 cancelled";; *) echo "$1";; esac; }
+          {
+            echo "### Client Build & Adversarial Tests"
+            echo ""
+            echo "| Step | Result |"
+            echo "|---|---|"
+            echo "| Lint | $(res '${{ steps.lint.outcome }}') |"
+            echo "| TypeScript & Vite build | $(res '${{ steps.build.outcome }}') |"
+            echo "| Client unit & integration | $(res '${{ steps.test_client.outcome }}') |"
+            echo "| Adversarial security suite | $(res '${{ steps.test_adversarial.outcome }}') |"
+          } >> "$GITHUB_STEP_SUMMARY"
 
   database-rls-verification:
     name: PostgreSQL Schema & RLS Security Suite
@@ -60,6 +79,9 @@ jobs:
           --health-timeout 5s
           --health-retries 5
 
+    env:
+      DATABASE_URL: postgresql://postgres:postgrespassword@localhost:5432/tbg_ats_test
+
     steps:
       - name: Checkout repository
         uses: actions/checkout@v5
@@ -76,43 +98,54 @@ jobs:
         run: npm install
 
       - name: Apply Supabase Compatibility Shim
-        env:
-          DATABASE_URL: postgresql://postgres:postgrespassword@localhost:5432/tbg_ats_test
+        id: shim
         run: |
           echo "Standing up the auth schema and PostgREST roles Supabase provides..."
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f db/tests/ci/00_auth_shim.sql
 
       - name: Apply Database Schema
-        env:
-          DATABASE_URL: postgresql://postgres:postgrespassword@localhost:5432/tbg_ats_test
+        id: schema
         run: |
           echo "Applying db/schema.sql to test database..."
           npm run db:schema
 
       - name: Grant Supabase Base Privileges
-        env:
-          DATABASE_URL: postgresql://postgres:postgrespassword@localhost:5432/tbg_ats_test
+        id: grants
         run: |
           echo "Granting the base-table privileges Supabase gives authenticated/anon..."
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f db/tests/ci/01_grants.sql
 
       - name: Verify First-Cycle Round-Config Bootstrap
-        env:
-          DATABASE_URL: postgresql://postgres:postgrespassword@localhost:5432/tbg_ats_test
+        id: round_config
         run: |
           echo "Asserting a fresh cycle auto-seeds its rubric (empty database)..."
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f db/tests/test_round_config_seed.sql
 
       - name: Run SQL RLS Security Verification Suite
-        env:
-          DATABASE_URL: postgresql://postgres:postgrespassword@localhost:5432/tbg_ats_test
+        id: rls
         run: |
           echo "Running RLS role privilege & name-blindness security suite..."
           npm run db:test
 
       - name: Run Cascade & Lifecycle Integrity Suite
-        env:
-          DATABASE_URL: postgresql://postgres:postgrespassword@localhost:5432/tbg_ats_test
+        id: cascade
         run: |
           echo "Running cycle deletion & cascade lifecycle suite..."
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f db/tests/test_delete_cycle.sql
+
+      - name: Job summary
+        if: always()
+        run: |
+          res() { case "$1" in success) echo "✅ pass";; failure) echo "❌ fail";; skipped) echo "⏭️ skipped";; cancelled) echo "🚫 cancelled";; *) echo "$1";; esac; }
+          {
+            echo "### PostgreSQL Schema & RLS Security Suite"
+            echo ""
+            echo "| Step | Result |"
+            echo "|---|---|"
+            echo "| Supabase compatibility shim | $(res '${{ steps.shim.outcome }}') |"
+            echo "| Apply schema | $(res '${{ steps.schema.outcome }}') |"
+            echo "| Base privileges | $(res '${{ steps.grants.outcome }}') |"
+            echo "| First-cycle round-config bootstrap | $(res '${{ steps.round_config.outcome }}') |"
+            echo "| RLS & name-blindness suite | $(res '${{ steps.rls.outcome }}') |"
+            echo "| Cascade & lifecycle suite | $(res '${{ steps.cascade.outcome }}') |"
+          } >> "$GITHUB_STEP_SUMMARY"
