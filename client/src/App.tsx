@@ -22,6 +22,7 @@ const Groups = lazy(() => import('./pages/Groups'))
 const MemberHome = lazy(() => import('./pages/MemberHome'))
 const Scoreboard = lazy(() => import('./pages/Scoreboard'))
 const Team = lazy(() => import('./pages/Team'))
+const Help = lazy(() => import('./pages/Help'))
 
 /** Landing route for each role — also where we bounce anyone who wanders. */
 const HOME_BY_ROLE: Record<Role, string> = {
@@ -155,6 +156,14 @@ export default function App() {
             element={
               <RequireRole allow={['applicant']}>
                 <ApplicationForm />
+              </RequireRole>
+            }
+          />
+          <Route
+            path="/help"
+            element={
+              <RequireRole allow={['admin', 'member']}>
+                <Help />
               </RequireRole>
             }
           />
