@@ -95,10 +95,12 @@ export async function inviteStaff(input: {
   email: string
   role: Role
   fullName: string
-}): Promise<{ error: string | null }> {
+}): Promise<{ error: string | null; warning?: string | null }> {
   try {
-    await apiPost('/api/team/invite', input)
-    return { error: null }
+    // On full success the server returns 204 (undefined here). If the invite was
+    // saved but the email could not be sent, it returns 200 with a `warning`.
+    const res = await apiPost<{ warning?: string } | undefined>('/api/team/invite', input)
+    return { error: null, warning: res?.warning ?? null }
   } catch (err: any) {
     return { error: err.message || String(err) }
   }
