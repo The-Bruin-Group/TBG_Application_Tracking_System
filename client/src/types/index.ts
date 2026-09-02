@@ -72,6 +72,7 @@ export interface User {
   full_name: string
   email: string
   role: Role
+  ucla_uid?: string
 }
 
 /**
@@ -274,6 +275,7 @@ export const HEAR_ABOUT_LABELS: Record<HearAbout, string> = {
 export interface Application {
   id: string
   applicant_id: string
+  ucla_uid?: string
   full_name: string
   first_name?: string
   middle_name?: string

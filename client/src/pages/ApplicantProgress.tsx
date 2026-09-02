@@ -1,5 +1,4 @@
 import { useState } from 'react'
-import { Link } from 'react-router-dom'
 import { useAuthedSession } from '../context/SessionContext'
 import { useCycle } from '../context/CycleContext'
 import {
@@ -76,14 +75,8 @@ export default function ApplicantProgress() {
         <Card className="flex flex-col items-center gap-4 py-8">
           <EmptyState
             title="No application on file"
-            hint="Submit your application to start tracking your recruitment progress here."
+            hint="Please submit your application via our Google Form. Once submitted, your progress will appear here (ensure you use the same UCLA UID)."
           />
-          <Link
-            to="/apply"
-            className="rounded-xl bg-bruin-800 px-5 py-2.5 text-xs font-semibold text-white shadow-xs hover:bg-bruin-900 transition"
-          >
-            Start your application
-          </Link>
         </Card>
 
         {/* Account Deletion for unapplied users */}

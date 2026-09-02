@@ -67,6 +67,7 @@ create table users (
   last_name   text not null,
   full_name   text generated always as (first_name || ' ' || last_name) stored,
   email       citext not null unique,
+  ucla_uid    varchar(9) unique check (ucla_uid ~ '^[0-9]{9}$'),
   role        role not null default 'applicant',
   is_active   boolean not null default true,
   created_at  timestamptz not null default now(),
@@ -135,6 +136,7 @@ create table cycles (
   round_ends_at         timestamptz,
   decisions_release_at  timestamptz,
   target_class_size     smallint not null check (target_class_size > 0),
+  webhook_secret        text not null default encode(gen_random_bytes(16), 'hex'),
   is_active             boolean not null default false,
   created_at            timestamptz not null default now(),
   updated_at            timestamptz not null default now(),
@@ -194,6 +196,7 @@ create table applications (
                       ) stored,
   email               citext not null,
   phone               text,
+  ucla_uid            varchar(9) check (ucla_uid ~ '^[0-9]{9}$'),
 
   grad_year           smallint not null,
   standing            standing not null,
@@ -225,6 +228,7 @@ create table applications (
 create index applications_cycle_stage_idx  on applications (cycle_id, stage, status);
 create index applications_cycle_pool_idx   on applications (cycle_id, pool);
 create index applications_applicant_idx    on applications (applicant_id);
+create unique index applications_cycle_ucla_uid_idx on applications (cycle_id, ucla_uid);
 
 create trigger applications_updated_at before update on applications
   for each row execute function set_updated_at();
@@ -1720,6 +1724,7 @@ declare
   allowed_role role;
   first_name   text := coalesce(new.raw_user_meta_data ->> 'first_name', '');
   last_name    text := coalesce(new.raw_user_meta_data ->> 'last_name', '');
+  new_ucla_uid varchar(9) := new.raw_user_meta_data ->> 'ucla_uid';
 begin
   select a.role into allowed_role
   from staff_allowlist a
@@ -1740,13 +1745,14 @@ begin
 
   perform set_config('ats.bypass_users_protect', '1', true);
 
-  insert into public.users (id, first_name, last_name, email, role)
+  insert into public.users (id, first_name, last_name, email, role, ucla_uid)
   values (
     new.id,
     coalesce(nullif(first_name, ''), split_part(new.email, '@', 1)),
     coalesce(nullif(last_name, ''), ''),
     new.email,
-    coalesce(allowed_role, 'applicant')
+    coalesce(allowed_role, 'applicant'),
+    new_ucla_uid
   )
   on conflict (id) do nothing;
 
@@ -1754,11 +1760,19 @@ begin
     update staff_allowlist set claimed_at = now() where email = new.email;
   end if;
 
-  update applications
-     set applicant_id = new.id
-   where applicant_id is null
-     and lower(email) = lower(new.email::text)
-     and cycle_id = (select id from cycles where is_active limit 1);
+  if new_ucla_uid is not null then
+    update applications
+       set applicant_id = new.id
+     where applicant_id is null
+       and ucla_uid = new_ucla_uid
+       and cycle_id = (select id from cycles where is_active limit 1);
+  else
+    update applications
+       set applicant_id = new.id
+     where applicant_id is null
+       and lower(email) = lower(new.email::text)
+       and cycle_id = (select id from cycles where is_active limit 1);
+  end if;
 
   perform set_config('ats.bypass_users_protect', '', true);
   return new;

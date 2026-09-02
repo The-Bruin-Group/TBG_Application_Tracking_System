@@ -12,7 +12,6 @@ const ApplicationDesigner = lazy(() => import('./pages/ApplicationDesigner'))
 const Login = lazy(() => import('./pages/Login'))
 const ApplicantProgress = lazy(() => import('./pages/ApplicantProgress'))
 const ApplicationCompare = lazy(() => import('./pages/ApplicationCompare'))
-const ApplicationForm = lazy(() => import('./pages/ApplicationForm'))
 const ApplicationRankings = lazy(() => import('./pages/ApplicationRankings'))
 const Cycles = lazy(() => import('./pages/Cycles'))
 const Deliberation = lazy(() => import('./pages/Deliberation'))
@@ -155,7 +154,7 @@ export default function App() {
             path="/apply"
             element={
               <RequireRole allow={['applicant']}>
-                <ApplicationForm />
+                <Navigate to="/progress" replace />
               </RequireRole>
             }
           />

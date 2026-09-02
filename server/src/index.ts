@@ -82,6 +82,9 @@ app.route('/api/referrals', referralsRouter)
 app.route('/api/reviews', reviewsRouter)
 app.route('/api/team', teamRouter)
 
+import webhooksRouter from './routes/webhooks'
+app.route('/api/webhooks', webhooksRouter)
+
 // Fallback to static assets with SPA routing
 app.all('*', async (c) => {
   if (c.env?.ASSETS) {

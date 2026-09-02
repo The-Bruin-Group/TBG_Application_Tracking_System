@@ -20,6 +20,7 @@ export default function Login() {
     password: '',
     firstName: '',
     lastName: '',
+    uclaUid: '',
   })
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
@@ -52,6 +53,7 @@ export default function Login() {
         password: form.password,
         firstName: form.firstName,
         lastName: form.lastName,
+        uclaUid: form.uclaUid,
       })
       if (error) setError(error)
       else if (needsConfirmation) {
@@ -133,6 +135,21 @@ export default function Login() {
                 />
               </label>
             </div>
+          )}
+
+          {mode === 'signup' && (
+            <label className="flex flex-col gap-1.5">
+              <span className="text-[12.5px] font-semibold text-slate-700">UCLA UID</span>
+              <input
+                required
+                value={form.uclaUid}
+                onChange={set('uclaUid')}
+                pattern="[0-9]{9}"
+                title="Must be your 9-digit UCLA UID"
+                placeholder="000000000"
+                className={field}
+              />
+            </label>
           )}
 
           {mode !== 'recovery' && (
