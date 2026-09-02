@@ -67,6 +67,7 @@ create table users (
   last_name   text not null,
   full_name   text generated always as (first_name || ' ' || last_name) stored,
   email       citext not null unique,
+  ucla_uid    varchar(9) unique check (ucla_uid ~ '^[0-9]{9}$'),
   role        role not null default 'applicant',
   is_active   boolean not null default true,
   created_at  timestamptz not null default now(),
@@ -135,6 +136,8 @@ create table cycles (
   round_ends_at         timestamptz,
   decisions_release_at  timestamptz,
   target_class_size     smallint not null check (target_class_size > 0),
+  webhook_secret        text not null default encode(gen_random_bytes(16), 'hex'),
+  field_config          jsonb not null default '{}'::jsonb,
   is_active             boolean not null default false,
   created_at            timestamptz not null default now(),
   updated_at            timestamptz not null default now(),
@@ -168,6 +171,8 @@ create table questions (
   is_scored  boolean not null default true,
   is_required boolean not null default true,
   word_limit smallint,
+  type       text not null default 'text' check (type in ('text', 'multiple_choice', 'checkbox', 'dropdown')),
+  options    jsonb not null default '[]'::jsonb,
   unique (cycle_id, key),
   unique (cycle_id, position)
 );
@@ -194,6 +199,7 @@ create table applications (
                       ) stored,
   email               citext not null,
   phone               text,
+  ucla_uid            varchar(9) check (ucla_uid ~ '^[0-9]{9}$'),
 
   grad_year           smallint not null,
   standing            standing not null,
@@ -225,6 +231,7 @@ create table applications (
 create index applications_cycle_stage_idx  on applications (cycle_id, stage, status);
 create index applications_cycle_pool_idx   on applications (cycle_id, pool);
 create index applications_applicant_idx    on applications (applicant_id);
+create unique index applications_cycle_ucla_uid_idx on applications (cycle_id, ucla_uid);
 
 create trigger applications_updated_at before update on applications
   for each row execute function set_updated_at();
@@ -285,7 +292,7 @@ create trigger protect_application_insert_trg before insert on applications
 create table application_responses (
   application_id uuid not null references applications(id) on delete cascade,
   question_id    uuid not null references questions(id) on delete cascade,
-  answer         text not null default '',
+  answer         jsonb not null default '""'::jsonb,
   word_count     integer not null default 0,
   updated_at     timestamptz not null default now(),
   primary key (application_id, question_id)
@@ -293,11 +300,16 @@ create table application_responses (
 
 create or replace function compute_word_count()
 returns trigger as $$
+declare
+    v_text text;
 begin
-    if new.answer is null or btrim(new.answer) = '' then
+    -- Only written (text) answers have a word count. Choice-type answers are
+    -- stored as JSON strings/arrays; anything that isn't a JSON string counts 0.
+    v_text := case when jsonb_typeof(new.answer) = 'string' then new.answer #>> '{}' end;
+    if v_text is null or btrim(v_text) = '' then
         new.word_count := 0;
     else
-        new.word_count := coalesce(array_length(regexp_split_to_array(btrim(new.answer), '\s+'), 1), 0);
+        new.word_count := coalesce(array_length(regexp_split_to_array(btrim(v_text), '\s+'), 1), 0);
     end if;
     return new;
 end;
@@ -1328,8 +1340,7 @@ begin
     raise exception 'p_questions must be a JSON array' using errcode = '22000';
   end if;
 
-  -- Push existing positions out of the way so the unique (cycle_id, position)
-  -- constraint cannot collide while we renumber to array order.
+  -- Push existing positions out of the way so the unique constraint cannot collide
   update questions set position = position + 1000 where cycle_id = p_cycle;
 
   for item in select * from jsonb_array_elements(p_questions) loop
@@ -1344,6 +1355,8 @@ begin
         is_scored   = coalesce((item ->> 'is_scored')::boolean, is_scored),
         is_required = coalesce((item ->> 'is_required')::boolean, is_required),
         word_limit  = nullif(item ->> 'word_limit', '')::smallint,
+        type        = coalesce(nullif(item ->> 'type', ''), 'text'),
+        options     = coalesce(item -> 'options', '[]'::jsonb),
         position    = idx
       where id = q_id;
       keep_ids := keep_ids || q_id;
@@ -1353,7 +1366,7 @@ begin
         'q_' || substr(md5(gen_random_uuid()::text), 1, 10)
       );
       insert into questions (
-        cycle_id, key, position, prompt, help_text, is_scored, is_required, word_limit
+        cycle_id, key, position, prompt, help_text, is_scored, is_required, word_limit, type, options
       ) values (
         p_cycle,
         new_key,
@@ -1362,9 +1375,10 @@ begin
         nullif(item ->> 'help_text', ''),
         coalesce((item ->> 'is_scored')::boolean, true),
         coalesce((item ->> 'is_required')::boolean, true),
-        nullif(item ->> 'word_limit', '')::smallint
-      )
-      returning id into q_id;
+        nullif(item ->> 'word_limit', '')::smallint,
+        coalesce(nullif(item ->> 'type', ''), 'text'),
+        coalesce(item -> 'options', '[]'::jsonb)
+      ) returning id into q_id;
       keep_ids := keep_ids || q_id;
     end if;
 
@@ -1506,18 +1520,18 @@ begin
   );
 
   if source is not null then
-    insert into questions (cycle_id, key, position, prompt, help_text, is_scored, is_required, word_limit)
-    select new_id, key, position, prompt, help_text, is_scored, is_required, word_limit
+    insert into questions (cycle_id, key, position, prompt, help_text, is_scored, is_required, word_limit, type, options)
+    select new_id, key, position, prompt, help_text, is_scored, is_required, word_limit, type, options
     from questions where cycle_id = source;
     get diagnostics copied = row_count;
   end if;
 
   if copied = 0 then
-    insert into questions (cycle_id, key, position, prompt, is_scored, is_required, word_limit) values
-      (new_id, 'why_tbg', 0, 'Why The Bruin Group?', true, true, 250),
-      (new_id, 'why_consulting', 1, 'Why Consulting?', true, true, 250),
-      (new_id, 'fun', 2, 'Tell us something about you that would not show up on a resume.', false, false, 150),
-      (new_id, 'additional_comments', 3, 'Anything else you would like us to know?', false, false, 200);
+    insert into questions (cycle_id, key, position, prompt, is_scored, is_required, word_limit, type, options) values
+      (new_id, 'why_tbg', 0, 'Why The Bruin Group?', true, true, 250, 'text', '[]'::jsonb),
+      (new_id, 'why_consulting', 1, 'Why Consulting?', true, true, 250, 'text', '[]'::jsonb),
+      (new_id, 'fun', 2, 'Tell us something about you that would not show up on a resume.', false, false, 150, 'text', '[]'::jsonb),
+      (new_id, 'additional_comments', 3, 'Anything else you would like us to know?', false, false, 200, 'text', '[]'::jsonb);
     copied := 4;
   end if;
 
@@ -1720,6 +1734,7 @@ declare
   allowed_role role;
   first_name   text := coalesce(new.raw_user_meta_data ->> 'first_name', '');
   last_name    text := coalesce(new.raw_user_meta_data ->> 'last_name', '');
+  new_ucla_uid varchar(9) := new.raw_user_meta_data ->> 'ucla_uid';
 begin
   select a.role into allowed_role
   from staff_allowlist a
@@ -1740,13 +1755,14 @@ begin
 
   perform set_config('ats.bypass_users_protect', '1', true);
 
-  insert into public.users (id, first_name, last_name, email, role)
+  insert into public.users (id, first_name, last_name, email, role, ucla_uid)
   values (
     new.id,
     coalesce(nullif(first_name, ''), split_part(new.email, '@', 1)),
     coalesce(nullif(last_name, ''), ''),
     new.email,
-    coalesce(allowed_role, 'applicant')
+    coalesce(allowed_role, 'applicant'),
+    new_ucla_uid
   )
   on conflict (id) do nothing;
 
@@ -1754,11 +1770,19 @@ begin
     update staff_allowlist set claimed_at = now() where email = new.email;
   end if;
 
-  update applications
-     set applicant_id = new.id
-   where applicant_id is null
-     and lower(email) = lower(new.email::text)
-     and cycle_id = (select id from cycles where is_active limit 1);
+  if new_ucla_uid is not null then
+    update applications
+       set applicant_id = new.id
+     where applicant_id is null
+       and ucla_uid = new_ucla_uid
+       and cycle_id = (select id from cycles where is_active limit 1);
+  else
+    update applications
+       set applicant_id = new.id
+     where applicant_id is null
+       and lower(email) = lower(new.email::text)
+       and cycle_id = (select id from cycles where is_active limit 1);
+  end if;
 
   perform set_config('ats.bypass_users_protect', '', true);
   return new;

@@ -65,7 +65,7 @@ const CycleContext = createContext<CycleValue | null>(null)
 const SELECTED_KEY = 'tbg.selectedCycleId'
 
 const CYCLE_COLUMNS =
-  'id, name, season, year, is_active, current_stage, applications_open_at, applications_close_at, round_started_at, round_ends_at, decisions_release_at, target_class_size'
+  'id, name, season, year, is_active, current_stage, applications_open_at, applications_close_at, round_started_at, round_ends_at, decisions_release_at, target_class_size, field_config'
 
 export function CycleProvider({ children }: { children: ReactNode }) {
   const { user } = useSession()

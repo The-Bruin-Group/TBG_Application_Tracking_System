@@ -12,11 +12,14 @@ export { getQuestions } from './applications'
  */
 export interface QuestionDraft {
   id?: string
+  key?: string
   prompt: string
   help_text?: string | null
   is_scored: boolean
   is_required: boolean
   word_limit?: number | null
+  type: 'text' | 'multiple_choice' | 'checkbox' | 'dropdown'
+  options: string[]
 }
 
 /**
@@ -31,11 +34,14 @@ export async function saveCycleQuestions(
 ): Promise<Question[]> {
   const payload = questions.map((q) => ({
     id: q.id ?? null,
+    key: q.key ?? null,
     prompt: q.prompt,
     help_text: q.help_text ?? null,
     is_scored: q.is_scored,
     is_required: q.is_required,
     word_limit: q.word_limit ?? null,
+    type: q.type,
+    options: q.options,
   }))
 
   const { data, error } = await supabase.rpc('save_cycle_questions', {
@@ -44,4 +50,12 @@ export async function saveCycleQuestions(
   })
   if (error) throw new Error(error.message)
   return (data ?? []) as Question[]
+}
+
+export async function updateCycleFieldConfig(cycleId: string, config: Record<string, any>): Promise<void> {
+  const { error } = await supabase.rpc('update_cycle_field_config', {
+    p_cycle: cycleId,
+    p_config: config,
+  })
+  if (error) throw new Error(error.message)
 }
