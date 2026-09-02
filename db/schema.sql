@@ -300,11 +300,16 @@ create table application_responses (
 
 create or replace function compute_word_count()
 returns trigger as $$
+declare
+    v_text text;
 begin
-    if new.answer is null or btrim(new.answer) = '' then
+    -- Only written (text) answers have a word count. Choice-type answers are
+    -- stored as JSON strings/arrays; anything that isn't a JSON string counts 0.
+    v_text := case when jsonb_typeof(new.answer) = 'string' then new.answer #>> '{}' end;
+    if v_text is null or btrim(v_text) = '' then
         new.word_count := 0;
     else
-        new.word_count := coalesce(array_length(regexp_split_to_array(btrim(new.answer), '\s+'), 1), 0);
+        new.word_count := coalesce(array_length(regexp_split_to_array(btrim(v_text), '\s+'), 1), 0);
     end if;
     return new;
 end;

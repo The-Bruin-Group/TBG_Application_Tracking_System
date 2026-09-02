@@ -13,6 +13,24 @@ alter table questions
 alter table application_responses
   alter column answer type jsonb using to_jsonb(answer);
 
+-- 3a. The word-count trigger btrim()s the answer, which no longer works now that
+-- answer is jsonb (btrim(jsonb) does not exist). Only written text answers have a
+-- word count; choice-type answers (JSON strings/arrays) count 0.
+create or replace function compute_word_count()
+returns trigger as $$
+declare
+    v_text text;
+begin
+    v_text := case when jsonb_typeof(new.answer) = 'string' then new.answer #>> '{}' end;
+    if v_text is null or btrim(v_text) = '' then
+        new.word_count := 0;
+    else
+        new.word_count := coalesce(array_length(regexp_split_to_array(btrim(v_text), '\s+'), 1), 0);
+    end if;
+    return new;
+end;
+$$ language plpgsql;
+
 -- 4. Update save_cycle_questions RPC
 create or replace function save_cycle_questions(p_cycle uuid, p_questions jsonb)
 returns jsonb

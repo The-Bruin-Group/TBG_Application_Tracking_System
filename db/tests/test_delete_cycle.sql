@@ -136,7 +136,7 @@ begin
   -- question, which is ON DELETE RESTRICT. delete_cycle must clear it (via the
   -- applications delete) before the cycle cascade reaches the question.
   insert into application_responses (application_id, question_id, answer)
-  values (v_app_id, v_question_id, 'Because consulting.');
+  values (v_app_id, v_question_id, to_jsonb('Because consulting.'::text));
 
   v_storage_path := v_app_id::text || '/resume.pdf';
   insert into documents (application_id, kind, storage_path, filename, content_type, byte_size)
