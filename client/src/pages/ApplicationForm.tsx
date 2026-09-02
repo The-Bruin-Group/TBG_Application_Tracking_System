@@ -114,7 +114,7 @@ export default function ApplicationForm() {
         help_text: '150–250 words',
         is_scored: true,
         is_required: true,
-        word_limit: 250,
+        word_limit: 250, type: 'text', options: [],
       },
       {
         id: 'why_consulting',
@@ -125,7 +125,7 @@ export default function ApplicationForm() {
         help_text: '150–250 words',
         is_scored: true,
         is_required: true,
-        word_limit: 250,
+        word_limit: 250, type: 'text', options: [],
       },
     ]
   }, [dynamicQuestions, cycle?.id])

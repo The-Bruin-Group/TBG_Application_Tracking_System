@@ -280,12 +280,14 @@ export interface Question {
   is_scored: boolean
   is_required: boolean
   word_limit?: number | null
+  type: 'text' | 'multiple_choice' | 'checkbox' | 'dropdown'
+  options: string[]
 }
 
 export async function getQuestions(cycleId: string): Promise<Question[]> {
   const { data, error } = await supabase
     .from('questions')
-    .select('id, cycle_id, key, position, prompt, help_text, is_scored, is_required, word_limit')
+    .select('id, cycle_id, key, position, prompt, help_text, is_scored, is_required, word_limit, type, options')
     .eq('cycle_id', cycleId)
     .order('position', { ascending: true })
 

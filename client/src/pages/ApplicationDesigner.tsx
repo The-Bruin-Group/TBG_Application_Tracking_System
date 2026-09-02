@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useCycle } from '../context/CycleContext'
 import { getQuestions } from '../api/applications'
-import { saveCycleQuestions, type QuestionDraft } from '../api/questions'
+import { saveCycleQuestions, updateCycleFieldConfig, type QuestionDraft } from '../api/questions'
 import { Button, Card, EmptyState, SectionHeading, Spinner } from '../components/ui'
 import { CheckIcon, ChevronRightIcon, TrashIcon } from '../components/icons'
 
@@ -26,6 +26,8 @@ interface Row {
   is_required: boolean
   /** Kept as a string so the input can be cleared; parsed to a number on save. */
   word_limit: string
+  type: 'text' | 'multiple_choice' | 'checkbox' | 'dropdown'
+  options: string[]
 }
 
 let localCounter = 0
@@ -39,6 +41,8 @@ function blankRow(): Row {
     is_scored: true,
     is_required: true,
     word_limit: '250',
+    type: 'text',
+    options: [],
   }
 }
 
@@ -78,6 +82,7 @@ function Toggle({
 export default function ApplicationDesigner() {
   const { cycle } = useCycle()
   const [rows, setRows] = useState<Row[]>([])
+  const [fieldConfig, setFieldConfig] = useState<Record<string, any>>({})
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [dirty, setDirty] = useState(false)
@@ -88,9 +93,11 @@ export default function ApplicationDesigner() {
     let cancelled = false
     if (!cycle?.id) {
       setRows([])
+      setFieldConfig({})
       setLoading(false)
       return
     }
+    setFieldConfig(cycle.field_config ?? {})
     setLoading(true)
     setError(null)
     getQuestions(cycle.id)
@@ -105,6 +112,8 @@ export default function ApplicationDesigner() {
             is_scored: q.is_scored,
             is_required: q.is_required,
             word_limit: q.word_limit != null ? String(q.word_limit) : '',
+            type: q.type ?? 'text',
+            options: q.options ?? [],
           })),
         )
         setDirty(false)
@@ -154,10 +163,17 @@ export default function ApplicationDesigner() {
     const list: string[] = []
     rows.forEach((r, i) => {
       if (!r.prompt.trim()) list.push(`Prompt ${i + 1} is empty.`)
-      if (r.word_limit.trim()) {
+      if (r.type === 'text' && r.word_limit.trim()) {
         const n = Number(r.word_limit)
         if (!Number.isInteger(n) || n < 1 || n > 5000) {
           list.push(`Prompt ${i + 1} has an invalid word limit.`)
+        }
+      }
+      if (r.type !== 'text') {
+        if (r.options.length === 0) {
+          list.push(`Prompt ${i + 1} must have at least one option.`)
+        } else if (r.options.some((o) => !o.trim())) {
+          list.push(`Prompt ${i + 1} has empty options.`)
         }
       }
     })
@@ -175,8 +191,11 @@ export default function ApplicationDesigner() {
       is_scored: r.is_scored,
       is_required: r.is_required,
       word_limit: r.word_limit.trim() ? Number(r.word_limit) : null,
+      type: r.type,
+      options: r.options,
     }))
     try {
+      await updateCycleFieldConfig(cycle.id, fieldConfig)
       const saved = await saveCycleQuestions(cycle.id, drafts)
       setRows(
         saved.map((q) => ({
@@ -187,6 +206,8 @@ export default function ApplicationDesigner() {
           is_scored: q.is_scored,
           is_required: q.is_required,
           word_limit: q.word_limit != null ? String(q.word_limit) : '',
+          type: q.type ?? 'text',
+          options: q.options ?? [],
         })),
       )
       setDirty(false)
@@ -214,14 +235,46 @@ export default function ApplicationDesigner() {
         subtitle={`Design the written prompts PNMs answer when they apply to ${cycle.name}.`}
       />
 
-      <Card className="bg-bruin-50/40 px-5 py-3.5 text-xs text-slate-600">
-        Name, email, major, graduation year, GPA, résumé, and headshot are always
-        collected. This screen controls only the written prompts below.
+      <Card className="px-5 py-4 text-xs text-slate-600 space-y-4">
+        <div>
+          <p className="font-semibold text-slate-800 mb-1">Standard Profile Fields</p>
+          <p>
+            First/Last Name, Email, Major/Pre-Major, and UCLA UID are always collected. 
+            Toggle the remaining optional fields below.
+          </p>
+          <div className="mt-4 grid grid-cols-2 md:grid-cols-3 gap-y-4 gap-x-2">
+            {[
+              { key: 'middle_name', label: 'Middle Name' },
+              { key: 'phone', label: 'Phone Number' },
+              { key: 'minor', label: 'Minor' },
+              { key: 'gpa', label: 'GPA' },
+              { key: 'hear_about', label: 'How did you hear about us?' },
+              { key: 'resume', label: 'Resume' },
+              { key: 'name_blocked_resume', label: 'Name-Blocked Resume' },
+              { key: 'headshot', label: 'Headshot' },
+            ].map((field) => (
+              <Toggle
+                key={field.key}
+                label={field.label}
+                checked={fieldConfig[field.key]?.enabled !== false}
+                onChange={(enabled) => {
+                  setFieldConfig((prev) => ({
+                    ...prev,
+                    [field.key]: { ...(prev[field.key] || {}), enabled },
+                  }))
+                  setDirty(true)
+                }}
+              />
+            ))}
+          </div>
+        </div>
         {cycle.current_stage !== 'application' && (
-          <span className="mt-1 block font-medium text-gold-700">
-            This cycle is past the application round — edits affect its stored prompts,
-            not a live form.
-          </span>
+          <div className="pt-2 border-t border-slate-100">
+            <span className="font-medium text-gold-700">
+              This cycle is past the application round — edits affect its stored schema,
+              not a live form.
+            </span>
+          </div>
         )}
       </Card>
 
@@ -294,24 +347,81 @@ export default function ApplicationDesigner() {
                   />
 
                   <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-3">
+                    <label className="flex items-center gap-2 text-xs font-medium text-slate-600">
+                      Type
+                      <select
+                        value={row.type}
+                        onChange={(e) => patch(row.uid, { type: e.target.value as any, word_limit: '' })}
+                        className="rounded-lg border border-slate-300 bg-white px-2 py-1 outline-none"
+                      >
+                        <option value="text">Paragraph (Text)</option>
+                        <option value="multiple_choice">Multiple Choice</option>
+                        <option value="checkbox">Checkboxes</option>
+                        <option value="dropdown">Dropdown</option>
+                      </select>
+                    </label>
+
                     <Toggle
                       checked={row.is_required}
                       onChange={(v) => patch(row.uid, { is_required: v })}
                       label="Required"
                     />
-                    <label className="flex items-center gap-2 text-xs font-medium text-slate-600">
-                      Word limit
-                      <input
-                        type="number"
-                        min={1}
-                        max={5000}
-                        value={row.word_limit}
-                        onChange={(e) => patch(row.uid, { word_limit: e.target.value })}
-                        placeholder="none"
-                        className="w-20 rounded-lg border border-slate-300 bg-white px-2 py-1 text-xs outline-none focus:border-bruin-800 focus:ring-1 focus:ring-bruin-800 transition"
-                      />
-                    </label>
+
+                    {row.type === 'text' && (
+                      <label className="flex items-center gap-2 text-xs font-medium text-slate-600">
+                        Word limit
+                        <input
+                          type="number"
+                          min={1}
+                          max={5000}
+                          value={row.word_limit}
+                          onChange={(e) => patch(row.uid, { word_limit: e.target.value })}
+                          placeholder="none"
+                          className="w-20 rounded-lg border border-slate-300 bg-white px-2 py-1 outline-none focus:border-bruin-800"
+                        />
+                      </label>
+                    )}
                   </div>
+
+                  {row.type !== 'text' && (
+                    <div className="mt-4 p-3 bg-slate-50 border border-slate-200 rounded-lg space-y-2">
+                      <p className="text-xs font-semibold text-slate-700">Options</p>
+                      {row.options.map((opt, optIndex) => (
+                        <div key={optIndex} className="flex items-center gap-2">
+                          <span className="text-slate-400 text-xs">{optIndex + 1}.</span>
+                          <input
+                            type="text"
+                            value={opt}
+                            onChange={(e) => {
+                              const newOpts = [...row.options]
+                              newOpts[optIndex] = e.target.value
+                              patch(row.uid, { options: newOpts })
+                            }}
+                            className="flex-1 rounded border border-slate-300 px-2 py-1 text-xs outline-none focus:border-bruin-800"
+                            placeholder={`Option ${optIndex + 1}`}
+                          />
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const newOpts = [...row.options]
+                              newOpts.splice(optIndex, 1)
+                              patch(row.uid, { options: newOpts })
+                            }}
+                            className="text-slate-400 hover:text-danger p-1"
+                          >
+                            <TrashIcon />
+                          </button>
+                        </div>
+                      ))}
+                      <button
+                        type="button"
+                        onClick={() => patch(row.uid, { options: [...row.options, ''] })}
+                        className="text-[11px] font-medium text-bruin-700 hover:underline"
+                      >
+                        + Add Option
+                      </button>
+                    </div>
+                  )}
                 </Card>
               ))
             )}
@@ -343,8 +453,32 @@ export default function ApplicationDesigner() {
                     {row.help_text.trim() && (
                       <div className="mt-0.5 text-xs text-slate-500">{row.help_text}</div>
                     )}
-                    <div className="mt-1.5 h-16 rounded-lg border border-dashed border-slate-200 bg-slate-50" />
-                    {row.word_limit.trim() && (
+                    <div className="mt-1.5 flex flex-col gap-2">
+                      {row.type === 'text' ? (
+                        <div className="h-16 rounded-lg border border-dashed border-slate-200 bg-slate-50" />
+                      ) : row.type === 'multiple_choice' ? (
+                        row.options.length === 0 ? <p className="text-xs text-slate-400 italic">No options</p> :
+                        row.options.map((opt, optIndex) => (
+                          <label key={optIndex} className="flex items-center gap-2 text-xs text-slate-600">
+                            <input type="radio" disabled className="text-bruin-800" />
+                            {opt || <span className="italic text-slate-400">Empty option</span>}
+                          </label>
+                        ))
+                      ) : row.type === 'checkbox' ? (
+                        row.options.length === 0 ? <p className="text-xs text-slate-400 italic">No options</p> :
+                        row.options.map((opt, optIndex) => (
+                          <label key={optIndex} className="flex items-center gap-2 text-xs text-slate-600">
+                            <input type="checkbox" disabled className="text-bruin-800 rounded-sm" />
+                            {opt || <span className="italic text-slate-400">Empty option</span>}
+                          </label>
+                        ))
+                      ) : row.type === 'dropdown' ? (
+                         <div className="h-8 rounded border border-slate-200 bg-slate-50 px-2 py-1 text-xs text-slate-400 flex items-center">
+                           Select an option...
+                         </div>
+                      ) : null}
+                    </div>
+                    {row.type === 'text' && row.word_limit.trim() && (
                       <div className="mt-1 flex justify-end text-[10px] text-slate-400">
                         <span>up to {row.word_limit} words</span>
                       </div>

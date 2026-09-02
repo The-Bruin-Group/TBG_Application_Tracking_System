@@ -137,6 +137,7 @@ create table cycles (
   decisions_release_at  timestamptz,
   target_class_size     smallint not null check (target_class_size > 0),
   webhook_secret        text not null default encode(gen_random_bytes(16), 'hex'),
+  field_config          jsonb not null default '{}'::jsonb,
   is_active             boolean not null default false,
   created_at            timestamptz not null default now(),
   updated_at            timestamptz not null default now(),
@@ -170,6 +171,8 @@ create table questions (
   is_scored  boolean not null default true,
   is_required boolean not null default true,
   word_limit smallint,
+  type       text not null default 'text' check (type in ('text', 'multiple_choice', 'checkbox', 'dropdown')),
+  options    jsonb not null default '[]'::jsonb,
   unique (cycle_id, key),
   unique (cycle_id, position)
 );
@@ -289,7 +292,7 @@ create trigger protect_application_insert_trg before insert on applications
 create table application_responses (
   application_id uuid not null references applications(id) on delete cascade,
   question_id    uuid not null references questions(id) on delete cascade,
-  answer         text not null default '',
+  answer         jsonb not null default '""'::jsonb,
   word_count     integer not null default 0,
   updated_at     timestamptz not null default now(),
   primary key (application_id, question_id)
@@ -1332,8 +1335,7 @@ begin
     raise exception 'p_questions must be a JSON array' using errcode = '22000';
   end if;
 
-  -- Push existing positions out of the way so the unique (cycle_id, position)
-  -- constraint cannot collide while we renumber to array order.
+  -- Push existing positions out of the way so the unique constraint cannot collide
   update questions set position = position + 1000 where cycle_id = p_cycle;
 
   for item in select * from jsonb_array_elements(p_questions) loop
@@ -1348,6 +1350,8 @@ begin
         is_scored   = coalesce((item ->> 'is_scored')::boolean, is_scored),
         is_required = coalesce((item ->> 'is_required')::boolean, is_required),
         word_limit  = nullif(item ->> 'word_limit', '')::smallint,
+        type        = coalesce(nullif(item ->> 'type', ''), 'text'),
+        options     = coalesce(item -> 'options', '[]'::jsonb),
         position    = idx
       where id = q_id;
       keep_ids := keep_ids || q_id;
@@ -1357,7 +1361,7 @@ begin
         'q_' || substr(md5(gen_random_uuid()::text), 1, 10)
       );
       insert into questions (
-        cycle_id, key, position, prompt, help_text, is_scored, is_required, word_limit
+        cycle_id, key, position, prompt, help_text, is_scored, is_required, word_limit, type, options
       ) values (
         p_cycle,
         new_key,
@@ -1366,9 +1370,10 @@ begin
         nullif(item ->> 'help_text', ''),
         coalesce((item ->> 'is_scored')::boolean, true),
         coalesce((item ->> 'is_required')::boolean, true),
-        nullif(item ->> 'word_limit', '')::smallint
-      )
-      returning id into q_id;
+        nullif(item ->> 'word_limit', '')::smallint,
+        coalesce(nullif(item ->> 'type', ''), 'text'),
+        coalesce(item -> 'options', '[]'::jsonb)
+      ) returning id into q_id;
       keep_ids := keep_ids || q_id;
     end if;
 
@@ -1510,18 +1515,18 @@ begin
   );
 
   if source is not null then
-    insert into questions (cycle_id, key, position, prompt, help_text, is_scored, is_required, word_limit)
-    select new_id, key, position, prompt, help_text, is_scored, is_required, word_limit
+    insert into questions (cycle_id, key, position, prompt, help_text, is_scored, is_required, word_limit, type, options)
+    select new_id, key, position, prompt, help_text, is_scored, is_required, word_limit, type, options
     from questions where cycle_id = source;
     get diagnostics copied = row_count;
   end if;
 
   if copied = 0 then
-    insert into questions (cycle_id, key, position, prompt, is_scored, is_required, word_limit) values
-      (new_id, 'why_tbg', 0, 'Why The Bruin Group?', true, true, 250),
-      (new_id, 'why_consulting', 1, 'Why Consulting?', true, true, 250),
-      (new_id, 'fun', 2, 'Tell us something about you that would not show up on a resume.', false, false, 150),
-      (new_id, 'additional_comments', 3, 'Anything else you would like us to know?', false, false, 200);
+    insert into questions (cycle_id, key, position, prompt, is_scored, is_required, word_limit, type, options) values
+      (new_id, 'why_tbg', 0, 'Why The Bruin Group?', true, true, 250, 'text', '[]'::jsonb),
+      (new_id, 'why_consulting', 1, 'Why Consulting?', true, true, 250, 'text', '[]'::jsonb),
+      (new_id, 'fun', 2, 'Tell us something about you that would not show up on a resume.', false, false, 150, 'text', '[]'::jsonb),
+      (new_id, 'additional_comments', 3, 'Anything else you would like us to know?', false, false, 200, 'text', '[]'::jsonb);
     copied := 4;
   end if;
 

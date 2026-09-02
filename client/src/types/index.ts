@@ -674,6 +674,7 @@ export interface Cycle {
   round_ends_at: string
   decisions_release_at: string
   target_class_size: number
+  field_config?: Record<string, any>
 }
 
 /** Where a stage sits relative to the cycle's current round. */
