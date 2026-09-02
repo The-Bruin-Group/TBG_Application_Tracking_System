@@ -1,10 +1,11 @@
 name: CI & Security Verification
 
+# Run once per pull request (any base branch, so stacked PRs are covered too),
+# not on branch pushes. A change reaches main only through a PR, so PR runs are
+# sufficient — this halves the duplicate push+PR runs and saves Actions minutes.
+# Post-merge, deploy-cloudflare.yml still typechecks, builds, and deploys main.
 on:
-  push:
-    branches: [ main, 'feat/*', 'fix/*', 'maintanaince/*', 'maintenance/*' ]
   pull_request:
-    branches: [ main ]
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
