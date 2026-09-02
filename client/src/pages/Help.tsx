@@ -7,7 +7,7 @@ import satvik2Img from '../assets/satvik2.jpeg'
 import rishvikImg from '../assets/rishvik.jpeg'
 import reidAshwinImg from '../assets/reid_ashwin.jpeg'
 import ryanImg from '../assets/ryan.jpeg'
-import reidHaydenImg from '../assets/reid_hayden.JPG'
+import reidHaydenImg from '../assets/reid_hayden.jpeg'
 import vivienneImg from '../assets/vivienne.jpeg'
 import nitaImg from '../assets/nita.jpeg'
 
