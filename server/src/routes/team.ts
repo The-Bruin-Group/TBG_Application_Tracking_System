@@ -1,4 +1,5 @@
 import { Hono } from 'hono'
+import { Resend } from 'resend'
 import type { AppContext } from '../types'
 import { TeamInviteSchema, TeamSetRoleSchema } from '../types'
 import { authMiddleware, requireAdminMiddleware } from '../middleware/auth'
@@ -42,6 +43,37 @@ router.post('/invite', async (c) => {
       )
     }
     return c.json({ detail: upsertError.message }, 422)
+  }
+
+  // Send the invite email using Resend
+  if (c.env.RESEND_API_KEY) {
+    const resend = new Resend(c.env.RESEND_API_KEY)
+    
+    // Fetch global team_invite template
+    const { data: template } = await supabase
+      .from('email_templates')
+      .select('subject, html_body')
+      .is('cycle_id', null)
+      .eq('template_type', 'team_invite')
+      .maybeSingle()
+
+    // Fallback if template is not configured
+    const subject = template?.subject || 'Invitation to join The Bruin Group ATS'
+    let html = template?.html_body || `<p>Welcome {{name}} to The Bruin Group Recruitment Platform.</p><p>We are happy to have you on board. Click on the link below and create your account and you will have access to the system!</p><p><a href="https://thebruingroup-recruitment.com/signup">Create your account</a></p>`
+    
+    // Compile variables
+    html = html.replace(/{{name}}/g, payload.full_name || 'there')
+    
+    try {
+      await resend.emails.send({
+        from: 'The Bruin Group <noreply@thebruingroup-recruitment.com>',
+        to: payload.email.toLowerCase(),
+        subject,
+        html,
+      })
+    } catch (e) {
+      console.warn('Failed to send invite email:', e)
+    }
   }
 
   return c.body(null, 204)

@@ -9,6 +9,7 @@ const TEMPLATE_TYPES = [
   { id: 'group_showcase', label: 'Final Round Invite' },
   { id: 'accepted', label: 'Acceptance' },
   { id: 'rejected', label: 'Rejection' },
+  { id: 'team_invite', label: 'Team Invite (Global)' },
 ]
 
 const VARIABLES = [
@@ -18,10 +19,12 @@ const VARIABLES = [
   { tag: '{{stage}}', desc: 'Current Stage (e.g. "Coffee Chat")' },
   { tag: '{{status}}', desc: 'Decision Status (e.g. "Accepted")' },
   { tag: '{{cycle_name}}', desc: 'Current Recruitment Cycle' },
+  { tag: '{{name}}', desc: 'Team Invite Name' },
 ]
 
 // Very basic fallback HTML if the template hasn't been created yet
 const DEFAULT_HTML = '<p>Dear {{first_name}},</p><p>We have an update regarding your application.</p><p>Best,</p>'
+const DEFAULT_INVITE_HTML = '<p>Welcome {{name}} to The Bruin Group Recruitment Platform.</p><p>We are happy to have you on board. Click on the link below and create your account and you will have access to the system!</p><p><a href="https://thebruingroup-recruitment.com/signup">Create your account</a></p>'
 
 export default function EmailTemplates() {
   const { cycle } = useCycle()
@@ -32,9 +35,11 @@ export default function EmailTemplates() {
   const [saving, setSaving] = useState(false)
 
   useEffect(() => {
-    if (!cycle?.id) return
-    getEmailTemplates(cycle.id).then(res => {
-      setTemplates(res)
+    Promise.all([
+      cycle?.id ? getEmailTemplates(cycle.id) : Promise.resolve([]),
+      getEmailTemplates('global')
+    ]).then(([cycleTpls, globalTpls]) => {
+      setTemplates([...cycleTpls, ...globalTpls])
     })
   }, [cycle?.id])
 
@@ -45,22 +50,32 @@ export default function EmailTemplates() {
       setSubject(tpl.subject)
       setHtmlBody(tpl.html_body)
     } else {
-      setSubject('Update regarding your application')
-      setHtmlBody(DEFAULT_HTML)
+      if (selectedType === 'team_invite') {
+        setSubject('Invitation to join The Bruin Group ATS')
+        setHtmlBody(DEFAULT_INVITE_HTML)
+      } else {
+        setSubject('Update regarding your application')
+        setHtmlBody(DEFAULT_HTML)
+      }
     }
   }, [selectedType, templates])
 
   async function handleSave(e: React.FormEvent) {
     e.preventDefault()
-    if (!cycle?.id) return
+    
+    const isGlobal = selectedType === 'team_invite'
+    if (!isGlobal && !cycle?.id) return
+    
+    const targetCycleId = isGlobal ? 'global' : cycle!.id
+
     setSaving(true)
     try {
-      const updated = await updateEmailTemplate(cycle.id, selectedType, {
-        cycle_id: cycle.id,
+      const updated = await updateEmailTemplate(targetCycleId, selectedType, {
+        cycle_id: isGlobal ? undefined : cycle!.id,
         template_type: selectedType,
         subject,
         html_body: htmlBody
-      })
+      } as any)
       // Update local state
       setTemplates(prev => {
         const idx = prev.findIndex(t => t.template_type === selectedType)
