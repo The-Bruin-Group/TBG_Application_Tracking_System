@@ -53,7 +53,7 @@ export default function AdminHome() {
             to="/cycles"
             className="inline-flex items-center gap-1.5 rounded-lg bg-bruin-600 px-4 py-2 text-sm font-medium text-white hover:bg-bruin-700"
           >
-            Go to Cycle Management
+            Go to Cycles
             <ArrowRightIcon />
           </Link>
         </div>

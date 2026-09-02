@@ -229,28 +229,27 @@ describe('Sign In Page & Auth Redesign Tests', () => {
     const appPath = path.resolve(__dirname, '../App.tsx')
     const appSource = fs.readFileSync(appPath, 'utf8')
 
-    it('places Applicants under Menu for both Admin and Member', () => {
+    it('lists Applicants for both Admin and Member', () => {
       assert.ok(
-        appLayoutSource.includes("heading: 'Menu'") &&
         appLayoutSource.includes("{ to: '/applicants', label: 'Applicants', icon: UsersIcon }"),
-        'Applicants must be listed under Menu',
+        'Applicants must be listed in the sidebar',
       )
     })
 
-    it('places Graders under Admin section pointing to /scoreboard', () => {
+    it('places Grader Progress under Results pointing to /scoreboard', () => {
       assert.ok(
-        appLayoutSource.includes("heading: 'Admin") &&
+        appLayoutSource.includes("heading: 'Results'") &&
         appLayoutSource.includes("to: '/scoreboard'") &&
-        appLayoutSource.includes("label: 'Graders'"),
-        'Graders must be listed under Admin section in sidebar',
+        appLayoutSource.includes("label: 'Grader Progress'"),
+        'Grader Progress must be listed under Results in sidebar',
       )
     })
 
-    it('places Applicant Rankings under Admin section in sidebar', () => {
+    it('places Rankings under Results in sidebar', () => {
       assert.ok(
         appLayoutSource.includes("to: '/rankings'") &&
-        appLayoutSource.includes("label: 'Applicant Rankings'"),
-        'Applicant Rankings must be listed in Admin section',
+        appLayoutSource.includes("label: 'Rankings'"),
+        'Rankings must be listed in Results section',
       )
     })
 
