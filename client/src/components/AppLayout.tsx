@@ -95,6 +95,7 @@ const NAV_BY_ROLE: Record<Role, NavGroup[]> = {
       items: [
         { to: '/cycles', label: 'Cycles', icon: ClockIcon },
         { to: '/application', label: 'Application', icon: DocIcon, stages: ['application'] },
+        { to: '/google-form', label: 'Google Form', icon: ClipboardIcon },
       ],
     },
   ],
