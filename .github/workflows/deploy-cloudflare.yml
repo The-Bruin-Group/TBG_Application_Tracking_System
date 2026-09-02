@@ -15,11 +15,65 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Apply pending DB migrations BEFORE the Worker deploys, so code that expects a
+  # new column never reaches users ahead of the column existing (the failure that
+  # shipped `field_config`). Runs only on push to main / manual dispatch — never
+  # on PRs — and `deploy` gates on it, so a failed migration blocks the deploy.
+  # These migrations were already executed once against an ephemeral DB by the
+  # Migration Apply Check in ci.yml; this is the real apply against the live DB.
+  apply-migrations:
+    name: Apply DB migrations
+    runs-on: ubuntu-latest
+    if: ${{ github.event_name != 'pull_request' }}
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Install PostgreSQL client
+        run: sudo apt-get update && sudo apt-get install -y postgresql-client
+
+      - name: Guard — DATABASE_URL is set
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: |
+          if [ -z "$DATABASE_URL" ]; then
+            echo "::error::DATABASE_URL secret is not set. Add the Supabase Session pooler connection string as a repository secret named DATABASE_URL."
+            exit 1
+          fi
+
+      - name: Apply pending migrations
+        id: migrate
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          MIGRATION_ACTOR: ${{ github.actor }}
+        run: bash db/migrate.sh apply
+
+      - name: Job summary
+        if: always()
+        run: |
+          res() { case "$1" in success) echo "✅ pass";; failure) echo "❌ fail";; skipped) echo "⏭️ skipped";; cancelled) echo "🚫 cancelled";; *) echo "$1";; esac; }
+          {
+            echo "### Apply DB migrations"
+            echo ""
+            echo "- **Trigger:** \`${{ github.event_name }}\`"
+            echo "- **Result:** $(res '${{ steps.migrate.outcome }}')"
+            echo ""
+            echo "Deploy is gated on this job — a failed migration blocks the Worker deploy."
+          } >> "$GITHUB_STEP_SUMMARY"
+
   deploy:
     name: Build, typecheck & deploy
     runs-on: ubuntu-latest
     permissions:
       contents: read
+    # Wait for migrations, but still run build/typecheck on PRs where the
+    # migration job is skipped. Block only when migrations actually failed or
+    # were cancelled — never deploy code against an un-migrated database.
+    needs: apply-migrations
+    if: ${{ always() && needs.apply-migrations.result != 'failure' && needs.apply-migrations.result != 'cancelled' }}
 
     steps:
       - name: Checkout repository
