@@ -189,13 +189,16 @@ export async function getReviewerProgress(cycleId: string): Promise<ReviewerProg
 /**
  * Per-reviewer progress for the resume round, where evaluation is pairwise
  * comparison rather than 1-5 scoring. Assigned vs. submitted comparisons, no
- * mean score — see pairwise_reviewer_progress() in the schema.
+ * mean score — see pairwise_reviewer_progress() in the schema. Pass `pool` to
+ * scope the counts to one pool (omit for the whole cycle).
  */
 export async function getPairwiseReviewerProgress(
   cycleId: string,
+  pool?: ApplicantPool,
 ): Promise<PairwiseReviewerProgress[]> {
   const { data, error } = await supabase.rpc('pairwise_reviewer_progress', {
     p_cycle: cycleId,
+    p_pool: pool ?? null,
   })
   if (error) throw new Error(error.message)
 
