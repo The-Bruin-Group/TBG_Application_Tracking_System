@@ -17,10 +17,14 @@ router.get('/:cycleId', async (c) => {
   const supabase = getSupabaseClient(c.env, c.get('token'))
   const cycleId = c.req.param('cycleId')
 
-  const { data, error } = await supabase
-    .from('email_templates')
-    .select('*')
-    .eq('cycle_id', cycleId)
+  let query = supabase.from('email_templates').select('*')
+  if (cycleId === 'global') {
+    query = query.is('cycle_id', null)
+  } else {
+    query = query.eq('cycle_id', cycleId)
+  }
+
+  const { data, error } = await query
 
   if (error) {
     return c.json({ detail: error.message }, 500)
@@ -40,28 +44,52 @@ router.put('/:cycleId/:type', async (c) => {
   const [payload, err] = await readBody(c, EmailTemplateSchema)
   if (err) return err
 
-  const { data, error } = await supabase
-    .from('email_templates')
-    .upsert(
-      {
-        cycle_id: cycleId,
-        template_type: type,
-        subject: payload.subject,
-        html_body: payload.html_body,
-        text_body: payload.text_body || null,
-        updated_by: c.get('user').id,
-        updated_at: new Date().toISOString()
-      },
-      { onConflict: 'cycle_id,template_type' }
-    )
-    .select('*')
-    .single()
+  const actualCycleId = cycleId === 'global' ? null : cycleId
 
-  if (error) {
-    return c.json({ detail: error.message }, 500)
+  // Check if it exists
+  let query = supabase.from('email_templates').select('id')
+  if (actualCycleId === null) {
+    query = query.is('cycle_id', null).eq('template_type', type)
+  } else {
+    query = query.eq('cycle_id', actualCycleId).eq('template_type', type)
+  }
+  const { data: existing, error: findError } = await query.maybeSingle()
+
+  if (findError) {
+    return c.json({ detail: findError.message }, 500)
   }
 
-  return c.json(data)
+  const upsertData = {
+    cycle_id: actualCycleId,
+    template_type: type,
+    subject: payload.subject,
+    html_body: payload.html_body,
+    text_body: payload.text_body || null,
+    updated_by: c.get('user').id,
+    updated_at: new Date().toISOString()
+  }
+
+  let result
+  if (existing) {
+    result = await supabase
+      .from('email_templates')
+      .update(upsertData)
+      .eq('id', existing.id)
+      .select('*')
+      .single()
+  } else {
+    result = await supabase
+      .from('email_templates')
+      .insert(upsertData)
+      .select('*')
+      .single()
+  }
+
+  if (result.error) {
+    return c.json({ detail: result.error.message }, 500)
+  }
+
+  return c.json(result.data)
 })
 
 export default router

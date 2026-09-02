@@ -15,8 +15,8 @@ export interface Bindings {
   // applicant's storage blobs) and never forwarded to the browser.
   SUPABASE_SERVICE_ROLE_KEY?: string
   ALLOWED_ORIGINS?: string
-  ASSETS?: Fetcher
   RESEND_API_KEY?: string
+  ASSETS?: Fetcher
 }
 
 export interface User {
@@ -397,7 +397,7 @@ export type NotifyCandidatesPayload = z.infer<typeof NotifyCandidatesSchema>
 
 export const EmailTemplateSchema = z.object({
   id: z.string().uuid().optional(),
-  cycle_id: z.string().uuid(),
+  cycle_id: z.string().uuid().nullable().optional(),
   template_type: z.string(),
   subject: z.string(),
   html_body: z.string(),
