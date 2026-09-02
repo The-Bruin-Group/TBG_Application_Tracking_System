@@ -80,12 +80,12 @@ export default function EmailTemplates() {
   }
 
   return (
-    <div className="flex h-full flex-col bg-white">
+    <div className="flex h-full flex-col">
       <div className="px-6 py-4">
         <SectionHeading title="Email Templates (Beta)" />
       </div>
 
-      <div className="flex-1 overflow-auto p-4 md:p-6 bg-white">
+      <div className="flex-1 overflow-auto p-4 md:p-6">
         <div className="mx-auto max-w-5xl grid grid-cols-1 md:grid-cols-3 gap-6">
           
           <div className="md:col-span-2 space-y-4">
