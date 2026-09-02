@@ -9,9 +9,14 @@ alter table questions
   add column if not exists type text not null default 'text' check (type in ('text', 'multiple_choice', 'checkbox', 'dropdown')),
   add column if not exists options jsonb not null default '[]'::jsonb;
 
--- 3. Upgrade responses to jsonb
+-- 3. Upgrade responses to jsonb. The existing text default cannot be cast to
+-- jsonb automatically, so drop it, change the type, then set a jsonb default.
+alter table application_responses
+  alter column answer drop default;
 alter table application_responses
   alter column answer type jsonb using to_jsonb(answer);
+alter table application_responses
+  alter column answer set default '""'::jsonb;
 
 -- 3a. The word-count trigger btrim()s the answer, which no longer works now that
 -- answer is jsonb (btrim(jsonb) does not exist). Only written text answers have a
