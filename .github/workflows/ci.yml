@@ -1,10 +1,11 @@
 name: CI & Security Verification
 
+# Run once per pull request (any base branch, so stacked PRs are covered too),
+# not on branch pushes. A change reaches main only through a PR, so PR runs are
+# sufficient — this halves the duplicate push+PR runs and saves Actions minutes.
+# Post-merge, deploy-cloudflare.yml still typechecks, builds, and deploys main.
 on:
-  push:
-    branches: [ main, 'feat/*', 'fix/*', 'maintanaince/*', 'maintenance/*' ]
   pull_request:
-    branches: [ main ]
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -41,6 +42,10 @@ jobs:
         id: test_client
         run: npm run test:client
 
+      - name: Worker Route Tests
+        id: test_worker
+        run: npm run test:worker
+
       - name: Adversarial Security & Penetration Suite
         id: test_adversarial
         run: npm run test:adversarial
@@ -57,6 +62,7 @@ jobs:
             echo "| Lint | $(res '${{ steps.lint.outcome }}') |"
             echo "| TypeScript & Vite build | $(res '${{ steps.build.outcome }}') |"
             echo "| Client unit & integration | $(res '${{ steps.test_client.outcome }}') |"
+            echo "| Worker route tests | $(res '${{ steps.test_worker.outcome }}') |"
             echo "| Adversarial security suite | $(res '${{ steps.test_adversarial.outcome }}') |"
           } >> "$GITHUB_STEP_SUMMARY"
 
@@ -148,4 +154,115 @@ jobs:
             echo "| First-cycle round-config bootstrap | $(res '${{ steps.round_config.outcome }}') |"
             echo "| RLS & name-blindness suite | $(res '${{ steps.rls.outcome }}') |"
             echo "| Cascade & lifecycle suite | $(res '${{ steps.cascade.outcome }}') |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  migration-apply-check:
+    name: Migration Apply Check
+    runs-on: ubuntu-latest
+
+    # Models the real deployment: production runs the *base branch's* schema.sql,
+    # and a change adds migrations that must apply cleanly on top of it. We
+    # rebuild that base schema, then apply only the migrations this change adds.
+    # This is the path that fails for a broken delta (e.g. an ALTER whose USING
+    # cast can't run against the live column) — a class of bug the schema-only
+    # job cannot see, because schema.sql already carries the folded end state.
+    services:
+      postgres:
+        image: postgres:15-alpine
+        env:
+          POSTGRES_DB: tbg_ats_test
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgrespassword
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    env:
+      DATABASE_URL: postgresql://postgres:postgrespassword@localhost:5432/tbg_ats_test
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+        with:
+          # Full history so we can read the base branch's schema.sql and diff
+          # against it to find newly added migrations.
+          fetch-depth: 0
+
+      - name: Install PostgreSQL Client
+        run: sudo apt-get update && sudo apt-get install -y postgresql-client
+
+      - name: Resolve base ref
+        id: base
+        run: |
+          # A PR compares against its target branch; a branch push compares
+          # against main. On a push to main itself the diff is empty and the
+          # migration steps are skipped.
+          BASE_BRANCH="${{ github.event.pull_request.base.ref || 'main' }}"
+          git fetch --no-tags origin "$BASE_BRANCH"
+          echo "ref=origin/$BASE_BRANCH" >> "$GITHUB_OUTPUT"
+
+      - name: List migrations added by this change
+        id: added
+        run: |
+          BASE="${{ steps.base.outputs.ref }}"
+          git diff --diff-filter=A --name-only "$BASE"...HEAD -- 'db/migrations/*.sql' \
+            | sort > /tmp/added_migrations.txt
+          echo "Migrations added versus $BASE:"
+          cat /tmp/added_migrations.txt
+          if [ -s /tmp/added_migrations.txt ]; then
+            echo "none=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "none=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Rebuild the base-branch schema
+        id: base_schema
+        if: steps.added.outputs.none == 'false'
+        run: |
+          echo "Standing up the Supabase auth schema and roles..."
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f db/tests/ci/00_auth_shim.sql
+          echo "Applying schema.sql from ${{ steps.base.outputs.ref }} — the schema new migrations must land on..."
+          git show "${{ steps.base.outputs.ref }}:db/schema.sql" > /tmp/base_schema.sql
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f /tmp/base_schema.sql
+
+      - name: Apply added migrations on top of the base schema
+        id: apply
+        if: steps.added.outputs.none == 'false'
+        run: |
+          while IFS= read -r f; do
+            [ -z "$f" ] && continue
+            echo "== applying $f =="
+            psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f "$f"
+          done < /tmp/added_migrations.txt
+          echo "All added migrations applied cleanly on the base schema."
+
+      - name: No new migrations
+        if: steps.added.outputs.none == 'true'
+        run: echo "No migrations added versus ${{ steps.base.outputs.ref }} — nothing to verify."
+
+      - name: Job summary
+        if: always()
+        run: |
+          res() { case "$1" in success) echo "✅ pass";; failure) echo "❌ fail";; skipped) echo "⏭️ skipped";; cancelled) echo "🚫 cancelled";; *) echo "$1";; esac; }
+          {
+            echo "### Migration Apply Check"
+            echo ""
+            if [ "${{ steps.added.outputs.none }}" = "true" ]; then
+              echo "No migrations added versus \`${{ steps.base.outputs.ref }}\` — nothing to verify."
+            else
+              echo "Applied on \`${{ steps.base.outputs.ref }}\`'s schema:"
+              echo ""
+              echo '```'
+              cat /tmp/added_migrations.txt
+              echo '```'
+              echo ""
+              echo "| Step | Result |"
+              echo "|---|---|"
+              echo "| Rebuild base schema | $(res '${{ steps.base_schema.outcome }}') |"
+              echo "| Apply added migrations | $(res '${{ steps.apply.outcome }}') |"
+            fi
           } >> "$GITHUB_STEP_SUMMARY"

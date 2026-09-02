@@ -9,8 +9,13 @@ import { createClient } from '@supabase/supabase-js'
  * in a browser bundle at all.
  */
 
-const rawUrl = import.meta.env.VITE_SUPABASE_URL
-const anonKey = import.meta.env.VITE_SUPABASE_ANON_KEY
+// Vite statically provides `import.meta.env`; under a plain Node test runner it
+// is undefined, so read defensively and fall back to process.env. This lets the
+// api modules (which import this file) be imported and unit-tested without Vite.
+const viteEnv = (import.meta as unknown as { env?: Record<string, string | undefined> }).env
+const nodeEnv = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env
+const rawUrl = viteEnv?.VITE_SUPABASE_URL ?? nodeEnv?.VITE_SUPABASE_URL
+const anonKey = viteEnv?.VITE_SUPABASE_ANON_KEY ?? nodeEnv?.VITE_SUPABASE_ANON_KEY
 
 if (!rawUrl || !anonKey) {
   throw new Error(

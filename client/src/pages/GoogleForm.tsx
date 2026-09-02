@@ -7,16 +7,28 @@ import { CheckIcon, ClipboardIcon } from '../components/icons'
 
 const WEBHOOK_PATH = '/api/webhooks/google-form'
 
-/** The Apps Script the admin pastes into their Form, with URL + secret filled in. */
-function appsScript(webhookUrl: string, secret: string): string {
+/**
+ * The Apps Script the admin pastes into their Form. The URL is safe to embed,
+ * but the secret is NOT — the script reads it from a Script Property instead, so
+ * the pasted code carries no credential and the secret lives only in the Form's
+ * project settings.
+ */
+function appsScript(webhookUrl: string): string {
   return `// Bruin Group ATS — Google Form sync
 // Paste into your Form's Apps Script (Extensions -> Apps Script), then add an
 // installable trigger: onFormSubmit, source "From form", event "On form submit".
+//
+// The secret is NOT stored in this code. Add it as a Script Property named
+// WEBHOOK_SECRET (Project Settings -> Script Properties) — see the setup steps.
 
 const WEBHOOK_URL = '${webhookUrl}';
-const WEBHOOK_SECRET = '${secret}';
 
 function onFormSubmit(e) {
+  const secret = PropertiesService.getScriptProperties().getProperty('WEBHOOK_SECRET');
+  if (!secret) {
+    throw new Error('Missing WEBHOOK_SECRET Script Property — see the ATS Google Form page.');
+  }
+
   const payload = {};
   e.response.getItemResponses().forEach(function (item) {
     payload[item.getItem().getTitle()] = item.getResponse();
@@ -25,7 +37,7 @@ function onFormSubmit(e) {
   UrlFetchApp.fetch(WEBHOOK_URL, {
     method: 'post',
     contentType: 'application/json',
-    headers: { 'x-webhook-secret': WEBHOOK_SECRET },
+    headers: { 'x-webhook-secret': secret },
     payload: JSON.stringify(payload),
     muteHttpExceptions: true,
   });
@@ -177,8 +189,15 @@ export default function GoogleForm() {
             Open your Google Form, then go to <strong>Extensions → Apps Script</strong>.
           </li>
           <li>
-            Delete any placeholder code, paste the script below, and <strong>Save</strong>. The URL
-            and secret are already filled in for you.
+            Delete any placeholder code, paste the script below, and <strong>Save</strong>. The
+            webhook URL is already filled in; the secret is read from a Script Property (next step),
+            so it never lives in the code.
+          </li>
+          <li>
+            Open <strong>Project Settings</strong> (the gear icon) →{' '}
+            <strong>Script Properties</strong> → <strong>Add script property</strong>. Set the name
+            to <code>WEBHOOK_SECRET</code> and paste the secret above as its value, then{' '}
+            <strong>Save</strong>. Update this property whenever you rotate the secret.
           </li>
           <li>
             In the Apps Script sidebar open <strong>Triggers</strong> (the clock icon) →{' '}
@@ -199,15 +218,14 @@ export default function GoogleForm() {
       <Card className="p-6 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h3 className="font-display text-lg font-semibold text-slate-900">Apps Script</h3>
-          <CopyButton text={appsScript(webhookUrl, secret)} label="Copy script" />
+          <CopyButton text={appsScript(webhookUrl)} label="Copy script" />
         </div>
-        {!revealed && (
-          <p className="text-xs text-slate-500">
-            The copied script contains the live secret even while it’s hidden above.
-          </p>
-        )}
+        <p className="text-xs text-slate-500">
+          The script reads the secret from a Script Property, so it contains no credential — safe to
+          copy, share, or store.
+        </p>
         <pre className="overflow-x-auto rounded-xl bg-slate-900 p-4 text-xs leading-relaxed text-slate-100">
-          <code>{appsScript(webhookUrl, revealed ? secret : '••••••••••••••••••••••••••••••••')}</code>
+          <code>{appsScript(webhookUrl)}</code>
         </pre>
       </Card>
     </div>

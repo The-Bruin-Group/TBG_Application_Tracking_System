@@ -4,22 +4,13 @@ import { listGradingQueue, listReviewsForReviewer } from '../api/reviews'
 import { getRoundCategories } from '../api/scoring'
 import { useAuthedSession } from '../context/SessionContext'
 import { useCycle } from '../context/CycleContext'
-import type { Application, PairwiseComparisonQueueItem, Review, Role, Stage } from '../types'
-import { STAGE_LABELS, isComplete } from '../types'
+import type { Role, Stage } from '../types'
+import { STAGE_LABELS } from '../types'
+import { summarizeMemberQueue, type MemberQueueStats } from '../lib/memberQueue'
 import { useAsync } from '../components/useAsync'
 import RoundTimeline from '../components/RoundTimeline'
 import { ArrowRightIcon } from '../components/icons'
 import { Button, Card, EmptyState, ProgressBar, Spinner } from '../components/ui'
-
-interface MemberQueueStats {
-  stage: Stage
-  mode: 'pairwise' | 'rubric' | 'decision'
-  assigned: number
-  done: number
-  remaining: number
-  pairwiseItems?: PairwiseComparisonQueueItem[]
-  assignedApps?: Application[]
-}
 
 /**
  * Club member landing screen: recruitment cycle status, personal evaluation queue,
@@ -282,18 +273,7 @@ async function fetchMemberQueue(
 ): Promise<MemberQueueStats> {
   if (stage === 'application') {
     const queue = await listPairwiseQueue(cycleId, userId, role)
-    const assigned = queue.length
-    const done = queue.filter((item) => item.comparison.submitted_at !== null).length
-    const remaining = Math.max(0, assigned - done)
-
-    return {
-      stage,
-      mode: 'pairwise',
-      assigned,
-      done,
-      remaining,
-      pairwiseItems: queue,
-    }
+    return summarizeMemberQueue(stage, { pairwiseItems: queue })
   }
 
   if (
@@ -307,41 +287,14 @@ async function fetchMemberQueue(
       getRoundCategories(cycleId, stage),
     ])
 
-    const categoryIds = categories.map((c) => c.key)
-    const reviewByApp = new Map<string, Review>(
-      reviews.map((r) => [r.application_id, r]),
-    )
-
-    let done = 0
-    for (const app of apps) {
-      const rev = reviewByApp.get(app.id)
-      if (rev && rev.submitted_at) {
-        if (categoryIds.length === 0 || isComplete(rev, categoryIds)) {
-          done += 1
-        }
-      }
-    }
-
-    const assigned = apps.length
-    const remaining = Math.max(0, assigned - done)
-
-    return {
-      stage,
-      mode: 'rubric',
-      assigned,
-      done,
-      remaining,
-      assignedApps: apps,
-    }
+    return summarizeMemberQueue(stage, {
+      apps,
+      reviews,
+      categoryKeys: categories.map((c) => c.key),
+    })
   }
 
-  return {
-    stage,
-    mode: 'decision',
-    assigned: 0,
-    done: 0,
-    remaining: 0,
-  }
+  return summarizeMemberQueue(stage, {})
 }
 
 function SectionLabel({ children }: { children: React.ReactNode }) {
