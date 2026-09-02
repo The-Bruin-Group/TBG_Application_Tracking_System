@@ -14,6 +14,7 @@ const ApplicantProgress = lazy(() => import('./pages/ApplicantProgress'))
 const ApplicationCompare = lazy(() => import('./pages/ApplicationCompare'))
 const ApplicationRankings = lazy(() => import('./pages/ApplicationRankings'))
 const Cycles = lazy(() => import('./pages/Cycles'))
+const GoogleForm = lazy(() => import('./pages/GoogleForm'))
 const Deliberation = lazy(() => import('./pages/Deliberation'))
 const Demographics = lazy(() => import('./pages/Demographics'))
 const GradingScreen = lazy(() => import('./pages/GradingScreen'))
@@ -59,6 +60,7 @@ const ADMIN_ONLY: { path: string; element: React.ReactNode }[] = [
   { path: '/application', element: <ApplicationDesigner /> },
   { path: '/check-in', element: <CheckIn /> },
   { path: '/cycles', element: <Cycles /> },
+  { path: '/google-form', element: <GoogleForm /> },
   { path: '/team', element: <Team /> },
 ]
 
