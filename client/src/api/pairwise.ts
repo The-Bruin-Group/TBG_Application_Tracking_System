@@ -1,6 +1,7 @@
 import { supabase } from '../lib/supabase'
 import { apiPost } from '../lib/api'
 import { getSignedDocumentUrls } from '../lib/documents'
+import { getPairwiseReviewerProgress } from './scoring'
 import type {
   ApplicantPool,
   EssayResponse,
@@ -228,11 +229,15 @@ export async function getPairwiseSummary(
   const { data: apps, error: aErr } = await appQuery
   if (aErr) throw new Error(aErr.message)
 
-  const { data: members, error: mErr } = await supabase
-    .from('users')
-    .select('id, full_name, email, role')
-    .in('role', ['admin', 'member'])
-  if (mErr) throw new Error(mErr.message)
+  // Per-reviewer progress comes from the same pairwise_reviewer_progress() RPC
+  // the Graders and Team screens read, scoped to the same pool, so the three
+  // screens cannot disagree about who has judged how many. (Coverage and
+  // connectivity below are still computed here from the raw comparison graph —
+  // they have no second consumer to drift against.)
+  const progress = await getPairwiseReviewerProgress(
+    cycleId,
+    pool === 'all' ? undefined : pool,
+  )
 
   const compList = comparisons ?? []
   const appList = apps ?? []
@@ -250,24 +255,23 @@ export async function getPairwiseSummary(
 
   const components = connectedComponents(appIds, compList)
 
-  const reviewerLoad = (members ?? []).map((u) => {
-    const assigned = compList.filter((c) => c.reviewer_id === u.id)
-    const submitted = assigned.filter((c) => c.submitted_at !== null)
-    return {
-      reviewer: u as User,
-      assigned: assigned.length,
-      submitted: submitted.length,
-      open: assigned.length - submitted.length,
-    }
-  })
+  const reviewerLoad = progress.map((p) => ({
+    reviewer: p.reviewer as User,
+    assigned: p.assigned,
+    submitted: p.submitted,
+    open: p.open,
+  }))
+
+  const totalAssigned = reviewerLoad.reduce((s, r) => s + r.assigned, 0)
+  const totalSubmitted = reviewerLoad.reduce((s, r) => s + r.submitted, 0)
 
   return {
     pool,
     target_comparisons_per_applicant: targetCoverage,
     created: 0,
-    total: compList.length,
-    submitted: compList.filter((c) => c.submitted_at !== null).length,
-    open: compList.filter((c) => c.submitted_at === null).length,
+    total: totalAssigned,
+    submitted: totalSubmitted,
+    open: totalAssigned - totalSubmitted,
     total_applicants: appIds.length,
     connected_components: components.length,
     largest_component_size: components[0]?.length ?? 0,

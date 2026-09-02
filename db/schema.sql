@@ -2282,7 +2282,10 @@ grant execute on function reviewer_progress(uuid) to authenticated;
 -- equivalent: comparisons assigned, submitted, and still open per reviewer.
 -- A row in pairwise_comparisons is an assignment (assigned_at) that becomes a
 -- submission once submitted_at is set. No mean score — none exists this round.
-create or replace function pairwise_reviewer_progress(p_cycle uuid)
+create or replace function pairwise_reviewer_progress(
+  p_cycle uuid,
+  p_pool  applicant_pool default null
+)
 returns table (
   reviewer_id      uuid,
   full_name        text,
@@ -2306,13 +2309,14 @@ language sql stable security definer set search_path = public as $$
   from pairwise_comparisons c
   join users u on u.id = c.reviewer_id
   where c.cycle_id = p_cycle
+    and (p_pool is null or c.pool = p_pool)
     and is_staff()
   group by u.id, u.full_name, u.email, u.role
   order by u.full_name;
 $$;
 
-revoke all on function pairwise_reviewer_progress(uuid) from public, anon;
-grant execute on function pairwise_reviewer_progress(uuid) to authenticated;
+revoke all on function pairwise_reviewer_progress(uuid, applicant_pool) from public, anon;
+grant execute on function pairwise_reviewer_progress(uuid, applicant_pool) to authenticated;
 
 -- ---------------------------------------------------------------------------
 -- Funnel

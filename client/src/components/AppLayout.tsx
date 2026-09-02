@@ -36,45 +36,49 @@ type NavGroup = { heading: string; items: NavItem[] }
 const NAV_BY_ROLE: Record<Role, NavGroup[]> = {
   admin: [
     {
-      heading: 'Menu',
+      heading: 'Overview',
       items: [
-        { to: '/home', label: 'Admin Home', icon: HomeIcon },
+        { to: '/home', label: 'Home', icon: HomeIcon },
         { to: '/applicants', label: 'Applicants', icon: UsersIcon },
+      ],
+    },
+    {
+      heading: 'Reviewing',
+      items: [
         {
           to: '/compare',
-          label: 'Application Review',
+          label: 'Compare Applications',
           icon: CompareIcon,
           stages: ['application']
         },
         {
           to: '/grade',
-          label: 'Round Grading',
+          label: 'Grade Round',
           icon: DocIcon,
           stages: ['coffee_chat', 'group_showcase', 'final_round']
         },
       ],
     },
     {
-      heading: 'Admin Management',
+      heading: 'Results',
       items: [
         {
           to: '/rankings',
-          label: 'Applicant Rankings',
+          label: 'Rankings',
           icon: RankingsIcon,
         },
         { to: '/deliberation', label: 'Deliberation', icon: DeliberationIcon },
         {
           to: '/scoreboard',
-          label: 'Graders',
+          label: 'Grader Progress',
           icon: BoardIcon,
           stages: ['application', 'coffee_chat', 'group_showcase', 'final_round', 'decision'],
         },
         { to: '/demographics', label: 'Demographics', icon: ChartIcon },
-        { to: '/team', label: 'Team', icon: PersonIcon },
       ],
     },
     {
-      heading: 'Round Specific',
+      heading: 'Rounds',
       items: [
         {
           to: '/groups',
@@ -91,11 +95,12 @@ const NAV_BY_ROLE: Record<Role, NavGroup[]> = {
       ],
     },
     {
-      heading: 'Cycle Management',
+      heading: 'Setup',
       items: [
+        { to: '/team', label: 'Team & Access', icon: PersonIcon },
         { to: '/cycles', label: 'Cycles', icon: ClockIcon },
-        { to: '/application', label: 'Application', icon: DocIcon, stages: ['application'] },
-        { to: '/google-form', label: 'Google Form', icon: ClipboardIcon },
+        { to: '/application', label: 'Application Form', icon: DocIcon, stages: ['application'] },
+        { to: '/google-form', label: 'Google Form Sync', icon: ClipboardIcon },
       ],
     },
   ],
@@ -113,14 +118,14 @@ const NAV_BY_ROLE: Record<Role, NavGroup[]> = {
         },
         {
           to: '/compare',
-          label: 'Application Review',
+          label: 'Compare Applications',
           icon: CompareIcon,
           stages: ['application'],
         },
         {
-          to: '/grade', 
-          label: 'Round Grading', 
-          icon: DocIcon, 
+          to: '/grade',
+          label: 'Grade Round',
+          icon: DocIcon,
           stages: ['coffee_chat', 'group_showcase', 'final_round'],
         },
       ],
