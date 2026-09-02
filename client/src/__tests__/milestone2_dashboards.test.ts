@@ -1,8 +1,8 @@
 import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
-import type { AdminOverview, OverviewAttentionItem } from '../api/overview.ts'
-import type { Application, Cycle, PairwiseComparisonQueueItem, Review, Stage } from '../types/index.ts'
-import { isComplete, STAGE_LABELS } from '../types/index.ts'
+import { getAdminOverview } from '../api/overview.ts'
+import { summarizeMemberQueue } from '../lib/memberQueue.ts'
+import type { Application, Review } from '../types/index.ts'
 
 // =============================================================================
 // Simulation & Mock Utilities for Supabase Responses
@@ -78,424 +78,7 @@ function createMockSupabase(db: MockDbState) {
   }
 }
 
-/**
- * Pure simulation of getAdminOverview business logic using supplied mock Supabase client.
- */
-async function simulateGetAdminOverview(mockSupa: any, cycleId: string): Promise<AdminOverview> {
-  if (!cycleId) {
-    return createEmptyOverview()
-  }
 
-  // 1. Query cycle details
-  const { data: cycleData, error: cycleErr } = await mockSupa
-    .from('cycles')
-    .select('*')
-    .eq('id', cycleId)
-    .maybeSingle()
-
-  if (cycleErr) {
-    throw new Error(`Failed to load cycle overview: ${cycleErr.message}`)
-  }
-
-  if (!cycleData) {
-    return createEmptyOverview()
-  }
-
-  const cycle: Cycle = cycleData as Cycle
-  const currentStage = cycle.current_stage as Stage
-  // Group Showcase and Final Round share one cohort; map the current phase onto
-  // the cohort position before comparing against a candidate's stage.
-  const currentCohort: Stage =
-    currentStage === 'final_round' ? 'group_showcase' : currentStage
-
-  // 2. Query applications in cycle
-  const { data: appRows, error: appErr } = await mockSupa
-    .from('applications')
-    .select('id, stage, status, pool, applicant_id')
-    .eq('cycle_id', cycleId)
-
-  if (appErr) {
-    throw new Error(`Failed to load applications for overview: ${appErr.message}`)
-  }
-
-  const allApps = appRows ?? []
-  const activeApps = allApps.filter((a: any) => a.status !== 'withdrawn')
-  const applicants = activeApps.length
-
-  const stage_counts: Record<string, number> = {
-    application: 0,
-    coffee_chat: 0,
-    group_showcase: 0,
-    decision: 0,
-  }
-
-  for (const app of activeApps) {
-    if (app.stage && stage_counts[app.stage] !== undefined) {
-      stage_counts[app.stage] += 1
-    }
-  }
-
-  const inRoundApps = activeApps.filter(
-    (a: any) =>
-      a.stage === currentCohort &&
-      a.status !== 'accepted' &&
-      a.status !== 'rejected',
-  )
-  const in_round = inRoundApps.length
-
-  const undecidedApps = activeApps.filter(
-    (a: any) => a.status !== 'accepted' && a.status !== 'rejected',
-  )
-  const undecided = undecidedApps.length
-  const inRoundIds = inRoundApps.map((a: any) => a.id)
-
-  let graders_total = 0
-  let graders_active = 0
-  let graders_not_started = 0
-  let graders_behind = 0
-  let total_reviews = 0
-  let drafts = 0
-  let reviewed = 0
-  let awaiting_review = 0
-  let unassignedCount = 0
-
-  if (currentStage === 'application') {
-    try {
-      const { data: pwProg, error: pwErr } = await mockSupa.rpc(
-        'pairwise_reviewer_progress',
-        { p_cycle: cycleId },
-      )
-      if (!pwErr && pwProg) {
-        graders_total = pwProg.length
-        graders_active = pwProg.filter((p: any) => (p.submitted || 0) > 0).length
-        graders_not_started = pwProg.filter(
-          (p: any) => (p.assigned || 0) > 0 && (p.submitted || 0) === 0,
-        ).length
-        graders_behind = pwProg.filter((p: any) => (p.open || 0) > 0).length
-        total_reviews = pwProg.reduce(
-          (acc: number, p: any) => acc + (p.submitted || 0),
-          0,
-        )
-      }
-    } catch {
-      // Graceful RPC fallback
-    }
-
-    const { data: pwComparisons } = await mockSupa
-      .from('pairwise_comparisons')
-      .select('id, application_a_id, application_b_id, winner_application_id, submitted_at, reviewer_id')
-      .eq('cycle_id', cycleId)
-
-    const comparisons = pwComparisons ?? []
-    drafts = comparisons.filter((c: any) => c.submitted_at === null).length
-
-    const evaluatedAppIds = new Set<string>()
-    const assignedAppIds = new Set<string>()
-
-    for (const c of comparisons) {
-      assignedAppIds.add(c.application_a_id)
-      assignedAppIds.add(c.application_b_id)
-      if (c.submitted_at !== null && c.winner_application_id !== null) {
-        evaluatedAppIds.add(c.application_a_id)
-        evaluatedAppIds.add(c.application_b_id)
-      }
-    }
-
-    reviewed = inRoundApps.filter((a: any) => evaluatedAppIds.has(a.id)).length
-    awaiting_review = Math.max(0, in_round - reviewed)
-    unassignedCount = inRoundApps.filter((a: any) => !assignedAppIds.has(a.id)).length
-  } else if (
-    currentStage === 'coffee_chat' ||
-    currentStage === 'group_showcase' ||
-    currentStage === 'final_round'
-  ) {
-    try {
-      const { data: revProg, error: revErr } = await mockSupa.rpc(
-        'reviewer_progress',
-        { p_cycle: cycleId },
-      )
-      if (!revErr && revProg) {
-        graders_total = revProg.length
-        graders_active = revProg.filter((p: any) => (p.complete || 0) > 0).length
-        graders_not_started = revProg.filter(
-          (p: any) => (p.assigned || 0) > 0 && (p.complete || 0) === 0,
-        ).length
-        graders_behind = revProg.filter(
-          (p: any) => ((p.in_progress || 0) + (p.not_started || 0)) > 0,
-        ).length
-        total_reviews = revProg.reduce(
-          (acc: number, p: any) => acc + (p.complete || 0),
-          0,
-        )
-      }
-    } catch {
-      // Graceful RPC fallback
-    }
-
-    let reviews: any[] = []
-    let reviewScores: any[] = []
-    let assignments: any[] = []
-
-    if (inRoundIds.length > 0) {
-      const [resReviews, resScores, resAssignments] = await Promise.all([
-        mockSupa
-          .from('reviews')
-          .select('*')
-          .eq('stage', currentStage)
-          .in('application_id', inRoundIds),
-        mockSupa
-          .from('review_scores')
-          .select('*')
-          .eq('stage', currentStage)
-          .in('application_id', inRoundIds),
-        mockSupa
-          .from('review_assignments')
-          .select('*')
-          .eq('stage', currentStage)
-          .in('application_id', inRoundIds),
-      ])
-
-      reviews = resReviews.data ?? []
-      reviewScores = resScores.data ?? []
-      assignments = resAssignments.data ?? []
-    }
-
-    drafts = reviews.filter((r: any) => r.submitted_at === null).length
-    const completedAppIds = new Set<string>()
-
-    for (const s of reviewScores) {
-      if (s.is_complete && s.submitted_at !== null) {
-        completedAppIds.add(s.application_id)
-      }
-    }
-    for (const r of reviews) {
-      if (r.submitted_at !== null) {
-        completedAppIds.add(r.application_id)
-      }
-    }
-
-    const assignedAppIds = new Set<string>(assignments.map((a: any) => a.application_id))
-    reviewed = inRoundApps.filter((a: any) => completedAppIds.has(a.id)).length
-    awaiting_review = Math.max(0, in_round - reviewed)
-    unassignedCount = inRoundApps.filter((a: any) => !assignedAppIds.has(a.id)).length
-  } else {
-    // Decision round
-    reviewed = in_round
-    awaiting_review = 0
-    drafts = 0
-    unassignedCount = 0
-  }
-
-  // Construct Attention Items
-  const attention: OverviewAttentionItem[] = []
-
-  if (unassignedCount > 0) {
-    attention.push({
-      id: 'unassigned-applicants',
-      key: 'unassigned',
-      type: 'unassigned',
-      title: 'Unassigned Candidates',
-      description: `${unassignedCount} candidate${unassignedCount === 1 ? '' : 's'} in ${STAGE_LABELS[currentStage]} lack reviewer assignments.`,
-      detail: 'Assign team members to review these candidates.',
-      count: unassignedCount,
-      severity: 'warning',
-      tone: 'warn',
-      action_label: currentStage === 'application' ? 'Pairwise Queue' : 'Assign Reviewers',
-      action_url: currentStage === 'application' ? '/compare' : '/applicants',
-      to: currentStage === 'application' ? '/compare' : '/applicants',
-    })
-  }
-
-  if (awaiting_review > 0) {
-    attention.push({
-      id: 'awaiting-review',
-      key: 'awaiting_first_review',
-      type: 'stale_review',
-      title: 'Awaiting Reviews',
-      description: `${awaiting_review} candidate${awaiting_review === 1 ? '' : 's'} in ${STAGE_LABELS[currentStage]} need review completion.`,
-      detail: 'Pending evaluation before decisions can be finalized.',
-      count: awaiting_review,
-      severity: awaiting_review > 0 ? 'warning' : 'info',
-      tone: awaiting_review > 0 ? 'warn' : 'ok',
-      action_label: currentStage === 'application' ? 'Pairwise Queue' : 'Grading Screen',
-      action_url: currentStage === 'application' ? '/compare' : '/grade',
-      to: currentStage === 'application' ? '/compare' : '/grade',
-    })
-  }
-
-  if (drafts > 0) {
-    attention.push({
-      id: 'draft-reviews',
-      key: 'drafts',
-      type: 'stale_review',
-      title: 'Reviews Left in Draft',
-      description: `${drafts} review draft${drafts === 1 ? '' : 's'} saved but not yet submitted.`,
-      detail: 'Drafts are not counted in rankings until submitted.',
-      count: drafts,
-      severity: 'warning',
-      tone: 'warn',
-      action_label: 'View Scoreboard',
-      action_url: '/scoreboard',
-      to: '/scoreboard',
-    })
-  }
-
-  if (graders_not_started > 0) {
-    attention.push({
-      id: 'graders-not-started',
-      key: 'not_started',
-      type: 'delinquent_grader',
-      title: 'Graders Not Started',
-      description: `${graders_not_started} reviewer${graders_not_started === 1 ? '' : 's'} have submitted zero reviews.`,
-      detail: 'Team members with assigned queues who have not begun evaluation.',
-      count: graders_not_started,
-      severity: 'warning',
-      tone: 'warn',
-      action_label: 'View Scoreboard',
-      action_url: '/scoreboard',
-      to: '/scoreboard',
-    })
-  }
-
-  if (graders_behind > 0) {
-    attention.push({
-      id: 'graders-behind',
-      key: 'behind',
-      type: 'delinquent_grader',
-      title: 'Graders Behind Schedule',
-      description: `${graders_behind} reviewer${graders_behind === 1 ? '' : 's'} have incomplete assignments.`,
-      detail: 'Assigned reviews or comparisons remain open in queue.',
-      count: graders_behind,
-      severity: 'warning',
-      tone: 'warn',
-      action_label: 'View Scoreboard',
-      action_url: '/scoreboard',
-      to: '/scoreboard',
-    })
-  }
-
-  if (undecided > 0) {
-    attention.push({
-      id: 'undecided-applicants',
-      key: 'undecided',
-      type: 'undecided_stage',
-      title: 'Undecided Candidates',
-      description: `${undecided} active candidate${undecided === 1 ? '' : 's'} progressing through the recruitment funnel.`,
-      detail: 'Awaiting round advancement or final decision release.',
-      count: undecided,
-      severity: 'info',
-      tone: 'ok',
-      action_label: 'View Applicants',
-      action_url: '/applicants',
-      to: '/applicants',
-    })
-  }
-
-  return {
-    cycle,
-    applicants,
-    in_round,
-    reviewed,
-    awaiting_review,
-    undecided,
-    graders_total,
-    graders_active,
-    graders_not_started,
-    graders_behind,
-    total_reviews,
-    drafts,
-    stage_counts,
-    attention,
-  }
-}
-
-function createEmptyOverview(): AdminOverview {
-  return {
-    applicants: 0,
-    in_round: 0,
-    reviewed: 0,
-    awaiting_review: 0,
-    undecided: 0,
-    graders_total: 0,
-    graders_active: 0,
-    graders_not_started: 0,
-    graders_behind: 0,
-    total_reviews: 0,
-    drafts: 0,
-    stage_counts: {
-      application: 0,
-      coffee_chat: 0,
-      group_showcase: 0,
-      decision: 0,
-    },
-    attention: [],
-  }
-}
-
-// Pure simulation of MemberHome fetchMemberQueue logic
-async function simulateFetchMemberQueue(
-  queueItems: PairwiseComparisonQueueItem[],
-  assignedApps: Application[],
-  reviews: Review[],
-  categories: { key: string }[],
-  stage: Stage,
-) {
-  if (stage === 'application') {
-    const assigned = queueItems.length
-    const done = queueItems.filter((item) => item.comparison.submitted_at !== null).length
-    const remaining = Math.max(0, assigned - done)
-
-    return {
-      stage,
-      mode: 'pairwise' as const,
-      assigned,
-      done,
-      remaining,
-      pairwiseItems: queueItems,
-    }
-  }
-
-  if (
-    stage === 'coffee_chat' ||
-    stage === 'group_showcase' ||
-    stage === 'final_round'
-  ) {
-    const categoryIds = categories.map((c) => c.key)
-    const reviewByApp = new Map<string, Review>(
-      reviews.map((r) => [r.application_id, r]),
-    )
-
-    let done = 0
-    for (const app of assignedApps) {
-      const rev = reviewByApp.get(app.id)
-      if (rev && rev.submitted_at) {
-        if (categoryIds.length === 0 || isComplete(rev, categoryIds)) {
-          done += 1
-        }
-      }
-    }
-
-    const assigned = assignedApps.length
-    const remaining = Math.max(0, assigned - done)
-
-    return {
-      stage,
-      mode: 'rubric' as const,
-      assigned,
-      done,
-      remaining,
-      assignedApps,
-    }
-  }
-
-  return {
-    stage,
-    mode: 'decision' as const,
-    assigned: 0,
-    done: 0,
-    remaining: 0,
-  }
-}
 
 // =============================================================================
 // TEST SUITE: Empirical Adversarial Stress Testing
@@ -515,7 +98,7 @@ describe('Milestone 2 Stress Testing: Overview & Dashboards', () => {
         round_categories: [],
       })
 
-      const res = await simulateGetAdminOverview(mockSupa, '')
+      const res = await getAdminOverview('', mockSupa)
       assert.strictEqual(res.applicants, 0)
       assert.strictEqual(res.in_round, 0)
       assert.strictEqual(res.reviewed, 0)
@@ -540,7 +123,7 @@ describe('Milestone 2 Stress Testing: Overview & Dashboards', () => {
         round_categories: [],
       })
 
-      const res = await simulateGetAdminOverview(mockSupa, 'non-existent-uuid')
+      const res = await getAdminOverview('non-existent-uuid', mockSupa)
       assert.strictEqual(res.applicants, 0)
       assert.strictEqual(res.cycle, undefined)
     })
@@ -566,7 +149,7 @@ describe('Milestone 2 Stress Testing: Overview & Dashboards', () => {
         rpc_pairwise_reviewer_progress: [],
       })
 
-      const res = await simulateGetAdminOverview(mockSupa, 'c1')
+      const res = await getAdminOverview('c1', mockSupa)
       assert.strictEqual(res.applicants, 0)
       assert.strictEqual(res.in_round, 0)
       assert.strictEqual(res.reviewed, 0)
@@ -606,7 +189,7 @@ describe('Milestone 2 Stress Testing: Overview & Dashboards', () => {
         round_categories: [],
       })
 
-      const res = await simulateGetAdminOverview(mockSupa, 'c1')
+      const res = await getAdminOverview('c1', mockSupa)
       assert.strictEqual(res.applicants, 2, 'Withdrawn apps should not be counted in applicants')
       assert.strictEqual(res.stage_counts.application, 2)
       assert.strictEqual(res.stage_counts.coffee_chat, 0)
@@ -681,7 +264,7 @@ describe('Milestone 2 Stress Testing: Overview & Dashboards', () => {
         ],
       })
 
-      const res = await simulateGetAdminOverview(mockSupa, 'c1')
+      const res = await getAdminOverview('c1', mockSupa)
       assert.strictEqual(res.applicants, 4)
       assert.strictEqual(res.in_round, 4)
       // app1, app2, app3 participated in completed comparisons with a winner. app4 was only in draft pw4
@@ -742,7 +325,7 @@ describe('Milestone 2 Stress Testing: Overview & Dashboards', () => {
       })
 
       // Should not throw, should handle fallback smoothly
-      const res = await simulateGetAdminOverview(mockSupa, 'c1')
+      const res = await getAdminOverview('c1', mockSupa)
       assert.strictEqual(res.applicants, 2)
       assert.strictEqual(res.in_round, 2)
       assert.strictEqual(res.reviewed, 2)
@@ -813,7 +396,7 @@ describe('Milestone 2 Stress Testing: Overview & Dashboards', () => {
         ],
       })
 
-      const res = await simulateGetAdminOverview(mockSupa, 'c1')
+      const res = await getAdminOverview('c1', mockSupa)
       assert.strictEqual(res.applicants, 4)
       assert.strictEqual(res.in_round, 4)
       assert.strictEqual(res.reviewed, 1) // app1
@@ -854,7 +437,7 @@ describe('Milestone 2 Stress Testing: Overview & Dashboards', () => {
         round_categories: [],
       })
 
-      const res = await simulateGetAdminOverview(mockSupa, 'c1')
+      const res = await getAdminOverview('c1', mockSupa)
       assert.strictEqual(res.applicants, 2)
       assert.strictEqual(res.in_round, 2)
       assert.strictEqual(res.reviewed, 2, 'Decision stage sets reviewed to in_round')
@@ -901,7 +484,7 @@ describe('Milestone 2 Stress Testing: Overview & Dashboards', () => {
         makeQueueItem('p3', null),
         makeQueueItem('p4', null),
       ]
-      const stats0 = await simulateFetchMemberQueue(queue0, [], [], [], 'application')
+      const stats0 = await summarizeMemberQueue('application', { pairwiseItems: queue0, apps: [], reviews: [], categoryKeys: ([]).map((c) => c.key) })
       assert.strictEqual(stats0.mode, 'pairwise')
       assert.strictEqual(stats0.assigned, 4)
       assert.strictEqual(stats0.done, 0)
@@ -915,7 +498,7 @@ describe('Milestone 2 Stress Testing: Overview & Dashboards', () => {
         makeQueueItem('p3', null),
         makeQueueItem('p4', null),
       ]
-      const stats50 = await simulateFetchMemberQueue(queue50, [], [], [], 'application')
+      const stats50 = await summarizeMemberQueue('application', { pairwiseItems: queue50, apps: [], reviews: [], categoryKeys: ([]).map((c) => c.key) })
       assert.strictEqual(stats50.assigned, 4)
       assert.strictEqual(stats50.done, 2)
       assert.strictEqual(stats50.remaining, 2)
@@ -928,7 +511,7 @@ describe('Milestone 2 Stress Testing: Overview & Dashboards', () => {
         makeQueueItem('p3', '2026-08-20T10:10:00Z'),
         makeQueueItem('p4', '2026-08-20T10:15:00Z'),
       ]
-      const stats100 = await simulateFetchMemberQueue(queue100, [], [], [], 'application')
+      const stats100 = await summarizeMemberQueue('application', { pairwiseItems: queue100, apps: [], reviews: [], categoryKeys: ([]).map((c) => c.key) })
       assert.strictEqual(stats100.assigned, 4)
       assert.strictEqual(stats100.done, 4)
       assert.strictEqual(stats100.remaining, 0)
@@ -1023,13 +606,7 @@ describe('Milestone 2 Stress Testing: Overview & Dashboards', () => {
         },
       ]
 
-      const stats = await simulateFetchMemberQueue(
-        [],
-        assignedApps,
-        reviews,
-        categories,
-        'coffee_chat',
-      )
+      const stats = await summarizeMemberQueue('coffee_chat', { pairwiseItems: [], apps: assignedApps, reviews: reviews, categoryKeys: (categories).map((c) => c.key) })
 
       assert.strictEqual(stats.mode, 'rubric')
       assert.strictEqual(stats.assigned, 3)
@@ -1060,7 +637,7 @@ describe('Milestone 2 Stress Testing: Overview & Dashboards', () => {
         round_categories: [],
       })
 
-      const res = await simulateGetAdminOverview(mockSupa, 'c1')
+      const res = await getAdminOverview('c1', mockSupa)
       assert.strictEqual(res.applicants, 2)
       assert.strictEqual(res.in_round, 1) // only app2 matches current_stage 'application'
       assert.strictEqual(res.stage_counts.application, 1)
@@ -1095,7 +672,7 @@ describe('Milestone 2 Stress Testing: Overview & Dashboards', () => {
         round_categories: [],
       })
 
-      const res = await simulateGetAdminOverview(mockSupa, 'c1')
+      const res = await getAdminOverview('c1', mockSupa)
       assert.strictEqual(res.applicants, 4)
       // in_round filters out 'accepted' and 'rejected', keeping 'in_progress' and 'advanced'
       assert.strictEqual(res.in_round, 2)
@@ -1136,7 +713,7 @@ describe('Milestone 2 Stress Testing: Overview & Dashboards', () => {
         round_categories: [],
       })
 
-      const res = await simulateGetAdminOverview(mockSupa, 'c1')
+      const res = await getAdminOverview('c1', mockSupa)
       assert.strictEqual(res.in_round, 2)
       assert.strictEqual(res.reviewed, 0, 'Unsubmitted comparison must not count as evaluated')
       assert.strictEqual(res.awaiting_review, 2)

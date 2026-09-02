@@ -8,7 +8,7 @@
     "prebuild": "node scripts/check-build-env.mjs",
     "build": "tsc -b && vite build",
     "lint": "oxlint",
-    "test": "node --test src/__tests__/*.test.ts",
+    "test": "VITE_SUPABASE_URL=http://localhost:54321 VITE_SUPABASE_ANON_KEY=test-anon-key tsx --test src/__tests__/*.test.ts",
     "preview": "vite preview",
     "gen:api": "npx -y openapi-typescript@7 http://localhost:8000/openapi.json -o src/api/generated/schema.ts"
   },

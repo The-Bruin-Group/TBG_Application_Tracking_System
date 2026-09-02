@@ -1,3 +1,4 @@
+import type { SupabaseClient } from '@supabase/supabase-js'
 import { supabase } from '../lib/supabase'
 import type { Cycle, Stage } from '../types'
 import { STAGE_LABELS } from '../types'
@@ -72,13 +73,18 @@ export interface AdminOverview {
 /**
  * Loads complete overview metrics for the specified cycle from live Supabase data.
  */
-export async function getAdminOverview(cycleId: string): Promise<AdminOverview> {
+// `db` defaults to the shared client; tests inject a stub so this exact function
+// — not a re-implementation — is what gets exercised.
+export async function getAdminOverview(
+  cycleId: string,
+  db: SupabaseClient = supabase,
+): Promise<AdminOverview> {
   if (!cycleId) {
     return createEmptyOverview()
   }
 
   // 1. Query cycle details
-  const { data: cycleData, error: cycleErr } = await supabase
+  const { data: cycleData, error: cycleErr } = await db
     .from('cycles')
     .select(
       'id, name, season, year, is_active, current_stage, applications_open_at, applications_close_at, round_started_at, round_ends_at, decisions_release_at, target_class_size',
@@ -103,7 +109,7 @@ export async function getAdminOverview(cycleId: string): Promise<AdminOverview> 
     currentStage === 'final_round' ? 'group_showcase' : currentStage
 
   // 2. Query all applications in this cycle
-  const { data: appRows, error: appErr } = await supabase
+  const { data: appRows, error: appErr } = await db
     .from('applications')
     .select('id, stage, status, pool, applicant_id')
     .eq('cycle_id', cycleId)
@@ -163,7 +169,7 @@ export async function getAdminOverview(cycleId: string): Promise<AdminOverview> 
     // Round 1 Resume Screen: Pairwise Comparison Queue
     // -------------------------------------------------------------------------
     try {
-      const { data, error: pwErr } = await supabase.rpc(
+      const { data, error: pwErr } = await db.rpc(
         'pairwise_reviewer_progress',
         { p_cycle: cycleId },
       )
@@ -184,7 +190,7 @@ export async function getAdminOverview(cycleId: string): Promise<AdminOverview> 
       // Graceful RPC fallback
     }
 
-    const { data: pwComparisons } = await supabase
+    const { data: pwComparisons } = await db
       .from('pairwise_comparisons')
       .select(
         'id, application_a_id, application_b_id, winner_application_id, submitted_at, reviewer_id',
@@ -218,7 +224,7 @@ export async function getAdminOverview(cycleId: string): Promise<AdminOverview> 
     // Interview Rounds: 1-5 Rubric Reviews & Assignments
     // -------------------------------------------------------------------------
     try {
-      const { data, error: revErr } = await supabase.rpc(
+      const { data, error: revErr } = await db.rpc(
         'reviewer_progress',
         { p_cycle: cycleId },
       )
@@ -247,17 +253,17 @@ export async function getAdminOverview(cycleId: string): Promise<AdminOverview> 
 
     if (inRoundIds.length > 0) {
       const [resReviews, resScores, resAssignments] = await Promise.all([
-        supabase
+        db
           .from('reviews')
           .select('id, application_id, reviewer_id, stage, scores, note_fields, submitted_at')
           .eq('stage', currentStage)
           .in('application_id', inRoundIds),
-        supabase
+        db
           .from('review_scores')
           .select('review_id, application_id, reviewer_id, stage, overall_score, is_complete, submitted_at')
           .eq('stage', currentStage)
           .in('application_id', inRoundIds),
-        supabase
+        db
           .from('review_assignments')
           .select('application_id, reviewer_id, stage')
           .eq('stage', currentStage)
