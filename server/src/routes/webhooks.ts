@@ -187,12 +187,13 @@ webhooksRouter.post('/google-form', async (c) => {
       }
       
       if (ans && typeof ans === 'string' && ans.trim() !== '') {
-        const wordCount = ans.trim().split(/\s+/).length
+        // `answer` is jsonb (migration 043); a written answer is stored as a
+        // JSON string. word_count is recomputed by the compute_word_count
+        // trigger, so we don't set it here.
         await supabaseAdmin.from('application_responses').upsert({
           application_id: appId,
           question_id: q.id,
-          answer: ans.trim(),
-          word_count: wordCount
+          answer: ans.trim()
         }, { onConflict: 'application_id,question_id' })
       }
     }
