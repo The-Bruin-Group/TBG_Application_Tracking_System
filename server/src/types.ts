@@ -16,6 +16,7 @@ export interface Bindings {
   SUPABASE_SERVICE_ROLE_KEY?: string
   ALLOWED_ORIGINS?: string
   ASSETS?: Fetcher
+  RESEND_API_KEY?: string
 }
 
 export interface User {
@@ -381,3 +382,25 @@ export const ResetGroupsSchema = z.object({
   }
 })
 export type ResetGroupsPayload = z.infer<typeof ResetGroupsSchema>
+
+export const NotifyCandidatesSchema = z.object({
+  appIds: z.array(z.string().uuid()).optional(),
+  app_ids: z.array(z.string().uuid()).optional(),
+}).transform((data) => {
+  const appIds = data.appIds || data.app_ids
+  if (!appIds) throw new Error('Missing appIds')
+  return {
+    app_ids: appIds,
+  }
+})
+export type NotifyCandidatesPayload = z.infer<typeof NotifyCandidatesSchema>
+
+export const EmailTemplateSchema = z.object({
+  id: z.string().uuid().optional(),
+  cycle_id: z.string().uuid(),
+  template_type: z.string(),
+  subject: z.string(),
+  html_body: z.string(),
+  text_body: z.string().optional(),
+})
+export type EmailTemplatePayload = z.infer<typeof EmailTemplateSchema>

@@ -219,6 +219,7 @@ create table applications (
   status              application_status not null default 'in_progress',
 
   submitted_at        timestamptz,
+  decision_notified_at timestamptz,
   created_at          timestamptz not null default now(),
   updated_at          timestamptz not null default now(),
 
@@ -2639,7 +2640,8 @@ begin
       a.hear_about,
       a.stage,
       a.status,
-      a.submitted_at
+      a.submitted_at,
+      a.decision_notified_at
     from applications a
     where a.cycle_id = p_cycle
       and a.status <> 'withdrawn'
@@ -2796,6 +2798,7 @@ begin
             'gpa_type', a.gpa_type,
             'hear_about', a.hear_about,
             'submitted_at', a.submitted_at,
+            'decision_notified_at', a.decision_notified_at,
             'stage', a.stage,
             'status', a.status,
             'resume_url', coalesce(d.resume_url, ''),
@@ -3246,3 +3249,17 @@ grant usage on schema public to app_backend;
 -- CONNECT is database-specific; grant at deploy time:
 --   grant connect on database <database> to app_backend;
 -- and set a password: ALTER ROLE app_backend PASSWORD '...';
+
+create table if not exists email_templates (
+  id uuid primary key default gen_random_uuid(),
+  cycle_id uuid not null references cycles(id) on delete cascade,
+  template_type text not null,
+  subject text not null,
+  html_body text not null,
+  text_body text,
+  updated_at timestamptz not null default now(),
+  updated_by uuid references users(id),
+  unique(cycle_id, template_type)
+);
+
+alter table email_templates enable row level security;

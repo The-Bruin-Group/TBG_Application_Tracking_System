@@ -11,6 +11,7 @@ import pairwiseRouter from './routes/pairwise'
 import referralsRouter from './routes/referrals'
 import reviewsRouter from './routes/reviews'
 import teamRouter from './routes/team'
+import templatesRouter from './routes/templates'
 
 const app = new Hono<AppContext>()
 
@@ -81,6 +82,7 @@ app.route('/api/pairwise', pairwiseRouter)
 app.route('/api/referrals', referralsRouter)
 app.route('/api/reviews', reviewsRouter)
 app.route('/api/team', teamRouter)
+app.route('/api/templates', templatesRouter)
 
 import webhooksRouter from './routes/webhooks'
 app.route('/api/webhooks', webhooksRouter)

@@ -301,6 +301,7 @@ export interface Application {
    *  thumbnail from it — the full image is never streamed. */
   headshot_url?: string
   submitted_at: string
+  decision_notified_at?: string
   stage: Stage
   status: ApplicationStatus
   resume_url: string

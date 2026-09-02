@@ -9,6 +9,7 @@ const AdminHome = lazy(() => import('./pages/AdminHome'))
 const Applicants = lazy(() => import('./pages/Applicants'))
 const CheckIn = lazy(() => import('./pages/CheckIn'))
 const ApplicationDesigner = lazy(() => import('./pages/ApplicationDesigner'))
+const EmailTemplates = lazy(() => import('./pages/EmailTemplates'))
 const Login = lazy(() => import('./pages/Login'))
 const ApplicantProgress = lazy(() => import('./pages/ApplicantProgress'))
 const ApplicationCompare = lazy(() => import('./pages/ApplicationCompare'))
@@ -58,6 +59,7 @@ const ADMIN_ONLY: { path: string; element: React.ReactNode }[] = [
   { path: '/scoreboard', element: <Scoreboard /> },
   { path: '/demographics', element: <Demographics /> },
   { path: '/application', element: <ApplicationDesigner /> },
+  { path: '/templates', element: <EmailTemplates /> },
   { path: '/check-in', element: <CheckIn /> },
   { path: '/cycles', element: <Cycles /> },
   { path: '/google-form', element: <GoogleForm /> },

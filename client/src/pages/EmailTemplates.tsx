@@ -1,0 +1,183 @@
+import React, { useEffect, useState } from 'react'
+import { SectionHeading } from '../components/ui'
+import { RichTextEditor } from '../components/RichTextEditor'
+import { getEmailTemplates, updateEmailTemplate, type EmailTemplate } from '../api/templates'
+import { useCycle } from '../context/CycleContext'
+
+const TEMPLATE_TYPES = [
+  { id: 'coffee_chat', label: 'Coffee Chat Invite' },
+  { id: 'group_showcase', label: 'Final Round Invite' },
+  { id: 'accepted', label: 'Acceptance' },
+  { id: 'rejected', label: 'Rejection' },
+]
+
+const VARIABLES = [
+  { tag: '{{first_name}}', desc: "Applicant's first name" },
+  { tag: '{{last_name}}', desc: "Applicant's last name" },
+  { tag: '{{full_name}}', desc: "Applicant's full name" },
+  { tag: '{{stage}}', desc: 'Current Stage (e.g. "Coffee Chat")' },
+  { tag: '{{status}}', desc: 'Decision Status (e.g. "Accepted")' },
+  { tag: '{{cycle_name}}', desc: 'Current Recruitment Cycle' },
+]
+
+// Very basic fallback HTML if the template hasn't been created yet
+const DEFAULT_HTML = '<p>Dear {{first_name}},</p><p>We have an update regarding your application.</p><p>Best,</p>'
+
+export default function EmailTemplates() {
+  const { cycle } = useCycle()
+  const [templates, setTemplates] = useState<EmailTemplate[]>([])
+  const [selectedType, setSelectedType] = useState(TEMPLATE_TYPES[0].id)
+  const [subject, setSubject] = useState('')
+  const [htmlBody, setHtmlBody] = useState('')
+  const [saving, setSaving] = useState(false)
+
+  useEffect(() => {
+    if (!cycle?.id) return
+    getEmailTemplates(cycle.id).then(res => {
+      setTemplates(res)
+    })
+  }, [cycle?.id])
+
+  // When selectedType or templates change, update the editor state
+  useEffect(() => {
+    const tpl = templates.find(t => t.template_type === selectedType)
+    if (tpl) {
+      setSubject(tpl.subject)
+      setHtmlBody(tpl.html_body)
+    } else {
+      setSubject('Update regarding your application')
+      setHtmlBody(DEFAULT_HTML)
+    }
+  }, [selectedType, templates])
+
+  async function handleSave(e: React.FormEvent) {
+    e.preventDefault()
+    if (!cycle?.id) return
+    setSaving(true)
+    try {
+      const updated = await updateEmailTemplate(cycle.id, selectedType, {
+        cycle_id: cycle.id,
+        template_type: selectedType,
+        subject,
+        html_body: htmlBody
+      })
+      // Update local state
+      setTemplates(prev => {
+        const idx = prev.findIndex(t => t.template_type === selectedType)
+        if (idx >= 0) {
+          const next = [...prev]
+          next[idx] = updated
+          return next
+        }
+        return [...prev, updated]
+      })
+      alert('Template saved successfully!')
+    } catch (err: any) {
+      alert(`Error saving template: ${err.message}`)
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <div className="flex h-full flex-col">
+      <div className="px-6 py-4">
+        <SectionHeading title="Email Templates (Beta)" />
+      </div>
+
+      <div className="flex-1 overflow-auto p-4 md:p-6">
+        <div className="mx-auto max-w-5xl grid grid-cols-1 md:grid-cols-3 gap-6">
+          
+          <div className="md:col-span-2 space-y-4">
+            <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm">
+              <h2 className="text-lg font-semibold text-slate-900 mb-4">Edit Template</h2>
+              
+              <div className="mb-4">
+                <label className="block text-sm font-medium text-slate-700 mb-1">
+                  Template Type
+                </label>
+                <div className="flex flex-wrap gap-2">
+                  {TEMPLATE_TYPES.map(type => (
+                    <button
+                      key={type.id}
+                      onClick={() => setSelectedType(type.id)}
+                      className={`px-3 py-1.5 rounded-full text-sm font-medium transition-colors ${
+                        selectedType === type.id
+                          ? 'bg-bruin-600 text-white'
+                          : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                      }`}
+                    >
+                      {type.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <form onSubmit={handleSave} className="space-y-4">
+                <div>
+                  <label className="block text-sm font-medium text-slate-700 mb-1">
+                    Subject Line
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={subject}
+                    onChange={e => setSubject(e.target.value)}
+                    className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-bruin-500 focus:outline-none focus:ring-1 focus:ring-bruin-500"
+                    placeholder="e.g. Invitation to TBG Coffee Chats"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-sm font-medium text-slate-700 mb-1">
+                    Email Body
+                  </label>
+                  {/* We mount a unique editor based on the selectedType so it resets cleanly */}
+                  <RichTextEditor 
+                    key={selectedType}
+                    value={htmlBody} 
+                    onChange={setHtmlBody} 
+                  />
+                  <p className="mt-2 text-xs text-slate-500">
+                    The TBG logo and official footer will be automatically appended to the bottom of all emails. Do not include a signature here.
+                  </p>
+                </div>
+
+                <div className="pt-4 border-t border-slate-100 flex justify-end">
+                  <button
+                    type="submit"
+                    disabled={saving}
+                    className="rounded-md bg-bruin-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-bruin-500 disabled:opacity-50"
+                  >
+                    {saving ? 'Saving...' : 'Save Template'}
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+
+          <div className="space-y-4">
+            <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm">
+              <h3 className="text-sm font-bold text-slate-900 mb-3">Variables Cheat Sheet</h3>
+              <p className="text-xs text-slate-600 mb-4">
+                Type these exactly as shown into your subject or email body. They will be automatically replaced with the applicant's actual details when the email is sent.
+              </p>
+              
+              <ul className="space-y-3">
+                {VARIABLES.map(v => (
+                  <li key={v.tag} className="text-sm">
+                    <span className="inline-block px-1.5 py-0.5 rounded bg-slate-100 text-slate-800 font-mono text-xs font-semibold mr-2 border border-slate-200">
+                      {v.tag}
+                    </span>
+                    <span className="text-slate-600 text-xs">{v.desc}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          </div>
+
+        </div>
+      </div>
+    </div>
+  )
+}

@@ -101,7 +101,7 @@ export async function getStageDeliberationData(
   const { data: appRows, error: appErr } = await supabase
     .from('applications')
     .select(
-      'id, applicant_id, full_name, first_name, middle_name, last_name, email, phone, grad_year, standing, pool, majors, minor, gpa, gpa_type, hear_about, stage, status, submitted_at',
+      'id, applicant_id, full_name, first_name, middle_name, last_name, email, phone, grad_year, standing, pool, majors, minor, gpa, gpa_type, hear_about, stage, status, submitted_at, decision_notified_at',
     )
     .eq('cycle_id', cycleId)
     .in('stage', qualifyingStages)
@@ -240,6 +240,7 @@ export async function getStageDeliberationData(
       gpa_type: row.gpa_type as GpaType,
       hear_about: (row.hear_about ?? []) as HearAbout[],
       submitted_at: row.submitted_at,
+      decision_notified_at: row.decision_notified_at,
       stage: row.stage as Stage,
       status: row.status as ApplicationStatus,
       // Essays, reviews, and resume links load lazily per candidate — the roster
@@ -497,3 +498,10 @@ export async function resetCandidateStageStatus(
   })
 }
 
+export async function notifyCandidates(applicationIds: string[]): Promise<{ sent: number; skipped: number; errors: number }> {
+  if (applicationIds.length === 0) return { sent: 0, skipped: 0, errors: 0 }
+  
+  return await apiPost('/api/deliberation/notify', {
+    appIds: applicationIds,
+  }) as { sent: number; skipped: number; errors: number }
+}

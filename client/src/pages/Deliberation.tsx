@@ -6,6 +6,7 @@ import {
   batchSetStatus,
   getCandidateDeliberationDetail,
   getStageDeliberationData,
+  notifyCandidates,
   resetCandidateStageStatus,
   setCandidateStatus,
   toCohortStage,
@@ -366,6 +367,23 @@ export default function Deliberation() {
     }
   }
 
+  async function handleBatchNotify() {
+    const ids = Array.from(selectedAppIds)
+    if (ids.length === 0) return
+    if (!window.confirm(`Are you sure you want to send emails to ${ids.length} selected candidate(s)?`)) return
+    setBusy(true)
+    try {
+      const result = await notifyCandidates(ids)
+      alert(`Sent ${result.sent} emails. Skipped ${result.skipped} (no decision or no template). Errors: ${result.errors}`)
+      setSelectedAppIds(new Set())
+      await refetch()
+    } catch (e: any) {
+      alert(`Error sending emails: ${e.message}`)
+    } finally {
+      setBusy(false)
+    }
+  }
+
   function toggleSelectApp(id: string, e: React.MouseEvent) {
     e.stopPropagation()
     const next = new Set(selectedAppIds)
@@ -522,6 +540,15 @@ export default function Deliberation() {
                   >
                     Reject
                   </Button>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    className="py-0.5 px-2 text-xs"
+                    onClick={handleBatchNotify}
+                    disabled={busy}
+                  >
+                    Notify Candidates
+                  </Button>
                   <button
                     onClick={() => setSelectedAppIds(new Set())}
                     className="text-slate-500 hover:text-slate-800 ml-1 text-xs"
@@ -611,6 +638,11 @@ export default function Deliberation() {
                         ) : (
                           <span className="inline-flex items-center rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600">
                             Undecided
+                          </span>
+                        )}
+                        {c.application.decision_notified_at && (
+                          <span className="inline-flex items-center gap-1 rounded-full bg-blue-50 px-2 py-0.5 text-[11px] font-medium text-blue-700">
+                            ✉️ Notified
                           </span>
                         )}
                       </div>
