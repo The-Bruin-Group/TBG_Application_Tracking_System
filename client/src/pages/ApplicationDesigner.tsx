@@ -222,7 +222,7 @@ export default function ApplicationDesigner() {
   if (!cycle) {
     return (
       <div className="space-y-6">
-        <SectionHeading title="Application" subtitle="Design the prompts PNMs answer when they apply." />
+        <SectionHeading title="Application Form" subtitle="Design the prompts PNMs answer when they apply." />
         <EmptyState title="No cycle selected" hint="Pick a cycle to design its application." />
       </div>
     )
@@ -231,7 +231,7 @@ export default function ApplicationDesigner() {
   return (
     <div className="space-y-6">
       <SectionHeading
-        title="Application"
+        title="Application Form"
         subtitle={`Design the written prompts PNMs answer when they apply to ${cycle.name}.`}
       />
 

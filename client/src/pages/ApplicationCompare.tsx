@@ -184,7 +184,7 @@ export default function ApplicationCompare() {
   return (
     <div className="space-y-6">
       <SectionHeading
-        title="Application comparison"
+        title="Compare Applications"
         subtitle={`Pick the stronger candidate in each assigned pair (${cycle.name}).`}
         action={
           <div className="flex flex-wrap items-center justify-end gap-3 sm:gap-4">

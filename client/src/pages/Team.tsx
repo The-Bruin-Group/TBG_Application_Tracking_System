@@ -69,7 +69,7 @@ export default function Team() {
   return (
     <div className="space-y-6">
       <SectionHeading
-        title="Team & access"
+        title="Team & Access"
         subtitle="Who can grade, who can run the cycle, and who is allowed to join"
       />
 

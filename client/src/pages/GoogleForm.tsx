@@ -137,7 +137,7 @@ export default function GoogleForm() {
   return (
     <div className="space-y-6">
       <SectionHeading
-        title="Google Form sync"
+        title="Google Form Sync"
         subtitle={`Applications submitted through your Google Form flow straight into ${config.cycle_name}.`}
       />
 

@@ -42,7 +42,7 @@ export default function Scoreboard() {
   return (
     <div className="space-y-6">
       <SectionHeading
-        title="Graders"
+        title="Grader Progress"
         subtitle={
           isResumeRound
             ? 'How many resumes each grader has completed'
