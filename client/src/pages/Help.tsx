@@ -1,35 +1,45 @@
 import { useState } from 'react'
 import { Card } from '../components/ui'
 
+import dogGif from '../assets/dog.gif'
+import satvikImg from '../assets/satvik.jpeg'
+import satvik2Img from '../assets/satvik2.jpeg'
+import rishvikImg from '../assets/rishvik.jpeg'
+import reidAshwinImg from '../assets/reid_ashwin.jpeg'
+import ryanImg from '../assets/ryan.jpeg'
+import reidHaydenImg from '../assets/reid_hayden.JPG'
+import vivienneImg from '../assets/vivienne.jpeg'
+import nitaImg from '../assets/nita.jpeg'
+
 const FAQS = [
   {
     question: "Hey something seems broken, what should I do and who should I report it to?",
     answer: "Say Wallahi 😿",
     images: [
-      "src/assets/dog.gif",
-      "src/assets/satvik.jpeg",
-      "src/assets/satvik2.jpeg"
+      dogGif,
+      satvikImg,
+      satvik2Img
     ]
   },
   {
     question: "This system sucks and is hella butt, why would we ever use it?",
     answer: "Say that again to this face 😡",
-    image: "src/assets/rishvik.jpeg"
+    image: rishvikImg
   },
   {
     question: "I'm having trouble deciding between candidates as everyone seems so qualified, what should I do?",
     answer: "At the end of the day its not that deep as remember these dudes made it into the club 💀",
     images: [
-      "src/assets/reid_ashwin.jpeg",
-      "src/assets/ryan.jpeg",
-      "src/assets/reid_hayden.JPG",
-      "src/assets/vivienne.jpeg"
+      reidAshwinImg,
+      ryanImg,
+      reidHaydenImg,
+      vivienneImg
     ]
   },
   {
     question: "I have been assigned nearly 100 comparisons and delibs start in an hour, what should I do?",
     answer: "You're cooked buddy",
-    image: "src/assets/nita.jpeg"
+    image: nitaImg
   }
 ];
 
