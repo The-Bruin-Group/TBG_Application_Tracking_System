@@ -11,7 +11,7 @@
   "vars": {
     "SUPABASE_URL": "https://dtdidkixvwgknzczowgy.supabase.co",
     "SUPABASE_ANON_KEY": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImR0ZGlka2l4dndna256Y3pvd2d5Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODQ3NTEyMDksImV4cCI6MjEwMDMyNzIwOX0.CmU8b4w8oATuB3h56LYPBmM-rMtp0qiieufU60IVxYc",
-    "ALLOWED_ORIGINS": "https://tbg-application-tracking-system.hsamala2.workers.dev"
+    "ALLOWED_ORIGINS": "https://tbg-application-tracking-system.hsamala2.workers.dev,https://thebruingroup-recruitment.com,https://www.thebruingroup-recruitment.com,https://apply.thebruingroup.org,https://www.apply.thebruingroup.org"
   },
   "assets": {
     "directory": "client/dist",
