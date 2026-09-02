@@ -68,6 +68,7 @@ const NAV_BY_ROLE: Record<Role, NavGroup[]> = {
           icon: RankingsIcon,
         },
         { to: '/deliberation', label: 'Deliberation', icon: DeliberationIcon },
+        { to: '/templates', label: 'Email Templates (Beta)', icon: DocIcon },
         {
           to: '/scoreboard',
           label: 'Grader Progress',

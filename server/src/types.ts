@@ -394,3 +394,13 @@ export const NotifyCandidatesSchema = z.object({
   }
 })
 export type NotifyCandidatesPayload = z.infer<typeof NotifyCandidatesSchema>
+
+export const EmailTemplateSchema = z.object({
+  id: z.string().uuid().optional(),
+  cycle_id: z.string().uuid(),
+  template_type: z.string(),
+  subject: z.string(),
+  html_body: z.string(),
+  text_body: z.string().optional(),
+})
+export type EmailTemplatePayload = z.infer<typeof EmailTemplateSchema>

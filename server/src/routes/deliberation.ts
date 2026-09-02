@@ -95,50 +95,76 @@ router.post('/notify', async (c) => {
 
   const { data: apps, error: fetchError } = await supabase
     .from('applications')
-    .select('id, email, first_name, status, stage, decision_notified_at')
+    .select('id, cycle_id, email, first_name, last_name, full_name, status, stage, decision_notified_at')
     .in('id', payload.app_ids)
 
   if (fetchError || !apps) {
     return c.json({ detail: 'Failed to load applications for notification.' }, 422)
   }
 
-  // To avoid circular dependencies, use a relative import for the email service
-  // Or simply import it at the top level. We can use dynamic import if needed, but top level is fine.
-  // We'll add the import to the top of the file in the next replace_file_content call.
-  const { getEmailContent, sendEmail } = await import('../lib/email.js')
+  // Fetch all templates for this cycle
+  // Assuming all candidates in this batch belong to the same cycle (which is standard)
+  const cycleId = apps.length > 0 ? apps[0].cycle_id : null
+  if (!cycleId) return c.json({ success: true, sent: 0, skipped: 0, errors: 0 })
+
+  const { data: cycleData } = await supabase.from('cycles').select('name').eq('id', cycleId).single()
+  const cycleName = cycleData?.name || 'TBG Recruitment'
+
+  const { data: templates } = await supabase
+    .from('email_templates')
+    .select('*')
+    .eq('cycle_id', cycleId)
+
+  const templateMap = new Map((templates || []).map(t => [t.template_type, t]))
+
+  const { interpolate, sendEmail } = await import('../lib/email.js')
 
   let successCount = 0
   let skipCount = 0
   let errCount = 0
 
   for (const app of apps) {
-    // We optionally skip if already notified, but usually admins might want to resend,
-    // or we only skip if they haven't been given a decision yet.
     if (app.status === 'in_progress' && app.stage === 'application') {
       skipCount++
       continue // No decision made yet
     }
 
-    const emailContent = getEmailContent({
-      status: app.status as any,
-      stage: app.stage as any
-    })
+    let templateType = null
+    if (app.status === 'rejected') templateType = 'rejected'
+    else if (app.status === 'accepted') templateType = 'accepted'
+    else if (app.status === 'advanced' || app.status === 'in_progress' || app.status === 'decision') {
+      if (app.stage === 'coffee_chat') templateType = 'coffee_chat'
+      else if (app.stage === 'group_showcase' || app.stage === 'final_round') templateType = 'group_showcase'
+    }
 
-    if (!emailContent) {
+    if (!templateType || !templateMap.has(templateType)) {
       skipCount++
       continue
     }
 
+    const template = templateMap.get(templateType)!
+    const context = {
+      first_name: app.first_name || '',
+      last_name: app.last_name || '',
+      full_name: app.full_name || '',
+      stage: app.stage,
+      status: app.status,
+      cycle_name: cycleName
+    }
+
+    const subject = interpolate(template.subject, context)
+    const htmlBody = interpolate(template.html_body, context)
+    const textBody = template.text_body ? interpolate(template.text_body, context) : undefined
+
     const result = await sendEmail(resendApiKey, {
       to: app.email,
-      subject: emailContent.subject,
-      html: emailContent.html,
-      text: emailContent.text
+      subject,
+      html: htmlBody,
+      text: textBody
     })
 
     if (result.success) {
       successCount++
-      // Update notified_at
       await supabase
         .from('applications')
         .update({ decision_notified_at: new Date().toISOString() })
