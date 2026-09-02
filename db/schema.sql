@@ -219,6 +219,7 @@ create table applications (
   status              application_status not null default 'in_progress',
 
   submitted_at        timestamptz,
+  decision_notified_at timestamptz,
   created_at          timestamptz not null default now(),
   updated_at          timestamptz not null default now(),
 
@@ -2639,7 +2640,8 @@ begin
       a.hear_about,
       a.stage,
       a.status,
-      a.submitted_at
+      a.submitted_at,
+      a.decision_notified_at
     from applications a
     where a.cycle_id = p_cycle
       and a.status <> 'withdrawn'
@@ -2796,6 +2798,7 @@ begin
             'gpa_type', a.gpa_type,
             'hear_about', a.hear_about,
             'submitted_at', a.submitted_at,
+            'decision_notified_at', a.decision_notified_at,
             'stage', a.stage,
             'status', a.status,
             'resume_url', coalesce(d.resume_url, ''),
