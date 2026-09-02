@@ -63,17 +63,43 @@ router.post('/invite', async (c) => {
     
     // Compile variables
     html = html.replace(/{{name}}/g, payload.full_name || 'there')
-    
+
+    // The invitee is already on the allowlist at this point, so a send failure
+    // does not undo the invite — but it must not be silent. Resend reports API
+    // errors via the returned `error` (not a throw), so check both paths and
+    // surface the message to the caller as a soft warning (HTTP 200) rather than
+    // a bare 204 that hides the failure.
+    let sendError: string | null = null
     try {
-      await resend.emails.send({
+      const { error: resendError } = await resend.emails.send({
         from: 'The Bruin Group <noreply@thebruingroup-recruitment.com>',
         to: payload.email.toLowerCase(),
         subject,
         html,
       })
-    } catch (e) {
-      console.warn('Failed to send invite email:', e)
+      if (resendError) sendError = resendError.message || String(resendError)
+    } catch (e: any) {
+      sendError = e?.message || String(e)
     }
+
+    if (sendError) {
+      console.error('Failed to send invite email to', payload.email, '-', sendError)
+      return c.json(
+        {
+          warning: `Invite saved, but the notification email could not be sent: ${sendError}`,
+        },
+        200
+      )
+    }
+  } else {
+    console.error('RESEND_API_KEY is not set — invite email was not sent')
+    return c.json(
+      {
+        warning:
+          'Invite saved, but no notification email was sent because email is not configured.',
+      },
+      200
+    )
   }
 
   return c.body(null, 204)

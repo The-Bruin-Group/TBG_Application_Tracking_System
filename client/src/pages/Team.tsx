@@ -256,6 +256,7 @@ export default function Team() {
 function InviteForm({ onDone }: { onDone: () => void }) {
   const [form, setForm] = useState({ email: '', fullName: '', role: 'member' as Role })
   const [error, setError] = useState<string | null>(null)
+  const [warning, setWarning] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
 
   const field =
@@ -265,11 +266,13 @@ function InviteForm({ onDone }: { onDone: () => void }) {
     event.preventDefault()
     setBusy(true)
     setError(null)
-    const { error } = await inviteStaff(form)
+    setWarning(null)
+    const { error, warning } = await inviteStaff(form)
     setBusy(false)
     if (error) setError(error)
     else {
       setForm({ email: '', fullName: '', role: 'member' })
+      if (warning) setWarning(warning)
       onDone()
     }
   }
@@ -314,9 +317,10 @@ function InviteForm({ onDone }: { onDone: () => void }) {
         </Button>
       </div>
       {error && <p className="mt-2 text-sm text-danger-fg">{error}</p>}
+      {warning && <p className="mt-2 text-sm text-warning-fg">{warning}</p>}
       <p className="mt-2 text-xs text-slate-500">
-        They keep their role the moment they create an account with this address. Nothing is
-        emailed yet — send them the link yourself.
+        They keep their role the moment they create an account with this address. An invitation
+        email is sent automatically.
       </p>
     </form>
   )
