@@ -223,9 +223,13 @@ export default function ApplicationDrawer({
                     Cast your deliberation score for this candidate ({STAGE_LABELS[scorecardStage]})
                   </p>
                 </div>
-                {existingVote && (
+                {existingVote ? (
                   <span className="rounded-full bg-bruin-800 px-2.5 py-0.5 text-xs font-semibold text-white">
                     Voted: {VOTE_LEVELS.find((v) => v.score === existingVote)?.label}
+                  </span>
+                ) : (
+                  <span className="rounded-full bg-slate-100 border border-slate-200 px-2.5 py-0.5 text-xs font-medium text-slate-500">
+                    Vote: N/A
                   </span>
                 )}
               </div>
@@ -481,7 +485,7 @@ function ScoreTile({
     <div className="rounded-xl border border-slate-200 bg-slate-50/60 px-4 py-3">
       <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">{label}</div>
       {value === null ? (
-        <div className="mt-1 text-sm text-slate-400">Not scored</div>
+        <div className="mt-1 text-sm text-slate-400">N/A</div>
       ) : (
         <div className="mt-1 flex items-center gap-2">
           <RatingStars value={value} />

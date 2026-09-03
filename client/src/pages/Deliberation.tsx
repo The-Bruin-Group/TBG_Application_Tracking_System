@@ -748,52 +748,73 @@ export default function Deliberation() {
                     Consensus Review Feedback
                   </h3>
                   
-                  {currentStage === 'application' && activeCandidate.ranking ? (
-                    <div className="mt-3 grid grid-cols-3 gap-3 rounded-lg border border-slate-200 bg-slate-50 p-4">
-                      <div>
-                        <div className="tabular text-2xl font-bold text-bruin-900">
-                          {(activeCandidate.ranking.score * 100).toFixed(1)}
+                  {currentStage === 'application' ? (
+                    activeCandidate.ranking ? (
+                      <div className="mt-3 grid grid-cols-3 gap-3 rounded-lg border border-slate-200 bg-slate-50 p-4">
+                        <div>
+                          <div className="tabular text-2xl font-bold text-bruin-900">
+                            {(activeCandidate.ranking.score * 100).toFixed(1)}
+                          </div>
+                          <div className="text-[11px] font-semibold text-slate-500 uppercase">
+                            BT Strength
+                          </div>
                         </div>
-                        <div className="text-[11px] font-semibold text-slate-500 uppercase">
-                          BT Strength
+                        <div>
+                          <div className="tabular text-2xl font-bold text-slate-800">
+                            {activeCandidate.ranking.wins} - {activeCandidate.ranking.losses}
+                          </div>
+                          <div className="text-[11px] font-semibold text-slate-500 uppercase">
+                            Win - Loss Record
+                          </div>
+                        </div>
+                        <div>
+                          <div className="tabular text-2xl font-bold text-slate-800">
+                            {activeCandidate.ranking.comparison_count}
+                          </div>
+                          <div className="text-[11px] font-semibold text-slate-500 uppercase">
+                            Comparisons
+                          </div>
                         </div>
                       </div>
-                      <div>
-                        <div className="tabular text-2xl font-bold text-slate-800">
-                          {activeCandidate.ranking.wins} - {activeCandidate.ranking.losses}
+                    ) : (
+                      <div className="mt-3 grid grid-cols-3 gap-3 rounded-lg border border-slate-200 bg-slate-50 p-4">
+                        <div>
+                          <div className="tabular text-2xl font-bold text-slate-400">N/A</div>
+                          <div className="text-[11px] font-semibold text-slate-500 uppercase">
+                            BT Strength
+                          </div>
                         </div>
-                        <div className="text-[11px] font-semibold text-slate-500 uppercase">
-                          Win - Loss Record
+                        <div>
+                          <div className="tabular text-2xl font-bold text-slate-400">N/A</div>
+                          <div className="text-[11px] font-semibold text-slate-500 uppercase">
+                            Win - Loss Record
+                          </div>
+                        </div>
+                        <div>
+                          <div className="tabular text-2xl font-bold text-slate-400">N/A</div>
+                          <div className="text-[11px] font-semibold text-slate-500 uppercase">
+                            Comparisons
+                          </div>
                         </div>
                       </div>
-                      <div>
-                        <div className="tabular text-2xl font-bold text-slate-800">
-                          {activeCandidate.ranking.comparison_count}
-                        </div>
-                        <div className="text-[11px] font-semibold text-slate-500 uppercase">
-                          Comparisons
-                        </div>
-                      </div>
-                    </div>
+                    )
                   ) : (() => {
                     const activeAdj = adjustedByApp.get(activeCandidate.application.id)
                     const mean = activeAdj?.raw_mean ?? activeCandidate.meanScore
-                    if (mean === null || mean === undefined) {
-                      return (
-                        <p className="mt-2 text-xs text-slate-500 italic">
-                          No numeric rubric reviews recorded yet for this stage.
-                        </p>
-                      )
-                    }
                     const reviewsCount = activeAdj?.n_reviews ?? activeCandidate.reviewsCount
+                    const hasScores = mean !== null && mean !== undefined
                     return (
                       <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4 rounded-lg border border-slate-200 bg-slate-50 p-4">
                         <div>
                           <div className="flex items-center gap-2">
-                            <span className="tabular text-2xl font-bold text-emerald-600">
-                              {mean.toFixed(2)}
+                            <span
+                              className={`tabular text-2xl font-bold ${
+                                hasScores ? 'text-emerald-600' : 'text-slate-400'
+                              }`}
+                            >
+                              {hasScores ? mean.toFixed(2) : 'N/A'}
                             </span>
-                            <RatingStars value={mean} />
+                            {hasScores && <RatingStars value={mean} />}
                           </div>
                           <div className="text-[11px] font-semibold text-slate-500 uppercase">
                             Consensus Mean
@@ -801,9 +822,9 @@ export default function Deliberation() {
                         </div>
                         <div>
                           <div className="tabular text-2xl font-bold text-bruin-800">
-                            {activeAdj?.adjusted_mean !== null && activeAdj?.adjusted_mean !== undefined
+                            {hasScores && activeAdj?.adjusted_mean !== null && activeAdj?.adjusted_mean !== undefined
                               ? activeAdj.adjusted_mean.toFixed(2)
-                              : '—'}
+                              : 'N/A'}
                           </div>
                           <div className="text-[11px] font-semibold text-slate-500 uppercase">
                             Bias-Adjusted
@@ -811,7 +832,9 @@ export default function Deliberation() {
                         </div>
                         <div>
                           <div className="tabular text-xl font-semibold text-slate-800">
-                            {activeCandidate.lowScore?.toFixed(1) ?? '—'} - {activeCandidate.highScore?.toFixed(1) ?? '—'}
+                            {hasScores && activeCandidate.lowScore !== null && activeCandidate.highScore !== null
+                              ? `${activeCandidate.lowScore.toFixed(1)} - ${activeCandidate.highScore.toFixed(1)}`
+                              : 'N/A'}
                           </div>
                           <div className="text-[11px] font-semibold text-slate-500 uppercase">
                             Score Dispersion
@@ -819,7 +842,7 @@ export default function Deliberation() {
                         </div>
                         <div>
                           <div className="tabular text-xl font-semibold text-slate-800">
-                            {reviewsCount} completed
+                            {reviewsCount > 0 ? `${reviewsCount} completed` : 'N/A'}
                           </div>
                           <div className="text-[11px] font-semibold text-slate-500 uppercase">
                             Reviews Submitted
