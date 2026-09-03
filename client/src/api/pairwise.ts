@@ -522,10 +522,9 @@ export async function generatePairwiseAssignments(input: {
  */
 export async function rebalancePairwiseAssignments(input: {
   cycleId: string
-  pool: ApplicantPool | 'all'
   targetComparisonsPerApplicant: number
 }): Promise<PairwiseAssignmentSummary> {
-  const { cycleId, pool, targetComparisonsPerApplicant } = input
+  const { cycleId, targetComparisonsPerApplicant } = input
 
   const { data: rows, error: rErr } = await supabase
     .from('pairwise_comparisons')
@@ -533,14 +532,44 @@ export async function rebalancePairwiseAssignments(input: {
     .eq('cycle_id', cycleId)
   if (rErr) throw new Error(rErr.message)
 
+  // Each candidate's cohort, so comparisons can be balanced cohort by cohort.
+  const { data: apps, error: aErr } = await supabase
+    .from('applications')
+    .select('id, cohort')
+    .eq('cycle_id', cycleId)
+  if (aErr) throw new Error(aErr.message)
+  const cohortById = new Map<string, GradeCohort>(
+    (apps ?? []).map((a) => [a.id, a.cohort as GradeCohort]),
+  )
+
   const { data: members, error: mErr } = await supabase
     .from('users')
     .select('id')
     .in('role', ['admin', 'member'])
   if (mErr) throw new Error(mErr.message)
-
   const memberIds = (members ?? []).map((m) => m.id)
-  const { reassignments } = computeRebalance((rows ?? []) as RebalanceRow[], memberIds)
+
+  // Bucket every comparison by its cohort. Pairs are normally cohort-homogeneous;
+  // a mixed pair (cohort fallback at generation time) is assigned to the MORE
+  // SENIOR candidate's cohort (higher GRADE_RANK).
+  const buckets = new Map<GradeCohort, RebalanceRow[]>()
+  for (const row of (rows ?? []) as RebalanceRow[]) {
+    const ca = cohortById.get(row.application_a_id)
+    const cb = cohortById.get(row.application_b_id)
+    const cohort: GradeCohort =
+      ca && cb ? (GRADE_RANK[ca] >= GRADE_RANK[cb] ? ca : cb) : ca ?? cb ?? 'freshman'
+    const list = buckets.get(cohort) ?? []
+    list.push(row)
+    buckets.set(cohort, list)
+  }
+
+  // Balance each cohort's open comparisons independently across all members, so
+  // every member ends up with an even share from every cohort.
+  const reassignments: { id: string; to: string }[] = []
+  for (const bucketRows of buckets.values()) {
+    const result = computeRebalance(bucketRows, memberIds)
+    for (const r of result.reassignments) reassignments.push({ id: r.id, to: r.to })
+  }
 
   if (reassignments.length > 0) {
     await apiPost('/api/pairwise/rebalance', {
@@ -548,7 +577,7 @@ export async function rebalancePairwiseAssignments(input: {
     })
   }
 
-  const summary = await getPairwiseSummary(cycleId, pool, targetComparisonsPerApplicant)
+  const summary = await getPairwiseSummary(cycleId, 'all', targetComparisonsPerApplicant)
   summary.moved = reassignments.length
   return summary
 }

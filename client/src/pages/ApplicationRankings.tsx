@@ -16,7 +16,6 @@ import {
 } from '../api/scoring'
 import { useCycle } from '../context/CycleContext'
 import type {
-  ApplicantPool,
   Application,
   GradeCohort,
   PairwiseAssignmentSummary,
@@ -65,17 +64,9 @@ export default function ApplicationRankings() {
     [cycle?.id],
   )
 
+  // The cohort dropdown only filters the ranked-pool table below; generation,
+  // rebalance, and the coverage summary all operate across every cohort.
   const [cohortFilter, setCohortFilter] = useState<CohortFilter>('all')
-
-  // The pairwise pool the current cohort filter maps onto. Rankings and coverage
-  // are computed per pool, so scoping reads to this keeps the ranks consistent
-  // with the filtered view.
-  const pairwisePool: ApplicantPool | 'all' =
-    cohortFilter === 'freshman'
-      ? 'freshman'
-      : cohortFilter === 'all'
-      ? 'all'
-      : 'sophomore_plus'
 
   // 1. Round 1 Pairwise Rankings. Fetched across ALL pools: the table filters by
   // cohort and renders one leaderboard ranked by BT score (see applicationRows),
@@ -111,13 +102,13 @@ export default function ApplicationRankings() {
     [cycle?.id],
   )
 
-  // 4. Total comparisons generated for the selected pool/cohort.
+  // 4. Total comparisons generated across all cohorts.
   const {
     data: poolComparisonCount,
     refetch: refetchPoolComparisonCount,
   } = useAsync<number>(
-    () => (cycle ? getPoolComparisonCount(cycle.id, pairwisePool) : Promise.resolve(0)),
-    [cycle?.id, pairwisePool],
+    () => (cycle ? getPoolComparisonCount(cycle.id, 'all') : Promise.resolve(0)),
+    [cycle?.id],
   )
 
   const [targetCoverage, setTargetCoverage] = useState(3)
@@ -132,8 +123,8 @@ export default function ApplicationRankings() {
     loading: summaryLoading,
     refetch: refetchSummary,
   } = useAsync<PairwiseAssignmentSummary>(
-    () => (cycle ? getPairwiseSummary(cycle.id, pairwisePool, targetCoverage) : Promise.resolve(null as any)),
-    [cycle?.id, pairwisePool, targetCoverage],
+    () => (cycle ? getPairwiseSummary(cycle.id, 'all', targetCoverage) : Promise.resolve(null as any)),
+    [cycle?.id, targetCoverage],
   )
 
   const appById = useMemo(
@@ -141,14 +132,20 @@ export default function ApplicationRankings() {
     [apps],
   )
 
-  // Application Stage Pairwise Rows
-  const applicationRows = useMemo(() => {
+  // Every ranked application-stage candidate (all cohorts) — drives the coverage
+  // metrics, which describe the flat, all-cohort generator.
+  const rankedRows = useMemo(() => {
     return (rankings ?? [])
       .map((ranking) => ({
         ranking,
         app: appById.get(ranking.application_id) ?? null,
       }))
       .filter((row): row is { ranking: RankingRow; app: Application } => row.app !== null)
+  }, [rankings, appById])
+
+  // Application Stage Pairwise Rows — the ranked-pool table, filtered by cohort.
+  const applicationRows = useMemo(() => {
+    return rankedRows
       .filter(({ app }) => {
         if (cohortFilter === 'all') return true
         const cohort = app.cohort as GradeCohort
@@ -165,7 +162,7 @@ export default function ApplicationRankings() {
         }
         return a.ranking.application_id < b.ranking.application_id ? -1 : 1
       })
-  }, [rankings, appById, cohortFilter])
+  }, [rankedRows, cohortFilter])
 
   // Coffee Chat Rows
   const coffeeChatRows = useMemo(() => {
@@ -239,9 +236,10 @@ export default function ApplicationRankings() {
     setGenerating(true)
     setGenError(null)
     try {
+      // Flat generation: one target applied equally to every cohort at once.
       const summary = await generatePairwiseAssignments({
         cycleId: cycle.id,
-        pool: pairwisePool,
+        pool: 'all',
         targetComparisonsPerApplicant: targetCoverage,
       })
       setLastSummary(summary)
@@ -261,9 +259,9 @@ export default function ApplicationRankings() {
     setRebalancing(true)
     setRebalanceError(null)
     try {
+      // Rebalances every cohort's open comparisons evenly across all members.
       const summary = await rebalancePairwiseAssignments({
         cycleId: cycle.id,
-        pool: pairwisePool,
         targetComparisonsPerApplicant: targetCoverage,
       })
       setLastSummary(summary)
@@ -276,6 +274,22 @@ export default function ApplicationRankings() {
       setRebalancing(false)
     }
   }
+
+  // Cohort filter — lives in each ranked-table header (its "topbar"), not the page header.
+  const cohortSelect = (
+    <select
+      value={cohortFilter}
+      onChange={(event) => setCohortFilter(event.target.value as CohortFilter)}
+      className="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs outline-none focus:border-bruin-500 shadow-xs"
+    >
+      <option value="all">All cohorts</option>
+      <option value="freshman">Freshman</option>
+      <option value="sophomore">Sophomore</option>
+      <option value="junior">Junior</option>
+      <option value="junior_transfer">Junior Transfer</option>
+      <option value="senior">Senior</option>
+    </select>
+  )
 
   return (
     <div className="space-y-6">
@@ -293,19 +307,6 @@ export default function ApplicationRankings() {
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
-          <select
-            value={cohortFilter}
-            onChange={(event) => setCohortFilter(event.target.value as CohortFilter)}
-            className="rounded-md border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-bruin-500 shadow-xs"
-          >
-            <option value="all">All cohorts</option>
-            <option value="freshman">Freshman</option>
-            <option value="sophomore">Sophomore</option>
-            <option value="junior">Junior</option>
-            <option value="junior_transfer">Junior Transfer</option>
-            <option value="senior">Senior</option>
-          </select>
-
           {/* Primary Deliberation Mode Entry Button */}
           <Link
             to={`/deliberation?stage=${currentStage}`}
@@ -327,7 +328,7 @@ export default function ApplicationRankings() {
                 : 'text-slate-600 hover:text-slate-900'
             }`}
           >
-            1. Application Review ({applicationRows.length})
+            1. Application Review ({rankedRows.length})
           </button>
           <button
             onClick={() => handleTabChange('coffee_chat')}
@@ -358,15 +359,15 @@ export default function ApplicationRankings() {
       {currentStage === 'application' && (
         <div className="space-y-6">
           <div className="grid gap-4 sm:grid-cols-3">
-            <Metric label="Ranked Applicants" value={applicationRows.length} />
+            <Metric label="Ranked Applicants" value={rankedRows.length} />
             <Metric
               label="Comparisons Submitted"
-              value={applicationRows.reduce((sum, row) => sum + row.ranking.comparison_count, 0) / 2}
+              value={rankedRows.reduce((sum, row) => sum + row.ranking.comparison_count, 0) / 2}
             />
             <Metric
               label="Needs Coverage"
               value={
-                applicationRows.filter(
+                rankedRows.filter(
                   (row) => (assignedCounts?.get(row.ranking.application_id) ?? 0) < targetCoverage,
                 ).length
               }
@@ -413,8 +414,7 @@ export default function ApplicationRankings() {
 
             <p className="mt-3 text-right text-xs text-slate-500">
               <span className="tabular font-semibold text-slate-700">{poolComparisonCount ?? 0}</span>{' '}
-              comparison{(poolComparisonCount ?? 0) === 1 ? '' : 's'} generated for{' '}
-              {pairwisePool === 'all' ? 'all cohorts' : APPLICANT_POOL_LABELS[pairwisePool]}
+              comparison{(poolComparisonCount ?? 0) === 1 ? '' : 's'} generated across all cohorts
             </p>
 
             {genError && (
@@ -461,12 +461,15 @@ export default function ApplicationRankings() {
                   Bradley-Terry continuous strength estimate calculated server-side in Postgres.
                 </p>
               </div>
-              <Link
-                to="/deliberation?stage=application"
-                className="text-xs font-semibold text-bruin-600 hover:text-bruin-800 underline"
-              >
-                Open in Deliberation Room &rarr;
-              </Link>
+              <div className="flex items-center gap-3">
+                {cohortSelect}
+                <Link
+                  to="/deliberation?stage=application"
+                  className="text-xs font-semibold text-bruin-600 hover:text-bruin-800 underline"
+                >
+                  Open in Deliberation Room &rarr;
+                </Link>
+              </div>
             </div>
 
             {loading ? (
@@ -571,12 +574,15 @@ export default function ApplicationRankings() {
                   Ranked by overall mean rubric score submitted by club interviewers.
                 </p>
               </div>
-              <Link
-                to="/deliberation?stage=coffee_chat"
-                className="text-xs font-semibold text-bruin-600 hover:text-bruin-800 underline"
-              >
-                Open in Deliberation Room &rarr;
-              </Link>
+              <div className="flex items-center gap-3">
+                {cohortSelect}
+                <Link
+                  to="/deliberation?stage=coffee_chat"
+                  className="text-xs font-semibold text-bruin-600 hover:text-bruin-800 underline"
+                >
+                  Open in Deliberation Room &rarr;
+                </Link>
+              </div>
             </div>
 
             {loading ? (
@@ -688,12 +694,15 @@ export default function ApplicationRankings() {
                   Aggregated average across Group Showcase case interviews and Final Round evaluations.
                 </p>
               </div>
-              <Link
-                to="/deliberation?stage=group_showcase"
-                className="text-xs font-semibold text-bruin-600 hover:text-bruin-800 underline"
-              >
-                Open in Deliberation Room &rarr;
-              </Link>
+              <div className="flex items-center gap-3">
+                {cohortSelect}
+                <Link
+                  to="/deliberation?stage=group_showcase"
+                  className="text-xs font-semibold text-bruin-600 hover:text-bruin-800 underline"
+                >
+                  Open in Deliberation Room &rarr;
+                </Link>
+              </div>
             </div>
 
             {loading ? (
