@@ -23,3 +23,5 @@ venv/
 
 # Synthetic Generation
 synthetic/output/
+
+*.tsbuildinfo

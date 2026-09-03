@@ -9,6 +9,7 @@ import { STAGE_LABELS } from '../types'
 import { summarizeMemberQueue, type MemberQueueStats } from '../lib/memberQueue'
 import { useAsync } from '../components/useAsync'
 import RoundTimeline from '../components/RoundTimeline'
+import RoundPhaseIndicator from '../components/RoundPhaseIndicator'
 import { ArrowRightIcon } from '../components/icons'
 import { Button, Card, EmptyState, ProgressBar, Spinner } from '../components/ui'
 
@@ -256,6 +257,7 @@ export default function MemberHome() {
       {/* Cycle Round Timeline */}
       <section>
         <SectionLabel>Recruitment Timeline</SectionLabel>
+        <RoundPhaseIndicator phase={cycle.current_phase} />
         <RoundTimeline cycle={cycle} />
       </section>
     </div>

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { Application, Review, Stage, User } from '../types'
-import { COHORT_STAGES, ROUND_CONFIG, STAGE_LABELS } from '../types'
+import { COHORT_STAGES, ROUND_CONFIG, STAGE_LABELS, categoryIdsFor } from '../types'
 import {
   Avatar,
   Button,
@@ -17,6 +17,7 @@ import { useCycle } from '../context/CycleContext'
 import { getApplicationResponses, listReviews, listSlots } from '../api/applications'
 import { getAdjustedScores, getRoundReviewNotes } from '../api/scoring'
 import { listReferrals } from '../api/referrals'
+import { saveReview } from '../api/reviews'
 import { WordCloud } from './WordCloud'
 import { extractKeywords, type WordFrequency } from '../lib/wordCloud'
 
@@ -26,17 +27,23 @@ interface Props {
   onClose: () => void
   /** Admin-only actions. Omitted for members, who can look but not move people. */
   onAdvance?: (id: string) => void
-  onDecide?: (id: string, status: 'accepted' | 'rejected') => void
 }
 
 const REVIEW_ROUNDS: Stage[] = ['coffee_chat', 'group_showcase', 'final_round']
+
+const VOTE_LEVELS: { score: number; label: string }[] = [
+  { score: 1, label: 'Low' },
+  { score: 2, label: 'Low Maybe' },
+  { score: 3, label: 'Maybe' },
+  { score: 4, label: 'High Maybe' },
+  { score: 5, label: 'High' },
+]
 
 export default function ApplicationDrawer({
   application: app,
   users,
   onClose,
   onAdvance,
-  onDecide,
 }: Props) {
   const { role, user } = useSession()
   const { cycle } = useCycle()
@@ -48,12 +55,15 @@ export default function ApplicationDrawer({
   const isReviewRound = REVIEW_ROUNDS.includes(scorecardStage)
   const isApplicationRound = scorecardStage === 'application'
 
-  const { data: reviews } = useAsync<Review[]>(() => listReviews(app.id), [app.id])
+  const { data: reviews, refetch: refetchReviews } = useAsync<Review[]>(
+    () => listReviews(app.id),
+    [app.id],
+  )
   // Written responses power the application round (and the decision fallback),
-  // never the review-round scorecard — so skip the fetch there.
+  // never the review-round scorecard — and are hidden from members.
   const { data: responses } = useAsync(
-    () => (!isReviewRound ? getApplicationResponses(app.id) : Promise.resolve([])),
-    [app.id, isReviewRound],
+    () => (isAdmin && !isReviewRound ? getApplicationResponses(app.id) : Promise.resolve([])),
+    [app.id, isReviewRound, isAdmin],
   )
   const { data: referrals } = useAsync(
     () => (isApplicationRound && cycle ? listReferrals(cycle.id) : Promise.resolve([])),
@@ -65,7 +75,7 @@ export default function ApplicationDrawer({
     () => (isReviewRound && cycle ? getRoundReviewNotes(cycle.id, scorecardStage) : Promise.resolve([])),
     [isReviewRound, cycle?.id, scorecardStage],
   )
-  const { data: adjusted } = useAsync(
+  const { data: adjusted, refetch: refetchAdjusted } = useAsync(
     () => (isReviewRound && cycle ? getAdjustedScores(cycle.id, scorecardStage) : Promise.resolve([])),
     [isReviewRound, cycle?.id, scorecardStage],
   )
@@ -107,6 +117,50 @@ export default function ApplicationDrawer({
 
   const isFinalStage = app.stage === 'decision'
   const nextStage = COHORT_STAGES[COHORT_STAGES.indexOf(app.stage) + 1]
+
+  const [savingVote, setSavingVote] = useState(false)
+  const [voteMsg, setVoteMsg] = useState<string | null>(null)
+
+  useEffect(() => {
+    setVoteMsg(null)
+  }, [app.id])
+
+  const existingVote = useMemo(() => {
+    if (!myReviews.length) return null
+    const r = myReviews[0]
+    const vals = Object.values(r.scores).filter((v): v is number => typeof v === 'number')
+    if (vals.length === 0) return null
+    return Math.round(vals.reduce((a, b) => a + b, 0) / vals.length)
+  }, [myReviews])
+
+  async function handleVote(score: number) {
+    if (!user || savingVote) return
+    setSavingVote(true)
+    setVoteMsg(null)
+    try {
+      const catIds = categoryIdsFor(scorecardStage)
+      const targetCatIds = catIds.length > 0 ? catIds : ['overall']
+      const scores: Record<string, number | null> = {}
+      for (const id of targetCatIds) {
+        scores[id] = score
+      }
+      await saveReview({
+        applicationId: app.id,
+        reviewerId: user.id,
+        stage: scorecardStage,
+        scores,
+        noteFields: myReviews[0]?.note_fields ?? {},
+        submit: true,
+      })
+      await Promise.all([refetchReviews(), refetchAdjusted()])
+      const level = VOTE_LEVELS.find((l) => l.score === score)
+      setVoteMsg(`Vote saved: ${level?.label ?? score}`)
+    } catch (err: any) {
+      setVoteMsg(err.message || 'Failed to submit vote')
+    } finally {
+      setSavingVote(false)
+    }
+  }
 
   return (
     <div className="fixed inset-0 z-40 flex justify-end">
@@ -157,6 +211,60 @@ export default function ApplicationDrawer({
         </div>
 
         <div className="flex-1 space-y-7 px-6 py-6">
+          {/* Deliberation phase voting for members and admins */}
+          {cycle?.current_phase === 'deliberation' && (
+            <section className="rounded-2xl border border-bruin-200 bg-gradient-to-br from-bruin-50/70 to-slate-50 p-4 shadow-xs">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-xs font-bold uppercase tracking-wider text-bruin-900">
+                    Deliberation Vote
+                  </h3>
+                  <p className="text-xs text-slate-500">
+                    Cast your deliberation score for this candidate ({STAGE_LABELS[scorecardStage]})
+                  </p>
+                </div>
+                {existingVote && (
+                  <span className="rounded-full bg-bruin-800 px-2.5 py-0.5 text-xs font-semibold text-white">
+                    Voted: {VOTE_LEVELS.find((v) => v.score === existingVote)?.label}
+                  </span>
+                )}
+              </div>
+
+              <div className="mt-3 grid grid-cols-5 gap-2">
+                {VOTE_LEVELS.map((level) => {
+                  const isSelected = existingVote === level.score
+                  return (
+                    <button
+                      key={level.score}
+                      type="button"
+                      disabled={savingVote}
+                      onClick={() => handleVote(level.score)}
+                      className={`flex flex-col items-center justify-center rounded-xl border p-2 text-center transition-all cursor-pointer ${
+                        isSelected
+                          ? 'border-bruin-800 bg-bruin-800 text-white shadow-sm ring-2 ring-bruin-800/20'
+                          : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300 hover:bg-slate-50'
+                      }`}
+                    >
+                      <span className={`text-base font-bold ${isSelected ? 'text-white' : 'text-slate-900'}`}>
+                        {level.score}
+                      </span>
+                      <span
+                        className={`mt-0.5 text-[10px] font-semibold tracking-wide ${
+                          isSelected ? 'text-white/90' : 'text-slate-500'
+                        }`}
+                      >
+                        {level.label}
+                      </span>
+                    </button>
+                  )
+                })}
+              </div>
+              {voteMsg && (
+                <p className="mt-2 text-xs font-medium text-bruin-700">{voteMsg}</p>
+              )}
+            </section>
+          )}
+
           {isAdmin && (
             <section>
               <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500">
@@ -184,7 +292,7 @@ export default function ApplicationDrawer({
           {/* Application round: the written responses and referrals. */}
           {isApplicationRound && (
             <>
-              {responses && responses.length > 0 && (
+              {isAdmin && responses && responses.length > 0 && (
                 <section>
                   <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500">
                     Written responses
@@ -301,8 +409,8 @@ export default function ApplicationDrawer({
             </>
           )}
 
-          {/* Decision (or any other) stage keeps the written responses fallback. */}
-          {!isApplicationRound && !isReviewRound && responses && responses.length > 0 && (
+          {/* Decision (or any other) stage keeps the written responses fallback for admins. */}
+          {isAdmin && !isApplicationRound && !isReviewRound && responses && responses.length > 0 && (
             <section>
               <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500">
                 Written responses
@@ -319,23 +427,11 @@ export default function ApplicationDrawer({
           )}
         </div>
 
-        {(onAdvance || onDecide) && (
+        {onAdvance && !isFinalStage && nextStage && (
           <div className="sticky bottom-0 flex items-center gap-2 border-t border-slate-200 bg-white px-6 py-4">
-            {onAdvance && !isFinalStage && nextStage && (
-              <Button variant="gold" size="sm" onClick={() => onAdvance(app.id)}>
-                Advance to {STAGE_LABELS[nextStage]}
-              </Button>
-            )}
-            {onDecide && isFinalStage && app.status === 'in_progress' && (
-              <>
-                <Button variant="primary" size="sm" onClick={() => onDecide(app.id, 'accepted')}>
-                  Accept
-                </Button>
-                <Button variant="danger" size="sm" onClick={() => onDecide(app.id, 'rejected')}>
-                  Reject
-                </Button>
-              </>
-            )}
+            <Button variant="gold" size="sm" onClick={() => onAdvance(app.id)}>
+              Advance to {STAGE_LABELS[nextStage]}
+            </Button>
           </div>
         )}
       </aside>

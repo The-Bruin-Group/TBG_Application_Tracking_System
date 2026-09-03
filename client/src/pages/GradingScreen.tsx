@@ -125,11 +125,11 @@ export default function GradingScreen() {
       }))
     }
     return [
-      { score: 5, title: 'Exceptional', detail: 'Exceeds all expectations with outstanding depth.' },
-      { score: 4, title: 'Strong', detail: 'Solid execution, clear communication, above bar.' },
-      { score: 3, title: 'On the fence', detail: 'Meets minimum criteria but lacks distinct standout qualities.' },
-      { score: 2, title: 'Below bar', detail: 'Significant gaps in key competencies or preparation.' },
-      { score: 1, title: 'No', detail: 'Not ready for client engagements.' },
+      { score: 5, title: 'High', detail: 'Exceeds all expectations with outstanding depth.' },
+      { score: 4, title: 'High Maybe', detail: 'Solid execution, clear communication, above bar.' },
+      { score: 3, title: 'Maybe', detail: 'Meets minimum criteria but lacks distinct standout qualities.' },
+      { score: 2, title: 'Low Maybe', detail: 'Significant gaps in key competencies or preparation.' },
+      { score: 1, title: 'Low', detail: 'Not ready for client engagements.' },
     ]
   }, [rawRubricBands])
 

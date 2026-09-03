@@ -12,6 +12,7 @@ import {
   toCohortStage,
   type DeliberationCandidateDetail,
 } from '../api/deliberation'
+import { getAdjustedScores } from '../api/scoring'
 import { useCycle } from '../context/CycleContext'
 import type { GradeCohort, Stage } from '../types'
 import {
@@ -84,6 +85,36 @@ export default function Deliberation() {
     () => (cycle ? getStageDeliberationData(cycle.id, currentStage) : Promise.resolve(null)),
     [cycle?.id, currentStage],
   )
+
+  // Fetch bias-adjusted scores for candidates in the current deliberation stage
+  const { data: adjustedRows } = useAsync(
+    () => {
+      if (!cycle) return Promise.resolve([])
+      if (currentStage === 'group_showcase') {
+        return Promise.all([
+          getAdjustedScores(cycle.id, 'group_showcase'),
+          getAdjustedScores(cycle.id, 'final_round'),
+        ]).then(([a, b]) => [...a, ...b])
+      }
+      return getAdjustedScores(cycle.id, currentStage)
+    },
+    [cycle?.id, currentStage],
+  )
+
+  const adjustedByApp = useMemo(() => {
+    const map = new Map<string, { raw_mean: number | null; adjusted_mean: number | null; n_reviews: number }>()
+    for (const r of adjustedRows ?? []) {
+      const existing = map.get(r.application_id)
+      if (!existing || (r.raw_mean !== null && (existing.raw_mean === null || r.n_reviews > existing.n_reviews))) {
+        map.set(r.application_id, {
+          raw_mean: r.raw_mean,
+          adjusted_mean: r.adjusted_mean,
+          n_reviews: r.n_reviews,
+        })
+      }
+    }
+    return map
+  }, [adjustedRows])
 
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [searchQuery, setSearchQuery] = useState('')
@@ -605,16 +636,6 @@ export default function Deliberation() {
                         <span className="truncate font-semibold text-sm text-slate-900">
                           {c.application.full_name}
                         </span>
-                        {/* Score Indicator */}
-                        {currentStage === 'application' && c.ranking ? (
-                          <span className="shrink-0 tabular text-xs font-bold text-bruin-700 bg-bruin-100/70 px-1.5 py-0.5 rounded">
-                            BT: {(c.ranking.score * 100).toFixed(1)}
-                          </span>
-                        ) : c.meanScore !== null ? (
-                          <span className="shrink-0 tabular text-xs font-bold text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded">
-                            ★ {c.meanScore.toFixed(2)}
-                          </span>
-                        ) : null}
                       </div>
 
                       <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-500">
@@ -754,41 +775,59 @@ export default function Deliberation() {
                         </div>
                       </div>
                     </div>
-                  ) : activeCandidate.meanScore !== null ? (
-                    <div className="mt-3 grid grid-cols-3 gap-3 rounded-lg border border-slate-200 bg-slate-50 p-4">
-                      <div>
-                        <div className="flex items-center gap-2">
-                          <span className="tabular text-2xl font-bold text-emerald-600">
-                            {activeCandidate.meanScore.toFixed(2)}
-                          </span>
-                          <RatingStars value={activeCandidate.meanScore} />
+                  ) : (() => {
+                    const activeAdj = adjustedByApp.get(activeCandidate.application.id)
+                    const mean = activeAdj?.raw_mean ?? activeCandidate.meanScore
+                    if (mean === null || mean === undefined) {
+                      return (
+                        <p className="mt-2 text-xs text-slate-500 italic">
+                          No numeric rubric reviews recorded yet for this stage.
+                        </p>
+                      )
+                    }
+                    const reviewsCount = activeAdj?.n_reviews ?? activeCandidate.reviewsCount
+                    return (
+                      <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4 rounded-lg border border-slate-200 bg-slate-50 p-4">
+                        <div>
+                          <div className="flex items-center gap-2">
+                            <span className="tabular text-2xl font-bold text-emerald-600">
+                              {mean.toFixed(2)}
+                            </span>
+                            <RatingStars value={mean} />
+                          </div>
+                          <div className="text-[11px] font-semibold text-slate-500 uppercase">
+                            Consensus Mean
+                          </div>
                         </div>
-                        <div className="text-[11px] font-semibold text-slate-500 uppercase">
-                          Consensus Mean
+                        <div>
+                          <div className="tabular text-2xl font-bold text-bruin-800">
+                            {activeAdj?.adjusted_mean !== null && activeAdj?.adjusted_mean !== undefined
+                              ? activeAdj.adjusted_mean.toFixed(2)
+                              : '—'}
+                          </div>
+                          <div className="text-[11px] font-semibold text-slate-500 uppercase">
+                            Bias-Adjusted
+                          </div>
+                        </div>
+                        <div>
+                          <div className="tabular text-xl font-semibold text-slate-800">
+                            {activeCandidate.lowScore?.toFixed(1) ?? '—'} - {activeCandidate.highScore?.toFixed(1) ?? '—'}
+                          </div>
+                          <div className="text-[11px] font-semibold text-slate-500 uppercase">
+                            Score Dispersion
+                          </div>
+                        </div>
+                        <div>
+                          <div className="tabular text-xl font-semibold text-slate-800">
+                            {reviewsCount} completed
+                          </div>
+                          <div className="text-[11px] font-semibold text-slate-500 uppercase">
+                            Reviews Submitted
+                          </div>
                         </div>
                       </div>
-                      <div>
-                        <div className="tabular text-xl font-semibold text-slate-800">
-                          {activeCandidate.lowScore?.toFixed(1) ?? '—'} - {activeCandidate.highScore?.toFixed(1) ?? '—'}
-                        </div>
-                        <div className="text-[11px] font-semibold text-slate-500 uppercase">
-                          Score Dispersion
-                        </div>
-                      </div>
-                      <div>
-                        <div className="tabular text-xl font-semibold text-slate-800">
-                          {activeCandidate.reviewsCount} completed
-                        </div>
-                        <div className="text-[11px] font-semibold text-slate-500 uppercase">
-                          Reviews Submitted
-                        </div>
-                      </div>
-                    </div>
-                  ) : (
-                    <p className="mt-2 text-xs text-slate-500 italic">
-                      No numeric rubric reviews recorded yet for this stage.
-                    </p>
-                  )}
+                    )
+                  })()}
 
                   {/* Application-Stage Reviewer Feedback Cards */}
                   {currentStage === 'application' && activeDetail && stageReviews.length > 0 && (

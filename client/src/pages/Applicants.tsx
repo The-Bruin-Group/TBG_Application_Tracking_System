@@ -4,7 +4,6 @@ import {
   advanceStage,
   listApplications,
   listUsers,
-  setStatus,
 } from '../api/applications'
 import {
   getAdjustedScores,
@@ -163,23 +162,21 @@ export default function Applicants() {
    * meaningless during the application and coffee-chat rounds — it shows only for
    * candidates at or past the group showcase. Admin-facing; members never see it.
    */
-  const showReviewers = role === 'admin' && visible.some((a) => reviewersVisibleFor(a.stage))
+  const showReviewers =
+    role === 'admin' && stageFilter !== 'all' && visible.some((a) => reviewersVisibleFor(a.stage))
 
   /**
    * Referrals belong to the application round: a candidate keeps a referral only
    * while they're in it. The column shows while any visible candidate is still in
-   * the application stage, and each cell renders only for those candidates. Shown
-   * to both admins and members.
+   * the application stage, and each cell renders only for those candidates.
    */
-  const showReferrals = visible.some((a) => a.stage === 'application')
+  const showReferrals =
+    !(isAdmin && stageFilter === 'all') && visible.some((a) => a.stage === 'application')
+
+  const showScore = !(isAdmin && stageFilter === 'all')
 
   async function handleAdvance(id: string) {
     await advanceStage(id)
-    refetch()
-  }
-
-  async function handleDecide(id: string, status: 'accepted' | 'rejected') {
-    await setStatus(id, status)
     refetch()
   }
 
@@ -285,7 +282,7 @@ export default function Applicants() {
                   <th className="px-5 py-3.5">Year / Major</th>
                   <th className="px-5 py-3.5">Round</th>
                   {isAdmin && <th className="px-5 py-3.5">Status</th>}
-                  <th className="px-5 py-3.5">Score</th>
+                  {showScore && <th className="px-5 py-3.5">Score</th>}
                   {showReviewers && <th className="px-5 py-3.5">Reviewers</th>}
                   {showReferrals && <th className="px-5 py-3.5">Referrals</th>}
                 </tr>
@@ -320,7 +317,7 @@ export default function Applicants() {
                           <StatusBadge status={app.status} />
                         </td>
                       )}
-                      <td className="px-5 py-3.5">{renderScore(app)}</td>
+                      {showScore && <td className="px-5 py-3.5">{renderScore(app)}</td>}
                       {showReviewers && (
                         <td className="px-5 py-3.5">
                           {reviewersVisibleFor(app.stage) && (
@@ -366,7 +363,6 @@ export default function Applicants() {
           users={users}
           onClose={() => setSelectedId(null)}
           onAdvance={role === 'admin' ? handleAdvance : undefined}
-          onDecide={role === 'admin' ? handleDecide : undefined}
         />
       )}
     </div>

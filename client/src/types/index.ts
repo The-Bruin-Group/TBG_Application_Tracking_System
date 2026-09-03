@@ -498,11 +498,11 @@ export interface RoundConfig {
 
 /** Generic 1–5 guidance shown on live interview rounds. */
 export const INTERVIEW_RUBRIC: RubricBand[] = [
-  { score: 5, title: 'Exceptional', detail: 'Among the best you have seen this cycle. No reservations.' },
-  { score: 4, title: 'Strong', detail: 'Clearly above bar. A minor gap at most.' },
-  { score: 3, title: 'On the fence', detail: 'Fine, but nothing that separates them from the pool.' },
-  { score: 2, title: 'Below bar', detail: 'A real concern you can name specifically.' },
-  { score: 1, title: 'No', detail: 'Would not move forward under any read.' },
+  { score: 5, title: 'High', detail: 'Among the best you have seen this cycle. No reservations.' },
+  { score: 4, title: 'High Maybe', detail: 'Clearly above bar. A minor gap at most.' },
+  { score: 3, title: 'Maybe', detail: 'Fine, but nothing that separates them from the pool.' },
+  { score: 2, title: 'Low Maybe', detail: 'A real concern you can name specifically.' },
+  { score: 1, title: 'Low', detail: 'Would not move forward under any read.' },
 ]
 
 /**
