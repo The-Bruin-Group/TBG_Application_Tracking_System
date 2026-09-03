@@ -10,7 +10,7 @@ import {
 import { supabase } from '../lib/supabase'
 import { removeDocuments } from '../lib/documents'
 import { useSession } from './SessionContext'
-import type { Cycle, Season, Stage } from '../types'
+import type { Cycle, Season, Stage, RoundPhase } from '../types'
 import { STAGE_ORDER } from '../types'
 
 /**
@@ -57,6 +57,8 @@ interface CycleValue {
   setStage: (stage: Stage) => Promise<{ error: string | null }>
   /** Move to the next round in order (no-op on the last). */
   advance: () => Promise<{ error: string | null }>
+  /** Change the phase of the current round. */
+  setPhase: (phase: RoundPhase) => Promise<{ error: string | null }>
   refetch: () => Promise<void>
 }
 
@@ -65,7 +67,7 @@ const CycleContext = createContext<CycleValue | null>(null)
 const SELECTED_KEY = 'tbg.selectedCycleId'
 
 const CYCLE_COLUMNS =
-  'id, name, season, year, is_active, current_stage, applications_open_at, applications_close_at, round_started_at, round_ends_at, decisions_release_at, target_class_size, field_config'
+  'id, name, season, year, is_active, current_stage, current_phase, applications_open_at, applications_close_at, round_started_at, round_ends_at, decisions_release_at, target_class_size, field_config'
 
 export function CycleProvider({ children }: { children: ReactNode }) {
   const { user } = useSession()
@@ -206,6 +208,17 @@ export function CycleProvider({ children }: { children: ReactNode }) {
         const { error } = await supabase
           .from('cycles')
           .update({ current_stage: next })
+          .eq('id', cycle.id)
+        if (error) return { error: error.message }
+        await refetch()
+        return { error: null }
+      },
+
+      setPhase: async (phase) => {
+        if (!cycle) return { error: 'No cycle selected.' }
+        const { error } = await supabase
+          .from('cycles')
+          .update({ current_phase: phase })
           .eq('id', cycle.id)
         if (error) return { error: error.message }
         await refetch()

@@ -325,6 +325,11 @@ export default function GradingScreen() {
           </Link>
         </div>
       )}
+      {cycle && cycle.current_phase !== 'grading' && (
+        <div className="mb-4 flex items-center gap-2 rounded-xl border border-amber-200 bg-amber-50 px-5 py-3 text-sm font-medium text-amber-900 shadow-sm">
+          <span>⚠️ Grading is currently locked for this round (Phase: {cycle.current_phase}).</span>
+        </div>
+      )}
 
       <GradingPane
         key={selected.app.id}
@@ -350,6 +355,7 @@ export default function GradingScreen() {
           refetchApps()
         }}
         onNext={() => goNext(selected.app.id)}
+        disabled={cycle?.current_phase !== 'grading'}
       />
 
       {queueOpen && (
@@ -724,6 +730,7 @@ function GradingPane({
   queueLength,
   groupNumber,
   groupCount,
+  disabled,
 }: {
   app: Application
   review: Review | null
@@ -744,6 +751,7 @@ function GradingPane({
   queueLength: number
   groupNumber: number
   groupCount: number
+  disabled?: boolean
 }) {
   const [scores, setScores] = useState<Record<string, number | null>>(() => ({
     ...(review?.scores ?? {}),
@@ -814,7 +822,7 @@ function GradingPane({
     )
 
   const notesCard = (
-    <NoteFieldsCard fields={noteFields} values={noteValues} onChange={setNoteField} />
+    <NoteFieldsCard fields={noteFields} values={noteValues} onChange={setNoteField} disabled={disabled} />
   )
 
   const leftColumn =
@@ -919,6 +927,7 @@ function GradingPane({
                   label={category.label}
                   value={scores[category.id] ?? null}
                   onChange={(n) => setScore(category.id, n)}
+                  disabled={disabled}
                 />
               ))}
             </div>
@@ -988,10 +997,12 @@ function ScoreRow({
   label,
   value,
   onChange,
+  disabled,
 }: {
   label: string
   value: number | null
   onChange: (n: number) => void
+  disabled?: boolean
 }) {
   return (
     <div className="flex items-center justify-between gap-3 px-5 py-3">
@@ -1001,10 +1012,13 @@ function ScoreRow({
           <button
             key={n}
             type="button"
-            onClick={() => onChange(n)}
+            onClick={() => !disabled && onChange(n)}
             aria-label={`${label}: ${n} of 5`}
             aria-pressed={value === n}
-            className={`h-9 w-9 rounded-lg border text-sm font-semibold transition-all cursor-pointer ${
+            disabled={disabled}
+            className={`h-9 w-9 rounded-lg border text-sm font-semibold transition-all ${
+              disabled ? 'cursor-not-allowed opacity-60' : 'cursor-pointer'
+            } ${
               value !== null && n <= value
                 ? 'border-bruin-800 bg-bruin-800 text-white shadow-xs'
                 : 'border-slate-300 text-slate-500 hover:border-slate-400 hover:bg-slate-50'
@@ -1203,10 +1217,12 @@ function NoteFieldsCard({
   fields,
   values,
   onChange,
+  disabled,
 }: {
   fields: NoteField[]
   values: Record<string, string>
   onChange: (id: string, value: string) => void
+  disabled?: boolean
 }) {
   if (fields.length === 0) return null
   const single = fields.length === 1
@@ -1226,9 +1242,12 @@ function NoteFieldsCard({
             id={`note-${field.id}`}
             value={values[field.id] ?? ''}
             onChange={(e) => onChange(field.id, e.target.value)}
+            disabled={disabled}
             rows={single ? 4 : 3}
             placeholder={field.placeholder}
-            className="mt-1.5 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none placeholder:text-slate-400 focus:border-bruin-500 focus:ring-1 focus:ring-bruin-500"
+            className={`mt-1.5 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none placeholder:text-slate-400 focus:border-bruin-500 focus:ring-1 focus:ring-bruin-500 ${
+              disabled ? 'cursor-not-allowed bg-slate-50 text-slate-500' : ''
+            }`}
           />
         </div>
       ))}

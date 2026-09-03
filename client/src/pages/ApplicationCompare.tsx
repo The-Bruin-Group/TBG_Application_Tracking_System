@@ -11,7 +11,7 @@ import type {
   PairwiseComparisonQueueItem,
   User,
 } from '../types'
-import { GRADE_COHORT_LABELS, deriveGradeCohort } from '../types'
+import { GRADE_COHORT_LABELS, deriveGradeCohort, type Cycle } from '../types'
 import { useAsync } from '../components/useAsync'
 import { useTopBarActions } from '../components/topbar'
 import { Button, Card, EmptyState, SectionHeading, Spinner, formatDate } from '../components/ui'
@@ -183,6 +183,12 @@ export default function ApplicationCompare() {
 
   return (
     <div className="space-y-6">
+      {cycle && cycle.current_phase !== 'grading' && (
+        <div className="flex items-center gap-2 rounded-xl border border-amber-200 bg-amber-50 px-5 py-3 text-sm font-medium text-amber-900 shadow-sm">
+          <span>⚠️ Grading is currently locked for this round (Phase: {cycle.current_phase}).</span>
+        </div>
+      )}
+
       <SectionHeading
         title="Compare Applications"
         subtitle={`Pick the stronger candidate in each assigned pair (${cycle.name}).`}
@@ -313,6 +319,7 @@ export default function ApplicationCompare() {
           isMine={selected.comparison.reviewer_id === user.id}
           onCelebrate={handleCelebrate}
           isParentCelebrating={celebrating}
+          cycle={cycle}
           onSaved={() => {
             refetch()
             goNext(selected.comparison.id)
@@ -354,6 +361,7 @@ function ComparisonPane({
   onCelebrate,
   isParentCelebrating,
   isMine,
+  cycle,
 }: {
   item: PairwiseComparisonQueueItem
   role: 'admin' | 'member' | 'applicant'
@@ -368,6 +376,7 @@ function ComparisonPane({
   onCelebrate: () => void
   isParentCelebrating: boolean
   isMine: boolean
+  cycle?: Cycle | null
 }) {
   const [winnerId, setWinnerId] = useState<string | null>(
     item.comparison.winner_application_id,
@@ -382,7 +391,7 @@ function ComparisonPane({
   }, [item.comparison.id, item.comparison.winner_application_id])
 
   const submitted = item.comparison.submitted_at !== null
-  const canSubmit = winnerId !== null && !saving && !isParentCelebrating && isMine
+  const canSubmit = winnerId !== null && !saving && !isParentCelebrating && isMine && cycle?.current_phase === 'grading'
   const poolLabel = getPairComparisonLabel(item)
 
   async function save() {
@@ -478,6 +487,7 @@ function ComparisonPane({
           selected={winnerId === item.application_a.id}
           onSelect={() => setWinnerId(item.application_a.id)}
           isMine={isMine}
+          disabled={cycle?.current_phase !== 'grading'}
         />
         <CandidateCard
           candidate={item.application_b}
@@ -485,6 +495,7 @@ function ComparisonPane({
           selected={winnerId === item.application_b.id}
           onSelect={() => setWinnerId(item.application_b.id)}
           isMine={isMine}
+          disabled={cycle?.current_phase !== 'grading'}
         />
       </div>
 
@@ -510,6 +521,8 @@ function ComparisonPane({
           <Button onClick={save} disabled={!canSubmit} className="min-w-36">
             {!isMine ? (
               'Not Assigned'
+            ) : cycle?.current_phase !== 'grading' ? (
+              'Grading Locked'
             ) : saving ? (
               'Submitting…'
             ) : isParentCelebrating ? (
@@ -536,12 +549,14 @@ function CandidateCard({
   selected,
   onSelect,
   isMine,
+  disabled,
 }: {
   candidate: PairwiseApplicationSummary
   label?: string
   selected: boolean
   onSelect: () => void
   isMine: boolean
+  disabled?: boolean
 }) {
   const previewUrl = resolveDocumentUrl(candidate.name_blocked_resume_url)
   const isGoogleDrive = previewUrl?.includes('drive.google.com')
@@ -618,7 +633,7 @@ function CandidateCard({
         <Button
           variant={selected ? 'primary' : 'secondary'}
           onClick={onSelect}
-          disabled={!isMine}
+          disabled={!isMine || disabled}
           className={`w-full max-w-xs ${
             selected 
               ? 'bg-bruin-600 text-white hover:bg-bruin-700' 

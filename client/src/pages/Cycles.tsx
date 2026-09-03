@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import type { Season, Stage } from '../types'
-import { SEASON_LABELS, STAGE_LABELS, STAGE_ORDER, stageState } from '../types'
+import type { Season, Stage, RoundPhase } from '../types'
+import { SEASON_LABELS, STAGE_LABELS, STAGE_ORDER, stageState, ROUND_PHASE_LABELS } from '../types'
 import { useCycle, type NewCycleInput } from '../context/CycleContext'
 import { Button, Card, SectionHeading, Spinner, formatDate } from '../components/ui'
 import { TrashIcon } from '../components/icons'
@@ -34,10 +34,11 @@ export default function Cycles() {
     deleteCycle,
     setStage,
     advance,
+    setPhase,
   } = useCycle()
 
   const [pending, setPending] = useState<
-    Stage | 'advance' | 'activate' | 'close' | 'delete' | null
+    Stage | RoundPhase | 'advance' | 'activate' | 'close' | 'delete' | null
   >(null)
   const [busy, setBusy] = useState(false)
   const [actionError, setActionError] = useState<string | null>(null)
@@ -352,6 +353,68 @@ export default function Cycles() {
                       ) : (
                         <Button variant="secondary" size="sm" onClick={() => setPending(stage)}>
                           Jump here
+                        </Button>
+                      ))}
+                  </li>
+                )
+              })}
+            </ul>
+          </Card>
+
+          <Card className="px-0 py-0">
+            <div className="border-b border-slate-200 px-5 py-4">
+              <h3 className="text-base font-semibold text-slate-900">Workflow Phase</h3>
+              <p className="text-sm text-slate-500">
+                Control what members can do during the current round.
+              </p>
+            </div>
+            <ul className="divide-y divide-slate-100">
+              {(Object.keys(ROUND_PHASE_LABELS) as RoundPhase[]).map((phase) => {
+                const isActive = cycle.current_phase === phase
+                const phaseOrder: RoundPhase[] = ['setup', 'grading', 'deliberation', 'closed']
+                const isPast = phaseOrder.indexOf(phase) < phaseOrder.indexOf(cycle.current_phase)
+                
+                let helperText = ''
+                if (phase === 'setup') helperText = 'Admins can assign reviewers and generate groups. Grading is locked.'
+                if (phase === 'grading') helperText = 'Reviewers can submit and edit grades.'
+                if (phase === 'deliberation') helperText = 'Grading is locked. Club meets to discuss candidates.'
+                if (phase === 'closed') helperText = 'Round is over. Send decisions before advancing to the next round.'
+
+                return (
+                  <li key={phase} className="flex items-center gap-3 px-5 py-3">
+                    <span
+                      className={`h-2 w-2 shrink-0 rounded-full ${
+                        isActive
+                          ? 'bg-bruin-600'
+                          : isPast
+                            ? 'bg-success'
+                            : 'bg-slate-300'
+                      }`}
+                    />
+                    <div className="flex-1 min-w-0">
+                      <span
+                        className={`block text-sm ${
+                          isActive ? 'font-semibold text-slate-900' : 'text-slate-600'
+                        }`}
+                      >
+                        {ROUND_PHASE_LABELS[phase]}
+                      </span>
+                      <span className="block text-xs text-slate-500">{helperText}</span>
+                    </div>
+
+                    {!isActive &&
+                      (pending === phase ? (
+                        <span className="flex items-center gap-2">
+                          <Button size="sm" onClick={() => run(() => setPhase(phase))} disabled={busy}>
+                            {busy ? 'Working…' : 'Confirm'}
+                          </Button>
+                          <Button variant="secondary" size="sm" onClick={() => setPending(null)}>
+                            Cancel
+                          </Button>
+                        </span>
+                      ) : (
+                        <Button variant="secondary" size="sm" onClick={() => setPending(phase)}>
+                          Set Phase
                         </Button>
                       ))}
                   </li>
