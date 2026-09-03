@@ -74,20 +74,74 @@ router.post('/rebalance', requireAdminMiddleware, async (c) => {
     return c.json({ success: true, moved: 0 })
   }
 
-  // Group by target reviewer and issue one bulk UPDATE per distinct reviewer,
-  // rather than one per comparison. Cloudflare Workers cap outbound subrequests
-  // per invocation, and a large rebalance issuing one UPDATE per assignment
-  // exceeds it ("Too many subrequests"). Distinct reviewers are few and bounded,
-  // so this keeps the request count small regardless of how many comparisons
-  // move. The `submitted_at IS NULL` guard still prevents moving a completed
-  // judgment.
-  const idsByReviewer = new Map<string, string[]>()
-  for (const { id, reviewer_id } of reassignments) {
-    const ids = idsByReviewer.get(reviewer_id)
-    if (ids) ids.push(id)
-    else idsByReviewer.set(reviewer_id, [id])
+  // Apply defensively against LIVE state rather than trusting the client's plan.
+  // The client computes the reassignment plan from a snapshot; by the time it
+  // reaches here the DB may have drifted (a concurrent generate/rebalance, or
+  // rows already moved). A stale plan can propose giving a reviewer a pair they
+  // already hold, which trips `unique (reviewer_id, application_a_id,
+  // application_b_id)` and — as a single failed statement — aborts the whole
+  // batch, moving nothing. Instead we fetch the live rows, drop any move that
+  // would collide (or whose row is already submitted/gone), apply only the safe
+  // ones, and report how many moved vs. skipped. The feature degrades to
+  // "moved fewer" instead of hard-failing.
+
+  const targetIds = reassignments.map((r) => r.id)
+  const wanted = new Map(reassignments.map((r) => [r.id, r.reviewer_id]))
+
+  // Live rows being moved: their pair + current reviewer + submitted state.
+  const { data: liveRows, error: liveErr } = await supabase
+    .from('pairwise_comparisons')
+    .select('id, reviewer_id, application_a_id, application_b_id, submitted_at')
+    .in('id', targetIds)
+  if (liveErr) {
+    return c.json({ detail: liveErr.message, moved: 0 }, 422)
   }
 
+  // Pairs each *target* reviewer already holds, so we can detect collisions
+  // without a per-row query. Admin RLS lets this read across reviewers.
+  const targetReviewers = [...new Set(reassignments.map((r) => r.reviewer_id))]
+  const { data: heldRows, error: heldErr } = await supabase
+    .from('pairwise_comparisons')
+    .select('id, reviewer_id, application_a_id, application_b_id')
+    .in('reviewer_id', targetReviewers)
+  if (heldErr) {
+    return c.json({ detail: heldErr.message, moved: 0 }, 422)
+  }
+
+  const heldKey = (reviewer: string, a: string, b: string) => `${reviewer}__${a}__${b}`
+  // Seed with the live holdings, then add each accepted move so two moves in
+  // this same batch can't both land the same (reviewer, pair).
+  const taken = new Set<string>()
+  for (const h of heldRows ?? []) {
+    taken.add(heldKey(h.reviewer_id, h.application_a_id, h.application_b_id))
+  }
+
+  const idsByReviewer = new Map<string, string[]>()
+  let skipped = 0
+  for (const row of liveRows ?? []) {
+    const to = wanted.get(row.id)!
+    // Already submitted, or a no-op move — skip silently.
+    if (row.submitted_at !== null || row.reviewer_id === to) {
+      skipped++
+      continue
+    }
+    const key = heldKey(to, row.application_a_id, row.application_b_id)
+    if (taken.has(key)) {
+      // Target reviewer already holds this pair (live or via an earlier accepted
+      // move in this batch) — moving here would violate the unique constraint.
+      skipped++
+      continue
+    }
+    taken.add(key)
+    const ids = idsByReviewer.get(to)
+    if (ids) ids.push(row.id)
+    else idsByReviewer.set(to, [row.id])
+  }
+  // Any requested id not present in liveRows (deleted since planning) is skipped.
+  skipped += targetIds.length - (liveRows?.length ?? 0)
+
+  // One bulk UPDATE per distinct target reviewer keeps the outbound subrequest
+  // count small (bounded by reviewer count), well under the Worker cap.
   let moved = 0
   for (const [reviewer_id, ids] of idsByReviewer) {
     const { data, error } = await supabase
@@ -102,7 +156,7 @@ router.post('/rebalance', requireAdminMiddleware, async (c) => {
     moved += data?.length ?? 0
   }
 
-  return c.json({ success: true, moved })
+  return c.json({ success: true, moved, skipped })
 })
 
 /**

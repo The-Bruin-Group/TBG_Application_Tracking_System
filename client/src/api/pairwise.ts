@@ -571,13 +571,19 @@ export async function rebalancePairwiseAssignments(input: {
     for (const r of result.reassignments) reassignments.push({ id: r.id, to: r.to })
   }
 
+  // The server applies defensively against live state and may skip moves that
+  // would collide with the unique constraint, so trust its `moved` count rather
+  // than the proposed count.
+  let moved = 0
   if (reassignments.length > 0) {
-    await apiPost('/api/pairwise/rebalance', {
-      reassignments: reassignments.map((r) => ({ id: r.id, reviewer_id: r.to })),
-    })
+    const res = await apiPost<{ moved?: number; skipped?: number }>(
+      '/api/pairwise/rebalance',
+      { reassignments: reassignments.map((r) => ({ id: r.id, reviewer_id: r.to })) },
+    )
+    moved = res?.moved ?? reassignments.length
   }
 
   const summary = await getPairwiseSummary(cycleId, 'all', targetComparisonsPerApplicant)
-  summary.moved = reassignments.length
+  summary.moved = moved
   return summary
 }
