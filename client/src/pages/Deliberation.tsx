@@ -5,6 +5,7 @@ import {
   batchAdvanceStage,
   batchSetStatus,
   getCandidateDeliberationDetail,
+  getDeliberationAdjustedScores,
   getStageDeliberationData,
   notifyCandidates,
   resetCandidateStageStatus,
@@ -115,6 +116,47 @@ export default function Deliberation() {
     }
     return map
   }, [adjustedRows])
+
+  // Fetch deliberation voting bias-adjusted scores
+  const { data: delibAdjustedRows } = useAsync(
+    () => {
+      if (!cycle) return Promise.resolve([])
+      if (currentStage === 'group_showcase') {
+        return Promise.all([
+          getDeliberationAdjustedScores(cycle.id, 'group_showcase'),
+          getDeliberationAdjustedScores(cycle.id, 'final_round'),
+        ]).then(([a, b]) => [...a, ...b])
+      }
+      return getDeliberationAdjustedScores(cycle.id, currentStage)
+    },
+    [cycle?.id, currentStage],
+  )
+
+  const delibByApp = useMemo(() => {
+    const map = new Map<
+      string,
+      {
+        raw_mean: number | null
+        adjusted_mean: number | null
+        n_reviews: number
+        low_score: number | null
+        high_score: number | null
+      }
+    >()
+    for (const r of delibAdjustedRows ?? []) {
+      const existing = map.get(r.application_id)
+      if (!existing || (r.raw_mean !== null && (existing.raw_mean === null || r.n_reviews > existing.n_reviews))) {
+        map.set(r.application_id, {
+          raw_mean: r.raw_mean,
+          adjusted_mean: r.adjusted_mean,
+          n_reviews: r.n_reviews,
+          low_score: r.low_score,
+          high_score: r.high_score,
+        })
+      }
+    }
+    return map
+  }, [delibAdjustedRows])
 
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [searchQuery, setSearchQuery] = useState('')
@@ -749,103 +791,204 @@ export default function Deliberation() {
                   </h3>
                   
                   {currentStage === 'application' ? (
-                    activeCandidate.ranking ? (
-                      <div className="mt-3 grid grid-cols-3 gap-3 rounded-lg border border-slate-200 bg-slate-50 p-4">
-                        <div>
-                          <div className="tabular text-2xl font-bold text-bruin-900">
-                            {(activeCandidate.ranking.score * 100).toFixed(1)}
-                          </div>
-                          <div className="text-[11px] font-semibold text-slate-500 uppercase">
-                            BT Strength
-                          </div>
+                    <div className="mt-3 rounded-lg border border-slate-200 bg-slate-50 p-4 space-y-4">
+                      {/* Section 1: Application Review (Pairwise Comparisons) */}
+                      <div>
+                        <div className="text-xs font-bold uppercase tracking-wider text-slate-600 mb-2">
+                          Application Review (Pairwise Comparisons)
                         </div>
-                        <div>
-                          <div className="tabular text-2xl font-bold text-slate-800">
-                            {activeCandidate.ranking.wins} - {activeCandidate.ranking.losses}
+                        {activeCandidate.ranking ? (
+                          <div className="grid grid-cols-3 gap-3">
+                            <div>
+                              <div className="tabular text-2xl font-bold text-bruin-900">
+                                {(activeCandidate.ranking.score * 100).toFixed(1)}
+                              </div>
+                              <div className="text-[11px] font-semibold text-slate-500 uppercase">
+                                BT Strength
+                              </div>
+                            </div>
+                            <div>
+                              <div className="tabular text-2xl font-bold text-slate-800">
+                                {activeCandidate.ranking.wins} - {activeCandidate.ranking.losses}
+                              </div>
+                              <div className="text-[11px] font-semibold text-slate-500 uppercase">
+                                Win - Loss Record
+                              </div>
+                            </div>
+                            <div>
+                              <div className="tabular text-2xl font-bold text-slate-800">
+                                {activeCandidate.ranking.comparison_count}
+                              </div>
+                              <div className="text-[11px] font-semibold text-slate-500 uppercase">
+                                Comparisons
+                              </div>
+                            </div>
                           </div>
-                          <div className="text-[11px] font-semibold text-slate-500 uppercase">
-                            Win - Loss Record
+                        ) : (
+                          <div className="grid grid-cols-3 gap-3">
+                            <div>
+                              <div className="tabular text-2xl font-bold text-slate-400">N/A</div>
+                              <div className="text-[11px] font-semibold text-slate-500 uppercase">
+                                BT Strength
+                              </div>
+                            </div>
+                            <div>
+                              <div className="tabular text-2xl font-bold text-slate-400">N/A</div>
+                              <div className="text-[11px] font-semibold text-slate-500 uppercase">
+                                Win - Loss Record
+                              </div>
+                            </div>
+                            <div>
+                              <div className="tabular text-2xl font-bold text-slate-400">N/A</div>
+                              <div className="text-[11px] font-semibold text-slate-500 uppercase">
+                                Comparisons
+                              </div>
+                            </div>
                           </div>
-                        </div>
-                        <div>
-                          <div className="tabular text-2xl font-bold text-slate-800">
-                            {activeCandidate.ranking.comparison_count}
-                          </div>
-                          <div className="text-[11px] font-semibold text-slate-500 uppercase">
-                            Comparisons
-                          </div>
-                        </div>
+                        )}
                       </div>
-                    ) : (
-                      <div className="mt-3 grid grid-cols-3 gap-3 rounded-lg border border-slate-200 bg-slate-50 p-4">
-                        <div>
-                          <div className="tabular text-2xl font-bold text-slate-400">N/A</div>
-                          <div className="text-[11px] font-semibold text-slate-500 uppercase">
-                            BT Strength
-                          </div>
+
+                      {/* Gray dividing line */}
+                      <div className="border-t border-slate-200 pt-3">
+                        <div className="text-xs font-bold uppercase tracking-wider text-bruin-800 mb-2">
+                          Deliberation Voting
                         </div>
-                        <div>
-                          <div className="tabular text-2xl font-bold text-slate-400">N/A</div>
-                          <div className="text-[11px] font-semibold text-slate-500 uppercase">
-                            Win - Loss Record
-                          </div>
-                        </div>
-                        <div>
-                          <div className="tabular text-2xl font-bold text-slate-400">N/A</div>
-                          <div className="text-[11px] font-semibold text-slate-500 uppercase">
-                            Comparisons
-                          </div>
-                        </div>
+                        {(() => {
+                          const voteData = delibByApp.get(activeCandidate.application.id)
+                          const hasVotes = voteData?.raw_mean !== null && voteData?.raw_mean !== undefined
+                          return (
+                            <div className="grid grid-cols-3 gap-3">
+                              <div>
+                                <div className="flex items-center gap-2">
+                                  <span
+                                    className={`tabular text-2xl font-bold ${
+                                      hasVotes ? 'text-emerald-600' : 'text-slate-400'
+                                    }`}
+                                  >
+                                    {hasVotes ? voteData.raw_mean!.toFixed(2) : 'N/A'}
+                                  </span>
+                                  {hasVotes && <RatingStars value={voteData.raw_mean!} />}
+                                </div>
+                                <div className="text-[11px] font-semibold text-slate-500 uppercase">
+                                  Consensus Mean
+                                </div>
+                              </div>
+                              <div>
+                                <div className="tabular text-2xl font-bold text-bruin-800">
+                                  {hasVotes && voteData.adjusted_mean !== null && voteData.adjusted_mean !== undefined
+                                    ? voteData.adjusted_mean.toFixed(2)
+                                    : 'N/A'}
+                                </div>
+                                <div className="text-[11px] font-semibold text-slate-500 uppercase">
+                                  Bias-Adjusted
+                                </div>
+                              </div>
+                              <div>
+                                <div className="tabular text-xl font-semibold text-slate-800">
+                                  {hasVotes && voteData.n_reviews > 0 ? `${voteData.n_reviews} completed` : 'N/A'}
+                                </div>
+                                <div className="text-[11px] font-semibold text-slate-500 uppercase">
+                                  Votes Cast
+                                </div>
+                              </div>
+                            </div>
+                          )
+                        })()}
                       </div>
-                    )
+                    </div>
                   ) : (() => {
-                    const activeAdj = adjustedByApp.get(activeCandidate.application.id)
-                    const mean = activeAdj?.raw_mean ?? activeCandidate.meanScore
-                    const reviewsCount = activeAdj?.n_reviews ?? activeCandidate.reviewsCount
-                    const hasScores = mean !== null && mean !== undefined
+                    const roundAdj = adjustedByApp.get(activeCandidate.application.id)
+                    const roundMean = roundAdj?.raw_mean ?? activeCandidate.meanScore
+                    const roundCount = roundAdj?.n_reviews ?? activeCandidate.reviewsCount
+                    const hasRoundScores = roundMean !== null && roundMean !== undefined
+
+                    const voteData = delibByApp.get(activeCandidate.application.id)
+                    const hasVotes = voteData?.raw_mean !== null && voteData?.raw_mean !== undefined
+
                     return (
-                      <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4 rounded-lg border border-slate-200 bg-slate-50 p-4">
+                      <div className="mt-3 rounded-lg border border-slate-200 bg-slate-50 p-4 space-y-4">
+                        {/* Section 1: Round Grading */}
                         <div>
-                          <div className="flex items-center gap-2">
-                            <span
-                              className={`tabular text-2xl font-bold ${
-                                hasScores ? 'text-emerald-600' : 'text-slate-400'
-                              }`}
-                            >
-                              {hasScores ? mean.toFixed(2) : 'N/A'}
-                            </span>
-                            {hasScores && <RatingStars value={mean} />}
+                          <div className="text-xs font-bold uppercase tracking-wider text-slate-600 mb-2">
+                            {currentStage === 'group_showcase' ? 'Showcase & Final Round Grading' : `${STAGE_LABELS[currentStage]} Grading`}
                           </div>
-                          <div className="text-[11px] font-semibold text-slate-500 uppercase">
-                            Consensus Mean
+                          <div className="grid grid-cols-3 gap-3">
+                            <div>
+                              <div className="flex items-center gap-2">
+                                <span
+                                  className={`tabular text-2xl font-bold ${
+                                    hasRoundScores ? 'text-emerald-600' : 'text-slate-400'
+                                  }`}
+                                >
+                                  {hasRoundScores ? roundMean.toFixed(2) : 'N/A'}
+                                </span>
+                                {hasRoundScores && <RatingStars value={roundMean} />}
+                              </div>
+                              <div className="text-[11px] font-semibold text-slate-500 uppercase">
+                                Consensus Mean
+                              </div>
+                            </div>
+                            <div>
+                              <div className="tabular text-2xl font-bold text-bruin-800">
+                                {hasRoundScores && roundAdj?.adjusted_mean !== null && roundAdj?.adjusted_mean !== undefined
+                                  ? roundAdj.adjusted_mean.toFixed(2)
+                                  : 'N/A'}
+                              </div>
+                              <div className="text-[11px] font-semibold text-slate-500 uppercase">
+                                Bias-Adjusted
+                              </div>
+                            </div>
+                            <div>
+                              <div className="tabular text-xl font-semibold text-slate-800">
+                                {roundCount > 0 ? `${roundCount} completed` : 'N/A'}
+                              </div>
+                              <div className="text-[11px] font-semibold text-slate-500 uppercase">
+                                Reviews Submitted
+                              </div>
+                            </div>
                           </div>
                         </div>
-                        <div>
-                          <div className="tabular text-2xl font-bold text-bruin-800">
-                            {hasScores && activeAdj?.adjusted_mean !== null && activeAdj?.adjusted_mean !== undefined
-                              ? activeAdj.adjusted_mean.toFixed(2)
-                              : 'N/A'}
+
+                        {/* Gray dividing line */}
+                        <div className="border-t border-slate-200 pt-3">
+                          {/* Section 2: Deliberation Voting */}
+                          <div className="text-xs font-bold uppercase tracking-wider text-bruin-800 mb-2">
+                            Deliberation Voting
                           </div>
-                          <div className="text-[11px] font-semibold text-slate-500 uppercase">
-                            Bias-Adjusted
-                          </div>
-                        </div>
-                        <div>
-                          <div className="tabular text-xl font-semibold text-slate-800">
-                            {hasScores && activeCandidate.lowScore !== null && activeCandidate.highScore !== null
-                              ? `${activeCandidate.lowScore.toFixed(1)} - ${activeCandidate.highScore.toFixed(1)}`
-                              : 'N/A'}
-                          </div>
-                          <div className="text-[11px] font-semibold text-slate-500 uppercase">
-                            Score Dispersion
-                          </div>
-                        </div>
-                        <div>
-                          <div className="tabular text-xl font-semibold text-slate-800">
-                            {reviewsCount > 0 ? `${reviewsCount} completed` : 'N/A'}
-                          </div>
-                          <div className="text-[11px] font-semibold text-slate-500 uppercase">
-                            Reviews Submitted
+                          <div className="grid grid-cols-3 gap-3">
+                            <div>
+                              <div className="flex items-center gap-2">
+                                <span
+                                  className={`tabular text-2xl font-bold ${
+                                    hasVotes ? 'text-emerald-600' : 'text-slate-400'
+                                  }`}
+                                >
+                                  {hasVotes ? voteData.raw_mean!.toFixed(2) : 'N/A'}
+                                </span>
+                                {hasVotes && <RatingStars value={voteData.raw_mean!} />}
+                              </div>
+                              <div className="text-[11px] font-semibold text-slate-500 uppercase">
+                                Consensus Mean
+                              </div>
+                            </div>
+                            <div>
+                              <div className="tabular text-2xl font-bold text-bruin-800">
+                                {hasVotes && voteData.adjusted_mean !== null && voteData.adjusted_mean !== undefined
+                                  ? voteData.adjusted_mean.toFixed(2)
+                                  : 'N/A'}
+                              </div>
+                              <div className="text-[11px] font-semibold text-slate-500 uppercase">
+                                Bias-Adjusted
+                              </div>
+                            </div>
+                            <div>
+                              <div className="tabular text-xl font-semibold text-slate-800">
+                                {hasVotes && voteData.n_reviews > 0 ? `${voteData.n_reviews} completed` : 'N/A'}
+                              </div>
+                              <div className="text-[11px] font-semibold text-slate-500 uppercase">
+                                Votes Cast
+                              </div>
+                            </div>
                           </div>
                         </div>
                       </div>

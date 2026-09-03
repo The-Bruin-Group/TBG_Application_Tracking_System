@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { Application, Review, Stage, User } from '../types'
-import { COHORT_STAGES, ROUND_CONFIG, STAGE_LABELS, categoryIdsFor } from '../types'
+import { COHORT_STAGES, ROUND_CONFIG, STAGE_LABELS } from '../types'
 import {
   Avatar,
   Button,
@@ -17,7 +17,7 @@ import { useCycle } from '../context/CycleContext'
 import { getApplicationResponses, listReviews, listSlots } from '../api/applications'
 import { getAdjustedScores, getRoundReviewNotes } from '../api/scoring'
 import { listReferrals } from '../api/referrals'
-import { saveReview } from '../api/reviews'
+import { castDeliberationVote, getMyDeliberationVotes, type DeliberationVote } from '../api/deliberation'
 import { WordCloud } from './WordCloud'
 import { extractKeywords, type WordFrequency } from '../lib/wordCloud'
 
@@ -55,7 +55,7 @@ export default function ApplicationDrawer({
   const isReviewRound = REVIEW_ROUNDS.includes(scorecardStage)
   const isApplicationRound = scorecardStage === 'application'
 
-  const { data: reviews, refetch: refetchReviews } = useAsync<Review[]>(
+  const { data: reviews } = useAsync<Review[]>(
     () => listReviews(app.id),
     [app.id],
   )
@@ -75,7 +75,7 @@ export default function ApplicationDrawer({
     () => (isReviewRound && cycle ? getRoundReviewNotes(cycle.id, scorecardStage) : Promise.resolve([])),
     [isReviewRound, cycle?.id, scorecardStage],
   )
-  const { data: adjusted, refetch: refetchAdjusted } = useAsync(
+  const { data: adjusted } = useAsync(
     () => (isReviewRound && cycle ? getAdjustedScores(cycle.id, scorecardStage) : Promise.resolve([])),
     [isReviewRound, cycle?.id, scorecardStage],
   )
@@ -125,34 +125,31 @@ export default function ApplicationDrawer({
     setVoteMsg(null)
   }, [app.id])
 
+  const { data: myVotes, refetch: refetchVotes } = useAsync<DeliberationVote[]>(
+    () => (cycle && user ? getMyDeliberationVotes(cycle.id, user.id) : Promise.resolve([])),
+    [cycle?.id, user?.id],
+  )
+
   const existingVote = useMemo(() => {
-    if (!myReviews.length) return null
-    const r = myReviews[0]
-    const vals = Object.values(r.scores).filter((v): v is number => typeof v === 'number')
-    if (vals.length === 0) return null
-    return Math.round(vals.reduce((a, b) => a + b, 0) / vals.length)
-  }, [myReviews])
+    const v = (myVotes ?? []).find(
+      (vote) => vote.application_id === app.id && vote.stage === scorecardStage,
+    )
+    return v?.score ?? null
+  }, [myVotes, app.id, scorecardStage])
 
   async function handleVote(score: number) {
-    if (!user || savingVote) return
+    if (!user || !cycle || savingVote) return
     setSavingVote(true)
     setVoteMsg(null)
     try {
-      const catIds = categoryIdsFor(scorecardStage)
-      const targetCatIds = catIds.length > 0 ? catIds : ['overall']
-      const scores: Record<string, number | null> = {}
-      for (const id of targetCatIds) {
-        scores[id] = score
-      }
-      await saveReview({
+      await castDeliberationVote({
+        cycleId: cycle.id,
         applicationId: app.id,
-        reviewerId: user.id,
+        userId: user.id,
         stage: scorecardStage,
-        scores,
-        noteFields: myReviews[0]?.note_fields ?? {},
-        submit: true,
+        score,
       })
-      await Promise.all([refetchReviews(), refetchAdjusted()])
+      await refetchVotes()
       const level = VOTE_LEVELS.find((l) => l.score === score)
       setVoteMsg(`Vote saved: ${level?.label ?? score}`)
     } catch (err: any) {

@@ -505,3 +505,85 @@ export async function notifyCandidates(applicationIds: string[]): Promise<{ sent
     appIds: applicationIds,
   }) as { sent: number; skipped: number; errors: number }
 }
+
+export interface DeliberationVote {
+  id: string
+  cycle_id: string
+  application_id: string
+  user_id: string
+  stage: Stage
+  score: number
+  created_at: string
+  updated_at: string
+}
+
+export interface DeliberationAdjustedScore {
+  application_id: string
+  raw_mean: number | null
+  adjusted_mean: number | null
+  adjustment: number | null
+  n_reviews: number
+  low_score: number | null
+  high_score: number | null
+}
+
+export async function castDeliberationVote(input: {
+  cycleId: string
+  applicationId: string
+  userId: string
+  stage: Stage
+  score: number
+}): Promise<DeliberationVote> {
+  const { data, error } = await supabase
+    .from('deliberation_votes')
+    .upsert(
+      {
+        cycle_id: input.cycleId,
+        application_id: input.applicationId,
+        user_id: input.userId,
+        stage: input.stage,
+        score: input.score,
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: 'application_id,user_id,stage' },
+    )
+    .select('*')
+    .single()
+
+  if (error) throw new Error(error.message)
+  return data as DeliberationVote
+}
+
+export async function getMyDeliberationVotes(
+  cycleId: string,
+  userId: string,
+): Promise<DeliberationVote[]> {
+  const { data, error } = await supabase
+    .from('deliberation_votes')
+    .select('*')
+    .eq('cycle_id', cycleId)
+    .eq('user_id', userId)
+
+  if (error) throw new Error(error.message)
+  return (data ?? []) as DeliberationVote[]
+}
+
+export async function getDeliberationAdjustedScores(
+  cycleId: string,
+  stage: Stage,
+): Promise<DeliberationAdjustedScore[]> {
+  const { data, error } = await supabase.rpc('deliberation_scores_adjusted', {
+    p_cycle: cycleId,
+    p_stage: stage,
+  })
+  if (error) throw new Error(error.message)
+  return ((data ?? []) as DeliberationAdjustedScore[]).map((r) => ({
+    ...r,
+    raw_mean: r.raw_mean !== null ? Number(r.raw_mean) : null,
+    adjusted_mean: r.adjusted_mean !== null ? Number(r.adjusted_mean) : null,
+    adjustment: r.adjustment !== null ? Number(r.adjustment) : null,
+    low_score: r.low_score !== null ? Number(r.low_score) : null,
+    high_score: r.high_score !== null ? Number(r.high_score) : null,
+  }))
+}
+
