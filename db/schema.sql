@@ -3264,3 +3264,8 @@ create unique index if not exists email_templates_cycle_type_idx on email_templa
 create unique index if not exists email_templates_global_type_idx on email_templates (template_type) where cycle_id is null;
 
 alter table email_templates enable row level security;
+
+-- Admin-managed: templates are edited only through admin-gated Worker routes.
+create policy email_templates_admin_all on email_templates for all
+  using (current_role_is('admin'))
+  with check (current_role_is('admin'));
