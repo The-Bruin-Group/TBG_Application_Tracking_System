@@ -22,6 +22,7 @@ create type stage             as enum ('application', 'coffee_chat', 'group_show
 create type application_status as enum ('in_progress', 'advanced', 'accepted', 'rejected', 'withdrawn');
 create type applicant_pool    as enum ('freshman', 'sophomore_plus');
 create type standing          as enum ('freshman', 'sophomore', 'junior', 'senior');
+create type grade_cohort      as enum ('freshman', 'sophomore', 'junior_transfer', 'junior', 'senior');
 create type gpa_type          as enum ('high_school', 'college');
 create type hear_about        as enum ('friend', 'tbg_event', 'eaf', 'social_media', 'other');
 create type season            as enum ('fall', 'winter', 'spring');
@@ -225,6 +226,7 @@ create table applications (
 
   grad_year           smallint not null,
   standing            standing not null,
+  cohort              grade_cohort not null,
   pool                applicant_pool not null,
   majors              text not null,
   minor               text,
@@ -263,6 +265,24 @@ create trigger applications_updated_at before update on applications
 -- Fail-closed: a null principal is treated as most-restrictive (non-admin), so the
 -- invariant holds for every RLS-subject writer including the impersonating backend
 -- (see db/migrations/034). Admins (auth.uid() -> admin) still pass.
+create function derive_grade_cohort(p_standing standing, p_grad_year smallint, p_ref_year smallint)
+returns grade_cohort language sql immutable as $$
+  select case p_standing
+    when 'freshman' then case when p_grad_year <= p_ref_year + 2
+                              then 'junior_transfer'::grade_cohort
+                              else 'freshman'::grade_cohort end
+    when 'sophomore' then 'sophomore'::grade_cohort
+    when 'junior'    then 'junior'::grade_cohort
+    when 'senior'    then 'senior'::grade_cohort
+  end;
+$$;
+
+create function derive_applicant_pool(p_cohort grade_cohort) returns applicant_pool
+language sql immutable as $$
+  select case when p_cohort='freshman' then 'freshman'::applicant_pool
+              else 'sophomore_plus'::applicant_pool end;
+$$;
+
 create or replace function protect_application_stage_status() returns trigger
 language plpgsql security definer set search_path = public as $$
 begin
@@ -289,6 +309,31 @@ $$;
 
 create trigger protect_application_stage_status_trg before update on applications
   for each row execute function protect_application_stage_status();
+
+create function sync_application_cohort_pool() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare
+  v_ref_year smallint;
+  v_cohort grade_cohort;
+begin
+  if tg_op='UPDATE'
+     and new.standing  is not distinct from old.standing
+     and new.grad_year is not distinct from old.grad_year
+     and new.cycle_id  is not distinct from old.cycle_id then
+    return new;
+  end if;
+  select year into v_ref_year from cycles where id = new.cycle_id;
+  v_cohort := derive_grade_cohort(new.standing, new.grad_year, v_ref_year);
+  new.cohort := v_cohort;
+  new.pool   := derive_applicant_pool(v_cohort);
+  return new;
+end;
+$$;
+
+-- Name MUST sort AFTER protect_application_stage_status_trg
+create trigger sync_application_cohort_pool_trg
+  before insert or update on applications
+  for each row execute function sync_application_cohort_pool();
 
 -- Fail-closed (see protect_application_stage_status above): a null principal is
 -- coerced to the default stage/status just like any non-admin writer.
@@ -1520,7 +1565,8 @@ select
   case when (current_role_is('admin') or reviewer_may_see_names(a.cycle_id)) then a.full_name  else null end as full_name,
   case when (current_role_is('admin') or reviewer_may_see_names(a.cycle_id)) then a.email      else null end as email,
   case when (current_role_is('admin') or reviewer_may_see_names(a.cycle_id)) then a.phone      else null end as phone,
-  (current_role_is('admin') or reviewer_may_see_names(a.cycle_id)) as names_visible
+  (current_role_is('admin') or reviewer_may_see_names(a.cycle_id)) as names_visible,
+  a.cohort
 from applications a
 where is_staff();
 

@@ -21,7 +21,6 @@ import {
   GRADE_COHORT_LABELS,
   ROUND_CONFIG,
   STAGE_LABELS,
-  deriveGradeCohort,
 } from '../types'
 import { useAsync } from '../components/useAsync'
 import {
@@ -185,7 +184,7 @@ export default function Deliberation() {
     const q = searchQuery.trim().toLowerCase()
     return candidates.filter((c) => {
       if (cohortFilter !== 'all') {
-        const cohort = deriveGradeCohort(c.application.standing, c.application.grad_year)
+        const cohort = c.application.cohort as GradeCohort
         if (cohort !== cohortFilter) {
           return false
         }
@@ -682,7 +681,7 @@ export default function Deliberation() {
 
                       <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-500">
                         <span>
-                          {GRADE_COHORT_LABELS[deriveGradeCohort(c.application.standing, c.application.grad_year)]}
+                          {GRADE_COHORT_LABELS[c.application.cohort as GradeCohort]}
                         </span>
                         <span>·</span>
                         <span className="truncate">{c.application.major}</span>

@@ -15,7 +15,6 @@ import type {
   Standing,
   User,
 } from '../types'
-import { deriveGradeCohort } from '../types'
 import { computeRebalance, type RebalanceRow } from '../lib/pairwiseRebalance'
 
 /**
@@ -94,7 +93,7 @@ export async function listPairwiseQueue(
   // Query reviewer_applications (name-masked view)
   const { data: appRows, error: appErr } = await supabase
     .from('reviewer_applications')
-    .select('id, display_code, pool, grad_year, standing, majors, gpa, submitted_at')
+    .select('id, display_code, cohort, pool, grad_year, standing, majors, gpa, submitted_at')
     .in('id', appIds)
   if (appErr) throw new Error(appErr.message)
 
@@ -137,7 +136,7 @@ export async function listPairwiseQueue(
 
   const appSummaries = new Map<string, PairwiseApplicationSummary>()
   for (const row of appRows ?? []) {
-    const cohort = deriveGradeCohort(row.standing, row.grad_year)
+    const cohort = row.cohort as GradeCohort
     appSummaries.set(row.id, {
       id: row.id,
       display_code: row.display_code || `Candidate ${row.id.slice(-4).toUpperCase()}`,
@@ -363,7 +362,7 @@ export async function generatePairwiseAssignments(input: {
   // Fetch eligible candidates with standing and graduation year
   let appQuery = supabase
     .from('applications')
-    .select('id, pool, standing, grad_year')
+    .select('id, pool, standing, grad_year, cohort')
     .eq('cycle_id', cycleId)
     .eq('stage', 'application')
     .neq('status', 'withdrawn')
@@ -413,7 +412,7 @@ export async function generatePairwiseAssignments(input: {
     pool: a.pool as ApplicantPool,
     standing: a.standing as Standing | undefined,
     grad_year: a.grad_year,
-    cohort: deriveGradeCohort(a.standing, a.grad_year),
+    cohort: a.cohort as GradeCohort,
   }))
 
   const appPairCount = new Map<string, number>(candidateList.map((c) => [c.id, 0]))
@@ -523,10 +522,9 @@ export async function generatePairwiseAssignments(input: {
  */
 export async function rebalancePairwiseAssignments(input: {
   cycleId: string
-  pool: ApplicantPool | 'all'
   targetComparisonsPerApplicant: number
 }): Promise<PairwiseAssignmentSummary> {
-  const { cycleId, pool, targetComparisonsPerApplicant } = input
+  const { cycleId, targetComparisonsPerApplicant } = input
 
   const { data: rows, error: rErr } = await supabase
     .from('pairwise_comparisons')
@@ -534,14 +532,44 @@ export async function rebalancePairwiseAssignments(input: {
     .eq('cycle_id', cycleId)
   if (rErr) throw new Error(rErr.message)
 
+  // Each candidate's cohort, so comparisons can be balanced cohort by cohort.
+  const { data: apps, error: aErr } = await supabase
+    .from('applications')
+    .select('id, cohort')
+    .eq('cycle_id', cycleId)
+  if (aErr) throw new Error(aErr.message)
+  const cohortById = new Map<string, GradeCohort>(
+    (apps ?? []).map((a) => [a.id, a.cohort as GradeCohort]),
+  )
+
   const { data: members, error: mErr } = await supabase
     .from('users')
     .select('id')
     .in('role', ['admin', 'member'])
   if (mErr) throw new Error(mErr.message)
-
   const memberIds = (members ?? []).map((m) => m.id)
-  const { reassignments } = computeRebalance((rows ?? []) as RebalanceRow[], memberIds)
+
+  // Bucket every comparison by its cohort. Pairs are normally cohort-homogeneous;
+  // a mixed pair (cohort fallback at generation time) is assigned to the MORE
+  // SENIOR candidate's cohort (higher GRADE_RANK).
+  const buckets = new Map<GradeCohort, RebalanceRow[]>()
+  for (const row of (rows ?? []) as RebalanceRow[]) {
+    const ca = cohortById.get(row.application_a_id)
+    const cb = cohortById.get(row.application_b_id)
+    const cohort: GradeCohort =
+      ca && cb ? (GRADE_RANK[ca] >= GRADE_RANK[cb] ? ca : cb) : ca ?? cb ?? 'freshman'
+    const list = buckets.get(cohort) ?? []
+    list.push(row)
+    buckets.set(cohort, list)
+  }
+
+  // Balance each cohort's open comparisons independently across all members, so
+  // every member ends up with an even share from every cohort.
+  const reassignments: { id: string; to: string }[] = []
+  for (const bucketRows of buckets.values()) {
+    const result = computeRebalance(bucketRows, memberIds)
+    for (const r of result.reassignments) reassignments.push({ id: r.id, to: r.to })
+  }
 
   if (reassignments.length > 0) {
     await apiPost('/api/pairwise/rebalance', {
@@ -549,7 +577,7 @@ export async function rebalancePairwiseAssignments(input: {
     })
   }
 
-  const summary = await getPairwiseSummary(cycleId, pool, targetComparisonsPerApplicant)
+  const summary = await getPairwiseSummary(cycleId, 'all', targetComparisonsPerApplicant)
   summary.moved = reassignments.length
   return summary
 }

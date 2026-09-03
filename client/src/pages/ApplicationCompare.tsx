@@ -11,7 +11,7 @@ import type {
   PairwiseComparisonQueueItem,
   User,
 } from '../types'
-import { GRADE_COHORT_LABELS, deriveGradeCohort, type Cycle } from '../types'
+import { GRADE_COHORT_LABELS, type Cycle } from '../types'
 import { useAsync } from '../components/useAsync'
 import { useTopBarActions } from '../components/topbar'
 import { Button, Card, EmptyState, SectionHeading, Spinner, formatDate } from '../components/ui'
@@ -22,11 +22,9 @@ import { analytics } from '../lib/analytics'
 
 function getPairComparisonLabel(item: PairwiseComparisonQueueItem): string {
   const cohortA =
-    item.application_a.cohort ??
-    deriveGradeCohort(item.application_a.standing, item.application_a.grad_year)
+    item.application_a.cohort
   const cohortB =
-    item.application_b.cohort ??
-    deriveGradeCohort(item.application_b.standing, item.application_b.grad_year)
+    item.application_b.cohort
 
   if (cohortA === cohortB) {
     return `${GRADE_COHORT_LABELS[cohortA]} Pool`
@@ -560,8 +558,7 @@ function CandidateCard({
 }) {
   const previewUrl = resolveDocumentUrl(candidate.name_blocked_resume_url)
   const isGoogleDrive = previewUrl?.includes('drive.google.com')
-  const cohort =
-    candidate.cohort ?? deriveGradeCohort(candidate.standing, candidate.grad_year)
+  const cohort = candidate.cohort as GradeCohort
   const cohortLabel = GRADE_COHORT_LABELS[cohort]
 
   return (
@@ -690,12 +687,8 @@ function ComparisonQueueDrawer({
 
   const filteredQueue = useMemo(() => {
     return queue.filter((item) => {
-      const cohortA =
-        item.application_a.cohort ??
-        deriveGradeCohort(item.application_a.standing, item.application_a.grad_year)
-      const cohortB =
-        item.application_b.cohort ??
-        deriveGradeCohort(item.application_b.standing, item.application_b.grad_year)
+      const cohortA = item.application_a.cohort
+      const cohortB = item.application_b.cohort
 
       if (selectedCohort !== 'all' && cohortA !== selectedCohort && cohortB !== selectedCohort) {
         return false
