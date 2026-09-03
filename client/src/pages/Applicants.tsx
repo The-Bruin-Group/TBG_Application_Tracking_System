@@ -4,7 +4,6 @@ import {
   advanceStage,
   listApplications,
   listUsers,
-  setStatus,
 } from '../api/applications'
 import {
   getAdjustedScores,
@@ -136,6 +135,8 @@ export default function Applicants() {
     return (apps ?? []).filter((app) => {
       // Filtering by round is an admin-only control.
       if (isAdmin && stageFilter !== 'all' && app.stage !== stageFilter) return false
+      // Club members only see applicants in the current round of the active cycle.
+      if (!isAdmin && cycle && app.stage !== cycle.current_stage) return false
       if (!q) return true
       return (
         app.full_name.toLowerCase().includes(q) ||
@@ -143,7 +144,13 @@ export default function Applicants() {
         app.major.toLowerCase().includes(q)
       )
     })
-  }, [apps, query, stageFilter, isAdmin])
+  }, [apps, query, stageFilter, isAdmin, cycle])
+
+  const totalInScope = useMemo(() => {
+    if (isAdmin) return apps?.length ?? 0
+    if (!cycle) return 0
+    return (apps ?? []).filter((a) => a.stage === cycle.current_stage).length
+  }, [apps, isAdmin, cycle])
 
   /** Precompute referrals grouped by application and current user's referral for O(1) lookup. */
   const referralsByApp = useMemo(() => {
@@ -163,23 +170,21 @@ export default function Applicants() {
    * meaningless during the application and coffee-chat rounds — it shows only for
    * candidates at or past the group showcase. Admin-facing; members never see it.
    */
-  const showReviewers = role === 'admin' && visible.some((a) => reviewersVisibleFor(a.stage))
+  const showReviewers =
+    role === 'admin' && stageFilter !== 'all' && visible.some((a) => reviewersVisibleFor(a.stage))
 
   /**
    * Referrals belong to the application round: a candidate keeps a referral only
    * while they're in it. The column shows while any visible candidate is still in
-   * the application stage, and each cell renders only for those candidates. Shown
-   * to both admins and members.
+   * the application stage, and each cell renders only for those candidates.
    */
-  const showReferrals = visible.some((a) => a.stage === 'application')
+  const showReferrals =
+    !(isAdmin && stageFilter === 'all') && visible.some((a) => a.stage === 'application')
+
+  const showScore = !(isAdmin && stageFilter === 'all')
 
   async function handleAdvance(id: string) {
     await advanceStage(id)
-    refetch()
-  }
-
-  async function handleDecide(id: string, status: 'accepted' | 'rejected') {
-    await setStatus(id, status)
     refetch()
   }
 
@@ -248,7 +253,7 @@ export default function Applicants() {
               placeholder="Search name, email, or major..."
               className="w-72 max-w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs outline-none placeholder:text-slate-400 focus:border-bruin-800 focus:ring-1 focus:ring-bruin-800 transition"
             />
-            {/* Filtering by round is admin-only; members see everyone. */}
+            {/* Filtering by round is admin-only; members only see the current cycle round. */}
             {isAdmin && (
               <select
                 value={stageFilter}
@@ -265,7 +270,7 @@ export default function Applicants() {
             )}
           </div>
           <span className="text-xs font-medium text-slate-500 tabular">
-            {visible.length} of {apps?.length ?? 0} applicants
+            {visible.length} of {totalInScope} applicants
           </span>
         </div>
 
@@ -274,7 +279,11 @@ export default function Applicants() {
         ) : visible.length === 0 ? (
           <EmptyState
             title="No applicants match"
-            hint="Try clearing the search or round filter."
+            hint={
+              isAdmin
+                ? 'Try clearing the search or round filter.'
+                : 'Try clearing your search query.'
+            }
           />
         ) : (
           <div className="overflow-x-auto">
@@ -285,7 +294,7 @@ export default function Applicants() {
                   <th className="px-5 py-3.5">Year / Major</th>
                   <th className="px-5 py-3.5">Round</th>
                   {isAdmin && <th className="px-5 py-3.5">Status</th>}
-                  <th className="px-5 py-3.5">Score</th>
+                  {showScore && <th className="px-5 py-3.5">Score</th>}
                   {showReviewers && <th className="px-5 py-3.5">Reviewers</th>}
                   {showReferrals && <th className="px-5 py-3.5">Referrals</th>}
                 </tr>
@@ -320,7 +329,7 @@ export default function Applicants() {
                           <StatusBadge status={app.status} />
                         </td>
                       )}
-                      <td className="px-5 py-3.5">{renderScore(app)}</td>
+                      {showScore && <td className="px-5 py-3.5">{renderScore(app)}</td>}
                       {showReviewers && (
                         <td className="px-5 py-3.5">
                           {reviewersVisibleFor(app.stage) && (
@@ -366,7 +375,6 @@ export default function Applicants() {
           users={users}
           onClose={() => setSelectedId(null)}
           onAdvance={role === 'admin' ? handleAdvance : undefined}
-          onDecide={role === 'admin' ? handleDecide : undefined}
         />
       )}
     </div>

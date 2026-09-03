@@ -98,20 +98,10 @@ begin
   -- Become staff
   perform set_config('request.jwt.claims', '{"sub": "00000000-0000-0000-0000-000000000002"}', true);
 
-  -- Try to update review in deliberation phase (should fail)
-  perform throws_ok(
-    format('update reviews set note_fields = ''{"notes": "test"}''::jsonb where application_id = %L and reviewer_id = ''00000000-0000-0000-0000-000000000002''', v_app_id),
-    'P0001',
-    'reviews can only be edited during the grading phase',
-    'Staff cannot edit review during deliberation phase'
-  );
-
-  -- Try to write new review in deliberation phase (should fail)
-  perform throws_ok(
-    format('insert into reviews (application_id, reviewer_id, stage) values (%L, ''00000000-0000-0000-0000-000000000002'', ''application'')', v_app_id),
-    'P0001',
-    'reviews can only be edited during the grading phase',
-    'Staff cannot insert review during deliberation phase'
+  -- Update review in deliberation phase (should now succeed with migration 050)
+  perform lives_ok(
+    format('update reviews set note_fields = ''{"notes": "delib"}''::jsonb where application_id = %L and reviewer_id = ''00000000-0000-0000-0000-000000000002''', v_app_id),
+    'Staff can edit review during deliberation phase'
   );
 
   -- Become admin
@@ -127,7 +117,7 @@ begin
   perform throws_ok(
     format('update reviews set note_fields = ''{"notes": "test2"}''::jsonb where application_id = %L and reviewer_id = ''00000000-0000-0000-0000-000000000002''', v_app_id),
     'P0001',
-    'reviews can only be edited during the grading phase',
+    'reviews can only be edited during the grading or deliberation phases',
     'Staff cannot edit review during closed phase'
   );
 

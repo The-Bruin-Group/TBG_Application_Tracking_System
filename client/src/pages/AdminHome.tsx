@@ -5,6 +5,7 @@ import { COHORT_STAGES, STAGE_LABELS } from '../types'
 import { useCycle } from '../context/CycleContext'
 import { useAsync } from '../components/useAsync'
 import RoundTimeline from '../components/RoundTimeline'
+import RoundPhaseIndicator from '../components/RoundPhaseIndicator'
 import { Button, Card, EmptyState, Spinner } from '../components/ui'
 import { ArrowRightIcon, CheckIcon } from '../components/icons'
 
@@ -417,7 +418,7 @@ export default function AdminHome() {
               <Link
                 key={stage}
                 to={`/applicants?stage=${stage}`}
-                className={`flex flex-col justify-between rounded-xl border p-4 transition-all hover:shadow-md ${
+                className={`flex flex-col justify-between rounded-xl border p-3 transition-all hover:shadow-md ${
                   isCurrent
                     ? 'border-bruin-800 bg-bruin-800 text-white shadow-sm ring-1 ring-bruin-800'
                     : 'border-slate-200 bg-white text-slate-900 hover:border-slate-300'
@@ -425,7 +426,7 @@ export default function AdminHome() {
               >
                 <div className="flex items-center justify-between">
                   <span
-                    className={`text-xs font-semibold ${
+                    className={`text-[11px] font-semibold ${
                       isCurrent ? 'text-white' : 'text-slate-500'
                     }`}
                   >
@@ -437,16 +438,16 @@ export default function AdminHome() {
                     </span>
                   )}
                 </div>
-                <div className="mt-3">
+                <div className="mt-1.5">
                   <span
-                    className={`text-2xl font-bold ${
+                    className={`text-lg font-bold ${
                       isCurrent ? 'text-white' : 'text-slate-900'
                     }`}
                   >
                     {count}
                   </span>
                   <span
-                    className={`ml-1.5 text-xs ${
+                    className={`ml-1.5 text-[11px] ${
                       isCurrent ? 'text-white/80' : 'text-slate-500'
                     }`}
                   >
@@ -462,6 +463,7 @@ export default function AdminHome() {
       {/* 5. Round Timeline */}
       <section>
         <SectionLabel>Round Timeline</SectionLabel>
+        <RoundPhaseIndicator phase={cycle.current_phase} />
         <RoundTimeline
           cycle={cycle}
           action={

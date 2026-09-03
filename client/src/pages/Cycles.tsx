@@ -313,56 +313,6 @@ export default function Cycles() {
 
           <Card className="px-0 py-0">
             <div className="border-b border-slate-200 px-5 py-4">
-              <h3 className="text-base font-semibold text-slate-900">Rounds</h3>
-              <p className="text-sm text-slate-500">
-                Advance rounds here. Jumping to a round is allowed in both directions.
-              </p>
-            </div>
-            <ul className="divide-y divide-slate-100">
-              {STAGE_ORDER.map((stage) => {
-                const state = stageState(stage, cycle.current_stage)
-                return (
-                  <li key={stage} className="flex items-center gap-3 px-5 py-3">
-                    <span
-                      className={`h-2 w-2 shrink-0 rounded-full ${
-                        state === 'complete'
-                          ? 'bg-success'
-                          : state === 'active'
-                            ? 'bg-bruin-600'
-                            : 'bg-slate-300'
-                      }`}
-                    />
-                    <span
-                      className={`flex-1 text-sm ${
-                        state === 'active' ? 'font-semibold text-slate-900' : 'text-slate-600'
-                      }`}
-                    >
-                      {STAGE_LABELS[stage]}
-                    </span>
-
-                    {state !== 'active' &&
-                      (pending === stage ? (
-                        <span className="flex items-center gap-2">
-                          <Button size="sm" onClick={() => run(() => setStage(stage))} disabled={busy}>
-                            {busy ? 'Working…' : 'Confirm'}
-                          </Button>
-                          <Button variant="secondary" size="sm" onClick={() => setPending(null)}>
-                            Cancel
-                          </Button>
-                        </span>
-                      ) : (
-                        <Button variant="secondary" size="sm" onClick={() => setPending(stage)}>
-                          Jump here
-                        </Button>
-                      ))}
-                  </li>
-                )
-              })}
-            </ul>
-          </Card>
-
-          <Card className="px-0 py-0">
-            <div className="border-b border-slate-200 px-5 py-4">
               <h3 className="text-base font-semibold text-slate-900">Workflow Phase</h3>
               <p className="text-sm text-slate-500">
                 Control what members can do during the current round.
@@ -422,6 +372,57 @@ export default function Cycles() {
               })}
             </ul>
           </Card>
+
+          <Card className="px-0 py-0">
+            <div className="border-b border-slate-200 px-5 py-4">
+              <h3 className="text-base font-semibold text-slate-900">Rounds</h3>
+              <p className="text-sm text-slate-500">
+                Advance rounds here. Jumping to a round is allowed in both directions.
+              </p>
+            </div>
+            <ul className="divide-y divide-slate-100">
+              {STAGE_ORDER.map((stage) => {
+                const state = stageState(stage, cycle.current_stage)
+                return (
+                  <li key={stage} className="flex items-center gap-3 px-5 py-3">
+                    <span
+                      className={`h-2 w-2 shrink-0 rounded-full ${
+                        state === 'complete'
+                          ? 'bg-success'
+                          : state === 'active'
+                            ? 'bg-bruin-600'
+                            : 'bg-slate-300'
+                      }`}
+                    />
+                    <span
+                      className={`flex-1 text-sm ${
+                        state === 'active' ? 'font-semibold text-slate-900' : 'text-slate-600'
+                      }`}
+                    >
+                      {STAGE_LABELS[stage]}
+                    </span>
+
+                    {state !== 'active' &&
+                      (pending === stage ? (
+                        <span className="flex items-center gap-2">
+                          <Button size="sm" onClick={() => run(() => setStage(stage))} disabled={busy}>
+                            {busy ? 'Working…' : 'Confirm'}
+                          </Button>
+                          <Button variant="secondary" size="sm" onClick={() => setPending(null)}>
+                            Cancel
+                          </Button>
+                        </span>
+                      ) : (
+                        <Button variant="secondary" size="sm" onClick={() => setPending(stage)}>
+                          Jump here
+                        </Button>
+                      ))}
+                  </li>
+                )
+              })}
+            </ul>
+          </Card>
+
         </>
       )}
     </div>
