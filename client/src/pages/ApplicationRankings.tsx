@@ -2,7 +2,9 @@ import { useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import {
   generatePairwiseAssignments,
+  getAssignedComparisonCounts,
   getPairwiseSummary,
+  rebalancePairwiseAssignments,
 } from '../api/pairwise'
 import { listApplications } from '../api/applications'
 import {
@@ -82,11 +84,23 @@ export default function ApplicationRankings() {
     [cycle?.id],
   )
 
+  // 3. Assigned comparisons per candidate (how many each one currently gets,
+  // judged or not). Distinct from the ranking's submitted-only comparison_count.
+  const {
+    data: assignedCounts,
+    refetch: refetchAssigned,
+  } = useAsync<Map<string, number>>(
+    () => (cycle ? getAssignedComparisonCounts(cycle.id, 'all') : Promise.resolve(new Map())),
+    [cycle?.id],
+  )
+
   const [cohortFilter, setCohortFilter] = useState<CohortFilter>('all')
   const [targetCoverage, setTargetCoverage] = useState(3)
   const [generating, setGenerating] = useState(false)
+  const [rebalancing, setRebalancing] = useState(false)
   const [lastSummary, setLastSummary] = useState<PairwiseAssignmentSummary | null>(null)
   const [genError, setGenError] = useState<string | null>(null)
+  const [rebalanceError, setRebalanceError] = useState<string | null>(null)
 
   const pairwisePool: ApplicantPool | 'all' =
     cohortFilter === 'freshman'
@@ -204,10 +218,32 @@ export default function ApplicationRankings() {
       setLastSummary(summary)
       refetchRankings()
       refetchSummary()
+      refetchAssigned()
     } catch (err) {
       setGenError(err instanceof Error ? err.message : 'Failed to generate assignments.')
     } finally {
       setGenerating(false)
+    }
+  }
+
+  async function handleRebalance() {
+    if (!cycle) return
+    setRebalancing(true)
+    setRebalanceError(null)
+    try {
+      const summary = await rebalancePairwiseAssignments({
+        cycleId: cycle.id,
+        pool: pairwisePool,
+        targetComparisonsPerApplicant: targetCoverage,
+      })
+      setLastSummary(summary)
+      refetchRankings()
+      refetchSummary()
+      refetchAssigned()
+    } catch (err) {
+      setRebalanceError(err instanceof Error ? err.message : 'Failed to rebalance reviewer load.')
+    } finally {
+      setRebalancing(false)
     }
   }
 
@@ -217,7 +253,7 @@ export default function ApplicationRankings() {
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <h1 className="font-display text-2xl font-bold tracking-tight text-bruin-900">
-            Rankings
+            Assignment Generator
           </h1>
           <p className="mt-1 text-sm text-slate-500">
             {cycle
@@ -299,7 +335,11 @@ export default function ApplicationRankings() {
             />
             <Metric
               label="Needs Coverage"
-              value={applicationRows.filter((row) => row.ranking.comparison_count < 2).length}
+              value={
+                applicationRows.filter(
+                  (row) => (assignedCounts?.get(row.ranking.application_id) ?? 0) < targetCoverage,
+                ).length
+              }
             />
           </div>
 
@@ -331,6 +371,13 @@ export default function ApplicationRankings() {
                 <Button onClick={handleGenerateAssignments} disabled={generating || !cycle}>
                   {generating ? 'Generating…' : 'Generate assignments'}
                 </Button>
+                <Button
+                  variant="secondary"
+                  onClick={handleRebalance}
+                  disabled={rebalancing || generating || !cycle}
+                >
+                  {rebalancing ? 'Rebalancing…' : 'Rebalance load'}
+                </Button>
               </div>
             </div>
 
@@ -342,6 +389,18 @@ export default function ApplicationRankings() {
                 <div>
                   <span className="font-semibold">Couldn’t generate assignments.</span>{' '}
                   The server rejected the request ({genError}). Nothing was created.
+                </div>
+              </div>
+            )}
+
+            {rebalanceError && (
+              <div className="mt-4 flex items-start gap-2.5 rounded-lg border border-danger/30 bg-danger-bg p-3 text-sm text-danger-fg">
+                <span className="mt-0.5 shrink-0">
+                  <XIcon />
+                </span>
+                <div>
+                  <span className="font-semibold">Couldn’t rebalance reviewer load.</span>{' '}
+                  The server rejected the request ({rebalanceError}). No assignments were moved.
                 </div>
               </div>
             )}
@@ -433,7 +492,9 @@ export default function ApplicationRankings() {
                         </td>
                         <td className="px-4 py-3 text-right">
                           <CoverageBadge
-                            count={ranking.comparison_count}
+                            assigned={assignedCounts?.get(ranking.application_id) ?? 0}
+                            judged={ranking.comparison_count}
+                            target={targetCoverage}
                             uncertainty={ranking.uncertainty}
                           />
                         </td>
@@ -755,11 +816,18 @@ function PairwiseCoverageSummary({
             </>
           )}
         </p>
-        {lastSummary && (
+        {lastSummary && lastSummary.moved !== undefined ? (
           <p className="mt-2 flex items-center gap-1.5 text-xs font-medium text-success-fg">
-            <CheckIcon /> Created {lastSummary.created} new comparison
-            {lastSummary.created === 1 ? '' : 's'} just now.
+            <CheckIcon /> Rebalanced {lastSummary.moved} reviewer assignment
+            {lastSummary.moved === 1 ? '' : 's'} just now.
           </p>
+        ) : (
+          lastSummary && (
+            <p className="mt-2 flex items-center gap-1.5 text-xs font-medium text-success-fg">
+              <CheckIcon /> Created {lastSummary.created} new comparison
+              {lastSummary.created === 1 ? '' : 's'} just now.
+            </p>
+          )
         )}
       </div>
 
@@ -857,13 +925,20 @@ function Metric({ label, value }: { label: string; value: number }) {
 }
 
 function CoverageBadge({
-  count,
+  assigned,
+  judged,
+  target,
   uncertainty,
 }: {
-  count: number
+  /** Comparisons this candidate is assigned (judged or not) — what they "get". */
+  assigned: number
+  /** Of those, how many have been submitted/judged so far. */
+  judged: number
+  /** Coverage goal from the generator input, for the low-coverage threshold. */
+  target: number
   uncertainty: number
 }) {
-  const lowCoverage = count < 2
+  const lowCoverage = assigned < target
   return (
     <span
       className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-semibold ${
@@ -871,9 +946,9 @@ function CoverageBadge({
           ? 'border-warning/30 bg-warning-bg text-warning-fg'
           : 'border-success/30 bg-success-bg text-success-fg'
       }`}
-      title={`Uncertainty: ±${uncertainty.toFixed(2)}`}
+      title={`${judged} of ${assigned} judged · uncertainty ±${uncertainty.toFixed(2)}`}
     >
-      <span className="tabular">{count}</span> comparison{count === 1 ? '' : 's'}
+      <span className="tabular">{assigned}</span> comparison{assigned === 1 ? '' : 's'}
     </span>
   )
 }

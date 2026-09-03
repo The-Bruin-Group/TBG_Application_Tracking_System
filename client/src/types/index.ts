@@ -387,6 +387,8 @@ export interface PairwiseAssignmentSummary {
   pool: ApplicantPool | 'all'
   target_comparisons_per_applicant: number
   created: number
+  /** Rows whose reviewer changed in the last rebalance pass (0 for generation). */
+  moved?: number
   total: number
   submitted: number
   open: number

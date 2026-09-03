@@ -64,7 +64,7 @@ const NAV_BY_ROLE: Record<Role, NavGroup[]> = {
       items: [
         {
           to: '/rankings',
-          label: 'Rankings',
+          label: 'Assignment Generator',
           icon: RankingsIcon,
         },
         { to: '/deliberation', label: 'Deliberation', icon: DeliberationIcon },
@@ -85,7 +85,7 @@ const NAV_BY_ROLE: Record<Role, NavGroup[]> = {
           to: '/groups',
           label: 'Groups',
           icon: UsersIcon,
-          stages: ['coffee_chat', 'group_showcase', 'final_round', 'decision'],
+          stages: ['coffee_chat', 'group_showcase'],
         },
         {
           to: '/check-in',
@@ -101,7 +101,7 @@ const NAV_BY_ROLE: Record<Role, NavGroup[]> = {
         { to: '/team', label: 'Team & Access', icon: PersonIcon },
         { to: '/cycles', label: 'Cycles', icon: ClockIcon },
         { to: '/application', label: 'Application Form', icon: DocIcon, stages: ['application'] },
-        { to: '/google-form', label: 'Google Form Sync', icon: ClipboardIcon },
+        { to: '/google-form', label: 'Google Form Sync', icon: ClipboardIcon, stages: ['application']},
       ],
     },
   ],

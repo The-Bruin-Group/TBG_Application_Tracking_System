@@ -1,6 +1,6 @@
 import { Hono } from 'hono'
 import type { AppContext } from '../types'
-import { PairwiseAssignmentsSchema, PairwiseSubmitSchema } from '../types'
+import { PairwiseAssignmentsSchema, PairwiseRebalanceSchema, PairwiseSubmitSchema } from '../types'
 import {
   authMiddleware,
   getDbUserRole,
@@ -53,6 +53,42 @@ router.post('/assignments', requireAdminMiddleware, async (c) => {
   }
 
   return c.json({ success: true, inserted: rows.length })
+})
+
+/**
+ * POST /api/pairwise/rebalance: Admin reassigns OPEN comparisons to level
+ * reviewer load. Each write is guarded by `submitted_at is null` so a stale
+ * client can never move a completed judgment. The client's rebalancer guarantees
+ * no target already holds the pair, so these updates can't collide with the
+ * `unique (reviewer_id, application_a_id, application_b_id)` constraint. Safe to
+ * re-run: rebalance recomputes from current state each time.
+ */
+router.post('/rebalance', requireAdminMiddleware, async (c) => {
+  const supabase = getSupabaseClient(c.env, c.get('token'))
+
+  const [payload, err] = await readBody(c, PairwiseRebalanceSchema)
+  if (err) return err
+
+  const { reassignments } = payload
+  if (!reassignments || reassignments.length === 0) {
+    return c.json({ success: true, moved: 0 })
+  }
+
+  let moved = 0
+  for (const { id, reviewer_id } of reassignments) {
+    const { data, error } = await supabase
+      .from('pairwise_comparisons')
+      .update({ reviewer_id })
+      .eq('id', id)
+      .is('submitted_at', null)
+      .select('id')
+    if (error) {
+      return c.json({ detail: error.message, moved }, 422)
+    }
+    moved += data?.length ?? 0
+  }
+
+  return c.json({ success: true, moved })
 })
 
 /**

@@ -16,6 +16,7 @@ import type {
   User,
 } from '../types'
 import { deriveGradeCohort } from '../types'
+import { computeRebalance, type RebalanceRow } from '../lib/pairwiseRebalance'
 
 /**
  * Pairwise comparison reads and writes for the application (resume) round.
@@ -283,6 +284,34 @@ export async function getPairwiseSummary(
   }
 }
 
+/**
+ * Assigned comparison count per applicant — how many pairwise comparisons each
+ * candidate currently appears in, regardless of whether they've been judged.
+ * (The `application_rankings` RPC's `comparison_count` only counts *submitted*
+ * comparisons, so it reads 0 before judging begins; this answers "how many
+ * comparisons does this candidate get?".)
+ */
+export async function getAssignedComparisonCounts(
+  cycleId: string,
+  pool: ApplicantPool | 'all',
+): Promise<Map<string, number>> {
+  let query = supabase
+    .from('pairwise_comparisons')
+    .select('application_a_id, application_b_id')
+    .eq('cycle_id', cycleId)
+  if (pool !== 'all') query = query.eq('pool', pool)
+
+  const { data, error } = await query
+  if (error) throw new Error(error.message)
+
+  const counts = new Map<string, number>()
+  for (const c of data ?? []) {
+    counts.set(c.application_a_id, (counts.get(c.application_a_id) ?? 0) + 1)
+    counts.set(c.application_b_id, (counts.get(c.application_b_id) ?? 0) + 1)
+  }
+  return counts
+}
+
 const GRADE_RANK: Record<GradeCohort, number> = {
   freshman: 1,
   sophomore: 2,
@@ -462,5 +491,45 @@ export async function generatePairwiseAssignments(input: {
 
   const summary = await getPairwiseSummary(cycleId, pool, targetComparisonsPerApplicant)
   summary.created = newRows.length
+  return summary
+}
+
+/**
+ * Redistributes OPEN (unsubmitted) comparisons to level each member's total open
+ * load across the whole cycle — so a mid-cycle joiner stops trailing early
+ * joiners. Balancing is whole-cycle by total load (pool does not partition it);
+ * the returned summary is scoped to `pool` only for the on-screen display, to
+ * mirror `generatePairwiseAssignments`. Completed judgments are never moved.
+ */
+export async function rebalancePairwiseAssignments(input: {
+  cycleId: string
+  pool: ApplicantPool | 'all'
+  targetComparisonsPerApplicant: number
+}): Promise<PairwiseAssignmentSummary> {
+  const { cycleId, pool, targetComparisonsPerApplicant } = input
+
+  const { data: rows, error: rErr } = await supabase
+    .from('pairwise_comparisons')
+    .select('id, reviewer_id, application_a_id, application_b_id, submitted_at')
+    .eq('cycle_id', cycleId)
+  if (rErr) throw new Error(rErr.message)
+
+  const { data: members, error: mErr } = await supabase
+    .from('users')
+    .select('id')
+    .in('role', ['admin', 'member'])
+  if (mErr) throw new Error(mErr.message)
+
+  const memberIds = (members ?? []).map((m) => m.id)
+  const { reassignments } = computeRebalance((rows ?? []) as RebalanceRow[], memberIds)
+
+  if (reassignments.length > 0) {
+    await apiPost('/api/pairwise/rebalance', {
+      reassignments: reassignments.map((r) => ({ id: r.id, reviewer_id: r.to })),
+    })
+  }
+
+  const summary = await getPairwiseSummary(cycleId, pool, targetComparisonsPerApplicant)
+  summary.moved = reassignments.length
   return summary
 }
