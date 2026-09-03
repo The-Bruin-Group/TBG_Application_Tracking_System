@@ -63,18 +63,16 @@
 
   /*
    * Type — three faces, one job each.
-   * - display (Montserrat): the geometric sans from the TBG deck templates.
-   *   Titles, section headings, and hero metrics — carries the brand across
-   *   from the slides. Use its heavier weights (600/700) for headings.
+   * - display (Fraunces): an old-style serif with optical sizing. Titles,
+   *   section headings, and hero metrics. Its editorial authority is what keeps
+   *   the app from reading as a default SaaS template.
    * - sans (IBM Plex Sans): the engineered workhorse. All UI, labels, table
-   *   text, prose, and — with tabular figures — dense numeric data. Kept for
-   *   body/data because it holds up better than Montserrat at small sizes and
-   *   high density.
+   *   text, prose, and — with tabular figures — dense numeric data.
    * - mono (IBM Plex Mono): genuine code and identifiers only (the Apps Script
    *   block, display codes). Never decoration for "technical" numbers.
    */
   --font-sans: 'IBM Plex Sans', system-ui, sans-serif;
-  --font-display: 'Montserrat', 'Helvetica Neue', Arial, sans-serif;
+  --font-display: 'Fraunces', Georgia, 'Times New Roman', serif;
   --font-mono: 'IBM Plex Mono', ui-monospace, monospace;
 
   /* Focus ring */

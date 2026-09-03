@@ -11,7 +11,7 @@ implementation is the source of truth:
   `ProgressBar`, `EmptyState`, `Spinner`). Reuse these before building a new variant.
 
 Palette is anchored on the official **UCLA brand colors**. Fonts are open-source
-(Montserrat, IBM Plex Sans, IBM Plex Mono via Google Fonts).
+(Fraunces, IBM Plex Sans, IBM Plex Mono via Google Fonts).
 
 ---
 
@@ -91,7 +91,7 @@ rename.
 
   /* Type */
   --font-sans:'IBM Plex Sans', system-ui, sans-serif;
-  --font-display:'Montserrat', 'Helvetica Neue', Arial, sans-serif;
+  --font-display:'Fraunces', Georgia, 'Times New Roman', serif;
   --font-mono:'IBM Plex Mono', ui-monospace, monospace;
 
   /* Focus ring */
@@ -113,7 +113,7 @@ actually in use).
 ```html
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700&family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400..800&family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
 ```
 
 **Global base** (`index.css`): body is `bg-bruin-50 text-slate-800 antialiased`, `14px`,
@@ -158,14 +158,14 @@ Segments always ship with a legend and a table view, so identity is never color-
 
 ## 4. Typography
 
-Three faces, one job each. The display face (Montserrat) carries the TBG deck brand
-into headings; the sans stays quiet and legible at data sizes.
+Three faces, one job each. Personality lives in the display serif; the sans stays quiet
+and legible at data sizes.
 
 | Role | Font | Size / line-height | Weight | Use |
 |---|---|---|---|---|
-| Display / hero | Montserrat | ~40 / 1.05 | 700 | page hero, hero metrics |
-| H1 | Montserrat | ~30 / 1.1 | 600–700 | page title |
-| Section heading | Montserrat | ~24 (`text-2xl`) / tight | 700 | `SectionHeading` |
+| Display / hero | Fraunces | ~40 / 1.05 | 700 | page hero, hero metrics |
+| H1 | Fraunces | ~30 / 1.1 | 600–700 | page title |
+| Section heading | Fraunces | ~24 (`text-2xl`) / tight | 700 | `SectionHeading` |
 | H3 | IBM Plex Sans | 16 / 1.4 | 600 | card / subsection |
 | Body | IBM Plex Sans | 14 / 1.5 | 400 | default UI text |
 | Body-sm | IBM Plex Sans | 13 / 1.45 | 400 | dense secondary text |
@@ -174,8 +174,8 @@ into headings; the sans stays quiet and legible at data sizes.
 | Data | IBM Plex Sans + `.tabular` | 12–13 | 500 | UIDs, scores, counts, aligned dates |
 | Code | IBM Plex Mono | 13 | 400–500 | genuine code / display codes only |
 
-Use `font-display` (Montserrat) for titles and hero numbers — it carries the TBG deck
-brand across into the app. Use `.tabular` on any numeric
+Use `font-display` (Fraunces) for titles and hero numbers — its editorial authority is
+what keeps the app from reading as a default SaaS template. Use `.tabular` on any numeric
 that sits in a column. Reserve `font-mono` for actual code and identifiers, not for
 "technical-looking" numbers.
 
@@ -222,7 +222,7 @@ font-semibold rounded-lg` · `lg` `px-5 py-2.5 text-sm font-semibold rounded-xl`
 grouped content.
 
 ### Section heading (`SectionHeading`)
-Montserrat `text-2xl font-bold tracking-tight text-slate-900`, optional `text-xs
+Fraunces `text-2xl font-bold tracking-tight text-slate-900`, optional `text-xs
 text-slate-500` subtitle and a right-aligned action slot.
 
 ### Stage badge (`StageBadge`)
