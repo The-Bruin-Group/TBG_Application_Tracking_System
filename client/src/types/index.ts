@@ -657,6 +657,15 @@ export const SEASON_LABELS: Record<Season, string> = {
   spring: 'Spring',
 }
 
+export type RoundPhase = 'setup' | 'grading' | 'deliberation' | 'closed'
+
+export const ROUND_PHASE_LABELS: Record<RoundPhase, string> = {
+  setup: 'Setup',
+  grading: 'Grading',
+  deliberation: 'Deliberation',
+  closed: 'Closed',
+}
+
 export interface Cycle {
   id: string
   name: string
@@ -671,6 +680,7 @@ export interface Cycle {
    */
   is_active: boolean
   current_stage: Stage
+  current_phase: RoundPhase
   applications_open_at: string
   applications_close_at: string
   round_started_at: string
