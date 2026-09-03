@@ -135,6 +135,8 @@ export default function Applicants() {
     return (apps ?? []).filter((app) => {
       // Filtering by round is an admin-only control.
       if (isAdmin && stageFilter !== 'all' && app.stage !== stageFilter) return false
+      // Club members only see applicants in the current round of the active cycle.
+      if (!isAdmin && cycle && app.stage !== cycle.current_stage) return false
       if (!q) return true
       return (
         app.full_name.toLowerCase().includes(q) ||
@@ -142,7 +144,13 @@ export default function Applicants() {
         app.major.toLowerCase().includes(q)
       )
     })
-  }, [apps, query, stageFilter, isAdmin])
+  }, [apps, query, stageFilter, isAdmin, cycle])
+
+  const totalInScope = useMemo(() => {
+    if (isAdmin) return apps?.length ?? 0
+    if (!cycle) return 0
+    return (apps ?? []).filter((a) => a.stage === cycle.current_stage).length
+  }, [apps, isAdmin, cycle])
 
   /** Precompute referrals grouped by application and current user's referral for O(1) lookup. */
   const referralsByApp = useMemo(() => {
@@ -245,7 +253,7 @@ export default function Applicants() {
               placeholder="Search name, email, or major..."
               className="w-72 max-w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs outline-none placeholder:text-slate-400 focus:border-bruin-800 focus:ring-1 focus:ring-bruin-800 transition"
             />
-            {/* Filtering by round is admin-only; members see everyone. */}
+            {/* Filtering by round is admin-only; members only see the current cycle round. */}
             {isAdmin && (
               <select
                 value={stageFilter}
@@ -262,7 +270,7 @@ export default function Applicants() {
             )}
           </div>
           <span className="text-xs font-medium text-slate-500 tabular">
-            {visible.length} of {apps?.length ?? 0} applicants
+            {visible.length} of {totalInScope} applicants
           </span>
         </div>
 
@@ -271,7 +279,11 @@ export default function Applicants() {
         ) : visible.length === 0 ? (
           <EmptyState
             title="No applicants match"
-            hint="Try clearing the search or round filter."
+            hint={
+              isAdmin
+                ? 'Try clearing the search or round filter.'
+                : 'Try clearing your search query.'
+            }
           />
         ) : (
           <div className="overflow-x-auto">
