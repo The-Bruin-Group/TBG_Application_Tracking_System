@@ -49,12 +49,13 @@ jobs:
         uses: actions/setup-node@v5
         with:
           node-version: '22.18'
+          cache: 'npm'
 
       - name: Install PostgreSQL Client
         run: sudo apt-get update && sudo apt-get install -y postgresql-client
 
       - name: Install dependencies
-        run: npm install
+        run: npm ci
 
       - name: Apply Supabase Compatibility Shim
         run: psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f db/tests/ci/00_auth_shim.sql

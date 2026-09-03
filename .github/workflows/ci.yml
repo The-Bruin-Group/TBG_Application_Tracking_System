@@ -26,9 +26,10 @@ jobs:
           # 22.18+ enables TypeScript type-stripping by default, which the
           # `node --test *.test.ts` frontend suite relies on with no build step.
           node-version: '22.18'
+          cache: 'npm'
 
       - name: Install dependencies
-        run: npm install
+        run: npm ci
 
       - name: Lint
         id: lint
@@ -96,12 +97,13 @@ jobs:
         uses: actions/setup-node@v5
         with:
           node-version: '22.18'
+          cache: 'npm'
 
       - name: Install PostgreSQL Client
         run: sudo apt-get update && sudo apt-get install -y postgresql-client
 
       - name: Install dependencies
-        run: npm install
+        run: npm ci
 
       - name: Apply Supabase Compatibility Shim
         id: shim
