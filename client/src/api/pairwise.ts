@@ -312,6 +312,26 @@ export async function getAssignedComparisonCounts(
   return counts
 }
 
+/**
+ * Total number of pairwise comparisons generated for a pool (the whole cohort's
+ * comparison count, judged or not). Comparisons are tagged by pool, so this is
+ * scoped by pool rather than fine cohort.
+ */
+export async function getPoolComparisonCount(
+  cycleId: string,
+  pool: ApplicantPool | 'all',
+): Promise<number> {
+  let query = supabase
+    .from('pairwise_comparisons')
+    .select('*', { count: 'exact', head: true })
+    .eq('cycle_id', cycleId)
+  if (pool !== 'all') query = query.eq('pool', pool)
+
+  const { count, error } = await query
+  if (error) throw new Error(error.message)
+  return count ?? 0
+}
+
 const GRADE_RANK: Record<GradeCohort, number> = {
   freshman: 1,
   sophomore: 2,

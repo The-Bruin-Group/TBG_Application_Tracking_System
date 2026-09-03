@@ -4,6 +4,7 @@ import {
   generatePairwiseAssignments,
   getAssignedComparisonCounts,
   getPairwiseSummary,
+  getPoolComparisonCount,
   rebalancePairwiseAssignments,
 } from '../api/pairwise'
 import { listApplications } from '../api/applications'
@@ -65,7 +66,24 @@ export default function ApplicationRankings() {
     [cycle?.id],
   )
 
-  // 1. Round 1 Pairwise Rankings
+  const [cohortFilter, setCohortFilter] = useState<CohortFilter>('all')
+
+  // The pairwise pool the current cohort filter maps onto. Rankings and coverage
+  // are computed per pool, so scoping reads to this keeps the ranks consistent
+  // with the filtered view.
+  const pairwisePool: ApplicantPool | 'all' =
+    cohortFilter === 'freshman'
+      ? 'freshman'
+      : cohortFilter === 'all'
+      ? 'all'
+      : 'sophomore_plus'
+
+  // 1. Round 1 Pairwise Rankings. Fetched across ALL pools: the table filters by
+  // cohort and renders one leaderboard ranked by BT score (see applicationRows),
+  // so it must not be scoped to a single pool. A candidate's stored `pool` is
+  // derived from standing while their displayed cohort is derived from grad year,
+  // and the two can disagree (e.g. a freshman-cohort applicant stored in the
+  // sophomore_plus pool) — scoping the fetch would hide those rows.
   const {
     data: rankings,
     loading: rankingsLoading,
@@ -94,20 +112,21 @@ export default function ApplicationRankings() {
     [cycle?.id],
   )
 
-  const [cohortFilter, setCohortFilter] = useState<CohortFilter>('all')
+  // 4. Total comparisons generated for the selected pool/cohort.
+  const {
+    data: poolComparisonCount,
+    refetch: refetchPoolComparisonCount,
+  } = useAsync<number>(
+    () => (cycle ? getPoolComparisonCount(cycle.id, pairwisePool) : Promise.resolve(0)),
+    [cycle?.id, pairwisePool],
+  )
+
   const [targetCoverage, setTargetCoverage] = useState(3)
   const [generating, setGenerating] = useState(false)
   const [rebalancing, setRebalancing] = useState(false)
   const [lastSummary, setLastSummary] = useState<PairwiseAssignmentSummary | null>(null)
   const [genError, setGenError] = useState<string | null>(null)
   const [rebalanceError, setRebalanceError] = useState<string | null>(null)
-
-  const pairwisePool: ApplicantPool | 'all' =
-    cohortFilter === 'freshman'
-      ? 'freshman'
-      : cohortFilter === 'all'
-      ? 'all'
-      : 'sophomore_plus'
 
   const {
     data: assignmentSummary,
@@ -135,6 +154,17 @@ export default function ApplicationRankings() {
         if (cohortFilter === 'all') return true
         const cohort = deriveGradeCohort(app.standing, app.grad_year)
         return cohort === cohortFilter
+      })
+      // The RPC ranks per pool, so its `rank` restarts at 1 for each pool and
+      // collides on the combined "All cohorts" view. Present one continuous
+      // leaderboard sorted by BT score (matching the RPC's own tiebreaks:
+      // score, then comparisons, then id); the row's position is the shown rank.
+      .sort((a, b) => {
+        if (b.ranking.score !== a.ranking.score) return b.ranking.score - a.ranking.score
+        if (b.ranking.comparison_count !== a.ranking.comparison_count) {
+          return b.ranking.comparison_count - a.ranking.comparison_count
+        }
+        return a.ranking.application_id < b.ranking.application_id ? -1 : 1
       })
   }, [rankings, appById, cohortFilter])
 
@@ -219,6 +249,7 @@ export default function ApplicationRankings() {
       refetchRankings()
       refetchSummary()
       refetchAssigned()
+      refetchPoolComparisonCount()
     } catch (err) {
       setGenError(err instanceof Error ? err.message : 'Failed to generate assignments.')
     } finally {
@@ -381,6 +412,12 @@ export default function ApplicationRankings() {
               </div>
             </div>
 
+            <p className="mt-3 text-right text-xs text-slate-500">
+              <span className="tabular font-semibold text-slate-700">{poolComparisonCount ?? 0}</span>{' '}
+              comparison{(poolComparisonCount ?? 0) === 1 ? '' : 's'} generated for{' '}
+              {pairwisePool === 'all' ? 'all cohorts' : APPLICANT_POOL_LABELS[pairwisePool]}
+            </p>
+
             {genError && (
               <div className="mt-4 flex items-start gap-2.5 rounded-lg border border-danger/30 bg-danger-bg p-3 text-sm text-danger-fg">
                 <span className="mt-0.5 shrink-0">
@@ -455,11 +492,11 @@ export default function ApplicationRankings() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
-                    {applicationRows.map(({ ranking, app }) => (
+                    {applicationRows.map(({ ranking, app }, index) => (
                       <tr key={ranking.application_id} className="hover:bg-slate-50">
                         <td className="px-4 py-3">
                           <span className="inline-flex h-7 min-w-7 items-center justify-center rounded-full bg-slate-100 px-2 tabular text-sm font-semibold text-slate-700">
-                            {ranking.rank}
+                            {index + 1}
                           </span>
                         </td>
                         <td className="px-4 py-3">
