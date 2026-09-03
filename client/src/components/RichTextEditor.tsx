@@ -1,4 +1,4 @@
-import { useCallback } from 'react'
+import { useCallback, useEffect } from 'react'
 import { useEditor, EditorContent } from '@tiptap/react'
 import StarterKit from '@tiptap/starter-kit'
 import Link from '@tiptap/extension-link'
@@ -34,6 +34,19 @@ export function RichTextEditor({ value, onChange, placeholder }: RichTextEditorP
       onChange(editor.getHTML())
     },
   })
+
+  // Sync in externally-changed content (e.g. templates loaded async from the
+  // API after mount, or a programmatic reset). `content:` above only applies at
+  // creation, so without this the editor keeps showing whatever it mounted
+  // with. Guard on equality so typing — which round-trips through onChange back
+  // into `value` — doesn't reset the selection on every keystroke. The second
+  // arg (emitUpdate) is false so this sync doesn't re-fire onUpdate.
+  useEffect(() => {
+    if (!editor) return
+    if (value !== editor.getHTML()) {
+      editor.commands.setContent(value, false)
+    }
+  }, [editor, value])
 
   const setLink = useCallback(() => {
     if (!editor) return
