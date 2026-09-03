@@ -211,6 +211,16 @@ export const PairwiseAssignmentsSchema = z.object({
 })
 export type PairwiseAssignmentsPayload = z.infer<typeof PairwiseAssignmentsSchema>
 
+export const PairwiseRebalanceSchema = z.object({
+  reassignments: z.array(
+    z.object({
+      id: z.string().uuid(),
+      reviewer_id: z.string().uuid(),
+    }),
+  ),
+})
+export type PairwiseRebalancePayload = z.infer<typeof PairwiseRebalanceSchema>
+
 export const PairwiseSubmitSchema = z.object({
   winnerApplicationId: z.string().uuid().optional(),
   winner_application_id: z.string().uuid().optional(),

@@ -245,20 +245,20 @@ describe('Sign In Page & Auth Redesign Tests', () => {
       )
     })
 
-    it('places Rankings under Results in sidebar', () => {
+    it('places the Assignment Generator (/rankings) under Results in sidebar', () => {
       assert.ok(
         appLayoutSource.includes("to: '/rankings'") &&
-        appLayoutSource.includes("label: 'Rankings'"),
-        'Rankings must be listed in Results section',
+        appLayoutSource.includes("label: 'Assignment Generator'"),
+        'Assignment Generator (/rankings) must be listed in Results section',
       )
     })
 
-    it('places Groups under Admin section for coffee_chat and beyond', () => {
+    it('places Groups under Admin section for coffee_chat and group_showcase', () => {
       assert.ok(
         appLayoutSource.includes("to: '/groups'") &&
         appLayoutSource.includes("label: 'Groups'") &&
-        appLayoutSource.includes("stages: ['coffee_chat', 'group_showcase', 'final_round', 'decision']"),
-        'Groups must be placed under Admin section for coffee_chat and beyond',
+        appLayoutSource.includes("stages: ['coffee_chat', 'group_showcase']"),
+        'Groups must be placed under Admin section for coffee_chat and group_showcase',
       )
     })
 
