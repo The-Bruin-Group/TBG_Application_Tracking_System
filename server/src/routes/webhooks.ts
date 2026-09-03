@@ -80,8 +80,6 @@ webhooksRouter.post('/google-form', async (c) => {
   if (standingStr.includes('junior') || standingStr.includes('3rd')) standing = 'junior'
   if (standingStr.includes('senior') || standingStr.includes('4th')) standing = 'senior'
 
-  const pool = (standing === 'freshman' || gradYear - cycle.year >= 4) ? 'freshman' : 'sophomore_plus'
-
   const majors = findValue(['major', 'field of study', 'course of study']) || 'Undeclared'
   const minor = findValue(['minor']) || null
 
@@ -120,7 +118,6 @@ webhooksRouter.post('/google-form', async (c) => {
       ucla_uid: uclaUid,
       grad_year: gradYear,
       standing,
-      pool,
       majors,
       minor,
       gpa,

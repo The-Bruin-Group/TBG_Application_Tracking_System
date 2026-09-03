@@ -20,8 +20,8 @@ import { useAuthedSession } from '../context/SessionContext'
 import {
   GRADE_COHORT_LABELS,
   STAGE_LABELS,
-  deriveGradeCohort,
   stageRevealsIdentity,
+  type GradeCohort,
   type Stage,
 } from '../types'
 
@@ -318,7 +318,7 @@ function GroupCard({
               </div>
               <div className="flex shrink-0 items-center gap-2">
                 <span className="rounded-full bg-bruin-50 px-2 py-0.5 text-[11px] font-semibold text-bruin-700">
-                  {GRADE_COHORT_LABELS[deriveGradeCohort(member.standing, member.grad_year)]}
+                  {GRADE_COHORT_LABELS[member.cohort as GradeCohort]}
                 </span>
                 {isCheckedIn ? (
                   <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700 ring-1 ring-inset ring-emerald-200">

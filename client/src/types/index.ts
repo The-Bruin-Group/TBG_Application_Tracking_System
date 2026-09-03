@@ -202,9 +202,9 @@ export const GRADE_COHORT_LABELS: Record<GradeCohort, string> = {
 }
 
 export function deriveGradeCohort(
-  standing?: Standing | string | null,
-  gradYear?: number | null,
-  referenceYear: number = new Date().getFullYear(),
+  standing: Standing | string | null | undefined,
+  gradYear: number | null | undefined,
+  referenceYear: number,
 ): GradeCohort {
   if (standing === 'junior_transfer') return 'junior_transfer'
   if (standing === 'freshman') {
@@ -285,6 +285,7 @@ export interface Application {
   /** Graduation year, e.g. 2028. */
   grad_year: number
   standing?: Standing
+  cohort?: GradeCohort
   pool?: ApplicantPool
   major: string
   majors?: string
@@ -330,7 +331,7 @@ export interface PairwiseApplicationSummary {
   display_code: string
   applicant_pool: ApplicantPool
   standing?: Standing
-  cohort?: GradeCohort
+  cohort: GradeCohort
   grad_year: number
   major: string
   gpa: number

@@ -165,9 +165,8 @@ describe('POST /api/webhooks/google-form', () => {
     assert.equal(appRow.ucla_uid, '123456789')
     assert.equal(appRow.grad_year, 2027)
     assert.equal(appRow.gpa, 3.85)
-    // grad 2027 is two years past the 2025 cycle → junior, sophomore_plus pool.
+    // grad 2027 is two years past the 2025 cycle → junior.
     assert.equal(appRow.standing, 'junior')
-    assert.equal(appRow.pool, 'sophomore_plus')
   })
 
   it('lower-cases the email and reads the secret from ?secret= as well', async () => {

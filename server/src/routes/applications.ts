@@ -38,7 +38,7 @@ async function loadApplication(supabase: SupabaseClient, appId: string) {
     .from('applications')
     .select(`
       id, applicant_id, full_name, first_name, middle_name, last_name,
-      email, phone, grad_year, standing, majors, minor, gpa, gpa_type,
+      email, phone, grad_year, standing, cohort, pool, majors, minor, gpa, gpa_type,
       hear_about, stage, status, submitted_at
     `)
     .eq('id', appId)
@@ -122,8 +122,6 @@ router.post('/', async (c) => {
     )
   }
 
-  const pool = payload.standing === 'freshman' ? 'freshman' : 'sophomore_plus'
-
   // 1. Insert into applications
   const { data: insertedApp, error: appError } = await supabase
     .from('applications')
@@ -137,7 +135,6 @@ router.post('/', async (c) => {
       phone: payload.phone,
       grad_year: payload.grad_year,
       standing: payload.standing,
-      pool,
       majors: payload.majors,
       minor: payload.minor,
       gpa: payload.gpa,

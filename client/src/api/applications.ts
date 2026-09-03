@@ -38,7 +38,7 @@ const num = (v: unknown): number => Number(v)
 // full_name is a generated column; select it rather than reassembling the parts.
 // Kept a single string literal so supabase-js can infer the row shape.
 const APPLICATION_COLUMNS =
-  'id, applicant_id, full_name, first_name, middle_name, last_name, email, phone, grad_year, standing, pool, majors, minor, gpa, gpa_type, hear_about, stage, status, submitted_at'
+  'id, applicant_id, full_name, first_name, middle_name, last_name, email, phone, grad_year, standing, cohort, pool, majors, minor, gpa, gpa_type, hear_about, stage, status, submitted_at'
 
 function toApplication(
   row: any,
@@ -56,6 +56,8 @@ function toApplication(
     phone: row.phone ?? undefined,
     grad_year: row.grad_year,
     standing: row.standing,
+    cohort: row.cohort,
+    pool: row.pool,
     // The database stores one `majors` text field; the type carries both `major`
     // (what the table renders) and `majors`, so populate both from it.
     major: row.majors,

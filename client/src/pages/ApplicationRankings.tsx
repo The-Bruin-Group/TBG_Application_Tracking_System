@@ -25,7 +25,6 @@ import type {
 import {
   APPLICANT_POOL_LABELS,
   GRADE_COHORT_LABELS,
-  deriveGradeCohort,
 } from '../types'
 import { toCohortStage } from '../api/deliberation'
 import { useAsync } from '../components/useAsync'
@@ -152,7 +151,7 @@ export default function ApplicationRankings() {
       .filter((row): row is { ranking: RankingRow; app: Application } => row.app !== null)
       .filter(({ app }) => {
         if (cohortFilter === 'all') return true
-        const cohort = deriveGradeCohort(app.standing, app.grad_year)
+        const cohort = app.cohort as GradeCohort
         return cohort === cohortFilter
       })
       // The RPC ranks per pool, so its `rank` restarts at 1 for each pool and
@@ -176,7 +175,7 @@ export default function ApplicationRankings() {
     return stageApps
       .filter((app) => {
         if (cohortFilter === 'all') return true
-        const cohort = deriveGradeCohort(app.standing, app.grad_year)
+        const cohort = app.cohort as GradeCohort
         return cohort === cohortFilter
       })
       .map((app) => {
@@ -203,7 +202,7 @@ export default function ApplicationRankings() {
     return stageApps
       .filter((app) => {
         if (cohortFilter === 'all') return true
-        const cohort = deriveGradeCohort(app.standing, app.grad_year)
+        const cohort = app.cohort as GradeCohort
         return cohort === cohortFilter
       })
       .map((app) => {
@@ -513,7 +512,7 @@ export default function ApplicationRankings() {
                           </div>
                         </td>
                         <td className="px-4 py-3 text-slate-600">
-                          {GRADE_COHORT_LABELS[deriveGradeCohort(app.standing, app.grad_year)]}
+                          {GRADE_COHORT_LABELS[app.cohort as GradeCohort]}
                         </td>
                         <td className="px-4 py-3">
                           <StatusBadge status={app.status} />

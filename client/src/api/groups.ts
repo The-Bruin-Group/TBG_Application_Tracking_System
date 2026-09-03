@@ -1,5 +1,5 @@
 import { supabase } from '../lib/supabase'
-import type { ApplicantPool, Stage, Standing } from '../types'
+import type { ApplicantPool, GradeCohort, Stage, Standing } from '../types'
 
 export type GroupPool = ApplicantPool | 'mixed'
 
@@ -7,6 +7,7 @@ export interface PnmGroupMember {
   application_id: string
   full_name: string
   pool: ApplicantPool
+  cohort: GradeCohort
   standing?: Standing | null
   status: string
   grad_year: number
@@ -63,6 +64,7 @@ export async function listPnmGroups(cycleId: string, stage: Stage): Promise<PnmG
           id,
           full_name,
           pool,
+          cohort,
           standing,
           status,
           grad_year,
@@ -100,6 +102,7 @@ export async function listPnmGroups(cycleId: string, stage: Stage): Promise<PnmG
         application_id: member.application_id,
         full_name: app.full_name ?? 'Applicant',
         pool: app.pool as ApplicantPool,
+        cohort: app.cohort as GradeCohort,
         standing: app.standing ?? null,
         status: app.status ?? 'in_progress',
         grad_year: app.grad_year ?? 0,

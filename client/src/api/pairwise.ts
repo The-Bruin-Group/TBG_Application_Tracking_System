@@ -15,7 +15,6 @@ import type {
   Standing,
   User,
 } from '../types'
-import { deriveGradeCohort } from '../types'
 import { computeRebalance, type RebalanceRow } from '../lib/pairwiseRebalance'
 
 /**
@@ -94,7 +93,7 @@ export async function listPairwiseQueue(
   // Query reviewer_applications (name-masked view)
   const { data: appRows, error: appErr } = await supabase
     .from('reviewer_applications')
-    .select('id, display_code, pool, grad_year, standing, majors, gpa, submitted_at')
+    .select('id, display_code, cohort, pool, grad_year, standing, majors, gpa, submitted_at')
     .in('id', appIds)
   if (appErr) throw new Error(appErr.message)
 
@@ -137,7 +136,7 @@ export async function listPairwiseQueue(
 
   const appSummaries = new Map<string, PairwiseApplicationSummary>()
   for (const row of appRows ?? []) {
-    const cohort = deriveGradeCohort(row.standing, row.grad_year)
+    const cohort = row.cohort as GradeCohort
     appSummaries.set(row.id, {
       id: row.id,
       display_code: row.display_code || `Candidate ${row.id.slice(-4).toUpperCase()}`,
@@ -363,7 +362,7 @@ export async function generatePairwiseAssignments(input: {
   // Fetch eligible candidates with standing and graduation year
   let appQuery = supabase
     .from('applications')
-    .select('id, pool, standing, grad_year')
+    .select('id, pool, standing, grad_year, cohort')
     .eq('cycle_id', cycleId)
     .eq('stage', 'application')
     .neq('status', 'withdrawn')
@@ -413,7 +412,7 @@ export async function generatePairwiseAssignments(input: {
     pool: a.pool as ApplicantPool,
     standing: a.standing as Standing | undefined,
     grad_year: a.grad_year,
-    cohort: deriveGradeCohort(a.standing, a.grad_year),
+    cohort: a.cohort as GradeCohort,
   }))
 
   const appPairCount = new Map<string, number>(candidateList.map((c) => [c.id, 0]))
