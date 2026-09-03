@@ -1,13 +1,14 @@
 import { Hono } from 'hono'
 import type { Bindings, User } from '../types'
 import { EmailTemplateSchema } from '../types'
-import { requireAdminMiddleware } from '../middleware/auth'
+import { authMiddleware, requireAdminMiddleware } from '../middleware/auth'
 import { getSupabaseClient } from '../lib/supabase'
 import { readBody } from '../lib/http'
 
 const router = new Hono<{ Bindings: Bindings; Variables: { user: User; token: string } }>()
 
 // All template routes are admin-only
+router.use('*', authMiddleware)
 router.use('*', requireAdminMiddleware)
 
 /**
