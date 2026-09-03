@@ -828,19 +828,19 @@ export default function Deliberation() {
                           <div className="grid grid-cols-3 gap-3">
                             <div>
                               <div className="tabular text-2xl font-bold text-slate-400">N/A</div>
-                              <div className="text-[11px] font-semibold text-slate-500 uppercase">
+                              <div className="text-[11px] font-semibold text-slate-400 uppercase">
                                 BT Strength
                               </div>
                             </div>
                             <div>
                               <div className="tabular text-2xl font-bold text-slate-400">N/A</div>
-                              <div className="text-[11px] font-semibold text-slate-500 uppercase">
+                              <div className="text-[11px] font-semibold text-slate-400 uppercase">
                                 Win - Loss Record
                               </div>
                             </div>
                             <div>
                               <div className="tabular text-2xl font-bold text-slate-400">N/A</div>
-                              <div className="text-[11px] font-semibold text-slate-500 uppercase">
+                              <div className="text-[11px] font-semibold text-slate-400 uppercase">
                                 Comparisons
                               </div>
                             </div>
@@ -855,39 +855,47 @@ export default function Deliberation() {
                         </div>
                         {(() => {
                           const voteData = delibByApp.get(activeCandidate.application.id)
-                          const hasVotes = voteData?.raw_mean !== null && voteData?.raw_mean !== undefined
+                          const hasMean = voteData?.raw_mean !== null && voteData?.raw_mean !== undefined
+                          const hasAdj = hasMean && voteData?.adjusted_mean !== null && voteData?.adjusted_mean !== undefined
+                          const hasCount = voteData && voteData.n_reviews > 0
                           return (
                             <div className="grid grid-cols-3 gap-3">
                               <div>
                                 <div className="flex items-center gap-2">
                                   <span
                                     className={`tabular text-2xl font-bold ${
-                                      hasVotes ? 'text-emerald-600' : 'text-slate-400'
+                                      hasMean ? 'text-emerald-600' : 'text-slate-400'
                                     }`}
                                   >
-                                    {hasVotes ? voteData.raw_mean!.toFixed(2) : 'N/A'}
+                                    {hasMean ? voteData.raw_mean!.toFixed(2) : 'N/A'}
                                   </span>
-                                  {hasVotes && <RatingStars value={voteData.raw_mean!} />}
+                                  {hasMean && <RatingStars value={voteData.raw_mean!} />}
                                 </div>
-                                <div className="text-[11px] font-semibold text-slate-500 uppercase">
+                                <div className={`text-[11px] font-semibold uppercase ${hasMean ? 'text-slate-500' : 'text-slate-400'}`}>
                                   Consensus Mean
                                 </div>
                               </div>
                               <div>
-                                <div className="tabular text-2xl font-bold text-bruin-800">
-                                  {hasVotes && voteData.adjusted_mean !== null && voteData.adjusted_mean !== undefined
-                                    ? voteData.adjusted_mean.toFixed(2)
-                                    : 'N/A'}
+                                <div
+                                  className={`tabular text-2xl font-bold ${
+                                    hasAdj ? 'text-bruin-800' : 'text-slate-400'
+                                  }`}
+                                >
+                                  {hasAdj ? voteData.adjusted_mean!.toFixed(2) : 'N/A'}
                                 </div>
-                                <div className="text-[11px] font-semibold text-slate-500 uppercase">
+                                <div className={`text-[11px] font-semibold uppercase ${hasAdj ? 'text-slate-500' : 'text-slate-400'}`}>
                                   Bias-Adjusted
                                 </div>
                               </div>
                               <div>
-                                <div className="tabular text-xl font-semibold text-slate-800">
-                                  {hasVotes && voteData.n_reviews > 0 ? `${voteData.n_reviews} completed` : 'N/A'}
+                                <div
+                                  className={`tabular text-xl font-semibold ${
+                                    hasCount ? 'text-slate-800' : 'text-slate-400'
+                                  }`}
+                                >
+                                  {hasCount ? `${voteData.n_reviews} completed` : 'N/A'}
                                 </div>
-                                <div className="text-[11px] font-semibold text-slate-500 uppercase">
+                                <div className={`text-[11px] font-semibold uppercase ${hasCount ? 'text-slate-500' : 'text-slate-400'}`}>
                                   Votes Cast
                                 </div>
                               </div>
@@ -900,10 +908,14 @@ export default function Deliberation() {
                     const roundAdj = adjustedByApp.get(activeCandidate.application.id)
                     const roundMean = roundAdj?.raw_mean ?? activeCandidate.meanScore
                     const roundCount = roundAdj?.n_reviews ?? activeCandidate.reviewsCount
-                    const hasRoundScores = roundMean !== null && roundMean !== undefined
+                    const hasRoundMean = roundMean !== null && roundMean !== undefined
+                    const hasRoundAdj = hasRoundMean && roundAdj?.adjusted_mean !== null && roundAdj?.adjusted_mean !== undefined
+                    const hasRoundCount = roundCount > 0
 
                     const voteData = delibByApp.get(activeCandidate.application.id)
-                    const hasVotes = voteData?.raw_mean !== null && voteData?.raw_mean !== undefined
+                    const hasVoteMean = voteData?.raw_mean !== null && voteData?.raw_mean !== undefined
+                    const hasVoteAdj = hasVoteMean && voteData?.adjusted_mean !== null && voteData?.adjusted_mean !== undefined
+                    const hasVoteCount = voteData && voteData.n_reviews > 0
 
                     return (
                       <div className="mt-3 rounded-lg border border-slate-200 bg-slate-50 p-4 space-y-4">
@@ -917,32 +929,38 @@ export default function Deliberation() {
                               <div className="flex items-center gap-2">
                                 <span
                                   className={`tabular text-2xl font-bold ${
-                                    hasRoundScores ? 'text-emerald-600' : 'text-slate-400'
+                                    hasRoundMean ? 'text-emerald-600' : 'text-slate-400'
                                   }`}
                                 >
-                                  {hasRoundScores ? roundMean.toFixed(2) : 'N/A'}
+                                  {hasRoundMean ? roundMean.toFixed(2) : 'N/A'}
                                 </span>
-                                {hasRoundScores && <RatingStars value={roundMean} />}
+                                {hasRoundMean && <RatingStars value={roundMean} />}
                               </div>
-                              <div className="text-[11px] font-semibold text-slate-500 uppercase">
+                              <div className={`text-[11px] font-semibold uppercase ${hasRoundMean ? 'text-slate-500' : 'text-slate-400'}`}>
                                 Consensus Mean
                               </div>
                             </div>
                             <div>
-                              <div className="tabular text-2xl font-bold text-bruin-800">
-                                {hasRoundScores && roundAdj?.adjusted_mean !== null && roundAdj?.adjusted_mean !== undefined
-                                  ? roundAdj.adjusted_mean.toFixed(2)
-                                  : 'N/A'}
+                              <div
+                                className={`tabular text-2xl font-bold ${
+                                  hasRoundAdj ? 'text-bruin-800' : 'text-slate-400'
+                                }`}
+                              >
+                                {hasRoundAdj ? roundAdj.adjusted_mean!.toFixed(2) : 'N/A'}
                               </div>
-                              <div className="text-[11px] font-semibold text-slate-500 uppercase">
+                              <div className={`text-[11px] font-semibold uppercase ${hasRoundAdj ? 'text-slate-500' : 'text-slate-400'}`}>
                                 Bias-Adjusted
                               </div>
                             </div>
                             <div>
-                              <div className="tabular text-xl font-semibold text-slate-800">
-                                {roundCount > 0 ? `${roundCount} completed` : 'N/A'}
+                              <div
+                                className={`tabular text-xl font-semibold ${
+                                  hasRoundCount ? 'text-slate-800' : 'text-slate-400'
+                                }`}
+                              >
+                                {hasRoundCount ? `${roundCount} completed` : 'N/A'}
                               </div>
-                              <div className="text-[11px] font-semibold text-slate-500 uppercase">
+                              <div className={`text-[11px] font-semibold uppercase ${hasRoundCount ? 'text-slate-500' : 'text-slate-400'}`}>
                                 Reviews Submitted
                               </div>
                             </div>
@@ -960,32 +978,38 @@ export default function Deliberation() {
                               <div className="flex items-center gap-2">
                                 <span
                                   className={`tabular text-2xl font-bold ${
-                                    hasVotes ? 'text-emerald-600' : 'text-slate-400'
+                                    hasVoteMean ? 'text-emerald-600' : 'text-slate-400'
                                   }`}
                                 >
-                                  {hasVotes ? voteData.raw_mean!.toFixed(2) : 'N/A'}
+                                  {hasVoteMean ? voteData.raw_mean!.toFixed(2) : 'N/A'}
                                 </span>
-                                {hasVotes && <RatingStars value={voteData.raw_mean!} />}
+                                {hasVoteMean && <RatingStars value={voteData.raw_mean!} />}
                               </div>
-                              <div className="text-[11px] font-semibold text-slate-500 uppercase">
+                              <div className={`text-[11px] font-semibold uppercase ${hasVoteMean ? 'text-slate-500' : 'text-slate-400'}`}>
                                 Consensus Mean
                               </div>
                             </div>
                             <div>
-                              <div className="tabular text-2xl font-bold text-bruin-800">
-                                {hasVotes && voteData.adjusted_mean !== null && voteData.adjusted_mean !== undefined
-                                  ? voteData.adjusted_mean.toFixed(2)
-                                  : 'N/A'}
+                              <div
+                                className={`tabular text-2xl font-bold ${
+                                  hasVoteAdj ? 'text-bruin-800' : 'text-slate-400'
+                                }`}
+                              >
+                                {hasVoteAdj ? voteData.adjusted_mean!.toFixed(2) : 'N/A'}
                               </div>
-                              <div className="text-[11px] font-semibold text-slate-500 uppercase">
+                              <div className={`text-[11px] font-semibold uppercase ${hasVoteAdj ? 'text-slate-500' : 'text-slate-400'}`}>
                                 Bias-Adjusted
                               </div>
                             </div>
                             <div>
-                              <div className="tabular text-xl font-semibold text-slate-800">
-                                {hasVotes && voteData.n_reviews > 0 ? `${voteData.n_reviews} completed` : 'N/A'}
+                              <div
+                                className={`tabular text-xl font-semibold ${
+                                  hasVoteCount ? 'text-slate-800' : 'text-slate-400'
+                                }`}
+                              >
+                                {hasVoteCount ? `${voteData.n_reviews} completed` : 'N/A'}
                               </div>
-                              <div className="text-[11px] font-semibold text-slate-500 uppercase">
+                              <div className={`text-[11px] font-semibold uppercase ${hasVoteCount ? 'text-slate-500' : 'text-slate-400'}`}>
                                 Votes Cast
                               </div>
                             </div>

@@ -225,7 +225,7 @@ export default function ApplicationDrawer({
                     Voted: {VOTE_LEVELS.find((v) => v.score === existingVote)?.label}
                   </span>
                 ) : (
-                  <span className="rounded-full bg-slate-100 border border-slate-200 px-2.5 py-0.5 text-xs font-medium text-slate-500">
+                  <span className="rounded-full bg-slate-100 border border-slate-200 px-2.5 py-0.5 text-xs font-medium text-slate-400">
                     Vote: N/A
                   </span>
                 )}
