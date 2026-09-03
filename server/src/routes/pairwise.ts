@@ -74,12 +74,26 @@ router.post('/rebalance', requireAdminMiddleware, async (c) => {
     return c.json({ success: true, moved: 0 })
   }
 
-  let moved = 0
+  // Group by target reviewer and issue one bulk UPDATE per distinct reviewer,
+  // rather than one per comparison. Cloudflare Workers cap outbound subrequests
+  // per invocation, and a large rebalance issuing one UPDATE per assignment
+  // exceeds it ("Too many subrequests"). Distinct reviewers are few and bounded,
+  // so this keeps the request count small regardless of how many comparisons
+  // move. The `submitted_at IS NULL` guard still prevents moving a completed
+  // judgment.
+  const idsByReviewer = new Map<string, string[]>()
   for (const { id, reviewer_id } of reassignments) {
+    const ids = idsByReviewer.get(reviewer_id)
+    if (ids) ids.push(id)
+    else idsByReviewer.set(reviewer_id, [id])
+  }
+
+  let moved = 0
+  for (const [reviewer_id, ids] of idsByReviewer) {
     const { data, error } = await supabase
       .from('pairwise_comparisons')
       .update({ reviewer_id })
-      .eq('id', id)
+      .in('id', ids)
       .is('submitted_at', null)
       .select('id')
     if (error) {
