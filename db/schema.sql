@@ -2444,6 +2444,49 @@ $$;
 revoke all on function pairwise_reviewer_progress(uuid, applicant_pool) from public, anon;
 grant execute on function pairwise_reviewer_progress(uuid, applicant_pool) to authenticated;
 
+-- Collision-safe apply for the reviewer-load rebalance. Applies a plan of
+-- {id, reviewer_id} moves in one round trip (no Worker subrequest cap, no
+-- PostgREST 1000-row read cap), atomically, skipping any move that would violate
+-- `unique (reviewer_id, application_a_id, application_b_id)` — an existing row or
+-- one moved earlier in the same call — rather than failing the whole batch.
+-- SECURITY INVOKER: runs under the caller's RLS, so pairwise_admin_write gates
+-- who may actually move another reviewer's comparison. Returns rows moved.
+create or replace function rebalance_pairwise_comparisons(p_moves jsonb)
+returns integer
+language plpgsql
+security invoker
+as $$
+declare
+  moved integer := 0;
+  m record;
+begin
+  for m in
+    select (e->>'id')::uuid as id, (e->>'reviewer_id')::uuid as reviewer_id
+    from jsonb_array_elements(coalesce(p_moves, '[]'::jsonb)) e
+  loop
+    update pairwise_comparisons c
+      set reviewer_id = m.reviewer_id
+    where c.id = m.id
+      and c.submitted_at is null
+      and c.reviewer_id <> m.reviewer_id
+      and not exists (
+        select 1
+        from pairwise_comparisons x
+        where x.reviewer_id = m.reviewer_id
+          and x.application_a_id = c.application_a_id
+          and x.application_b_id = c.application_b_id
+          and x.id <> c.id
+      );
+    if found then
+      moved := moved + 1;
+    end if;
+  end loop;
+  return moved;
+end;
+$$;
+
+grant execute on function rebalance_pairwise_comparisons(jsonb) to authenticated;
+
 -- ---------------------------------------------------------------------------
 -- Funnel
 -- ---------------------------------------------------------------------------
