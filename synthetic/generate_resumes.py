@@ -494,9 +494,9 @@ GRAD_TO_STANDING = {2027: "senior", 2028: "junior", 2029: "sophomore", 2030: "fr
 # Fraction of the pool that transfers into UCLA as juniors (typically from a
 # California community college). The ATS has no separate "junior transfer"
 # standing enum -- a transfer is recorded as standing "freshman" (0-1 years at
-# UCLA) with a graduation year within two years, which the app's
-# deriveGradeCohort() reads as the Junior Transfer cohort. See
-# client/src/types/index.ts.
+# UCLA) with a graduation year within two years, which derive_grade_cohort()
+# reads as the Junior Transfer cohort. See db/schema.sql; the rule is applied by
+# the sync_application_cohort_pool trigger.
 TRANSFER_RATE = 0.20
 
 # Community colleges that feed the UC transfer pipeline, with their locations.
