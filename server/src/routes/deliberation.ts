@@ -152,9 +152,9 @@ router.post('/notify', async (c) => {
       cycle_name: cycleName
     }
 
-    const subject = interpolate(template.subject, context)
-    const htmlBody = interpolate(template.html_body, context)
-    const textBody = template.text_body ? interpolate(template.text_body, context) : undefined
+    const subject = interpolate(template.subject, context, { escapeHtml: false })
+    const htmlBody = interpolate(template.html_body, context, { escapeHtml: true })
+    const textBody = template.text_body ? interpolate(template.text_body, context, { escapeHtml: false }) : undefined
 
     const result = await sendEmail(resendApiKey, {
       to: app.email,

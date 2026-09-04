@@ -107,8 +107,8 @@ export async function getSignedDocumentUrls(
     if (!path || path === '#' || path.trim() === '') continue
     const trimmed = path.trim()
 
-    // Already an HTTP URL or local static asset
-    if (/^(https?:\/\/|blob:|data:|\/)/i.test(trimmed)) {
+    // Safe URL schemes or local public paths (explicitly exclude data: and javascript:)
+    if (/^(https:\/\/|blob:|http:\/\/(localhost|127\.0\.0\.1)(:\d+)?\/|\/[^/])/i.test(trimmed)) {
       urlMap.set(trimmed, trimmed)
     } else {
       storagePaths.push(trimmed)
@@ -147,7 +147,7 @@ export async function getSignedDocumentUrl(
   if (!path || path === '#' || path.trim() === '') return null
   const trimmed = path.trim()
 
-  if (/^(https?:\/\/|blob:|data:|\/)/i.test(trimmed)) {
+  if (/^(https:\/\/|blob:|http:\/\/(localhost|127\.0\.0\.1)(:\d+)?\/|\/[^/])/i.test(trimmed)) {
     return trimmed
   }
 
@@ -170,13 +170,10 @@ export async function getSignedDocumentUrl(
  * Document URL resolution utility.
  *
  * Resolves a raw document storage path or URL into a viewable preview URL.
- * - Full HTTP/HTTPS/blob/data URLs (including Supabase signed URLs) are preserved.
- * - Google Drive links are transformed into /preview URLs for embedding.
- * - Relative / seed paths (e.g. `resumes/app_123/name_blocked.pdf`) that are not
- *   served directly by a backend web server are safely mapped to the static
- *   `/resume-placeholder.pdf` to prevent Vite/SPA fallback loops (which otherwise
- *   return `index.html` and recursively render the ATS app inside the iframe/object).
- * - Empty or missing paths return null.
+ * - Enforces strict protocol validation: only HTTPS, local blob, and local dev HTTP.
+ * - Explicitly neutralizes javascript: and data: schemes.
+ * - Validates Google Drive URLs only after protocol and hostname verification.
+ * - Relative / seed paths that are not served directly map to `/resume-placeholder.pdf`.
  */
 export function resolveDocumentUrl(path?: string | null): string | null {
   if (!path || path === '#' || path.trim() === '') {
@@ -185,26 +182,35 @@ export function resolveDocumentUrl(path?: string | null): string | null {
 
   const trimmed = path.trim()
 
-  // Handle Google Drive links
-  if (trimmed.includes('drive.google.com')) {
-    const fileIdMatch =
-      trimmed.match(/\/d\/([a-zA-Z0-9_-]+)/) || trimmed.match(/[?&]id=([a-zA-Z0-9_-]+)/)
-    if (fileIdMatch && fileIdMatch[1]) {
-      return `https://drive.google.com/file/d/${fileIdMatch[1]}/preview`
-    }
-    return trimmed
-  }
-
-  // Already a full HTTP/HTTPS, blob, or data URL
-  if (/^(https?:\/\/|blob:|data:)/i.test(trimmed)) {
-    return trimmed
-  }
-
   // Absolute local public asset path (e.g. /resume-placeholder.pdf)
-  if (trimmed.startsWith('/')) {
+  if (trimmed.startsWith('/') && !trimmed.startsWith('//')) {
     return trimmed
   }
 
-  // Relative storage path from seed data or local placeholder
-  return '/resume-placeholder.pdf'
+  try {
+    const parsed = new URL(trimmed)
+    const isLocalDev =
+      (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1') &&
+      parsed.protocol === 'http:'
+    const isBlob = parsed.protocol === 'blob:'
+    const isHttps = parsed.protocol === 'https:'
+
+    // Reject non-secure schemes (including data: and javascript:)
+    if (!isHttps && !isBlob && !isLocalDev) {
+      return '/resume-placeholder.pdf'
+    }
+
+    // Google Drive URL transformation (verified hostname)
+    if (parsed.hostname === 'drive.google.com' || parsed.hostname.endsWith('.drive.google.com')) {
+      const fileIdMatch =
+        trimmed.match(/\/d\/([a-zA-Z0-9_-]+)/) || trimmed.match(/[?&]id=([a-zA-Z0-9_-]+)/)
+      if (fileIdMatch && fileIdMatch[1]) {
+        return `https://drive.google.com/file/d/${fileIdMatch[1]}/preview`
+      }
+    }
+
+    return trimmed
+  } catch {
+    return '/resume-placeholder.pdf'
+  }
 }

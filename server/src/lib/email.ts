@@ -31,12 +31,32 @@ const TBG_SIGNATURE_HTML = `
 const FROM_EMAIL = 'The Bruin Group <recruiting@thebruingroup.org>' // Replace when domain is verified
 
 /**
- * Replaces {{variable}} in the string with values from context.
+ * HTML entity escaping for user-provided variables interpolated into email bodies.
  */
-export function interpolate(str: string, context: Record<string, string>): string {
+export function escapeHtml(str: string): string {
+  if (!str) return ''
+  return str
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#039;')
+}
+
+/**
+ * Replaces {{variable}} in the string with values from context.
+ * By default, context values are HTML-escaped for safe inclusion in email markup.
+ */
+export function interpolate(
+  str: string,
+  context: Record<string, string>,
+  options: { escapeHtml?: boolean } = {}
+): string {
+  const { escapeHtml: shouldEscape = true } = options
   if (!str) return ''
   return str.replace(/\{\{\s*(\w+)\s*\}\}/g, (match, key) => {
-    return context[key] !== undefined ? context[key] : match
+    if (context[key] === undefined) return match
+    return shouldEscape ? escapeHtml(context[key]) : context[key]
   })
 }
 
