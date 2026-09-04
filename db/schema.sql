@@ -673,18 +673,6 @@ create trigger pnm_group_members_capacity before insert on pnm_group_members
 -- The coffee chat form: PNMs are required to pick TBG members. Stored as ranked
 -- preferences so the assigner can honor them; `rank` is 1-based.
 --
--- OPEN QUESTION — see db/README.md. This models the picks as preferences that
--- influence which member hosts a PNM's group. If the picks are meant to be
--- collected but ignored (groups fully random), this table is still the right
--- place to keep them, and the assigner just doesn't read it.
-create table coffee_chat_preferences (
-  application_id uuid not null references applications(id) on delete cascade,
-  member_id      uuid not null references users(id) on delete cascade,
-  rank           smallint not null check (rank > 0),
-  created_at     timestamptz not null default now(),
-  primary key (application_id, member_id),
-  unique (application_id, rank)
-);
 
 -- p_size is the target group size (default 5). Each pool is partitioned into
 -- balanced groups of size p_size ± 1 (G = max(1, round(N / p_size))), guaranteeing
@@ -1036,7 +1024,6 @@ alter table pnm_groups                  enable row level security;
 alter table pnm_group_members           enable row level security;
 alter table pnm_group_hosts             enable row level security;
 alter table round_attendance            enable row level security;
-alter table coffee_chat_preferences     enable row level security;
 alter table interview_slots             enable row level security;
 alter table interview_slot_interviewers enable row level security;
 alter table application_events          enable row level security;
@@ -1283,24 +1270,6 @@ create policy pnm_group_hosts_read on pnm_group_hosts for select
 create policy pnm_group_hosts_admin_write on pnm_group_hosts for all
   using (current_role_is('admin'))
   with check (current_role_is('admin'));
-
--- A PNM fills in their own member picks; admins read them to run the assigner.
-create policy coffee_chat_preferences_own on coffee_chat_preferences for all
-  using (
-    exists (
-      select 1 from applications a
-      where a.id = application_id and a.applicant_id = auth.uid()
-    )
-  )
-  with check (
-    exists (
-      select 1 from applications a
-      where a.id = application_id and a.applicant_id = auth.uid()
-    )
-  );
-
-create policy coffee_chat_preferences_admin_read on coffee_chat_preferences for select
-  using (current_role_is('admin'));
 
 create policy interview_slots_read on interview_slots for select
   using (
@@ -2746,17 +2715,6 @@ $$;
 revoke all on function get_demographics_breakdown(uuid) from public, anon;
 grant execute on function get_demographics_breakdown(uuid) to authenticated;
 
-create or replace function get_demographics_summary(p_cycle uuid default null)
-returns jsonb
-language plpgsql stable security definer set search_path = public as $$
-begin
-  return get_demographics_breakdown(p_cycle);
-end;
-$$;
-
-revoke all on function get_demographics_summary(uuid) from public, anon;
-grant execute on function get_demographics_summary(uuid) to authenticated;
-
 -- ---------------------------------------------------------------------------
 -- Deliberation votes
 -- ---------------------------------------------------------------------------
@@ -3238,188 +3196,147 @@ $$;
 revoke all on function get_stage_deliberation_data(uuid, stage) from public, anon;
 grant execute on function get_stage_deliberation_data(uuid, stage) to authenticated;
 
-create or replace function batch_advance_candidates(
-  p_app_ids       uuid[],
-  p_target_stage  stage
+-- The three candidate-transition RPCs share one core (migration 055). They were
+-- the same function written three times: admin gate, loop over the ids, UPDATE
+-- applications, INSERT application_events, differing only in the note string and
+-- the target-stage rule.
+
+-- Internal. The admin gate lives in the three wrappers, each of which keeps its
+-- own error message, so this is revoked from every client role and is reachable
+-- only from those SECURITY DEFINER wrappers.
+--
+-- `p_target_stage` null means "leave each row where it is", which is what
+-- batch_set_candidate_status needs: a decided candidate sitting at
+-- group_showcase moves to 'decision', everyone else stays put. A non-null target
+-- is applied to every row, mapped through cohort_stage() so that 'final_round'
+-- lands on the 'group_showcase' cohort.
+create or replace function apply_candidate_transition(
+  p_app_ids      uuid[],
+  p_target_stage stage,
+  p_status       application_status,
+  p_note         text
 )
 returns integer
 language plpgsql security definer set search_path = public as $$
 declare
-  v_cohort_target stage;
-  v_actor_id      uuid;
-  v_count         integer := 0;
-  v_rec           record;
+  v_actor   uuid    := auth.uid();
+  v_target  stage   := cohort_stage(p_target_stage);
+  v_decided boolean := p_status in ('accepted', 'rejected');
+  v_count   integer;
+begin
+  if p_app_ids is null or array_length(p_app_ids, 1) is null then
+    return 0;
+  end if;
+
+  -- The self-join reads `prev` from the statement snapshot, so it carries the
+  -- pre-update stage/status into application_events while `a.*` in RETURNING
+  -- carries the post-update values.
+  with moved as (
+    update applications a
+    set stage = case
+                  when v_target is not null                        then v_target
+                  when v_decided and prev.stage = 'group_showcase' then 'decision'::stage
+                  else prev.stage
+                end,
+        status     = p_status,
+        updated_at = now()
+    from applications prev
+    where prev.id = a.id
+      and a.id = any(p_app_ids)
+    returning a.id        as application_id,
+              prev.stage  as from_stage,
+              prev.status as from_status,
+              a.stage     as to_stage,
+              a.status    as to_status
+  )
+  insert into application_events (
+    application_id, actor_id, from_stage, to_stage, from_status, to_status, note
+  )
+  select application_id, v_actor, from_stage, to_stage, from_status, to_status, p_note
+  from moved;
+
+  get diagnostics v_count = row_count;
+  return v_count;
+end;
+$$;
+
+revoke all on function apply_candidate_transition(uuid[], stage, application_status, text)
+  from public, anon, authenticated;
+
+comment on function apply_candidate_transition(uuid[], stage, application_status, text) is
+  'Internal core shared by batch_advance_candidates, batch_set_candidate_status and reset_candidate_stage_status. Not granted to any client role; the admin gate lives in those wrappers.';
+
+
+create or replace function batch_advance_candidates(
+  p_app_ids      uuid[],
+  p_target_stage stage
+)
+returns integer
+language plpgsql security definer set search_path = public as $$
 begin
   if not current_role_is('admin') then
     raise exception 'only administrators can batch advance candidates'
       using errcode = '42501';
   end if;
 
-  if p_app_ids is null or array_length(p_app_ids, 1) is null or array_length(p_app_ids, 1) = 0 then
-    return 0;
-  end if;
-
-  v_cohort_target := case when p_target_stage = 'final_round' then 'group_showcase'::stage else p_target_stage end;
-  v_actor_id := auth.uid();
-
-  for v_rec in (
-    select id, stage, status
-    from applications
-    where id = any(p_app_ids)
-  ) loop
-    update applications
-    set stage = v_cohort_target,
-        status = 'in_progress',
-        updated_at = now()
-    where id = v_rec.id;
-
-    insert into application_events (
-      application_id,
-      actor_id,
-      from_stage,
-      to_stage,
-      from_status,
-      to_status,
-      note
-    ) values (
-      v_rec.id,
-      v_actor_id,
-      v_rec.stage,
-      v_cohort_target,
-      v_rec.status,
-      'in_progress',
-      'Deliberation RPC: batch advanced to ' || v_cohort_target::text
-    );
-
-    v_count := v_count + 1;
-  end loop;
-
-  return v_count;
+  return apply_candidate_transition(
+    p_app_ids,
+    p_target_stage,
+    'in_progress',
+    'Deliberation RPC: batch advanced to ' || cohort_stage(p_target_stage)::text
+  );
 end;
 $$;
 
 revoke all on function batch_advance_candidates(uuid[], stage) from public, anon;
 grant execute on function batch_advance_candidates(uuid[], stage) to authenticated;
 
+
 create or replace function batch_set_candidate_status(
-  p_app_ids   uuid[],
-  p_status    application_status,
-  p_note      text default null
+  p_app_ids uuid[],
+  p_status  application_status,
+  p_note    text default null
 )
 returns integer
 language plpgsql security definer set search_path = public as $$
-declare
-  v_actor_id  uuid;
-  v_is_decided boolean;
-  v_to_stage  stage;
-  v_count     integer := 0;
-  v_rec       record;
 begin
   if not current_role_is('admin') then
     raise exception 'only administrators can modify candidate status in batch'
       using errcode = '42501';
   end if;
 
-  if p_app_ids is null or array_length(p_app_ids, 1) is null or array_length(p_app_ids, 1) = 0 then
-    return 0;
-  end if;
-
-  v_is_decided := p_status = 'accepted' or p_status = 'rejected';
-  v_actor_id := auth.uid();
-
-  for v_rec in (
-    select id, stage, status
-    from applications
-    where id = any(p_app_ids)
-  ) loop
-    v_to_stage := case when v_is_decided and v_rec.stage = 'group_showcase' then 'decision'::stage else v_rec.stage end;
-
-    update applications
-    set status = p_status,
-        stage = v_to_stage,
-        updated_at = now()
-    where id = v_rec.id;
-
-    insert into application_events (
-      application_id,
-      actor_id,
-      from_stage,
-      to_stage,
-      from_status,
-      to_status,
-      note
-    ) values (
-      v_rec.id,
-      v_actor_id,
-      v_rec.stage,
-      v_to_stage,
-      v_rec.status,
-      p_status,
-      coalesce(p_note, 'Deliberation RPC: status set to ' || p_status::text)
-    );
-
-    v_count := v_count + 1;
-  end loop;
-
-  return v_count;
+  return apply_candidate_transition(
+    p_app_ids,
+    null,
+    p_status,
+    coalesce(p_note, 'Deliberation RPC: status set to ' || p_status::text)
+  );
 end;
 $$;
 
 revoke all on function batch_set_candidate_status(uuid[], application_status, text) from public, anon;
 grant execute on function batch_set_candidate_status(uuid[], application_status, text) to authenticated;
 
+
 create or replace function reset_candidate_stage_status(
-  p_app_id  uuid,
-  p_stage   stage
+  p_app_id uuid,
+  p_stage  stage
 )
 returns boolean
 language plpgsql security definer set search_path = public as $$
-declare
-  v_cohort_stage stage;
-  v_actor_id     uuid;
-  v_rec          record;
 begin
   if not current_role_is('admin') then
     raise exception 'only administrators can reset candidate status'
       using errcode = '42501';
   end if;
 
-  v_cohort_stage := case when p_stage = 'final_round' then 'group_showcase'::stage else p_stage end;
-  v_actor_id := auth.uid();
-
-  select id, stage, status into v_rec
-  from applications
-  where id = p_app_id;
-
-  if v_rec.id is null then
-    return false;
-  end if;
-
-  update applications
-  set stage = v_cohort_stage,
-      status = 'in_progress',
-      updated_at = now()
-  where id = p_app_id;
-
-  insert into application_events (
-    application_id,
-    actor_id,
-    from_stage,
-    to_stage,
-    from_status,
-    to_status,
-    note
-  ) values (
-    p_app_id,
-    v_actor_id,
-    v_rec.stage,
-    v_cohort_stage,
-    v_rec.status,
+  -- False when the id matched no application, as before.
+  return apply_candidate_transition(
+    array[p_app_id],
+    p_stage,
     'in_progress',
-    'Deliberation RPC: reset to ' || v_cohort_stage::text || ' in_progress'
-  );
-
-  return true;
+    'Deliberation RPC: reset to ' || cohort_stage(p_stage)::text || ' in_progress'
+  ) > 0;
 end;
 $$;
 
@@ -3429,7 +3346,6 @@ grant execute on function reset_candidate_stage_status(uuid, stage) to authentic
 -- Foreign Key B-Tree Indexes (Performance & Integrity)
 create index if not exists idx_pnm_group_hosts_member on pnm_group_hosts(member_id);
 create index if not exists idx_round_attendance_checked_in_by on round_attendance(checked_in_by);
-create index if not exists idx_coffee_chat_preferences_member on coffee_chat_preferences(member_id);
 create index if not exists idx_interview_slot_interviewers_user on interview_slot_interviewers(user_id);
 create index if not exists idx_application_events_actor on application_events(actor_id);
 create index if not exists idx_staff_allowlist_invited_by on staff_allowlist(invited_by);
