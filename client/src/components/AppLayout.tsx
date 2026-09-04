@@ -20,20 +20,39 @@ import {
   HelpIcon,
 } from './icons'
 
-type NavItem = { 
+export type NavItem = { 
   to: string 
-  label: string 
+  label: string | ((stage?: Stage | null) => string)
   icon: ComponentType<{ className?: string }>
   /** Optional array of stages where this route should be visible */
   stages?: Stage[] 
 }
-type NavGroup = { heading: string; items: NavItem[] }
+export type NavGroup = { heading: string; items: NavItem[] }
+
+export function getNavGroups(role: Role, currentStage?: Stage | null) {
+  return NAV_BY_ROLE[role]
+    .map((group) => ({
+      ...group,
+      items: group.items
+        .filter((item) => {
+          // If stages aren't specified, display by default
+          if (!item.stages || !currentStage) return true
+          return item.stages.includes(currentStage)
+        })
+        .map((item) => ({
+          ...item,
+          label: typeof item.label === 'function' ? item.label(currentStage) : item.label,
+        })),
+    }))
+    // Hide navigation sections if all items inside are filtered out
+    .filter((group) => group.items.length > 0)
+}
 
 /**
  * Base navigation template. 
  * Add a `stages` array to any item to restrict its visibility to specific cycle stages.
  */
-const NAV_BY_ROLE: Record<Role, NavGroup[]> = {
+export const NAV_BY_ROLE: Record<Role, NavGroup[]> = {
   admin: [
     {
       heading: 'Overview',
@@ -64,7 +83,8 @@ const NAV_BY_ROLE: Record<Role, NavGroup[]> = {
       items: [
         {
           to: '/rankings',
-          label: 'Assignment Generator',
+          label: (stage?: Stage | null) =>
+            !stage || stage === 'application' ? 'Pairwise Generator' : 'Applicant Rankings',
           icon: RankingsIcon,
         },
         { to: '/deliberation', label: 'Deliberation', icon: DeliberationIcon },
@@ -181,18 +201,8 @@ function Sidebar({ cycle }: { cycle: Cycle | null }) {
   const currentStage = cycle?.current_stage
   if (!role) return null
 
-  // Filter items based on the active stage
-  const navGroups = NAV_BY_ROLE[role]
-    .map((group) => ({
-      ...group,
-      items: group.items.filter((item) => {
-        // If stages aren't specified, display by default
-        if (!item.stages || !currentStage) return true
-        return item.stages.includes(currentStage)
-      }),
-    }))
-    // Hide navigation sections if all items inside are filtered out
-    .filter((group) => group.items.length > 0)
+  // Filter items based on the active stage and evaluate dynamic labels
+  const navGroups = getNavGroups(role, currentStage)
 
   return (
     <aside className="flex w-60 shrink-0 flex-col border-r border-slate-200 bg-white">

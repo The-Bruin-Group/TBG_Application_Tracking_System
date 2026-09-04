@@ -221,6 +221,44 @@ export const PairwiseRebalanceSchema = z.object({
 })
 export type PairwiseRebalancePayload = z.infer<typeof PairwiseRebalanceSchema>
 
+export const PairwisePruneSchema = z.object({
+  cycleId: z.string().uuid().optional(),
+  cycle_id: z.string().uuid().optional(),
+  targetCoverage: z.number().int().min(1).max(20).optional(),
+  target_coverage: z.number().int().min(1).max(20).optional(),
+}).transform((data) => {
+  const cycleId = data.cycleId || data.cycle_id
+  if (!cycleId) throw new Error('Missing cycleId')
+  const target = data.targetCoverage ?? data.target_coverage ?? 3
+  return {
+    cycle_id: cycleId,
+    target_coverage: target,
+  }
+})
+export type PairwisePrunePayload = z.infer<typeof PairwisePruneSchema>
+
+export const PairwiseReassignReviewerSchema = z.object({
+  cycleId: z.string().uuid().optional(),
+  cycle_id: z.string().uuid().optional(),
+  fromReviewerId: z.string().uuid().optional(),
+  from_reviewer_id: z.string().uuid().optional(),
+  targetReviewerIds: z.array(z.string().uuid()).min(1).optional(),
+  target_reviewer_ids: z.array(z.string().uuid()).min(1).optional(),
+}).transform((data) => {
+  const cycleId = data.cycleId || data.cycle_id
+  const fromReviewerId = data.fromReviewerId || data.from_reviewer_id
+  const targetReviewerIds = data.targetReviewerIds || data.target_reviewer_ids
+  if (!cycleId || !fromReviewerId || !targetReviewerIds) {
+    throw new Error('Missing cycleId, fromReviewerId, or targetReviewerIds')
+  }
+  return {
+    cycle_id: cycleId,
+    from_reviewer_id: fromReviewerId,
+    target_reviewer_ids: targetReviewerIds,
+  }
+})
+export type PairwiseReassignReviewerPayload = z.infer<typeof PairwiseReassignReviewerSchema>
+
 export const PairwiseSubmitSchema = z.object({
   winnerApplicationId: z.string().uuid().optional(),
   winner_application_id: z.string().uuid().optional(),

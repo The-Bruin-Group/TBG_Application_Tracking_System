@@ -3,6 +3,8 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { getNavGroups } from '../components/AppLayout'
+import type { Stage } from '../types'
 
 const __filename = fileURLToPath(import.meta.url)
 const __dirname = path.dirname(__filename)
@@ -224,42 +226,74 @@ describe('Sign In Page & Auth Redesign Tests', () => {
   })
 
   describe('Suite 4: Role-Based Navigation & Screen Access', () => {
-    const appLayoutPath = path.resolve(__dirname, '../components/AppLayout.tsx')
-    const appLayoutSource = fs.readFileSync(appLayoutPath, 'utf8')
     const appPath = path.resolve(__dirname, '../App.tsx')
     const appSource = fs.readFileSync(appPath, 'utf8')
 
     it('lists Applicants for both Admin and Member', () => {
-      assert.ok(
-        appLayoutSource.includes("{ to: '/applicants', label: 'Applicants', icon: UsersIcon }"),
-        'Applicants must be listed in the sidebar',
-      )
+      const adminNav = getNavGroups('admin')
+      const memberNav = getNavGroups('member')
+      const hasApplicants = (groups: typeof adminNav) =>
+        groups.some((g) => g.items.some((i) => i.to === '/applicants' && i.label === 'Applicants'))
+      assert.ok(hasApplicants(adminNav), 'Applicants must be listed in admin sidebar')
+      assert.ok(hasApplicants(memberNav), 'Applicants must be listed in member sidebar')
     })
 
     it('places Grader Progress under Results pointing to /scoreboard', () => {
-      assert.ok(
-        appLayoutSource.includes("heading: 'Results'") &&
-        appLayoutSource.includes("to: '/scoreboard'") &&
-        appLayoutSource.includes("label: 'Grader Progress'"),
-        'Grader Progress must be listed under Results in sidebar',
-      )
+      const adminNav = getNavGroups('admin', 'application')
+      const resultsGroup = adminNav.find((g) => g.heading === 'Results')
+      assert.ok(resultsGroup, 'Results group must exist in admin navigation')
+      const scoreboardItem = resultsGroup.items.find((i) => i.to === '/scoreboard')
+      assert.ok(scoreboardItem, 'Grader Progress pointing to /scoreboard must exist under Results')
+      assert.equal(scoreboardItem.label, 'Grader Progress')
     })
 
-    it('places the Assignment Generator (/rankings) under Results in sidebar', () => {
+    it('places the dynamic Pairwise Generator / Applicant Rankings (/rankings) under Results in sidebar', () => {
+      const adminNav = getNavGroups('admin', 'application')
+      const resultsGroup = adminNav.find((g) => g.heading === 'Results')
+      assert.ok(resultsGroup, 'Results group must exist in admin navigation')
+      const rankingsItem = resultsGroup.items.find((i) => i.to === '/rankings')
+      assert.ok(rankingsItem, 'Must contain /rankings item under Results')
+      assert.equal(rankingsItem.label, 'Pairwise Generator')
+    })
+
+    it('dynamically names /rankings Pairwise Generator during application review and Applicant Rankings in later stages', () => {
+      // 1. Functional test for application review stage
+      const appNav = getNavGroups('admin', 'application')
+      const appItem = appNav.find((g) => g.heading === 'Results')?.items.find((i) => i.to === '/rankings')
+      assert.equal(appItem?.label, 'Pairwise Generator', 'Should evaluate to "Pairwise Generator" during application stage')
+
+      // 2. Functional test for default stage (null / undefined)
+      const defaultNav = getNavGroups('admin', null)
+      const defaultItem = defaultNav.find((g) => g.heading === 'Results')?.items.find((i) => i.to === '/rankings')
+      assert.equal(defaultItem?.label, 'Pairwise Generator', 'Should evaluate to "Pairwise Generator" when stage is unset/null')
+
+      // 3. Functional test across subsequent evaluation stages
+      const laterStages: Stage[] = ['coffee_chat', 'group_showcase', 'final_round', 'decision']
+      for (const stage of laterStages) {
+        const stageNav = getNavGroups('admin', stage)
+        const stageItem = stageNav.find((g) => g.heading === 'Results')?.items.find((i) => i.to === '/rankings')
+        assert.equal(stageItem?.label, 'Applicant Rankings', `Should evaluate to "Applicant Rankings" during ${stage} stage`)
+      }
+
+      // 4. Verify ApplicationRankings header title logic dynamically reflects stage
+      const rankingsPagePath = path.resolve(__dirname, '../pages/ApplicationRankings.tsx')
+      const rankingsPageSource = fs.readFileSync(rankingsPagePath, 'utf8')
       assert.ok(
-        appLayoutSource.includes("to: '/rankings'") &&
-        appLayoutSource.includes("label: 'Assignment Generator'"),
-        'Assignment Generator (/rankings) must be listed in Results section',
+        rankingsPageSource.includes("isApplicationReview ? 'Pairwise Generator' : 'Applicant Rankings'"),
+        'ApplicationRankings must dynamically set header title based on isApplicationReview',
       )
     })
 
     it('places Groups under Admin section for coffee_chat and group_showcase', () => {
-      assert.ok(
-        appLayoutSource.includes("to: '/groups'") &&
-        appLayoutSource.includes("label: 'Groups'") &&
-        appLayoutSource.includes("stages: ['coffee_chat', 'group_showcase']"),
-        'Groups must be placed under Admin section for coffee_chat and group_showcase',
-      )
+      const appNav = getNavGroups('admin', 'application')
+      const chatNav = getNavGroups('admin', 'coffee_chat')
+      const showcaseNav = getNavGroups('admin', 'group_showcase')
+
+      const hasGroups = (groups: typeof appNav) =>
+        groups.some((g) => g.items.some((i) => i.to === '/groups'))
+      assert.equal(hasGroups(appNav), false, 'Groups must not appear during application stage')
+      assert.equal(hasGroups(chatNav), true, 'Groups must appear during coffee_chat stage')
+      assert.equal(hasGroups(showcaseNav), true, 'Groups must appear during group_showcase stage')
     })
 
     it('allows both Admin and Member roles to access /applicants in App.tsx', () => {

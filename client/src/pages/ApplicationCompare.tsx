@@ -159,7 +159,7 @@ export default function ApplicationCompare() {
             role === 'admin'
               ? showOnlyMine
                 ? 'You currently have no pairs assigned directly to your reviewer account. You can switch to view all reviewer pairs or generate new assignments.'
-                : 'Generate comparison pairs from the Application rankings screen to start reviewing.'
+                : 'Generate comparison pairs from the Pairwise Generator screen to start reviewing.'
               : 'Assigned comparisons will appear here when an admin assigns them to you.'
           }
         />
@@ -170,8 +170,8 @@ export default function ApplicationCompare() {
                 View All Reviewer Pairs
               </Button>
             )}
-            <Link to="/rankings">
-              <Button>Go to Application Rankings <ArrowRightIcon /></Button>
+            <Link to="/rankings?stage=application">
+              <Button>Go to Pairwise Generator <ArrowRightIcon /></Button>
             </Link>
           </div>
         )}
@@ -264,10 +264,10 @@ export default function ApplicationCompare() {
               </button>
               {role === 'admin' && (
                 <Link
-                  to="/rankings"
+                  to="/rankings?stage=application"
                   className="inline-flex items-center gap-1.5 rounded-lg bg-bruin-600 px-3 py-1.5 text-xs font-semibold text-white shadow-sm hover:bg-bruin-700"
                 >
-                  View Rankings
+                  Pairwise Generator
                   <ArrowRightIcon />
                 </Link>
               )}
