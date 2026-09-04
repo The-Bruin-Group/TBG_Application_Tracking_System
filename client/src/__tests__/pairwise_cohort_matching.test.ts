@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
-import type { GradeCohort, Standing } from '../types/index.ts'
-import { deriveGradeCohort, GRADE_COHORT_LABELS } from '../types/index.ts'
+import type { ApplicantPool, GradeCohort } from '../types/index.ts'
+import { GRADE_COHORT_LABELS } from '../types/index.ts'
 
 const GRADE_RANK: Record<GradeCohort, number> = {
   freshman: 1,
@@ -12,27 +12,12 @@ const GRADE_RANK: Record<GradeCohort, number> = {
 }
 
 describe('Academic Grade Cohort Matching for Pairwise Comparisons', () => {
-  describe('Suite 1: Grade Cohort Derivation', () => {
-    it('correctly derives freshman standing for 4-year traditional student', () => {
-      assert.equal(deriveGradeCohort('freshman', 2030, 2026), 'freshman')
-    })
-
-    it('correctly derives sophomore standing', () => {
-      assert.equal(deriveGradeCohort('sophomore', 2029, 2026), 'sophomore')
-    })
-
-    it('correctly derives junior standing for traditional 4-year junior', () => {
-      assert.equal(deriveGradeCohort('junior', 2028, 2026), 'junior')
-    })
-
-    it('identifies junior transfers who have 0-1 years at UCLA but 2 years until grad', () => {
-      assert.equal(deriveGradeCohort('freshman', 2028, 2026), 'junior_transfer')
-    })
-
-    it('correctly derives senior standing', () => {
-      assert.equal(deriveGradeCohort('senior', 2027, 2026), 'senior')
-    })
-
+  // Cohort derivation itself lives in Postgres — derive_grade_cohort(), applied by
+  // the sync_application_cohort_pool trigger — and is tested against that
+  // authoritative implementation in db/tests/test_cohort_derivation.sql. The TS
+  // mirror that used to be asserted here was a second implementation with no
+  // production caller, so it has been removed rather than kept in sync by hand.
+  describe('Suite 1: Cohort Labels', () => {
     it('formats human readable labels properly', () => {
       assert.equal(GRADE_COHORT_LABELS.freshman, 'Freshman')
       assert.equal(GRADE_COHORT_LABELS.sophomore, 'Sophomore')
@@ -43,16 +28,21 @@ describe('Academic Grade Cohort Matching for Pairwise Comparisons', () => {
   })
 
   describe('Suite 2: Cohort Proximity Matching Logic', () => {
+    // Candidates carry `cohort` directly, the way the generator receives them:
+    // applications.cohort and .pool are database-authoritative, written by the
+    // sync_application_cohort_pool trigger, and generatePairwiseAssignments reads
+    // them as columns rather than deriving anything. Derivation itself is covered
+    // against the authoritative SQL in db/tests/test_cohort_derivation.sql.
     function simulatePairing(
-      candidates: { id: string; standing: Standing; grad_year: number }[],
+      candidates: { id: string; cohort: GradeCohort }[],
       targetComparisons: number = 2,
     ) {
-      // Mirrors derive_applicant_pool(): freshman cohort -> 'freshman',
-      // everything else -> 'sophomore_plus'.
-      const candidateList = candidates.map((c) => {
-        const cohort = deriveGradeCohort(c.standing, c.grad_year, 2026)
-        return { id: c.id, cohort, pool: cohort === 'freshman' ? 'freshman' : 'sophomore_plus' }
-      })
+      // Mirrors derive_applicant_pool(): freshman -> 'freshman', else 'sophomore_plus'.
+      const candidateList = candidates.map((c) => ({
+        id: c.id,
+        cohort: c.cohort,
+        pool: (c.cohort === 'freshman' ? 'freshman' : 'sophomore_plus') as ApplicantPool,
+      }))
 
       const appPairCount = new Map<string, number>(candidateList.map((c) => [c.id, 0]))
       const pairs: {
@@ -60,8 +50,8 @@ describe('Academic Grade Cohort Matching for Pairwise Comparisons', () => {
         b: string
         cohortA: GradeCohort
         cohortB: GradeCohort
-        poolA: string
-        poolB: string
+        poolA: ApplicantPool
+        poolB: ApplicantPool
         distance: number
       }[] = []
       const existing = new Set<string>()
@@ -116,14 +106,14 @@ describe('Academic Grade Cohort Matching for Pairwise Comparisons', () => {
 
     it('pairs peers within identical grade cohorts when available (distance = 0)', () => {
       const candidates = [
-        { id: 'soph-1', standing: 'sophomore' as Standing, grad_year: 2029 },
-        { id: 'soph-2', standing: 'sophomore' as Standing, grad_year: 2029 },
-        { id: 'soph-3', standing: 'sophomore' as Standing, grad_year: 2029 },
-        { id: 'soph-4', standing: 'sophomore' as Standing, grad_year: 2029 },
-        { id: 'jr-1', standing: 'junior' as Standing, grad_year: 2028 },
-        { id: 'jr-2', standing: 'junior' as Standing, grad_year: 2028 },
-        { id: 'jr-3', standing: 'junior' as Standing, grad_year: 2028 },
-        { id: 'jr-4', standing: 'junior' as Standing, grad_year: 2028 },
+        { id: 'soph-1', cohort: 'sophomore' as GradeCohort },
+        { id: 'soph-2', cohort: 'sophomore' as GradeCohort },
+        { id: 'soph-3', cohort: 'sophomore' as GradeCohort },
+        { id: 'soph-4', cohort: 'sophomore' as GradeCohort },
+        { id: 'jr-1', cohort: 'junior' as GradeCohort },
+        { id: 'jr-2', cohort: 'junior' as GradeCohort },
+        { id: 'jr-3', cohort: 'junior' as GradeCohort },
+        { id: 'jr-4', cohort: 'junior' as GradeCohort },
       ]
 
       const { pairs } = simulatePairing(candidates, 2)
@@ -137,9 +127,9 @@ describe('Academic Grade Cohort Matching for Pairwise Comparisons', () => {
     it('falls back to the next closest grade when an odd or single candidate exists (distance = 1)', () => {
       // 2 Sophomores and 1 Junior
       const candidates = [
-        { id: 'soph-1', standing: 'sophomore' as Standing, grad_year: 2029 },
-        { id: 'soph-2', standing: 'sophomore' as Standing, grad_year: 2029 },
-        { id: 'jr-single', standing: 'junior' as Standing, grad_year: 2028 },
+        { id: 'soph-1', cohort: 'sophomore' as GradeCohort },
+        { id: 'soph-2', cohort: 'sophomore' as GradeCohort },
+        { id: 'jr-single', cohort: 'junior' as GradeCohort },
       ]
 
       const { pairs } = simulatePairing(candidates, 2)
@@ -158,12 +148,12 @@ describe('Academic Grade Cohort Matching for Pairwise Comparisons', () => {
       // with anyone else satisfies neither solve, so the reviewer's judgment is
       // silently dropped. Mixed pairs must never be generated.
       const candidates = [
-        { id: 'fr-1', standing: 'freshman' as Standing, grad_year: 2030 },
-        { id: 'fr-2', standing: 'freshman' as Standing, grad_year: 2030 },
-        { id: 'fr-3', standing: 'freshman' as Standing, grad_year: 2030 },
-        { id: 'soph-1', standing: 'sophomore' as Standing, grad_year: 2029 },
-        { id: 'soph-2', standing: 'sophomore' as Standing, grad_year: 2029 },
-        { id: 'sr-1', standing: 'senior' as Standing, grad_year: 2027 },
+        { id: 'fr-1', cohort: 'freshman' as GradeCohort },
+        { id: 'fr-2', cohort: 'freshman' as GradeCohort },
+        { id: 'fr-3', cohort: 'freshman' as GradeCohort },
+        { id: 'soph-1', cohort: 'sophomore' as GradeCohort },
+        { id: 'soph-2', cohort: 'sophomore' as GradeCohort },
+        { id: 'sr-1', cohort: 'senior' as GradeCohort },
       ]
 
       const { pairs } = simulatePairing(candidates, 3)
@@ -178,10 +168,10 @@ describe('Academic Grade Cohort Matching for Pairwise Comparisons', () => {
       // freshman was paired with a sophomore, judged, then dropped by the solve.
       // Generating nothing is the honest outcome: it shows up as low coverage.
       const candidates = [
-        { id: 'fr-lonely', standing: 'freshman' as Standing, grad_year: 2030 },
-        { id: 'soph-1', standing: 'sophomore' as Standing, grad_year: 2029 },
-        { id: 'soph-2', standing: 'sophomore' as Standing, grad_year: 2029 },
-        { id: 'soph-3', standing: 'sophomore' as Standing, grad_year: 2029 },
+        { id: 'fr-lonely', cohort: 'freshman' as GradeCohort },
+        { id: 'soph-1', cohort: 'sophomore' as GradeCohort },
+        { id: 'soph-2', cohort: 'sophomore' as GradeCohort },
+        { id: 'soph-3', cohort: 'sophomore' as GradeCohort },
       ]
 
       const { pairs, appPairCount } = simulatePairing(candidates, 2)
@@ -198,14 +188,14 @@ describe('Academic Grade Cohort Matching for Pairwise Comparisons', () => {
       // and never spill into the freshman pool.
       const candidates = [
         ...Array.from({ length: 20 }, (_, i) => ({
-          id: `fr-${i}`, standing: 'freshman' as Standing, grad_year: 2030,
+          id: `fr-${i}`, cohort: 'freshman' as GradeCohort,
         })),
         ...Array.from({ length: 15 }, (_, i) => ({
-          id: `soph-${i}`, standing: 'sophomore' as Standing, grad_year: 2029,
+          id: `soph-${i}`, cohort: 'sophomore' as GradeCohort,
         })),
-        { id: 'jt-1', standing: 'freshman' as Standing, grad_year: 2028 },
-        { id: 'jr-1', standing: 'junior' as Standing, grad_year: 2028 },
-        { id: 'sr-1', standing: 'senior' as Standing, grad_year: 2027 },
+        { id: 'jt-1', cohort: 'junior_transfer' as GradeCohort },
+        { id: 'jr-1', cohort: 'junior' as GradeCohort },
+        { id: 'sr-1', cohort: 'senior' as GradeCohort },
       ]
 
       const { pairs, appPairCount } = simulatePairing(candidates, 3)
@@ -219,22 +209,23 @@ describe('Academic Grade Cohort Matching for Pairwise Comparisons', () => {
         assert.ok((appPairCount.get(id) ?? 0) > 0, `${id} received no comparisons`)
       }
 
-      // Freshmen only ever face freshmen.
-      const freshmanPairs = pairs.filter((p) => p.a.startsWith('fr-') || p.b.startsWith('fr-'))
-      for (const p of freshmanPairs) {
-        assert.ok(
-          p.a.startsWith('fr-') && p.b.startsWith('fr-'),
-          `Freshman pair ${p.a}/${p.b} includes a non-freshman`,
-        )
+      // Freshmen only ever face freshmen — asserted on pool, not on id naming.
+      const touchingFreshmanPool = pairs.filter(
+        (p) => p.poolA === 'freshman' || p.poolB === 'freshman',
+      )
+      assert.ok(touchingFreshmanPool.length > 0, 'expected freshman-pool pairs')
+      for (const p of touchingFreshmanPool) {
+        assert.equal(p.poolA, 'freshman')
+        assert.equal(p.poolB, 'freshman')
       }
     })
 
     it('pairs junior transfers with other junior transfers first', () => {
       const candidates = [
-        { id: 'jt-1', standing: 'freshman' as Standing, grad_year: 2028 }, // Junior transfer
-        { id: 'jt-2', standing: 'freshman' as Standing, grad_year: 2028 }, // Junior transfer
-        { id: 'sr-1', standing: 'senior' as Standing, grad_year: 2027 },
-        { id: 'sr-2', standing: 'senior' as Standing, grad_year: 2027 },
+        { id: 'jt-1', cohort: 'junior_transfer' as GradeCohort },
+        { id: 'jt-2', cohort: 'junior_transfer' as GradeCohort },
+        { id: 'sr-1', cohort: 'senior' as GradeCohort },
+        { id: 'sr-2', cohort: 'senior' as GradeCohort },
       ]
 
       const { pairs } = simulatePairing(candidates, 1)
@@ -248,14 +239,15 @@ describe('Academic Grade Cohort Matching for Pairwise Comparisons', () => {
   describe('Suite 3: Group Member Standing Badge Verification', () => {
     it('labels members in Sophomore+ groups by their specific academic standing', () => {
       const mockMembers = [
-        { name: 'Andre Bauer', standing: 'sophomore' as Standing, grad_year: 2029 },
-        { name: 'Aarav Delgado', standing: 'junior' as Standing, grad_year: 2028 },
-        { name: 'Amara Torres', standing: 'senior' as Standing, grad_year: 2027 },
-        { name: 'Taylor Swift', standing: 'freshman' as Standing, grad_year: 2028 }, // Transfer
-        { name: 'Jordan Ellis', standing: 'freshman' as Standing, grad_year: 2030 }, // Traditional Freshman
+        { name: 'Andre Bauer', cohort: 'sophomore' as GradeCohort },
+        { name: 'Aarav Delgado', cohort: 'junior' as GradeCohort },
+        { name: 'Amara Torres', cohort: 'senior' as GradeCohort },
+        { name: 'Taylor Swift', cohort: 'junior_transfer' as GradeCohort },
+        { name: 'Jordan Ellis', cohort: 'freshman' as GradeCohort },
       ]
 
-      const memberLabels = mockMembers.map((m) => GRADE_COHORT_LABELS[deriveGradeCohort(m.standing, m.grad_year, 2026)])
+      // Production reads applications.cohort and labels it directly.
+      const memberLabels = mockMembers.map((m) => GRADE_COHORT_LABELS[m.cohort])
       assert.deepEqual(memberLabels, [
         'Sophomore',
         'Junior',
