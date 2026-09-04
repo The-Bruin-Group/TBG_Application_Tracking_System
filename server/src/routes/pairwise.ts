@@ -1,6 +1,12 @@
 import { Hono } from 'hono'
 import type { AppContext } from '../types'
-import { PairwiseAssignmentsSchema, PairwiseRebalanceSchema, PairwiseSubmitSchema } from '../types'
+import {
+  PairwiseAssignmentsSchema,
+  PairwisePruneSchema,
+  PairwiseReassignReviewerSchema,
+  PairwiseRebalanceSchema,
+  PairwiseSubmitSchema,
+} from '../types'
 import {
   authMiddleware,
   getDbUserRole,
@@ -157,6 +163,182 @@ router.post('/rebalance', requireAdminMiddleware, async (c) => {
   }
 
   return c.json({ success: true, moved, skipped })
+})
+
+/**
+ * POST /api/pairwise/prune: Admin safely removes unsubmitted surplus comparisons
+ * exceeding target coverage. Guarded strictly by `submitted_at is null` so no
+ * submitted judgment can ever be deleted.
+ */
+router.post('/prune', requireAdminMiddleware, async (c) => {
+  const supabase = getSupabaseClient(c.env, c.get('token'))
+
+  const [payload, err] = await readBody(c, PairwisePruneSchema)
+  if (err) return err
+
+  const { cycle_id, target_coverage } = payload
+
+  let allRows: { id: string; application_a_id: string; application_b_id: string; reviewer_id: string; submitted_at: string | null }[] = []
+  let from = 0
+  const pageSize = 1000
+  while (true) {
+    const { data, error: fetchErr } = await supabase
+      .from('pairwise_comparisons')
+      .select('id, application_a_id, application_b_id, reviewer_id, submitted_at')
+      .eq('cycle_id', cycle_id)
+      .range(from, from + pageSize - 1)
+
+    if (fetchErr) {
+      return c.json({ detail: fetchErr.message }, 422)
+    }
+    if (!data || data.length === 0) break
+    allRows.push(...data)
+    if (data.length < pageSize) break
+    from += pageSize
+  }
+
+  const comparisons = allRows
+  const coverage = new Map<string, number>()
+  for (const row of comparisons) {
+    coverage.set(row.application_a_id, (coverage.get(row.application_a_id) ?? 0) + 1)
+    coverage.set(row.application_b_id, (coverage.get(row.application_b_id) ?? 0) + 1)
+  }
+
+  const pruneIds: string[] = []
+  const openRows = comparisons.filter((r) => r.submitted_at === null)
+
+  for (const r of openRows) {
+    const covA = coverage.get(r.application_a_id) ?? 0
+    const covB = coverage.get(r.application_b_id) ?? 0
+
+    // Strict Invariant: Only prune if BOTH candidates have surplus coverage,
+    // ensuring no candidate is ever dropped below target_coverage.
+    if (covA > target_coverage && covB > target_coverage) {
+      pruneIds.push(r.id)
+      coverage.set(r.application_a_id, covA - 1)
+      coverage.set(r.application_b_id, covB - 1)
+    }
+  }
+
+  if (pruneIds.length === 0) {
+    return c.json({ success: true, pruned: 0 })
+  }
+
+  // Delete in chunks of 100 to prevent PostgREST URL length limits
+  for (let i = 0; i < pruneIds.length; i += 100) {
+    const chunk = pruneIds.slice(i, i + 100)
+    const { error: delErr } = await supabase
+      .from('pairwise_comparisons')
+      .delete()
+      .in('id', chunk)
+      .is('submitted_at', null)
+
+    if (delErr) {
+      return c.json({ detail: delErr.message }, 422)
+    }
+  }
+
+  return c.json({ success: true, pruned: pruneIds.length })
+})
+
+/**
+ * POST /api/pairwise/reassign-reviewer: Admin reassigns all unsubmitted comparisons
+ * from one reviewer to a list of target active reviewers.
+ */
+router.post('/reassign-reviewer', requireAdminMiddleware, async (c) => {
+  const supabase = getSupabaseClient(c.env, c.get('token'))
+
+  const [payload, err] = await readBody(c, PairwiseReassignReviewerSchema)
+  if (err) return err
+
+  const { cycle_id, from_reviewer_id, target_reviewer_ids } = payload
+
+  // Fetch all cycle comparisons via pagination to prevent 1,000-row silent truncation
+  let allRows: { id: string; reviewer_id: string; application_a_id: string; application_b_id: string; submitted_at: string | null }[] = []
+  let from = 0
+  const pageSize = 1000
+  while (true) {
+    const { data, error: fetchErr } = await supabase
+      .from('pairwise_comparisons')
+      .select('id, reviewer_id, application_a_id, application_b_id, submitted_at')
+      .eq('cycle_id', cycle_id)
+      .range(from, from + pageSize - 1)
+
+    if (fetchErr) {
+      return c.json({ detail: fetchErr.message }, 422)
+    }
+    if (!data || data.length === 0) break
+    allRows.push(...data)
+    if (data.length < pageSize) break
+    from += pageSize
+  }
+
+  const comparisons = allRows
+  const heldPairs = new Set<string>()
+  const targetLoads = new Map<string, number>(target_reviewer_ids.map((id) => [id, 0]))
+
+  for (const r of comparisons) {
+    const [first, second] =
+      r.application_a_id < r.application_b_id
+        ? [r.application_a_id, r.application_b_id]
+        : [r.application_b_id, r.application_a_id]
+    heldPairs.add(`${r.reviewer_id}__${first}__${second}`)
+    if (targetLoads.has(r.reviewer_id)) {
+      targetLoads.set(r.reviewer_id, (targetLoads.get(r.reviewer_id) ?? 0) + 1)
+    }
+  }
+
+  const openRows = comparisons.filter(
+    (r) => r.reviewer_id === from_reviewer_id && r.submitted_at === null,
+  )
+
+  const idsByTarget = new Map<string, string[]>()
+  let moved = 0
+
+  for (const row of openRows) {
+    const [first, second] =
+      row.application_a_id < row.application_b_id
+        ? [row.application_a_id, row.application_b_id]
+        : [row.application_b_id, row.application_a_id]
+
+    // O(R) linear scan to find target reviewer with lightest load who doesn't hold this pair
+    let recipient: string | undefined
+    let minLoad = Infinity
+    for (const t of target_reviewer_ids) {
+      if (heldPairs.has(`${t}__${first}__${second}`)) continue
+      const load = targetLoads.get(t) ?? 0
+      if (load < minLoad) {
+        minLoad = load
+        recipient = t
+      }
+    }
+
+    if (recipient) {
+      heldPairs.add(`${recipient}__${first}__${second}`)
+      targetLoads.set(recipient, (targetLoads.get(recipient) ?? 0) + 1)
+      const list = idsByTarget.get(recipient) ?? []
+      list.push(row.id)
+      idsByTarget.set(recipient, list)
+    }
+  }
+
+  for (const [targetId, ids] of idsByTarget.entries()) {
+    for (let i = 0; i < ids.length; i += 100) {
+      const chunk = ids.slice(i, i + 100)
+      const { data, error } = await supabase
+        .from('pairwise_comparisons')
+        .update({ reviewer_id: targetId })
+        .in('id', chunk)
+        .is('submitted_at', null)
+        .select('id')
+
+      if (!error) {
+        moved += data?.length ?? 0
+      }
+    }
+  }
+
+  return c.json({ success: true, moved, totalOpen: openRows.length })
 })
 
 /**

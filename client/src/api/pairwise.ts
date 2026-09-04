@@ -16,6 +16,10 @@ import type {
   User,
 } from '../types'
 import { computeRebalance, type RebalanceRow } from '../lib/pairwiseRebalance'
+import {
+  generatePairwisePlan,
+  type PairwisePlanResult,
+} from '../lib/pairwiseMatching'
 import { fetchAllRows } from '../lib/pagination'
 
 /**
@@ -367,8 +371,10 @@ export async function generatePairwiseAssignments(input: {
   cycleId: string
   pool: ApplicantPool | 'all'
   targetComparisonsPerApplicant: number
+  activeReviewerIds?: string[]
+  mode?: 'full' | 'top_up'
 }): Promise<PairwiseAssignmentSummary> {
-  const { cycleId, pool, targetComparisonsPerApplicant } = input
+  const { cycleId, pool, targetComparisonsPerApplicant, activeReviewerIds, mode = 'full' } = input
 
   // Fetch eligible candidates with standing and graduation year
   const apps = await fetchAllRows<{
@@ -405,11 +411,6 @@ export async function generatePairwiseAssignments(input: {
   }
 
   // Fetch existing comparisons
-  // Unpaginated, this read stopped at PostgREST's 1000-row cap, so on a cycle
-  // with more comparisons than that the "already assigned" set came back
-  // incomplete: `appPairCount` under-counted coverage and the generator
-  // over-produced, with the surplus silently swallowed by the upsert's
-  // ignoreDuplicates. Same cap that migration 054 worked around for rebalance.
   const existing = await fetchAllRows<{
     reviewer_id: string
     application_a_id: string
@@ -422,131 +423,105 @@ export async function generatePairwiseAssignments(input: {
       .order('id'),
   )
 
-  const existingPairs = new Set<string>()
-  const reviewerCounts = new Map<string, number>(members.map((m) => [m.id, 0]))
+  const plan = generatePairwisePlan({
+    cycleId,
+    candidates: apps.map((a) => ({ id: a.id, pool: a.pool, cohort: a.cohort })),
+    reviewers: members.map((m) => ({ id: m.id, name: m.full_name })),
+    existingPairs: existing,
+    activeReviewerIds,
+    targetComparisons: targetComparisonsPerApplicant,
+    mode,
+  })
 
-  for (const c of existing) {
-    existingPairs.add(`${c.reviewer_id}__${c.application_a_id}__${c.application_b_id}`)
-    reviewerCounts.set(c.reviewer_id, (reviewerCounts.get(c.reviewer_id) ?? 0) + 1)
-  }
-
-  interface CandidateInfo {
-    id: string
-    pool: ApplicantPool
-    standing?: Standing
-    grad_year: number
-    cohort: GradeCohort
-  }
-
-  const candidateList: CandidateInfo[] = apps.map((a) => ({
-    id: a.id,
-    pool: a.pool as ApplicantPool,
-    standing: a.standing as Standing | undefined,
-    grad_year: a.grad_year,
-    cohort: a.cohort as GradeCohort,
-  }))
-
-  const appPairCount = new Map<string, number>(candidateList.map((c) => [c.id, 0]))
-
-  // Count existing comparisons per applicant
-  for (const c of existing) {
-    if (appPairCount.has(c.application_a_id)) {
-      appPairCount.set(c.application_a_id, (appPairCount.get(c.application_a_id) ?? 0) + 1)
-    }
-    if (appPairCount.has(c.application_b_id)) {
-      appPairCount.set(c.application_b_id, (appPairCount.get(c.application_b_id) ?? 0) + 1)
-    }
-  }
-
-  const newRows: {
-    cycle_id: string
-    reviewer_id: string
-    pool: ApplicantPool
-    application_a_id: string
-    application_b_id: string
-  }[] = []
-
-  // Generate pairs round by round until target coverage is met
-  for (let round = 0; round < targetComparisonsPerApplicant; round++) {
-    // Sort applicants by least number of existing comparisons
-    const sortedCandidates = [...candidateList].sort(
-      (a, b) => (appPairCount.get(a.id) ?? 0) - (appPairCount.get(b.id) ?? 0),
-    )
-
-    for (let i = 0; i < sortedCandidates.length; i++) {
-      const candA = sortedCandidates[i]
-      if ((appPairCount.get(candA.id) ?? 0) >= targetComparisonsPerApplicant) continue
-
-      // Rank all other candidates by:
-      // 1. Exact cohort distance (Sophomore vs Sophomore, Junior vs Junior, etc.)
-      // 2. Next closest grade if exact peers are exhausted
-      // 3. Lowest comparisons on candidate B
-      // Partners must share candA's applicant_pool. application_rankings() solves
-      // one pool at a time, drawing its candidate set from `applications.pool` and
-      // then requiring BOTH sides of a comparison to be in that set. A mixed
-      // freshman/sophomore_plus pair satisfies neither solve: tagged
-      // 'sophomore_plus', it still has a freshman who is absent from the
-      // sophomore_plus candidate set. Such pairs used to be generated, assigned
-      // and judged, then silently dropped from the ranking. Never create one.
-      const eligiblePartners = sortedCandidates
-        .filter((candB) => candB.id !== candA.id && candB.pool === candA.pool)
-        .sort((candB1, candB2) => {
-          const dist1 = Math.abs(GRADE_RANK[candA.cohort] - GRADE_RANK[candB1.cohort])
-          const dist2 = Math.abs(GRADE_RANK[candA.cohort] - GRADE_RANK[candB2.cohort])
-          if (dist1 !== dist2) return dist1 - dist2
-
-          const count1 = appPairCount.get(candB1.id) ?? 0
-          const count2 = appPairCount.get(candB2.id) ?? 0
-          if (count1 !== count2) return count1 - count2
-
-          return candB1.id.localeCompare(candB2.id)
-        })
-
-      for (const candB of eligiblePartners) {
-        const [first, second] = candA.id < candB.id ? [candA.id, candB.id] : [candB.id, candA.id]
-
-        // Find member with lightest queue
-        const sortedReviewers = [...members].sort(
-          (r1, r2) => (reviewerCounts.get(r1.id) ?? 0) - (reviewerCounts.get(r2.id) ?? 0),
-        )
-
-        const chosenReviewer = sortedReviewers.find(
-          (r) => !existingPairs.has(`${r.id}__${first}__${second}`),
-        )
-
-        if (chosenReviewer) {
-          existingPairs.add(`${chosenReviewer.id}__${first}__${second}`)
-          reviewerCounts.set(
-            chosenReviewer.id,
-            (reviewerCounts.get(chosenReviewer.id) ?? 0) + 1,
-          )
-          appPairCount.set(candA.id, (appPairCount.get(candA.id) ?? 0) + 1)
-          appPairCount.set(candB.id, (appPairCount.get(candB.id) ?? 0) + 1)
-
-          // Both sides share a pool (enforced by the partner filter), so the
-          // comparison is tagged with it and always matches the solve that reads it.
-          const assignedPool: ApplicantPool = candA.pool
-
-          newRows.push({
-            cycle_id: cycleId,
-            reviewer_id: chosenReviewer.id,
-            pool: assignedPool,
-            application_a_id: first,
-            application_b_id: second,
-          })
-          break
-        }
-      }
-    }
-  }
-
-  if (newRows.length > 0) {
-    await apiPost('/api/pairwise/assignments', { assignments: newRows })
+  if (plan.newPairs.length > 0) {
+    await apiPost('/api/pairwise/assignments', { assignments: plan.newPairs })
   }
 
   const summary = await getPairwiseSummary(cycleId, pool, targetComparisonsPerApplicant)
-  summary.created = newRows.length
+  summary.created = plan.newPairs.length
   return summary
+}
+
+/**
+ * Simulates pairwise assignment generation in memory without writing to database.
+ */
+export async function previewPairwiseAssignments(input: {
+  cycleId: string
+  pool: ApplicantPool | 'all'
+  targetComparisonsPerApplicant: number
+  activeReviewerIds?: string[]
+  mode?: 'full' | 'top_up'
+}): Promise<PairwisePlanResult> {
+  const { cycleId, pool, targetComparisonsPerApplicant, activeReviewerIds, mode = 'full' } = input
+
+  const apps = await fetchAllRows<{
+    id: string
+    pool: ApplicantPool
+    standing: Standing | null
+    grad_year: number
+    cohort: GradeCohort
+  }>(() => {
+    let q = supabase
+      .from('applications')
+      .select('id, pool, standing, grad_year, cohort')
+      .eq('cycle_id', cycleId)
+      .eq('stage', 'application')
+      .neq('status', 'withdrawn')
+    if (pool !== 'all') q = q.eq('pool', pool)
+    return q.order('id')
+  })
+
+  const members = await fetchAllRows<{ id: string; full_name: string; email: string; role: Role }>(
+    () =>
+      supabase
+        .from('users')
+        .select('id, full_name, email, role')
+        .in('role', ['admin', 'member'])
+        .order('id'),
+  )
+
+  const existing = await fetchAllRows<{
+    reviewer_id: string
+    application_a_id: string
+    application_b_id: string
+  }>(() =>
+    supabase
+      .from('pairwise_comparisons')
+      .select('id, reviewer_id, application_a_id, application_b_id')
+      .eq('cycle_id', cycleId)
+      .order('id'),
+  )
+
+  return generatePairwisePlan({
+    cycleId,
+    candidates: apps.map((a) => ({ id: a.id, pool: a.pool, cohort: a.cohort })),
+    reviewers: members.map((m) => ({ id: m.id, name: m.full_name })),
+    existingPairs: existing,
+    activeReviewerIds,
+    targetComparisons: targetComparisonsPerApplicant,
+    mode,
+  })
+}
+
+/**
+ * Safely removes surplus unsubmitted comparisons exceeding target coverage.
+ */
+export async function prunePairwiseAssignments(input: {
+  cycleId: string
+  targetCoverage: number
+}): Promise<{ pruned: number }> {
+  return apiPost('/api/pairwise/prune', input)
+}
+
+/**
+ * Reassigns all unsubmitted comparisons from one reviewer across designated active reviewers.
+ */
+export async function reassignReviewerQueue(input: {
+  cycleId: string
+  fromReviewerId: string
+  targetReviewerIds: string[]
+}): Promise<{ moved: number; totalOpen: number }> {
+  return apiPost('/api/pairwise/reassign-reviewer', input)
 }
 
 /**

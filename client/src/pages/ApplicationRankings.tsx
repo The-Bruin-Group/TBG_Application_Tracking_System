@@ -1,12 +1,19 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import {
   generatePairwiseAssignments,
   getAssignedComparisonCounts,
   getPairwiseSummary,
   getPoolComparisonCount,
+  previewPairwiseAssignments,
+  prunePairwiseAssignments,
+  reassignReviewerQueue,
   rebalancePairwiseAssignments,
 } from '../api/pairwise'
+import { listTeam, type TeamRow } from '../api/team'
+import type { PairwisePlanResult } from '../lib/pairwiseMatching'
+import { PreFlightPreviewModal } from '../components/pairwise/PreFlightPreviewModal'
+import { ActiveReviewerModal } from '../components/pairwise/ActiveReviewerModal'
 import { listApplications } from '../api/applications'
 import {
   getApplicationRankings,
@@ -37,7 +44,7 @@ import {
   Spinner,
   StatusBadge,
 } from '../components/ui'
-import { CheckIcon, ClockIcon, XIcon } from '../components/icons'
+import { CheckIcon, ClockIcon, UsersIcon, XIcon } from '../components/icons'
 
 type CohortFilter = GradeCohort | 'all'
 
@@ -58,6 +65,7 @@ export default function ApplicationRankings() {
   const activeStageParam = searchParams.get('stage') as Stage | null
   const defaultStage = cycle ? toCohortStage(cycle.current_stage) : 'application'
   const currentStage: Stage = toCohortStage(activeStageParam || defaultStage)
+  const isApplicationReview = currentStage === 'application'
 
   const { data: apps, loading: appsLoading } = useAsync<Application[]>(
     () => (cycle ? listApplications(cycle.id) : Promise.resolve([])),
@@ -112,11 +120,40 @@ export default function ApplicationRankings() {
   )
 
   const [targetCoverage, setTargetCoverage] = useState(3)
+  const [mode, setMode] = useState<'full' | 'top_up'>('full')
   const [generating, setGenerating] = useState(false)
   const [rebalancing, setRebalancing] = useState(false)
+  const [pruning, setPruning] = useState(false)
   const [lastSummary, setLastSummary] = useState<PairwiseAssignmentSummary | null>(null)
-  const [genError, setGenError] = useState<string | null>(null)
-  const [rebalanceError, setRebalanceError] = useState<string | null>(null)
+  const [actionError, setActionError] = useState<string | null>(null)
+  const [actionSuccess, setActionSuccess] = useState<string | null>(null)
+
+  // Team reviewers & active reviewer selection
+  const { data: teamMembers } = useAsync<TeamRow[]>(
+    () => listTeam(cycle?.id ?? null, 'application'),
+    [cycle?.id],
+  )
+  const [activeReviewerIds, setActiveReviewerIds] = useState<string[] | null>(null)
+  const [reviewerModalOpen, setReviewerModalOpen] = useState(false)
+
+  const activeMembers = useMemo(() => {
+    return teamMembers ?? []
+  }, [teamMembers])
+
+  const effectiveActiveReviewerIds = useMemo(() => {
+    if (activeReviewerIds !== null) return activeReviewerIds
+    return activeMembers.map((m) => m.user.id)
+  }, [activeReviewerIds, activeMembers])
+
+  // Pre-flight preview modal
+  const [previewModalOpen, setPreviewModalOpen] = useState(false)
+  const [previewLoading, setPreviewLoading] = useState(false)
+  const [previewResult, setPreviewResult] = useState<PairwisePlanResult | null>(null)
+
+  // Invalidate stale pre-flight preview result whenever generation parameters change
+  useEffect(() => {
+    setPreviewResult(null)
+  }, [targetCoverage, mode, activeReviewerIds])
 
   const {
     data: assignmentSummary,
@@ -233,31 +270,128 @@ export default function ApplicationRankings() {
 
   async function handleGenerateAssignments() {
     if (!cycle) return
+    if (effectiveActiveReviewerIds.length === 0) {
+      setActionError('No active reviewers selected. Please select at least one reviewer.')
+      return
+    }
     setGenerating(true)
-    setGenError(null)
+    setActionError(null)
+    setActionSuccess(null)
     try {
       // Flat generation: one target applied equally to every cohort at once.
       const summary = await generatePairwiseAssignments({
         cycleId: cycle.id,
         pool: 'all',
         targetComparisonsPerApplicant: targetCoverage,
+        activeReviewerIds: activeReviewerIds ?? undefined,
+        mode,
       })
       setLastSummary(summary)
+      setActionSuccess(`Successfully created ${summary.created} new comparison${summary.created === 1 ? '' : 's'}.`)
       refetchRankings()
       refetchSummary()
       refetchAssigned()
       refetchPoolComparisonCount()
     } catch (err) {
-      setGenError(err instanceof Error ? err.message : 'Failed to generate assignments.')
+      setActionError(err instanceof Error ? err.message : 'Failed to generate assignments.')
     } finally {
       setGenerating(false)
+    }
+  }
+
+  async function handlePreview() {
+    if (!cycle) return
+    if (effectiveActiveReviewerIds.length === 0) {
+      setActionError('No active reviewers selected. Please select at least one reviewer.')
+      return
+    }
+    setPreviewLoading(true)
+    setActionError(null)
+    try {
+      const plan = await previewPairwiseAssignments({
+        cycleId: cycle.id,
+        pool: 'all',
+        targetComparisonsPerApplicant: targetCoverage,
+        activeReviewerIds: activeReviewerIds ?? undefined,
+        mode,
+      })
+      setPreviewResult(plan)
+      setPreviewModalOpen(true)
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Failed to generate preview plan.')
+    } finally {
+      setPreviewLoading(false)
+    }
+  }
+
+  async function handleConfirmGenerate() {
+    setPreviewModalOpen(false)
+    await handleGenerateAssignments()
+  }
+
+  async function handlePrune() {
+    if (!cycle) return
+    if (
+      !window.confirm(
+        `Prune unsubmitted comparisons exceeding ${targetCoverage} per candidate? Submitted evaluations will never be deleted.`,
+      )
+    ) {
+      return
+    }
+    setPruning(true)
+    setActionError(null)
+    setActionSuccess(null)
+    try {
+      const res = await prunePairwiseAssignments({
+        cycleId: cycle.id,
+        targetCoverage,
+      })
+      setActionSuccess(`Pruned ${res.pruned} surplus unsubmitted comparison${res.pruned === 1 ? '' : 's'}.`)
+      refetchRankings()
+      refetchSummary()
+      refetchAssigned()
+      refetchPoolComparisonCount()
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Failed to prune surplus assignments.')
+    } finally {
+      setPruning(false)
+    }
+  }
+
+  async function handleOffloadReviewer(reviewerId: string, reviewerName: string) {
+    if (!cycle) return
+    const targetReviewerIds = effectiveActiveReviewerIds.filter((id) => id !== reviewerId)
+    if (targetReviewerIds.length === 0) {
+      setActionError('No other active reviewers available to receive reassigned comparisons.')
+      return
+    }
+    if (
+      !window.confirm(
+        `Reassign all unsubmitted comparisons from ${reviewerName} to other active reviewers? Submitted judgments will remain untouched.`,
+      )
+    ) {
+      return
+    }
+    try {
+      const res = await reassignReviewerQueue({
+        cycleId: cycle.id,
+        fromReviewerId: reviewerId,
+        targetReviewerIds,
+      })
+      setActionSuccess(`Reassigned ${res.moved} open comparison${res.moved === 1 ? '' : 's'} from ${reviewerName}.`)
+      refetchRankings()
+      refetchSummary()
+      refetchAssigned()
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : `Failed to offload reviewer ${reviewerName}.`)
     }
   }
 
   async function handleRebalance() {
     if (!cycle) return
     setRebalancing(true)
-    setRebalanceError(null)
+    setActionError(null)
+    setActionSuccess(null)
     try {
       // Rebalances every cohort's open comparisons evenly across all members.
       const summary = await rebalancePairwiseAssignments({
@@ -265,11 +399,12 @@ export default function ApplicationRankings() {
         targetComparisonsPerApplicant: targetCoverage,
       })
       setLastSummary(summary)
+      setActionSuccess(`Rebalanced ${summary.moved ?? 0} assignment${(summary.moved ?? 0) === 1 ? '' : 's'} across reviewers.`)
       refetchRankings()
       refetchSummary()
       refetchAssigned()
     } catch (err) {
-      setRebalanceError(err instanceof Error ? err.message : 'Failed to rebalance reviewer load.')
+      setActionError(err instanceof Error ? err.message : 'Failed to rebalance reviewer load.')
     } finally {
       setRebalancing(false)
     }
@@ -297,12 +432,16 @@ export default function ApplicationRankings() {
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <h1 className="font-display text-2xl font-bold tracking-tight text-bruin-900">
-            Assignment Generator
+            {isApplicationReview ? 'Pairwise Generator' : 'Applicant Rankings'}
           </h1>
           <p className="mt-1 text-sm text-slate-500">
-            {cycle
-              ? `Generate Resume Assignments Here For (${cycle.name}).`
-              : 'View Candidate Scores Here'}
+            {isApplicationReview
+              ? cycle
+                ? `Generate Resume Assignments Here For (${cycle.name}).`
+                : 'Generate Resume Assignments Here'
+              : cycle
+                ? `View Candidate Scores and Rankings Here For (${cycle.name}).`
+                : 'View Candidate Scores Here'}
           </p>
         </div>
 
@@ -395,12 +534,55 @@ export default function ApplicationRankings() {
                     min={1}
                     max={10}
                     value={targetCoverage}
-                    onChange={(event) => setTargetCoverage(Math.max(1, Number(event.target.value)))}
+                    onChange={(event) => {
+                      setTargetCoverage(Math.max(1, Number(event.target.value)))
+                      setPreviewResult(null)
+                    }}
                     className="w-16 rounded-md border border-slate-300 px-2 py-1.5 text-sm outline-none focus:border-bruin-500"
                   />
                 </label>
-                <Button onClick={handleGenerateAssignments} disabled={generating || !cycle}>
+                <div className="flex items-center gap-2 text-sm font-medium text-slate-700">
+                  <span>Mode:</span>
+                  <select
+                    value={mode}
+                    onChange={(e) => {
+                      setMode(e.target.value as 'full' | 'top_up')
+                      setPreviewResult(null)
+                    }}
+                    className="rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-sm outline-none focus:border-bruin-500 shadow-2xs"
+                  >
+                    <option value="full">Full Pool Plan</option>
+                    <option value="top_up">Top-up Low Coverage Only</option>
+                  </select>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setReviewerModalOpen(true)}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition shadow-2xs cursor-pointer"
+                >
+                  <UsersIcon className="h-3.5 w-3.5 text-slate-500" />
+                  <span>Reviewers ({effectiveActiveReviewerIds.length}/{activeMembers.length})</span>
+                </button>
+                <Button
+                  variant="secondary"
+                  onClick={handlePreview}
+                  disabled={previewLoading || generating || !cycle || effectiveActiveReviewerIds.length === 0}
+                >
+                  {previewLoading ? 'Analyzing…' : 'Preview Plan'}
+                </Button>
+                <Button
+                  onClick={handleGenerateAssignments}
+                  disabled={generating || !cycle || effectiveActiveReviewerIds.length === 0}
+                >
                   {generating ? 'Generating…' : 'Generate assignments'}
+                </Button>
+                <Button
+                  variant="secondary"
+                  onClick={handlePrune}
+                  disabled={pruning || generating || !cycle}
+                  title="Prune surplus unsubmitted comparisons exceeding target coverage"
+                >
+                  {pruning ? 'Pruning…' : 'Prune surplus'}
                 </Button>
                 <Button
                   variant="secondary"
@@ -417,27 +599,38 @@ export default function ApplicationRankings() {
               comparison{(poolComparisonCount ?? 0) === 1 ? '' : 's'} generated across all cohorts
             </p>
 
-            {genError && (
-              <div className="mt-4 flex items-start gap-2.5 rounded-lg border border-danger/30 bg-danger-bg p-3 text-sm text-danger-fg">
-                <span className="mt-0.5 shrink-0">
-                  <XIcon />
-                </span>
-                <div>
-                  <span className="font-semibold">Couldn’t generate assignments.</span>{' '}
-                  The server rejected the request ({genError}). Nothing was created.
+            {actionSuccess && (
+              <div className="mt-4 flex items-center justify-between rounded-lg border border-success/30 bg-success-bg p-3 text-sm text-success-fg">
+                <div className="flex items-center gap-2">
+                  <span className="shrink-0"><CheckIcon /></span>
+                  <span>{actionSuccess}</span>
                 </div>
+                <button
+                  onClick={() => setActionSuccess(null)}
+                  className="text-xs font-semibold underline opacity-80 hover:opacity-100 cursor-pointer"
+                >
+                  Dismiss
+                </button>
               </div>
             )}
 
-            {rebalanceError && (
-              <div className="mt-4 flex items-start gap-2.5 rounded-lg border border-danger/30 bg-danger-bg p-3 text-sm text-danger-fg">
-                <span className="mt-0.5 shrink-0">
-                  <XIcon />
-                </span>
-                <div>
-                  <span className="font-semibold">Couldn’t rebalance reviewer load.</span>{' '}
-                  The server rejected the request ({rebalanceError}). No assignments were moved.
+            {actionError && (
+              <div className="mt-4 flex items-start justify-between gap-2.5 rounded-lg border border-danger/30 bg-danger-bg p-3 text-sm text-danger-fg">
+                <div className="flex items-start gap-2.5">
+                  <span className="mt-0.5 shrink-0">
+                    <XIcon />
+                  </span>
+                  <div>
+                    <span className="font-semibold">Operation failed.</span>{' '}
+                    {actionError}
+                  </div>
                 </div>
+                <button
+                  onClick={() => setActionError(null)}
+                  className="text-xs font-semibold underline opacity-80 hover:opacity-100 cursor-pointer shrink-0"
+                >
+                  Dismiss
+                </button>
               </div>
             )}
 
@@ -445,7 +638,11 @@ export default function ApplicationRankings() {
               {summaryLoading || !assignmentSummary ? (
                 <Spinner label="Loading coverage" />
               ) : (
-                <PairwiseCoverageSummary summary={assignmentSummary} lastSummary={lastSummary} />
+                <PairwiseCoverageSummary
+                  summary={assignmentSummary}
+                  lastSummary={lastSummary}
+                  onOffloadReviewer={handleOffloadReviewer}
+                />
               )}
             </div>
           </Card>
@@ -789,6 +986,30 @@ export default function ApplicationRankings() {
           </Card>
         </div>
       )}
+
+      {/* Pre-Flight Preview Modal */}
+      <PreFlightPreviewModal
+        isOpen={previewModalOpen}
+        onClose={() => setPreviewModalOpen(false)}
+        onConfirm={handleConfirmGenerate}
+        previewResult={previewResult}
+        targetCoverage={targetCoverage}
+        mode={mode}
+        generating={generating}
+        teamMembers={teamMembers ?? null}
+      />
+
+      {/* Active Reviewer Selection Modal */}
+      <ActiveReviewerModal
+        isOpen={reviewerModalOpen}
+        onClose={() => setReviewerModalOpen(false)}
+        onSave={(ids) => {
+          setActiveReviewerIds(ids)
+          setPreviewResult(null)
+        }}
+        activeMembers={activeMembers}
+        selectedReviewerIds={activeReviewerIds}
+      />
     </div>
   )
 }
@@ -802,9 +1023,11 @@ export default function ApplicationRankings() {
 function PairwiseCoverageSummary({
   summary,
   lastSummary,
+  onOffloadReviewer,
 }: {
   summary: PairwiseAssignmentSummary
   lastSummary: PairwiseAssignmentSummary | null
+  onOffloadReviewer?: (reviewerId: string, reviewerName: string) => Promise<void> | void
 }) {
   const total = summary.total_applicants
   const under = summary.low_coverage_applicant_ids.length
@@ -947,6 +1170,16 @@ function PairwiseCoverageSummary({
                 <span className="w-24 shrink-0 text-right tabular text-xs text-slate-500">
                   {row.submitted} / {row.assigned} done
                 </span>
+                {onOffloadReviewer && row.assigned > row.submitted && (
+                  <button
+                    type="button"
+                    onClick={() => onOffloadReviewer(row.reviewer.id, row.reviewer.full_name)}
+                    className="shrink-0 rounded-md border border-amber-300 bg-amber-50 px-2 py-1 text-[11px] font-semibold text-amber-800 hover:bg-amber-100 transition shadow-2xs cursor-pointer"
+                    title="Reassign unsubmitted comparisons to other active reviewers"
+                  >
+                    Offload backlog
+                  </button>
+                )}
               </div>
             ))}
           </div>
