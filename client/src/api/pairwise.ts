@@ -16,6 +16,7 @@ import type {
   User,
 } from '../types'
 import { computeRebalance, type RebalanceRow } from '../lib/pairwiseRebalance'
+import { fetchAllRows } from '../lib/pagination'
 
 /**
  * Pairwise comparison reads and writes for the application (resume) round.
@@ -209,25 +210,32 @@ export async function getPairwiseSummary(
   pool: ApplicantPool | 'all',
   targetCoverage: number,
 ): Promise<PairwiseAssignmentSummary> {
-  let compQuery = supabase
-    .from('pairwise_comparisons')
-    .select('id, pool, application_a_id, application_b_id, reviewer_id, submitted_at')
-    .eq('cycle_id', cycleId)
-  if (pool !== 'all') compQuery = compQuery.eq('pool', pool)
+  const comparisons = await fetchAllRows<{
+    id: string
+    pool: ApplicantPool
+    application_a_id: string
+    application_b_id: string
+    reviewer_id: string
+    submitted_at: string | null
+  }>(() => {
+    let q = supabase
+      .from('pairwise_comparisons')
+      .select('id, pool, application_a_id, application_b_id, reviewer_id, submitted_at')
+      .eq('cycle_id', cycleId)
+    if (pool !== 'all') q = q.eq('pool', pool)
+    return q.order('id')
+  })
 
-  const { data: comparisons, error: cErr } = await compQuery
-  if (cErr) throw new Error(cErr.message)
-
-  let appQuery = supabase
-    .from('applications')
-    .select('id, pool')
-    .eq('cycle_id', cycleId)
-    .eq('stage', 'application')
-    .neq('status', 'withdrawn')
-  if (pool !== 'all') appQuery = appQuery.eq('pool', pool)
-
-  const { data: apps, error: aErr } = await appQuery
-  if (aErr) throw new Error(aErr.message)
+  const apps = await fetchAllRows<{ id: string; pool: ApplicantPool }>(() => {
+    let q = supabase
+      .from('applications')
+      .select('id, pool')
+      .eq('cycle_id', cycleId)
+      .eq('stage', 'application')
+      .neq('status', 'withdrawn')
+    if (pool !== 'all') q = q.eq('pool', pool)
+    return q.order('id')
+  })
 
   // Per-reviewer progress comes from the same pairwise_reviewer_progress() RPC
   // the Graders and Team screens read, scoped to the same pool, so the three
@@ -239,8 +247,8 @@ export async function getPairwiseSummary(
     pool === 'all' ? undefined : pool,
   )
 
-  const compList = comparisons ?? []
-  const appList = apps ?? []
+  const compList = comparisons
+  const appList = apps
   const appIds = appList.map((a) => a.id)
 
   const coverage = new Map<string, number>(appIds.map((id) => [id, 0]))
@@ -294,17 +302,17 @@ export async function getAssignedComparisonCounts(
   cycleId: string,
   pool: ApplicantPool | 'all',
 ): Promise<Map<string, number>> {
-  let query = supabase
-    .from('pairwise_comparisons')
-    .select('application_a_id, application_b_id')
-    .eq('cycle_id', cycleId)
-  if (pool !== 'all') query = query.eq('pool', pool)
-
-  const { data, error } = await query
-  if (error) throw new Error(error.message)
+  const data = await fetchAllRows<{ application_a_id: string; application_b_id: string }>(() => {
+    let q = supabase
+      .from('pairwise_comparisons')
+      .select('id, application_a_id, application_b_id')
+      .eq('cycle_id', cycleId)
+    if (pool !== 'all') q = q.eq('pool', pool)
+    return q.order('id')
+  })
 
   const counts = new Map<string, number>()
-  for (const c of data ?? []) {
+  for (const c of data) {
     counts.set(c.application_a_id, (counts.get(c.application_a_id) ?? 0) + 1)
     counts.set(c.application_b_id, (counts.get(c.application_b_id) ?? 0) + 1)
   }
@@ -350,7 +358,10 @@ const GRADE_RANK: Record<GradeCohort, number> = {
  * - Seniors vs Seniors
  *
  * If a cohort has an odd number of candidates or lacks enough peers to fulfill
- * the target comparisons, it seamlessly falls back to the next closest grade.
+ * the target comparisons, it falls back to the next closest grade WITHIN the
+ * same applicant_pool. It never pairs across pools: application_rankings()
+ * solves each pool separately and discards any comparison that spans them, so a
+ * cross-pool pair would cost a reviewer a judgment that could never count.
  */
 export async function generatePairwiseAssignments(input: {
   cycleId: string
@@ -360,41 +371,61 @@ export async function generatePairwiseAssignments(input: {
   const { cycleId, pool, targetComparisonsPerApplicant } = input
 
   // Fetch eligible candidates with standing and graduation year
-  let appQuery = supabase
-    .from('applications')
-    .select('id, pool, standing, grad_year, cohort')
-    .eq('cycle_id', cycleId)
-    .eq('stage', 'application')
-    .neq('status', 'withdrawn')
-  if (pool !== 'all') appQuery = appQuery.eq('pool', pool)
-
-  const { data: apps, error: aErr } = await appQuery
-  if (aErr) throw new Error(aErr.message)
-  if (!apps || apps.length < 2) {
+  const apps = await fetchAllRows<{
+    id: string
+    pool: ApplicantPool
+    standing: Standing | null
+    grad_year: number
+    cohort: GradeCohort
+  }>(() => {
+    let q = supabase
+      .from('applications')
+      .select('id, pool, standing, grad_year, cohort')
+      .eq('cycle_id', cycleId)
+      .eq('stage', 'application')
+      .neq('status', 'withdrawn')
+    if (pool !== 'all') q = q.eq('pool', pool)
+    return q.order('id')
+  })
+  if (apps.length < 2) {
     throw new Error('At least 2 candidates in this pool are required to generate comparisons.')
   }
 
   // Fetch staff reviewers
-  const { data: members, error: mErr } = await supabase
-    .from('users')
-    .select('id, full_name, email, role')
-    .in('role', ['admin', 'member'])
-  if (mErr) throw new Error(mErr.message)
-  if (!members || members.length === 0) {
+  const members = await fetchAllRows<{ id: string; full_name: string; email: string; role: Role }>(
+    () =>
+      supabase
+        .from('users')
+        .select('id, full_name, email, role')
+        .in('role', ['admin', 'member'])
+        .order('id'),
+  )
+  if (members.length === 0) {
     throw new Error('No club members found to assign comparisons to.')
   }
 
   // Fetch existing comparisons
-  const { data: existing, error: cErr } = await supabase
-    .from('pairwise_comparisons')
-    .select('reviewer_id, application_a_id, application_b_id')
-    .eq('cycle_id', cycleId)
-  if (cErr) throw new Error(cErr.message)
+  // Unpaginated, this read stopped at PostgREST's 1000-row cap, so on a cycle
+  // with more comparisons than that the "already assigned" set came back
+  // incomplete: `appPairCount` under-counted coverage and the generator
+  // over-produced, with the surplus silently swallowed by the upsert's
+  // ignoreDuplicates. Same cap that migration 054 worked around for rebalance.
+  const existing = await fetchAllRows<{
+    reviewer_id: string
+    application_a_id: string
+    application_b_id: string
+  }>(() =>
+    supabase
+      .from('pairwise_comparisons')
+      .select('id, reviewer_id, application_a_id, application_b_id')
+      .eq('cycle_id', cycleId)
+      .order('id'),
+  )
 
   const existingPairs = new Set<string>()
   const reviewerCounts = new Map<string, number>(members.map((m) => [m.id, 0]))
 
-  for (const c of existing ?? []) {
+  for (const c of existing) {
     existingPairs.add(`${c.reviewer_id}__${c.application_a_id}__${c.application_b_id}`)
     reviewerCounts.set(c.reviewer_id, (reviewerCounts.get(c.reviewer_id) ?? 0) + 1)
   }
@@ -418,7 +449,7 @@ export async function generatePairwiseAssignments(input: {
   const appPairCount = new Map<string, number>(candidateList.map((c) => [c.id, 0]))
 
   // Count existing comparisons per applicant
-  for (const c of existing ?? []) {
+  for (const c of existing) {
     if (appPairCount.has(c.application_a_id)) {
       appPairCount.set(c.application_a_id, (appPairCount.get(c.application_a_id) ?? 0) + 1)
     }
@@ -450,8 +481,15 @@ export async function generatePairwiseAssignments(input: {
       // 1. Exact cohort distance (Sophomore vs Sophomore, Junior vs Junior, etc.)
       // 2. Next closest grade if exact peers are exhausted
       // 3. Lowest comparisons on candidate B
+      // Partners must share candA's applicant_pool. application_rankings() solves
+      // one pool at a time, drawing its candidate set from `applications.pool` and
+      // then requiring BOTH sides of a comparison to be in that set. A mixed
+      // freshman/sophomore_plus pair satisfies neither solve: tagged
+      // 'sophomore_plus', it still has a freshman who is absent from the
+      // sophomore_plus candidate set. Such pairs used to be generated, assigned
+      // and judged, then silently dropped from the ranking. Never create one.
       const eligiblePartners = sortedCandidates
-        .filter((candB) => candB.id !== candA.id)
+        .filter((candB) => candB.id !== candA.id && candB.pool === candA.pool)
         .sort((candB1, candB2) => {
           const dist1 = Math.abs(GRADE_RANK[candA.cohort] - GRADE_RANK[candB1.cohort])
           const dist2 = Math.abs(GRADE_RANK[candA.cohort] - GRADE_RANK[candB2.cohort])
@@ -485,11 +523,9 @@ export async function generatePairwiseAssignments(input: {
           appPairCount.set(candA.id, (appPairCount.get(candA.id) ?? 0) + 1)
           appPairCount.set(candB.id, (appPairCount.get(candB.id) ?? 0) + 1)
 
-          // Assign database applicant_pool ('freshman' vs 'sophomore_plus')
-          const assignedPool: ApplicantPool =
-            candA.cohort === 'freshman' && candB.cohort === 'freshman'
-              ? 'freshman'
-              : 'sophomore_plus'
+          // Both sides share a pool (enforced by the partner filter), so the
+          // comparison is tagged with it and always matches the solve that reads it.
+          const assignedPool: ApplicantPool = candA.pool
 
           newRows.push({
             cycle_id: cycleId,
@@ -526,34 +562,34 @@ export async function rebalancePairwiseAssignments(input: {
 }): Promise<PairwiseAssignmentSummary> {
   const { cycleId, targetComparisonsPerApplicant } = input
 
-  const { data: rows, error: rErr } = await supabase
-    .from('pairwise_comparisons')
-    .select('id, reviewer_id, application_a_id, application_b_id, submitted_at')
-    .eq('cycle_id', cycleId)
-  if (rErr) throw new Error(rErr.message)
-
-  // Each candidate's cohort, so comparisons can be balanced cohort by cohort.
-  const { data: apps, error: aErr } = await supabase
-    .from('applications')
-    .select('id, cohort')
-    .eq('cycle_id', cycleId)
-  if (aErr) throw new Error(aErr.message)
-  const cohortById = new Map<string, GradeCohort>(
-    (apps ?? []).map((a) => [a.id, a.cohort as GradeCohort]),
+  // Migration 054 moved the rebalance APPLY into the database because the plan
+  // could not be trusted at scale. The plan itself is still computed here, so
+  // these reads must be paginated too — a truncated read balances load across a
+  // partial view of the cycle and silently leaves reviewers uneven.
+  const rows = await fetchAllRows<RebalanceRow>(() =>
+    supabase
+      .from('pairwise_comparisons')
+      .select('id, reviewer_id, application_a_id, application_b_id, submitted_at')
+      .eq('cycle_id', cycleId)
+      .order('id'),
   )
 
-  const { data: members, error: mErr } = await supabase
-    .from('users')
-    .select('id')
-    .in('role', ['admin', 'member'])
-  if (mErr) throw new Error(mErr.message)
-  const memberIds = (members ?? []).map((m) => m.id)
+  // Each candidate's cohort, so comparisons can be balanced cohort by cohort.
+  const apps = await fetchAllRows<{ id: string; cohort: GradeCohort }>(() =>
+    supabase.from('applications').select('id, cohort').eq('cycle_id', cycleId).order('id'),
+  )
+  const cohortById = new Map<string, GradeCohort>(apps.map((a) => [a.id, a.cohort]))
+
+  const members = await fetchAllRows<{ id: string }>(() =>
+    supabase.from('users').select('id').in('role', ['admin', 'member']).order('id'),
+  )
+  const memberIds = members.map((m) => m.id)
 
   // Bucket every comparison by its cohort. Pairs are normally cohort-homogeneous;
   // a mixed pair (cohort fallback at generation time) is assigned to the MORE
   // SENIOR candidate's cohort (higher GRADE_RANK).
   const buckets = new Map<GradeCohort, RebalanceRow[]>()
-  for (const row of (rows ?? []) as RebalanceRow[]) {
+  for (const row of rows) {
     const ca = cohortById.get(row.application_a_id)
     const cb = cohortById.get(row.application_b_id)
     const cohort: GradeCohort =

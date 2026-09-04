@@ -47,13 +47,23 @@ describe('Academic Grade Cohort Matching for Pairwise Comparisons', () => {
       candidates: { id: string; standing: Standing; grad_year: number }[],
       targetComparisons: number = 2,
     ) {
-      const candidateList = candidates.map((c) => ({
-        id: c.id,
-        cohort: deriveGradeCohort(c.standing, c.grad_year, 2026),
-      }))
+      // Mirrors derive_applicant_pool(): freshman cohort -> 'freshman',
+      // everything else -> 'sophomore_plus'.
+      const candidateList = candidates.map((c) => {
+        const cohort = deriveGradeCohort(c.standing, c.grad_year, 2026)
+        return { id: c.id, cohort, pool: cohort === 'freshman' ? 'freshman' : 'sophomore_plus' }
+      })
 
       const appPairCount = new Map<string, number>(candidateList.map((c) => [c.id, 0]))
-      const pairs: { a: string; b: string; cohortA: GradeCohort; cohortB: GradeCohort; distance: number }[] = []
+      const pairs: {
+        a: string
+        b: string
+        cohortA: GradeCohort
+        cohortB: GradeCohort
+        poolA: string
+        poolB: string
+        distance: number
+      }[] = []
       const existing = new Set<string>()
 
       for (let round = 0; round < targetComparisons; round++) {
@@ -65,7 +75,7 @@ describe('Academic Grade Cohort Matching for Pairwise Comparisons', () => {
           if ((appPairCount.get(candA.id) ?? 0) >= targetComparisons) continue
 
           const eligible = sorted
-            .filter((candB) => candB.id !== candA.id)
+            .filter((candB) => candB.id !== candA.id && candB.pool === candA.pool)
             .sort((candB1, candB2) => {
               const dist1 = Math.abs(GRADE_RANK[candA.cohort] - GRADE_RANK[candB1.cohort])
               const dist2 = Math.abs(GRADE_RANK[candA.cohort] - GRADE_RANK[candB2.cohort])
@@ -91,6 +101,8 @@ describe('Academic Grade Cohort Matching for Pairwise Comparisons', () => {
                 b: candB.id,
                 cohortA: candA.cohort,
                 cohortB: candB.cohort,
+                poolA: candA.pool,
+                poolB: candB.pool,
                 distance: dist,
               })
               break
@@ -137,6 +149,83 @@ describe('Academic Grade Cohort Matching for Pairwise Comparisons', () => {
       assert.ok(jrPairs.length > 0)
       for (const p of jrPairs) {
         assert.ok(p.distance <= 2, 'Junior should fall back to closest grade')
+      }
+    })
+
+    it('never pairs across applicant pools, so no judgment is discarded by the ranking', () => {
+      // application_rankings() solves one pool at a time and requires BOTH sides
+      // of a comparison to be in that pool's candidate set. A freshman paired
+      // with anyone else satisfies neither solve, so the reviewer's judgment is
+      // silently dropped. Mixed pairs must never be generated.
+      const candidates = [
+        { id: 'fr-1', standing: 'freshman' as Standing, grad_year: 2030 },
+        { id: 'fr-2', standing: 'freshman' as Standing, grad_year: 2030 },
+        { id: 'fr-3', standing: 'freshman' as Standing, grad_year: 2030 },
+        { id: 'soph-1', standing: 'sophomore' as Standing, grad_year: 2029 },
+        { id: 'soph-2', standing: 'sophomore' as Standing, grad_year: 2029 },
+        { id: 'sr-1', standing: 'senior' as Standing, grad_year: 2027 },
+      ]
+
+      const { pairs } = simulatePairing(candidates, 3)
+      assert.ok(pairs.length > 0, 'expected some pairs to be generated')
+      for (const p of pairs) {
+        assert.equal(p.poolA, p.poolB, `Pair ${p.a}/${p.b} spans pools (${p.poolA} vs ${p.poolB})`)
+      }
+    })
+
+    it('keeps a lone freshman unpaired rather than spending a judgment that cannot count', () => {
+      // One freshman among sophomore_plus candidates. Before the pool filter the
+      // freshman was paired with a sophomore, judged, then dropped by the solve.
+      // Generating nothing is the honest outcome: it shows up as low coverage.
+      const candidates = [
+        { id: 'fr-lonely', standing: 'freshman' as Standing, grad_year: 2030 },
+        { id: 'soph-1', standing: 'sophomore' as Standing, grad_year: 2029 },
+        { id: 'soph-2', standing: 'sophomore' as Standing, grad_year: 2029 },
+        { id: 'soph-3', standing: 'sophomore' as Standing, grad_year: 2029 },
+      ]
+
+      const { pairs, appPairCount } = simulatePairing(candidates, 2)
+      assert.equal(appPairCount.get('fr-lonely'), 0, 'lone freshman must receive no comparisons')
+      for (const p of pairs) {
+        assert.ok(p.a !== 'fr-lonely' && p.b !== 'fr-lonely')
+        assert.equal(p.poolA, p.poolB)
+      }
+    })
+
+    it('handles the real distribution: many freshmen and sophomores, few upperclassmen', () => {
+      // The club's actual shape. Upperclassmen are rare, so they must still be
+      // compared within sophomore_plus (against sophomores when peers run out)
+      // and never spill into the freshman pool.
+      const candidates = [
+        ...Array.from({ length: 20 }, (_, i) => ({
+          id: `fr-${i}`, standing: 'freshman' as Standing, grad_year: 2030,
+        })),
+        ...Array.from({ length: 15 }, (_, i) => ({
+          id: `soph-${i}`, standing: 'sophomore' as Standing, grad_year: 2029,
+        })),
+        { id: 'jt-1', standing: 'freshman' as Standing, grad_year: 2028 },
+        { id: 'jr-1', standing: 'junior' as Standing, grad_year: 2028 },
+        { id: 'sr-1', standing: 'senior' as Standing, grad_year: 2027 },
+      ]
+
+      const { pairs, appPairCount } = simulatePairing(candidates, 3)
+
+      for (const p of pairs) {
+        assert.equal(p.poolA, p.poolB, `Pair ${p.a}/${p.b} spans pools`)
+      }
+
+      // Every rare upperclassman still gets compared.
+      for (const id of ['jt-1', 'jr-1', 'sr-1']) {
+        assert.ok((appPairCount.get(id) ?? 0) > 0, `${id} received no comparisons`)
+      }
+
+      // Freshmen only ever face freshmen.
+      const freshmanPairs = pairs.filter((p) => p.a.startsWith('fr-') || p.b.startsWith('fr-'))
+      for (const p of freshmanPairs) {
+        assert.ok(
+          p.a.startsWith('fr-') && p.b.startsWith('fr-'),
+          `Freshman pair ${p.a}/${p.b} includes a non-freshman`,
+        )
       }
     })
 
