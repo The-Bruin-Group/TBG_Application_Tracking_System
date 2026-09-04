@@ -201,35 +201,6 @@ export const GRADE_COHORT_LABELS: Record<GradeCohort, string> = {
   senior: 'Senior',
 }
 
-export function deriveGradeCohort(
-  standing: Standing | string | null | undefined,
-  gradYear: number | null | undefined,
-  referenceYear: number,
-): GradeCohort {
-  if (standing === 'junior_transfer') return 'junior_transfer'
-  if (standing === 'freshman') {
-    // If attended 0-1 years at UCLA but graduating within 2 years, they are a Junior Transfer
-    if (gradYear && gradYear <= referenceYear + 2) {
-      return 'junior_transfer'
-    }
-    return 'freshman'
-  }
-  if (standing === 'sophomore') return 'sophomore'
-  if (standing === 'junior') return 'junior'
-  if (standing === 'senior') return 'senior'
-
-  // Fallback if standing was not recorded
-  if (gradYear) {
-    const diff = gradYear - referenceYear
-    if (diff >= 4) return 'freshman'
-    if (diff === 3) return 'sophomore'
-    if (diff === 2) return 'junior'
-    return 'senior'
-  }
-
-  return 'freshman'
-}
-
 // ---------------------------------------------------------------------------
 // Applications
 // ---------------------------------------------------------------------------
@@ -590,16 +561,6 @@ export function categoryIdsFor(stage: Stage): string[] {
   return ROUND_CONFIG[stage].categories.map((c) => c.id)
 }
 
-/** A scheduled coffee chat or interview slot. */
-export interface InterviewSlot {
-  id: string
-  application_id: string
-  stage: Stage
-  scheduled_at: string
-  location: string
-  interviewer_names: string[]
-  duration_mins?: number
-}
 
 /** One entry in the applicant-facing status timeline. */
 export interface TimelineEvent {

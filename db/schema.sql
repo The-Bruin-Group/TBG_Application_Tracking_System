@@ -673,18 +673,6 @@ create trigger pnm_group_members_capacity before insert on pnm_group_members
 -- The coffee chat form: PNMs are required to pick TBG members. Stored as ranked
 -- preferences so the assigner can honor them; `rank` is 1-based.
 --
--- OPEN QUESTION — see db/README.md. This models the picks as preferences that
--- influence which member hosts a PNM's group. If the picks are meant to be
--- collected but ignored (groups fully random), this table is still the right
--- place to keep them, and the assigner just doesn't read it.
-create table coffee_chat_preferences (
-  application_id uuid not null references applications(id) on delete cascade,
-  member_id      uuid not null references users(id) on delete cascade,
-  rank           smallint not null check (rank > 0),
-  created_at     timestamptz not null default now(),
-  primary key (application_id, member_id),
-  unique (application_id, rank)
-);
 
 -- p_size is the target group size (default 5). Each pool is partitioned into
 -- balanced groups of size p_size ± 1 (G = max(1, round(N / p_size))), guaranteeing
@@ -933,25 +921,6 @@ grant execute on function reset_pnm_groups(uuid, stage) to authenticated;
 -- Final round scheduling (1:1, so slots rather than groups)
 -- ---------------------------------------------------------------------------
 
-create table interview_slots (
-  id             uuid primary key default gen_random_uuid(),
-  cycle_id       uuid not null references cycles(id) on delete cascade,
-  application_id uuid references applications(id) on delete cascade,
-  stage          stage not null,
-  scheduled_at   timestamptz not null,
-  duration_mins  smallint not null default 30 check (duration_mins > 0),
-  location       text not null,
-  created_at     timestamptz not null default now(),
-  unique (application_id, stage)
-);
-
-create index interview_slots_time_idx on interview_slots (cycle_id, stage, scheduled_at);
-
-create table interview_slot_interviewers (
-  slot_id uuid not null references interview_slots(id) on delete cascade,
-  user_id uuid not null references users(id) on delete cascade,
-  primary key (slot_id, user_id)
-);
 
 -- ---------------------------------------------------------------------------
 -- Audit trail for stage and status changes
@@ -1036,9 +1005,6 @@ alter table pnm_groups                  enable row level security;
 alter table pnm_group_members           enable row level security;
 alter table pnm_group_hosts             enable row level security;
 alter table round_attendance            enable row level security;
-alter table coffee_chat_preferences     enable row level security;
-alter table interview_slots             enable row level security;
-alter table interview_slot_interviewers enable row level security;
 alter table application_events          enable row level security;
 
 -- Applicants see their own application; staff (members and admins) see all applications.
@@ -1284,52 +1250,6 @@ create policy pnm_group_hosts_admin_write on pnm_group_hosts for all
   using (current_role_is('admin'))
   with check (current_role_is('admin'));
 
--- A PNM fills in their own member picks; admins read them to run the assigner.
-create policy coffee_chat_preferences_own on coffee_chat_preferences for all
-  using (
-    exists (
-      select 1 from applications a
-      where a.id = application_id and a.applicant_id = auth.uid()
-    )
-  )
-  with check (
-    exists (
-      select 1 from applications a
-      where a.id = application_id and a.applicant_id = auth.uid()
-    )
-  );
-
-create policy coffee_chat_preferences_admin_read on coffee_chat_preferences for select
-  using (current_role_is('admin'));
-
-create policy interview_slots_read on interview_slots for select
-  using (
-    is_staff()
-    or exists (
-      select 1 from applications a
-      where a.id = application_id and a.applicant_id = auth.uid()
-    )
-  );
-
-create policy interview_slots_admin_write on interview_slots for all
-  using (current_role_is('admin'))
-  with check (current_role_is('admin'));
-
-create policy interview_slot_interviewers_read on interview_slot_interviewers for select
-  using (
-    is_staff()
-    or exists (
-      select 1
-      from interview_slots s
-      join applications a on a.id = s.application_id
-      where s.id = slot_id and a.applicant_id = auth.uid()
-    )
-  );
-
-create policy interview_slot_interviewers_admin_write on interview_slot_interviewers for all
-  using (current_role_is('admin'))
-  with check (current_role_is('admin'));
-
 -- The audit trail is admin-readable and append-only for staff. Nobody edits it.
 create policy application_events_read on application_events for select
   using (current_role_is('admin'));
@@ -1521,6 +1441,24 @@ $$;
 
 revoke all on function save_cycle_questions(uuid, jsonb) from public, anon;
 grant execute on function save_cycle_questions(uuid, jsonb) to authenticated;
+
+create or replace function update_cycle_field_config(p_cycle uuid, p_config jsonb)
+returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  if not current_role_is('admin') then
+    raise exception 'only administrators may edit the cycle configuration' using errcode = '42501';
+  end if;
+
+  update cycles set field_config = p_config where id = p_cycle;
+end;
+$$;
+
+-- 043 shipped this without privilege statements, so PUBLIC kept its default
+-- EXECUTE. The admin gate above still holds, but the call surface is narrowed
+-- here to match every other admin RPC. Migration 056 applies the same to live.
+revoke all on function update_cycle_field_config(uuid, jsonb) from public, anon;
+grant execute on function update_cycle_field_config(uuid, jsonb) to authenticated;
 
 
 -- ---------------------------------------------------------------------------
@@ -1769,7 +1707,7 @@ begin
   delete from applications where cycle_id = p_cycle;
 
   -- Cascades questions, referrals, pairwise_comparisons, pnm_groups,
-  -- interview_slots, round_categories, rubric_bands (all ON DELETE CASCADE).
+  -- round_categories, rubric_bands (all ON DELETE CASCADE).
   delete from cycles where id = p_cycle;
 
   return jsonb_build_object(
@@ -2338,6 +2276,205 @@ revoke all on function application_rankings(uuid, applicant_pool) from public, a
 grant execute on function application_rankings(uuid, applicant_pool) to authenticated;
 
 -- ---------------------------------------------------------------------------
+-- Restored in migration 056: these were defined only in migrations and were
+-- missing from schema.sql, so a fresh apply produced a database the client
+-- broke against on the scoring, deliberation and application-designer screens.
+-- ---------------------------------------------------------------------------
+
+-- ---------------------------------------------------------------------------
+-- Reviewer-bias-adjusted round scores (two-way additive model)
+-- ---------------------------------------------------------------------------
+--
+-- The plain mean of a candidate's reviews conflates candidate quality with the
+-- leniency/harshness of whoever happened to review them. We fit an additive
+-- model over one round's complete reviews:
+--
+--     score_ij ≈ μ + candidate_i + reviewer_j
+--
+-- and report μ + candidate_i as the adjusted score — the candidate's standing
+-- with each reviewer's bias removed. Solved by alternating means (cheap and
+-- stable): with candidate effects held fixed, each reviewer effect is the mean
+-- residual, and vice versa; a handful of passes converges.
+--
+-- Two robustness choices:
+--   * Reviewer effects are RIDGE-regularized (divide by n_j + lambda), so a
+--     reviewer with one or two reviews is shrunk toward "no bias" rather than
+--     trusted to define their own scale from nothing.
+--   * Reviewer effects are re-centered to mean zero every pass, which anchors
+--     the model (μ + candidate_i lands on the original 1–5 score scale, so a
+--     candidate seen by average-bias reviewers gets adjusted ≈ raw).
+--
+-- Caveat: the split between candidate and reviewer effects is only globally
+-- comparable when the reviewer×candidate assignment graph is connected. With
+-- disjoint assignment islands the per-island split is arbitrary up to a
+-- constant; the global μ and zero-centering keep results sane but not provably
+-- comparable across islands. For a single round of a club cohort this is
+-- almost always fine.
+create or replace function application_scores_adjusted(p_cycle uuid, p_stage stage)
+returns table (
+  application_id uuid,
+  raw_mean       numeric,
+  adjusted_mean  numeric,
+  adjustment     numeric,
+  n_reviews      integer
+)
+language plpgsql stable security definer set search_path = public as $$
+declare
+  v_app_ids uuid[];
+  v_rev_ids uuid[];
+  v_oa      integer[];          -- observation -> candidate index
+  v_or      integer[];          -- observation -> reviewer index
+  v_ov      double precision[]; -- observation -> score
+  n         integer;            -- candidates
+  nr        integer;            -- reviewers
+  m         integer;            -- observations
+  mu        double precision;
+  c         double precision[]; -- candidate effects
+  r         double precision[]; -- reviewer effects
+  c_sum     double precision[];
+  c_cnt     integer[];
+  r_sum     double precision[];
+  r_cnt     integer[];
+  it        integer;
+  k         integer;
+  i         integer;
+  rmean     double precision;
+  lambda    constant double precision := 1.0; -- reviewer-effect shrinkage
+  iters     constant integer          := 100;
+begin
+  if not is_staff() then
+    raise exception 'only club staff may read scores' using errcode = '42501';
+  end if;
+
+  select array_agg(distinct rs.application_id order by rs.application_id)
+    into v_app_ids
+  from review_scores rs
+  where rs.cycle_id = p_cycle and rs.stage = p_stage
+    and rs.submitted_at is not null and rs.is_complete
+    and rs.overall_score is not null;
+
+  n := coalesce(array_length(v_app_ids, 1), 0);
+  if n = 0 then
+    return;
+  end if;
+
+  select array_agg(distinct rs.reviewer_id order by rs.reviewer_id)
+    into v_rev_ids
+  from review_scores rs
+  where rs.cycle_id = p_cycle and rs.stage = p_stage
+    and rs.submitted_at is not null and rs.is_complete
+    and rs.overall_score is not null;
+  nr := coalesce(array_length(v_rev_ids, 1), 0);
+
+  -- Resolve every observation to (candidate index, reviewer index, value) once.
+  select
+    array_agg(array_position(v_app_ids, rs.application_id)),
+    array_agg(array_position(v_rev_ids, rs.reviewer_id)),
+    array_agg(rs.overall_score::double precision)
+    into v_oa, v_or, v_ov
+  from review_scores rs
+  where rs.cycle_id = p_cycle and rs.stage = p_stage
+    and rs.submitted_at is not null and rs.is_complete
+    and rs.overall_score is not null;
+  m := coalesce(array_length(v_ov, 1), 0);
+
+  select avg(x) into mu from unnest(v_ov) x;
+
+  c := array_fill(0::double precision, array[n]);
+  r := array_fill(0::double precision, array[nr]);
+
+  for it in 1..iters loop
+    -- Candidate effects: mean residual after removing μ and the reviewer effect.
+    c_sum := array_fill(0::double precision, array[n]);
+    c_cnt := array_fill(0, array[n]);
+    for k in 1..m loop
+      c_sum[v_oa[k]] := c_sum[v_oa[k]] + (v_ov[k] - mu - r[v_or[k]]);
+      c_cnt[v_oa[k]] := c_cnt[v_oa[k]] + 1;
+    end loop;
+    for i in 1..n loop
+      if c_cnt[i] > 0 then
+        c[i] := c_sum[i] / c_cnt[i];
+      end if;
+    end loop;
+
+    -- Reviewer effects: ridge-regularized mean residual after μ and candidate.
+    r_sum := array_fill(0::double precision, array[nr]);
+    r_cnt := array_fill(0, array[nr]);
+    for k in 1..m loop
+      r_sum[v_or[k]] := r_sum[v_or[k]] + (v_ov[k] - mu - c[v_oa[k]]);
+      r_cnt[v_or[k]] := r_cnt[v_or[k]] + 1;
+    end loop;
+    for i in 1..nr loop
+      r[i] := r_sum[i] / (r_cnt[i] + lambda);
+    end loop;
+
+    -- Anchor: reviewer effects sum to zero, keeping μ + candidate on-scale.
+    select avg(x) into rmean from unnest(r) x;
+    for i in 1..nr loop
+      r[i] := r[i] - rmean;
+    end loop;
+  end loop;
+
+  -- Subquery columns are aliased to non-OUT names (mean_val/cnt) so plpgsql
+  -- never confuses them with the RETURNS TABLE output columns.
+  return query
+  select
+    v_app_ids[gs.idx],
+    agg.mean_val,
+    round((mu + c[gs.idx])::numeric, 4),
+    round((mu + c[gs.idx] - agg.mean_val)::numeric, 4),
+    agg.cnt
+  from generate_series(1, n) as gs(idx)
+  cross join lateral (
+    select
+      avg(rs.overall_score)::numeric as mean_val,
+      count(*)::integer              as cnt
+    from review_scores rs
+    where rs.cycle_id = p_cycle and rs.stage = p_stage
+      and rs.submitted_at is not null and rs.is_complete
+      and rs.overall_score is not null
+      and rs.application_id = v_app_ids[gs.idx]
+  ) agg;
+end;
+$$;
+
+revoke all on function application_scores_adjusted(uuid, stage) from public, anon;
+grant execute on function application_scores_adjusted(uuid, stage) to authenticated;
+
+-- ---------------------------------------------------------------------------
+-- Round note corpus (for TF-IDF word clouds)
+-- ---------------------------------------------------------------------------
+--
+-- All submitted note text for a round, one row per candidate. The applicants
+-- drawer uses the target candidate's row as the document and every other row as
+-- the corpus, so distinctive terms outrank pool-wide filler.
+create or replace function round_review_notes(p_cycle uuid, p_stage stage)
+returns table (
+  application_id uuid,
+  notes          text
+)
+language plpgsql stable security definer set search_path = public as $$
+begin
+  if not is_staff() then
+    raise exception 'only club staff may read notes' using errcode = '42501';
+  end if;
+
+  return query
+  select r.application_id, string_agg(nf.value, ' ')
+  from reviews r
+  join applications a on a.id = r.application_id
+  cross join lateral jsonb_each_text(coalesce(r.note_fields, '{}'::jsonb)) as nf(key, value)
+  where a.cycle_id = p_cycle and r.stage = p_stage
+    and r.submitted_at is not null
+  group by r.application_id;
+end;
+$$;
+
+revoke all on function round_review_notes(uuid, stage) from public, anon;
+grant execute on function round_review_notes(uuid, stage) to authenticated;
+
+
+-- ---------------------------------------------------------------------------
 -- Reviewer calibration
 -- ---------------------------------------------------------------------------
 
@@ -2443,6 +2580,49 @@ $$;
 
 revoke all on function pairwise_reviewer_progress(uuid, applicant_pool) from public, anon;
 grant execute on function pairwise_reviewer_progress(uuid, applicant_pool) to authenticated;
+
+-- Collision-safe apply for the reviewer-load rebalance. Applies a plan of
+-- {id, reviewer_id} moves in one round trip (no Worker subrequest cap, no
+-- PostgREST 1000-row read cap), atomically, skipping any move that would violate
+-- `unique (reviewer_id, application_a_id, application_b_id)` — an existing row or
+-- one moved earlier in the same call — rather than failing the whole batch.
+-- SECURITY INVOKER: runs under the caller's RLS, so pairwise_admin_write gates
+-- who may actually move another reviewer's comparison. Returns rows moved.
+create or replace function rebalance_pairwise_comparisons(p_moves jsonb)
+returns integer
+language plpgsql
+security invoker
+as $$
+declare
+  moved integer := 0;
+  m record;
+begin
+  for m in
+    select (e->>'id')::uuid as id, (e->>'reviewer_id')::uuid as reviewer_id
+    from jsonb_array_elements(coalesce(p_moves, '[]'::jsonb)) e
+  loop
+    update pairwise_comparisons c
+      set reviewer_id = m.reviewer_id
+    where c.id = m.id
+      and c.submitted_at is null
+      and c.reviewer_id <> m.reviewer_id
+      and not exists (
+        select 1
+        from pairwise_comparisons x
+        where x.reviewer_id = m.reviewer_id
+          and x.application_a_id = c.application_a_id
+          and x.application_b_id = c.application_b_id
+          and x.id <> c.id
+      );
+    if found then
+      moved := moved + 1;
+    end if;
+  end loop;
+  return moved;
+end;
+$$;
+
+grant execute on function rebalance_pairwise_comparisons(jsonb) to authenticated;
 
 -- ---------------------------------------------------------------------------
 -- Funnel
@@ -2702,17 +2882,6 @@ $$;
 
 revoke all on function get_demographics_breakdown(uuid) from public, anon;
 grant execute on function get_demographics_breakdown(uuid) to authenticated;
-
-create or replace function get_demographics_summary(p_cycle uuid default null)
-returns jsonb
-language plpgsql stable security definer set search_path = public as $$
-begin
-  return get_demographics_breakdown(p_cycle);
-end;
-$$;
-
-revoke all on function get_demographics_summary(uuid) from public, anon;
-grant execute on function get_demographics_summary(uuid) to authenticated;
 
 -- ---------------------------------------------------------------------------
 -- Deliberation votes
@@ -3069,31 +3238,6 @@ begin
     where d.application_id in (select id from app_list)
     group by d.application_id
   ),
-  app_slots as (
-    select
-      isl.application_id,
-      jsonb_agg(
-        jsonb_build_object(
-          'id', isl.id,
-          'application_id', isl.application_id,
-          'stage', isl.stage,
-          'scheduled_at', isl.scheduled_at,
-          'location', isl.location,
-          'interviewer_names', coalesce(
-            (
-              select jsonb_agg(u.full_name)
-              from interview_slot_interviewers isi
-              join users u on u.id = isi.user_id
-              where isi.slot_id = isl.id
-            ),
-            '[]'::jsonb
-          )
-        ) order by isl.scheduled_at
-      ) as slots
-    from interview_slots isl
-    where isl.application_id in (select id from app_list)
-    group by isl.application_id
-  ),
   app_assignments as (
     select
       ra.application_id,
@@ -3166,7 +3310,6 @@ begin
           'highScore', sc.high_score,
           'reviewsCount', coalesce(sc.complete_reviews, 0),
           'reviews', coalesce(rev.reviews, '[]'::jsonb),
-          'slots', coalesce(sl.slots, '[]'::jsonb),
           'responses', coalesce(resp.responses, '[]'::jsonb),
           'resumeUrl', d.resume_url,
           'nameBlockedResumeUrl', d.name_blocked_resume_url
@@ -3184,7 +3327,6 @@ begin
   left join app_reviews rev on rev.application_id = a.id
   left join app_responses resp on resp.application_id = a.id
   left join app_docs d on d.application_id = a.id
-  left join app_slots sl on sl.application_id = a.id
   left join app_assignments asg on asg.application_id = a.id
   left join app_rankings rk on rk.application_id = a.id;
 
@@ -3195,188 +3337,220 @@ $$;
 revoke all on function get_stage_deliberation_data(uuid, stage) from public, anon;
 grant execute on function get_stage_deliberation_data(uuid, stage) to authenticated;
 
-create or replace function batch_advance_candidates(
-  p_app_ids       uuid[],
-  p_target_stage  stage
+-- Returns the heavy, one-candidate-at-a-time payload: reviewer feedback, essay
+-- responses, and raw resume storage paths. Storage signed URLs are minted
+-- client-side, so paths are returned verbatim here.
+create or replace function get_candidate_deliberation_detail(
+  p_app uuid
+)
+returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+declare
+  v_result jsonb;
+begin
+  -- Security Gate: Admin Only (same boundary as the roster RPC)
+  if not current_role_is('admin') then
+    raise exception 'only administrators can access candidate deliberation detail'
+      using errcode = '42501';
+  end if;
+
+  select jsonb_build_object(
+    'reviews', coalesce(
+      (
+        select jsonb_agg(
+          jsonb_build_object(
+            'id', r.id,
+            'application_id', r.application_id,
+            'reviewer_id', r.reviewer_id,
+            'reviewer_name', u.full_name,
+            'stage', r.stage,
+            'scores', r.scores,
+            'note_fields', r.note_fields,
+            'submitted_at', r.submitted_at
+          ) order by r.submitted_at desc nulls last
+        )
+        from reviews r
+        join users u on u.id = r.reviewer_id
+        where r.application_id = p_app
+      ),
+      '[]'::jsonb
+    ),
+    'responses', coalesce(
+      (
+        select jsonb_agg(
+          jsonb_build_object(
+            'prompt_id', q.id,
+            'prompt', q.prompt,
+            'answer', ar.answer
+          ) order by q.position
+        )
+        from application_responses ar
+        join questions q on q.id = ar.question_id
+        where ar.application_id = p_app
+      ),
+      '[]'::jsonb
+    ),
+    'resumePath', (
+      select max(case when d.kind = 'resume' then d.storage_path end)
+      from documents d
+      where d.application_id = p_app
+    ),
+    'nameBlockedResumePath', (
+      select max(case when d.kind = 'name_blocked_resume' then d.storage_path end)
+      from documents d
+      where d.application_id = p_app
+    )
+  ) into v_result;
+
+  return v_result;
+end;
+$$;
+
+revoke all on function get_candidate_deliberation_detail(uuid) from public, anon;
+grant execute on function get_candidate_deliberation_detail(uuid) to authenticated;
+
+
+-- The three candidate-transition RPCs share one core (migration 055). They were
+-- the same function written three times: admin gate, loop over the ids, UPDATE
+-- applications, INSERT application_events, differing only in the note string and
+-- the target-stage rule.
+
+-- Internal. The admin gate lives in the three wrappers, each of which keeps its
+-- own error message, so this is revoked from every client role and is reachable
+-- only from those SECURITY DEFINER wrappers.
+--
+-- `p_target_stage` null means "leave each row where it is", which is what
+-- batch_set_candidate_status needs: a decided candidate sitting at
+-- group_showcase moves to 'decision', everyone else stays put. A non-null target
+-- is applied to every row, mapped through cohort_stage() so that 'final_round'
+-- lands on the 'group_showcase' cohort.
+create or replace function apply_candidate_transition(
+  p_app_ids      uuid[],
+  p_target_stage stage,
+  p_status       application_status,
+  p_note         text
 )
 returns integer
 language plpgsql security definer set search_path = public as $$
 declare
-  v_cohort_target stage;
-  v_actor_id      uuid;
-  v_count         integer := 0;
-  v_rec           record;
+  v_actor   uuid    := auth.uid();
+  v_target  stage   := cohort_stage(p_target_stage);
+  v_decided boolean := p_status in ('accepted', 'rejected');
+  v_count   integer;
+begin
+  if p_app_ids is null or array_length(p_app_ids, 1) is null then
+    return 0;
+  end if;
+
+  -- The self-join reads `prev` from the statement snapshot, so it carries the
+  -- pre-update stage/status into application_events while `a.*` in RETURNING
+  -- carries the post-update values.
+  with moved as (
+    update applications a
+    set stage = case
+                  when v_target is not null                        then v_target
+                  when v_decided and prev.stage = 'group_showcase' then 'decision'::stage
+                  else prev.stage
+                end,
+        status     = p_status,
+        updated_at = now()
+    from applications prev
+    where prev.id = a.id
+      and a.id = any(p_app_ids)
+    returning a.id        as application_id,
+              prev.stage  as from_stage,
+              prev.status as from_status,
+              a.stage     as to_stage,
+              a.status    as to_status
+  )
+  insert into application_events (
+    application_id, actor_id, from_stage, to_stage, from_status, to_status, note
+  )
+  select application_id, v_actor, from_stage, to_stage, from_status, to_status, p_note
+  from moved;
+
+  get diagnostics v_count = row_count;
+  return v_count;
+end;
+$$;
+
+revoke all on function apply_candidate_transition(uuid[], stage, application_status, text)
+  from public, anon, authenticated;
+
+comment on function apply_candidate_transition(uuid[], stage, application_status, text) is
+  'Internal core shared by batch_advance_candidates, batch_set_candidate_status and reset_candidate_stage_status. Not granted to any client role; the admin gate lives in those wrappers.';
+
+
+create or replace function batch_advance_candidates(
+  p_app_ids      uuid[],
+  p_target_stage stage
+)
+returns integer
+language plpgsql security definer set search_path = public as $$
 begin
   if not current_role_is('admin') then
     raise exception 'only administrators can batch advance candidates'
       using errcode = '42501';
   end if;
 
-  if p_app_ids is null or array_length(p_app_ids, 1) is null or array_length(p_app_ids, 1) = 0 then
-    return 0;
-  end if;
-
-  v_cohort_target := case when p_target_stage = 'final_round' then 'group_showcase'::stage else p_target_stage end;
-  v_actor_id := auth.uid();
-
-  for v_rec in (
-    select id, stage, status
-    from applications
-    where id = any(p_app_ids)
-  ) loop
-    update applications
-    set stage = v_cohort_target,
-        status = 'in_progress',
-        updated_at = now()
-    where id = v_rec.id;
-
-    insert into application_events (
-      application_id,
-      actor_id,
-      from_stage,
-      to_stage,
-      from_status,
-      to_status,
-      note
-    ) values (
-      v_rec.id,
-      v_actor_id,
-      v_rec.stage,
-      v_cohort_target,
-      v_rec.status,
-      'in_progress',
-      'Deliberation RPC: batch advanced to ' || v_cohort_target::text
-    );
-
-    v_count := v_count + 1;
-  end loop;
-
-  return v_count;
+  return apply_candidate_transition(
+    p_app_ids,
+    p_target_stage,
+    'in_progress',
+    'Deliberation RPC: batch advanced to ' || cohort_stage(p_target_stage)::text
+  );
 end;
 $$;
 
 revoke all on function batch_advance_candidates(uuid[], stage) from public, anon;
 grant execute on function batch_advance_candidates(uuid[], stage) to authenticated;
 
+
 create or replace function batch_set_candidate_status(
-  p_app_ids   uuid[],
-  p_status    application_status,
-  p_note      text default null
+  p_app_ids uuid[],
+  p_status  application_status,
+  p_note    text default null
 )
 returns integer
 language plpgsql security definer set search_path = public as $$
-declare
-  v_actor_id  uuid;
-  v_is_decided boolean;
-  v_to_stage  stage;
-  v_count     integer := 0;
-  v_rec       record;
 begin
   if not current_role_is('admin') then
     raise exception 'only administrators can modify candidate status in batch'
       using errcode = '42501';
   end if;
 
-  if p_app_ids is null or array_length(p_app_ids, 1) is null or array_length(p_app_ids, 1) = 0 then
-    return 0;
-  end if;
-
-  v_is_decided := p_status = 'accepted' or p_status = 'rejected';
-  v_actor_id := auth.uid();
-
-  for v_rec in (
-    select id, stage, status
-    from applications
-    where id = any(p_app_ids)
-  ) loop
-    v_to_stage := case when v_is_decided and v_rec.stage = 'group_showcase' then 'decision'::stage else v_rec.stage end;
-
-    update applications
-    set status = p_status,
-        stage = v_to_stage,
-        updated_at = now()
-    where id = v_rec.id;
-
-    insert into application_events (
-      application_id,
-      actor_id,
-      from_stage,
-      to_stage,
-      from_status,
-      to_status,
-      note
-    ) values (
-      v_rec.id,
-      v_actor_id,
-      v_rec.stage,
-      v_to_stage,
-      v_rec.status,
-      p_status,
-      coalesce(p_note, 'Deliberation RPC: status set to ' || p_status::text)
-    );
-
-    v_count := v_count + 1;
-  end loop;
-
-  return v_count;
+  return apply_candidate_transition(
+    p_app_ids,
+    null,
+    p_status,
+    coalesce(p_note, 'Deliberation RPC: status set to ' || p_status::text)
+  );
 end;
 $$;
 
 revoke all on function batch_set_candidate_status(uuid[], application_status, text) from public, anon;
 grant execute on function batch_set_candidate_status(uuid[], application_status, text) to authenticated;
 
+
 create or replace function reset_candidate_stage_status(
-  p_app_id  uuid,
-  p_stage   stage
+  p_app_id uuid,
+  p_stage  stage
 )
 returns boolean
 language plpgsql security definer set search_path = public as $$
-declare
-  v_cohort_stage stage;
-  v_actor_id     uuid;
-  v_rec          record;
 begin
   if not current_role_is('admin') then
     raise exception 'only administrators can reset candidate status'
       using errcode = '42501';
   end if;
 
-  v_cohort_stage := case when p_stage = 'final_round' then 'group_showcase'::stage else p_stage end;
-  v_actor_id := auth.uid();
-
-  select id, stage, status into v_rec
-  from applications
-  where id = p_app_id;
-
-  if v_rec.id is null then
-    return false;
-  end if;
-
-  update applications
-  set stage = v_cohort_stage,
-      status = 'in_progress',
-      updated_at = now()
-  where id = p_app_id;
-
-  insert into application_events (
-    application_id,
-    actor_id,
-    from_stage,
-    to_stage,
-    from_status,
-    to_status,
-    note
-  ) values (
-    p_app_id,
-    v_actor_id,
-    v_rec.stage,
-    v_cohort_stage,
-    v_rec.status,
+  -- False when the id matched no application, as before.
+  return apply_candidate_transition(
+    array[p_app_id],
+    p_stage,
     'in_progress',
-    'Deliberation RPC: reset to ' || v_cohort_stage::text || ' in_progress'
-  );
-
-  return true;
+    'Deliberation RPC: reset to ' || cohort_stage(p_stage)::text || ' in_progress'
+  ) > 0;
 end;
 $$;
 
@@ -3386,8 +3560,6 @@ grant execute on function reset_candidate_stage_status(uuid, stage) to authentic
 -- Foreign Key B-Tree Indexes (Performance & Integrity)
 create index if not exists idx_pnm_group_hosts_member on pnm_group_hosts(member_id);
 create index if not exists idx_round_attendance_checked_in_by on round_attendance(checked_in_by);
-create index if not exists idx_coffee_chat_preferences_member on coffee_chat_preferences(member_id);
-create index if not exists idx_interview_slot_interviewers_user on interview_slot_interviewers(user_id);
 create index if not exists idx_application_events_actor on application_events(actor_id);
 create index if not exists idx_staff_allowlist_invited_by on staff_allowlist(invited_by);
 create index if not exists idx_pairwise_comparisons_winner on pairwise_comparisons(winner_application_id);

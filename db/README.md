@@ -1,6 +1,6 @@
 # Backend & Database
 
-`schema.sql` is the full Postgres/Supabase schema — 17 tables, enums, constraints,
+`schema.sql` is the full Postgres/Supabase schema — 22 tables, enums, constraints,
 triggers, and row-level security policies. It has been run against a live Postgres and
 its constraints tested; see [Verification](#verification).
 
@@ -103,7 +103,7 @@ only if comparison volume makes that hurt.
 rejected someone, and when. One table, and it answers the question that always gets asked
 after decisions go out.
 
-**RLS is on for all 17 tables, with no exceptions.** The anon key is public by design, so
+**RLS is on for all 22 tables, with no exceptions.** The anon key is public by design, so
 a table without RLS is readable *and writable* by anyone who opens devtools. Reference
 tables get the same treatment as sensitive ones — without a policy on `cycles`, a stranger
 could advance your cycle to Decision.
@@ -128,25 +128,20 @@ Supabase footgun — there's a comment on them in the schema saying so.
 - Group showcase uses the same tables with no pool constraint, since that round is fully
   random.
 
-### Open question
+### Resolved: member picks are not a feature
 
 The note "they are mandated to choose from tbg members, then we just randomly assign them
-to a randomly generated PNM group" reads two ways, and the assigner differs:
-
-1. **The picks are preferences** — a PNM's chosen member should host the group they land
-   in, and the randomness is only in which *other PNMs* are in the group.
-2. **The picks are collected but not used for grouping** — everything is random, and the
-   picks are for something else (interest signal, conflict-of-interest checks).
-
-The schema supports both: `coffee_chat_preferences` stores ranked picks either way, and
-`pnm_group_hosts` assigns members to groups. Only the assignment algorithm changes.
-Reading 1 is the assumption unless told otherwise.
+to a randomly generated PNM group" once read two ways — picks as hosting preferences, or
+picks collected but unused. This is settled: PNM member picks are not being built. The
+`coffee_chat_preferences` table that held the ranked picks was never read or written by any
+code path and was dropped in migration 055. Grouping is random within pool, and
+`pnm_group_hosts` assigns members to groups independently of any pick.
 
 ## Verification
 
 The schema was applied to a throwaway Postgres database with `auth.users` and `auth.uid()`
 stubbed, then exercised with twelve tests. All twelve behaved as intended, and every one of
-the 17 tables came back with RLS enabled and at least two policies attached:
+the tables came back with RLS enabled and at least two policies attached:
 
 | # | Test | Result |
 | --- | --- | --- |
@@ -210,6 +205,41 @@ databases that are already deployed and need a specific delta:
 | `001_stage_aware_name_visibility.sql` | Name-blind resume round for members |
 | `002_staff_allowlist_and_import.sql` | Allowlist, nullable applicant, spreadsheet import |
 | `003_admin_write_policies.sql` | Admin delete/insert on applications, demographics edits |
+
+### Knowing where the database stands
+
+`db/migrate.sh plan` reports **`position`** — the highest applied migration — and that is
+the number to read, not `applied`. The count is a cardinal that looks like an ordinal:
+this directory has duplicate numbers (`036`, `037` each appear twice) and a gap at `048`
+left by a rebase renumber, so "54 applied" has never meant "through 054". The two were
+equal once by coincidence, which is exactly how it misleads.
+
+`plan` also reports:
+
+- **gaps** — a pending migration sorting *below* `position`, meaning every migration after
+  it already ran. `apply` refuses to run in that state; override with
+  `ALLOW_OUT_OF_ORDER=1` only when the migration is genuinely independent of everything
+  that followed.
+- **orphans** — a recorded version with no file, from a rename, deletion, or squash. A
+  warning, not an error.
+- **recent** — who applied the last few migrations and when. Migrations reach the database
+  from more than one place: this script run by hand, and the `db-migrate` workflow. No
+  single caller's run history is the ledger; `public.schema_migrations` is.
+
+### Naming new migrations
+
+Use a UTC timestamp prefix — `YYYYMMDDHHMMSS_description.sql`, e.g.
+`20260904214600_add_widget_table.sql`. Lexicographic order equals chronological order,
+which is what apply order depends on, and two branches cannot collide the way sequential
+integers do. Every duplicate number here, and the `048` gap, came from parallel branches
+each taking "the next number". Digits sort before `2`, so the existing `0NN_` files keep
+their place ahead of timestamped ones.
+
+**Never renumber a migration that has been applied.** `version` is the filename stem and
+the primary key of `schema_migrations`, so renaming an applied migration orphans its row
+and makes the file look pending.
+
+## Running it
 
 From the Supabase dashboard, SQL Editor → paste `schema.sql` → Run. Or from a terminal,
 with the connection string from Connect → Direct connection string:
