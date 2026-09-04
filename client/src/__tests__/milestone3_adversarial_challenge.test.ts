@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
-import type { Application, Stage, Standing, TimelineEvent, InterviewSlot, Question } from '../types/index.ts'
+import type { Application, Stage, Standing, TimelineEvent, Question } from '../types/index.ts'
 import { STAGE_ORDER } from '../types/index.ts'
 
 /**
@@ -17,12 +17,10 @@ function countWords(text: string): number {
 function computeTimeline(
   app: { id: string; cycle_id: string; stage: string; status: string; submitted_at: string | null },
   cycle: { id: string; name: string; decisions_release_at?: string | null } | null,
-  slots: InterviewSlot[],
 ): TimelineEvent[] {
   const currentIndex = STAGE_ORDER.indexOf(app.stage as Stage)
 
   return STAGE_ORDER.map((stage, i): TimelineEvent => {
-    const slot = slots.find((s) => s.stage === stage)
     const state =
       currentIndex === -1
         ? 'upcoming'
@@ -38,9 +36,6 @@ function computeTimeline(
     if (stage === 'application') {
       occurred_at = app.submitted_at
       detail = 'Application received'
-    } else if (slot) {
-      occurred_at = slot.scheduled_at
-      detail = `${slot.location}${slot.interviewer_names && slot.interviewer_names.length ? ` · with ${slot.interviewer_names.join(', ')}` : ''}`
     } else if (stage === 'decision' && state === 'current') {
       detail = cycle?.decisions_release_at
         ? `Decisions release ${new Date(cycle.decisions_release_at).toLocaleDateString(undefined, { month: 'long', day: 'numeric' })}`
@@ -51,16 +46,6 @@ function computeTimeline(
   })
 }
 
-/**
- * Pure upcoming slot finder matching client/src/pages/ApplicantProgress.tsx UpcomingCard logic
- */
-function findNextUpcomingSlot(slots: InterviewSlot[], referenceNow: Date = new Date()): InterviewSlot | null {
-  const upcoming = (slots ?? [])
-    .filter((s) => new Date(s.scheduled_at) > referenceNow)
-    .sort((a, b) => a.scheduled_at.localeCompare(b.scheduled_at))
-
-  return upcoming[0] ?? null
-}
 
 describe('Adversarial Challenge: Milestone 3 Live Database Applicant Portal', () => {
 
@@ -113,7 +98,7 @@ describe('Adversarial Challenge: Milestone 3 Live Database Applicant Portal', ()
       }
     })
 
-    it('guarantees timeline events never expose raw scores, internal deliberations, or reviewer identities outside public slot hosts', () => {
+    it('guarantees timeline events never expose raw scores, internal deliberations, or reviewer identities', () => {
       const app = {
         id: 'app-user-002',
         cycle_id: 'cycle-fall-2026',
@@ -126,26 +111,8 @@ describe('Adversarial Challenge: Milestone 3 Live Database Applicant Portal', ()
         name: 'Fall 2026 Recruitment',
         decisions_release_at: '2026-10-30T18:00:00Z',
       }
-      const slots: InterviewSlot[] = [
-        {
-          id: 'slot-1',
-          application_id: 'app-user-002',
-          stage: 'coffee_chat',
-          scheduled_at: '2026-09-20T14:00:00Z',
-          location: 'Kerckhoff Coffeehouse',
-          interviewer_names: ['Alice Host'],
-        },
-        {
-          id: 'slot-2',
-          application_id: 'app-user-002',
-          stage: 'group_showcase',
-          scheduled_at: '2026-09-28T16:00:00Z',
-          location: 'Bunche Hall 1209',
-          interviewer_names: ['Bob Interviewer', 'Charlie Panelist'],
-        },
-      ]
 
-      const timeline = computeTimeline(app, cycle, slots)
+      const timeline = computeTimeline(app, cycle)
 
       // Ensure every timeline item strictly conforms to { stage, state, occurred_at, detail }
       for (const event of timeline) {
@@ -163,8 +130,8 @@ describe('Adversarial Challenge: Milestone 3 Live Database Applicant Portal', ()
 
       // Validate detail strings
       assert.equal(timeline[0].detail, 'Application received')
-      assert.equal(timeline[1].detail, 'Kerckhoff Coffeehouse · with Alice Host')
-      assert.equal(timeline[2].detail, 'Bunche Hall 1209 · with Bob Interviewer, Charlie Panelist')
+      assert.equal(timeline[1].detail, null)
+      assert.equal(timeline[2].detail, null)
       assert.equal(timeline[3].detail, null)
       assert.equal(timeline[4].detail, null)
     })
@@ -190,7 +157,7 @@ describe('Adversarial Challenge: Milestone 3 Live Database Applicant Portal', ()
           submitted_at: '2026-09-01T00:00:00Z',
         }
 
-        const timeline = computeTimeline(app, baseCycle, [])
+        const timeline = computeTimeline(app, baseCycle)
         assert.equal(timeline.length, 5)
 
         for (let i = 0; i < 5; i++) {
@@ -214,7 +181,7 @@ describe('Adversarial Challenge: Milestone 3 Live Database Applicant Portal', ()
         submitted_at: '2026-09-01T00:00:00Z',
       }
 
-      const timeline = computeTimeline(appWithBogusStage, baseCycle, [])
+      const timeline = computeTimeline(appWithBogusStage, baseCycle)
       assert.equal(timeline.length, 5)
 
       // When stage is unknown, currentIndex is -1, all stages should default to upcoming
@@ -235,7 +202,7 @@ describe('Adversarial Challenge: Milestone 3 Live Database Applicant Portal', ()
           submitted_at: '2026-09-01T00:00:00Z',
         }
 
-        const timeline = computeTimeline(app, baseCycle, [])
+        const timeline = computeTimeline(app, baseCycle)
         assert.equal(timeline[0].state, 'complete')
         assert.equal(timeline[1].state, 'current')
         assert.equal(timeline[2].state, 'upcoming')
@@ -252,96 +219,15 @@ describe('Adversarial Challenge: Milestone 3 Live Database Applicant Portal', ()
       }
 
       // With decisions_release_at
-      const timelineWithDate = computeTimeline(app, baseCycle, [])
+      const timelineWithDate = computeTimeline(app, baseCycle)
       assert.equal(timelineWithDate[4].state, 'current')
       assert.ok(timelineWithDate[4].detail?.includes('Decisions release'))
 
       // Without decisions_release_at
       const cycleNoDate = { id: 'cycle-no-date', name: 'Recruitment' }
-      const timelineNoDate = computeTimeline(app, cycleNoDate, [])
+      const timelineNoDate = computeTimeline(app, cycleNoDate)
       assert.equal(timelineNoDate[4].state, 'current')
       assert.equal(timelineNoDate[4].detail, 'Decisions release soon')
-    })
-  })
-
-  describe('Suite 3: Upcoming Interview Card & Appointment Scheduling', () => {
-    const fixedNow = new Date('2026-10-01T12:00:00Z')
-
-    it('returns null when there are no interview slots or all slots are in the past', () => {
-      const pastSlots: InterviewSlot[] = [
-        {
-          id: 'slot-past-1',
-          application_id: 'app-1',
-          stage: 'coffee_chat',
-          scheduled_at: '2026-09-20T10:00:00Z',
-          location: 'Kerckhoff',
-        },
-        {
-          id: 'slot-past-2',
-          application_id: 'app-1',
-          stage: 'group_showcase',
-          scheduled_at: '2026-09-28T14:00:00Z',
-          location: 'Ackerman',
-        },
-      ]
-
-      const next = findNextUpcomingSlot(pastSlots, fixedNow)
-      assert.equal(next, null)
-
-      const emptyNext = findNextUpcomingSlot([], fixedNow)
-      assert.equal(emptyNext, null)
-    })
-
-    it('selects the earliest upcoming slot when multiple future slots exist', () => {
-      const slots: InterviewSlot[] = [
-        {
-          id: 'slot-later',
-          application_id: 'app-1',
-          stage: 'final_round',
-          scheduled_at: '2026-10-15T15:00:00Z',
-          location: 'Kaplan 135',
-          interviewer_names: ['Dan Partner'],
-        },
-        {
-          id: 'slot-sooner',
-          application_id: 'app-1',
-          stage: 'group_showcase',
-          scheduled_at: '2026-10-05T09:00:00Z',
-          location: 'Royce 362',
-          interviewer_names: ['Alice Host', 'Bob Host'],
-        },
-        {
-          id: 'slot-past',
-          application_id: 'app-1',
-          stage: 'coffee_chat',
-          scheduled_at: '2026-09-10T11:00:00Z',
-          location: 'Kerckhoff',
-        },
-      ]
-
-      const next = findNextUpcomingSlot(slots, fixedNow)
-      assert.ok(next)
-      assert.equal(next.id, 'slot-sooner')
-      assert.equal(next.stage, 'group_showcase')
-      assert.equal(next.scheduled_at, '2026-10-05T09:00:00Z')
-    })
-
-    it('handles slots without interviewer_names or with empty array gracefully', () => {
-      const slotNoHosts: InterviewSlot = {
-        id: 'slot-no-hosts',
-        application_id: 'app-1',
-        stage: 'first_round',
-        scheduled_at: '2026-10-10T10:00:00Z',
-        location: 'Dodd Hall 121',
-      }
-
-      const next = findNextUpcomingSlot([slotNoHosts], fixedNow)
-      assert.ok(next)
-      assert.equal(next.interviewer_names, undefined)
-
-      // Test detail formatting without crash
-      const detail = `${next.location}${next.interviewer_names && next.interviewer_names.length ? ` · with ${next.interviewer_names.join(', ')}` : ''}`
-      assert.equal(detail, 'Dodd Hall 121')
     })
   })
 

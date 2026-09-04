@@ -590,16 +590,6 @@ export function categoryIdsFor(stage: Stage): string[] {
   return ROUND_CONFIG[stage].categories.map((c) => c.id)
 }
 
-/** A scheduled coffee chat or interview slot. */
-export interface InterviewSlot {
-  id: string
-  application_id: string
-  stage: Stage
-  scheduled_at: string
-  location: string
-  interviewer_names: string[]
-  duration_mins?: number
-}
 
 /** One entry in the applicant-facing status timeline. */
 export interface TimelineEvent {

@@ -6,7 +6,6 @@ import type {
   EssayResponse,
   GpaType,
   HearAbout,
-  InterviewSlot,
   Review,
   Stage,
   Standing,
@@ -22,7 +21,6 @@ export interface DeliberationCandidate {
   lowScore: number | null
   highScore: number | null
   reviewsCount: number
-  slots: InterviewSlot[]
 }
 
 export interface DeliberationStageData {
@@ -122,17 +120,10 @@ export async function getStageDeliberationData(
   }
 
   const [
-    slotsRes,
     assignmentsRes,
     scoresRes,
     rankingsRes,
   ] = await Promise.all([
-    supabase
-      .from('interview_slots')
-      .select(
-        'id, application_id, stage, scheduled_at, location, interview_slot_interviewers(users(full_name))',
-      )
-      .in('application_id', appIds),
     supabase
       .from('review_assignments')
       .select('application_id, reviewer_id')
@@ -146,24 +137,6 @@ export async function getStageDeliberationData(
       ? getApplicationRankings(cycleId)
       : Promise.resolve([] as RankingRow[]),
   ])
-
-  if (slotsRes.error) throw new Error(slotsRes.error.message)
-
-  const slotsByApp = new Map<string, InterviewSlot[]>()
-  for (const s of (slotsRes.data ?? []) as any[]) {
-    const list = slotsByApp.get(s.application_id) ?? []
-    list.push({
-      id: s.id,
-      application_id: s.application_id,
-      stage: s.stage,
-      scheduled_at: s.scheduled_at,
-      location: s.location,
-      interviewer_names: (s.interview_slot_interviewers ?? [])
-        .map((i: any) => i.users?.full_name)
-        .filter(Boolean),
-    })
-    slotsByApp.set(s.application_id, list)
-  }
 
   const assignedByApp = new Map<string, string[]>()
   for (const a of assignmentsRes.data ?? []) {
@@ -257,7 +230,6 @@ export async function getStageDeliberationData(
       lowScore,
       highScore,
       reviewsCount,
-      slots: slotsByApp.get(row.id) ?? [],
     }
   })
 

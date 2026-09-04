@@ -5,11 +5,10 @@ import {
   deleteMyAccount,
   getMyApplication,
   getTimeline,
-  listSlots,
   updateMyContactInfo,
   withdrawMyApplication,
 } from '../api/applications'
-import type { Application, InterviewSlot, TimelineEvent } from '../types'
+import type { Application, TimelineEvent } from '../types'
 import { STAGE_LABELS } from '../types'
 import { useAsync } from '../components/useAsync'
 import {
@@ -43,7 +42,6 @@ export default function ApplicantProgress() {
     () => getMyApplication(user.id, cycle?.id),
     [user.id, cycle?.id],
   )
-  const { data: slots } = useAsync(() => (app ? listSlots(app.id) : Promise.resolve([])), [app?.id])
 
   const [withdrawModalOpen, setWithdrawModalOpen] = useState(false)
   const [withdrawReason, setWithdrawReason] = useState('')
@@ -277,7 +275,6 @@ export default function ApplicantProgress() {
       </Card>
 
       {/* Up Next Commitment Card */}
-      {app.status !== 'withdrawn' && <UpcomingCard slots={slots ?? []} />}
 
       {/* Candidate Self-Service Actions */}
       <Card className="px-6 py-5">
@@ -505,51 +502,3 @@ function Timeline({ applicationId, cycleId }: { applicationId: string; cycleId?:
   )
 }
 
-function UpcomingCard({ slots }: { slots: InterviewSlot[] }) {
-  const next = (slots ?? [])
-    .filter((s) => new Date(s.scheduled_at) > new Date())
-    .sort((a, b) => a.scheduled_at.localeCompare(b.scheduled_at))[0]
-
-  if (!next) return null
-
-  function handleAddToCalendar() {
-    const title = `TBG Recruitment: ${STAGE_LABELS[next.stage]}`
-    const start = new Date(next.scheduled_at)
-    const end = new Date(start.getTime() + (next.duration_mins || 30) * 60 * 1000)
-
-    const formatCalDate = (d: Date) => d.toISOString().replace(/-|:|\.\d+/g, '')
-    const gcalUrl = `https://calendar.google.com/calendar/render?action=TEMPLATE&text=${encodeURIComponent(
-      title,
-    )}&dates=${formatCalDate(start)}/${formatCalDate(end)}&location=${encodeURIComponent(next.location || 'UCLA')}&details=${encodeURIComponent(
-      'The Bruin Group recruitment round interview slot.',
-    )}`
-
-    window.open(gcalUrl, '_blank')
-  }
-
-  return (
-    <Card className="border-gold-300 bg-gold-50/60">
-      <div className="flex flex-wrap items-center justify-between gap-4 px-6 py-4">
-        <div>
-          <div className="text-xs font-bold uppercase tracking-wider text-gold-800">Up next</div>
-          <div className="mt-1 text-sm font-semibold text-slate-900">
-            {STAGE_LABELS[next.stage]} · {formatDateTime(next.scheduled_at)}
-          </div>
-          <div className="text-xs text-slate-600 mt-0.5">
-            Location: {next.location}
-            {next.interviewer_names && next.interviewer_names.length > 0
-              ? ` · with ${next.interviewer_names.join(', ')}`
-              : ''}
-          </div>
-        </div>
-        <button
-          type="button"
-          onClick={handleAddToCalendar}
-          className="rounded-lg border border-gold-400/50 bg-white px-3.5 py-1.5 text-xs font-semibold text-slate-800 hover:bg-gold-50 transition shadow-2xs"
-        >
-          Add to calendar
-        </button>
-      </div>
-    </Card>
-  )
-}

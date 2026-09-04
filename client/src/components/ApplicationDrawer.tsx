@@ -8,13 +8,12 @@ import {
   StageBadge,
   StatusBadge,
   formatDate,
-  formatDateTime,
 } from './ui'
 import { XIcon } from './icons'
 import { useAsync } from './useAsync'
 import { useSession } from '../context/SessionContext'
 import { useCycle } from '../context/CycleContext'
-import { getApplicationResponses, listReviews, listSlots } from '../api/applications'
+import { getApplicationResponses, listReviews } from '../api/applications'
 import { getAdjustedScores, getRoundReviewNotes } from '../api/scoring'
 import { listReferrals } from '../api/referrals'
 import { castDeliberationVote, getMyDeliberationVotes, type DeliberationVote } from '../api/deliberation'
@@ -288,7 +287,6 @@ export default function ApplicationDrawer({
             </section>
           )}
 
-          <SlotsSection appId={app.id} />
 
           {/* Application round: the written responses and referrals. */}
           {isApplicationRound && (
@@ -440,26 +438,6 @@ export default function ApplicationDrawer({
   )
 }
 
-/** Scheduled coffee-chat / interview slots, loaded lazily per application. */
-function SlotsSection({ appId }: { appId: string }) {
-  const { data: slots } = useAsync(() => listSlots(appId), [appId])
-  if (!slots || slots.length === 0) return null
-  return (
-    <section>
-      <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500">Scheduled</h3>
-      <ul className="mt-2 space-y-2">
-        {slots.map((slot) => (
-          <li key={slot.id} className="rounded-lg border border-slate-200 px-3 py-2 text-sm">
-            <div className="font-medium text-slate-800">{STAGE_LABELS[slot.stage]}</div>
-            <div className="text-slate-500">
-              {formatDateTime(slot.scheduled_at)} · {slot.location}
-            </div>
-          </li>
-        ))}
-      </ul>
-    </section>
-  )
-}
 
 function adjustmentHint(adjustment: number | null): string {
   if (adjustment === null) return 'vs. average'

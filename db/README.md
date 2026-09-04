@@ -1,6 +1,6 @@
 # Backend & Database
 
-`schema.sql` is the full Postgres/Supabase schema — 24 tables, enums, constraints,
+`schema.sql` is the full Postgres/Supabase schema — 22 tables, enums, constraints,
 triggers, and row-level security policies. It has been run against a live Postgres and
 its constraints tested; see [Verification](#verification).
 
@@ -103,7 +103,7 @@ only if comparison volume makes that hurt.
 rejected someone, and when. One table, and it answers the question that always gets asked
 after decisions go out.
 
-**RLS is on for all 24 tables, with no exceptions.** The anon key is public by design, so
+**RLS is on for all 22 tables, with no exceptions.** The anon key is public by design, so
 a table without RLS is readable *and writable* by anyone who opens devtools. Reference
 tables get the same treatment as sensitive ones — without a policy on `cycles`, a stranger
 could advance your cycle to Decision.

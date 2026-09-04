@@ -4,7 +4,7 @@
  *
  * Targets:
  *  - client/src/pages/ApplicationForm.tsx logic & validation
- *  - client/src/pages/ApplicantProgress.tsx timeline & slot logic
+ *  - client/src/pages/ApplicantProgress.tsx timeline logic
  *  - client/src/api/applications.ts submission, transformation, queries
  */
 
@@ -163,12 +163,10 @@ export function mapExistingAppToForm(existingApp: Application) {
 export function buildTimeline(
   app: { stage: string; submitted_at: string },
   cycle: { decisions_release_at?: string } | null,
-  slots: { stage: string; scheduled_at: string; location: string; interviewer_names: string[] }[],
 ): TimelineEvent[] {
   const currentIndex = STAGE_ORDER.indexOf(app.stage as any)
 
   return STAGE_ORDER.map((stage, i): TimelineEvent => {
-    const slot = slots.find((s) => s.stage === stage)
     const state = i < currentIndex ? 'complete' : i === currentIndex ? 'current' : 'upcoming'
 
     let occurred_at: string | null = null
@@ -177,9 +175,6 @@ export function buildTimeline(
     if (stage === 'application') {
       occurred_at = app.submitted_at
       detail = 'Application received'
-    } else if (slot) {
-      occurred_at = slot.scheduled_at
-      detail = `${slot.location}${slot.interviewer_names.length ? ` · with ${slot.interviewer_names.join(', ')}` : ''}`
     } else if (stage === 'decision' && state === 'current') {
       detail = cycle?.decisions_release_at
         ? `Decisions release ${new Date(cycle.decisions_release_at).toLocaleDateString(undefined, { month: 'long', day: 'numeric' })}`
@@ -526,21 +521,13 @@ export function runAllStressTests() {
 
   const sampleAppStage = { stage: 'coffee_chat', submitted_at: '2026-09-01T12:00:00Z' }
   const sampleCycle = { decisions_release_at: '2026-10-15T18:00:00Z' }
-  const sampleSlots = [
-    {
-      stage: 'coffee_chat',
-      scheduled_at: '2026-09-10T15:00:00Z',
-      location: 'Kerckhoff Coffee House',
-      interviewer_names: ['Marcus Webb', 'Elena Rostova'],
-    },
-  ]
 
-  const timeline = buildTimeline(sampleAppStage, sampleCycle, sampleSlots)
+  const timeline = buildTimeline(sampleAppStage, sampleCycle)
   assertEqual(timeline.length, 5, '8.1 Timeline contains all 5 recruitment stages')
   assertEqual(timeline[0].state, 'complete', '8.2 Application stage is marked complete')
   assertEqual(timeline[0].detail, 'Application received', '8.3 Application detail says "Application received"')
   assertEqual(timeline[1].state, 'current', '8.4 Coffee chat stage is marked current')
-  assertEqual(timeline[1].detail, 'Kerckhoff Coffee House · with Marcus Webb, Elena Rostova', '8.5 Coffee chat slot details formatted')
+  assertEqual(timeline[1].detail, null, '8.5 Coffee chat stage carries no scheduling detail')
   assertEqual(timeline[2].state, 'upcoming', '8.6 Group showcase marked upcoming')
   assertEqual(timeline[3].state, 'upcoming', '8.7 Final round marked upcoming')
   assertEqual(timeline[4].state, 'upcoming', '8.8 Decision stage marked upcoming')

@@ -921,25 +921,6 @@ grant execute on function reset_pnm_groups(uuid, stage) to authenticated;
 -- Final round scheduling (1:1, so slots rather than groups)
 -- ---------------------------------------------------------------------------
 
-create table interview_slots (
-  id             uuid primary key default gen_random_uuid(),
-  cycle_id       uuid not null references cycles(id) on delete cascade,
-  application_id uuid references applications(id) on delete cascade,
-  stage          stage not null,
-  scheduled_at   timestamptz not null,
-  duration_mins  smallint not null default 30 check (duration_mins > 0),
-  location       text not null,
-  created_at     timestamptz not null default now(),
-  unique (application_id, stage)
-);
-
-create index interview_slots_time_idx on interview_slots (cycle_id, stage, scheduled_at);
-
-create table interview_slot_interviewers (
-  slot_id uuid not null references interview_slots(id) on delete cascade,
-  user_id uuid not null references users(id) on delete cascade,
-  primary key (slot_id, user_id)
-);
 
 -- ---------------------------------------------------------------------------
 -- Audit trail for stage and status changes
@@ -1024,8 +1005,6 @@ alter table pnm_groups                  enable row level security;
 alter table pnm_group_members           enable row level security;
 alter table pnm_group_hosts             enable row level security;
 alter table round_attendance            enable row level security;
-alter table interview_slots             enable row level security;
-alter table interview_slot_interviewers enable row level security;
 alter table application_events          enable row level security;
 
 -- Applicants see their own application; staff (members and admins) see all applications.
@@ -1268,34 +1247,6 @@ create policy pnm_group_hosts_read on pnm_group_hosts for select
   );
 
 create policy pnm_group_hosts_admin_write on pnm_group_hosts for all
-  using (current_role_is('admin'))
-  with check (current_role_is('admin'));
-
-create policy interview_slots_read on interview_slots for select
-  using (
-    is_staff()
-    or exists (
-      select 1 from applications a
-      where a.id = application_id and a.applicant_id = auth.uid()
-    )
-  );
-
-create policy interview_slots_admin_write on interview_slots for all
-  using (current_role_is('admin'))
-  with check (current_role_is('admin'));
-
-create policy interview_slot_interviewers_read on interview_slot_interviewers for select
-  using (
-    is_staff()
-    or exists (
-      select 1
-      from interview_slots s
-      join applications a on a.id = s.application_id
-      where s.id = slot_id and a.applicant_id = auth.uid()
-    )
-  );
-
-create policy interview_slot_interviewers_admin_write on interview_slot_interviewers for all
   using (current_role_is('admin'))
   with check (current_role_is('admin'));
 
@@ -1756,7 +1707,7 @@ begin
   delete from applications where cycle_id = p_cycle;
 
   -- Cascades questions, referrals, pairwise_comparisons, pnm_groups,
-  -- interview_slots, round_categories, rubric_bands (all ON DELETE CASCADE).
+  -- round_categories, rubric_bands (all ON DELETE CASCADE).
   delete from cycles where id = p_cycle;
 
   return jsonb_build_object(
@@ -3287,31 +3238,6 @@ begin
     where d.application_id in (select id from app_list)
     group by d.application_id
   ),
-  app_slots as (
-    select
-      isl.application_id,
-      jsonb_agg(
-        jsonb_build_object(
-          'id', isl.id,
-          'application_id', isl.application_id,
-          'stage', isl.stage,
-          'scheduled_at', isl.scheduled_at,
-          'location', isl.location,
-          'interviewer_names', coalesce(
-            (
-              select jsonb_agg(u.full_name)
-              from interview_slot_interviewers isi
-              join users u on u.id = isi.user_id
-              where isi.slot_id = isl.id
-            ),
-            '[]'::jsonb
-          )
-        ) order by isl.scheduled_at
-      ) as slots
-    from interview_slots isl
-    where isl.application_id in (select id from app_list)
-    group by isl.application_id
-  ),
   app_assignments as (
     select
       ra.application_id,
@@ -3384,7 +3310,6 @@ begin
           'highScore', sc.high_score,
           'reviewsCount', coalesce(sc.complete_reviews, 0),
           'reviews', coalesce(rev.reviews, '[]'::jsonb),
-          'slots', coalesce(sl.slots, '[]'::jsonb),
           'responses', coalesce(resp.responses, '[]'::jsonb),
           'resumeUrl', d.resume_url,
           'nameBlockedResumeUrl', d.name_blocked_resume_url
@@ -3402,7 +3327,6 @@ begin
   left join app_reviews rev on rev.application_id = a.id
   left join app_responses resp on resp.application_id = a.id
   left join app_docs d on d.application_id = a.id
-  left join app_slots sl on sl.application_id = a.id
   left join app_assignments asg on asg.application_id = a.id
   left join app_rankings rk on rk.application_id = a.id;
 
@@ -3636,7 +3560,6 @@ grant execute on function reset_candidate_stage_status(uuid, stage) to authentic
 -- Foreign Key B-Tree Indexes (Performance & Integrity)
 create index if not exists idx_pnm_group_hosts_member on pnm_group_hosts(member_id);
 create index if not exists idx_round_attendance_checked_in_by on round_attendance(checked_in_by);
-create index if not exists idx_interview_slot_interviewers_user on interview_slot_interviewers(user_id);
 create index if not exists idx_application_events_actor on application_events(actor_id);
 create index if not exists idx_staff_allowlist_invited_by on staff_allowlist(invited_by);
 create index if not exists idx_pairwise_comparisons_winner on pairwise_comparisons(winner_application_id);

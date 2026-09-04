@@ -9,7 +9,6 @@ import type {
   Gender,
   GpaType,
   HearAbout,
-  InterviewSlot,
   RaceEthnicity,
   Review,
   School,
@@ -227,28 +226,6 @@ export async function listReviews(applicationId: string): Promise<Review[]> {
   return (data ?? []) as Review[]
 }
 
-export async function listSlots(applicationId: string): Promise<InterviewSlot[]> {
-  const { data, error } = await supabase
-    .from('interview_slots')
-    .select(
-      'id, application_id, stage, scheduled_at, location, ' +
-        'interview_slot_interviewers(users(full_name))',
-    )
-    .eq('application_id', applicationId)
-    .order('scheduled_at')
-  if (error) throw new Error(error.message)
-
-  return (data ?? []).map((s: any) => ({
-    id: s.id,
-    application_id: s.application_id,
-    stage: s.stage,
-    scheduled_at: s.scheduled_at,
-    location: s.location,
-    interviewer_names: (s.interview_slot_interviewers ?? [])
-      .map((i: any) => i.users?.full_name)
-      .filter(Boolean),
-  }))
-}
 
 /**
  * Move an applicant to the next round (admin-only). Migrated behind the service
@@ -463,11 +440,9 @@ export async function getTimeline(
     .eq('id', targetCycleId)
     .single()
 
-  const slots = await listSlots(applicationId)
   const currentIndex = STAGE_ORDER.indexOf(app.stage)
 
   return STAGE_ORDER.map((stage, i): TimelineEvent => {
-    const slot = slots.find((s) => s.stage === stage)
     const state = i < currentIndex ? 'complete' : i === currentIndex ? 'current' : 'upcoming'
 
     let occurred_at: string | null = null
@@ -476,9 +451,6 @@ export async function getTimeline(
     if (stage === 'application') {
       occurred_at = app.submitted_at
       detail = 'Application received'
-    } else if (slot) {
-      occurred_at = slot.scheduled_at
-      detail = `${slot.location}${slot.interviewer_names.length ? ` · with ${slot.interviewer_names.join(', ')}` : ''}`
     } else if (stage === 'decision' && state === 'current') {
       detail = cycle?.decisions_release_at
         ? `Decisions release ${new Date(cycle.decisions_release_at).toLocaleDateString(undefined, { month: 'long', day: 'numeric' })}`
