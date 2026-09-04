@@ -206,6 +206,41 @@ databases that are already deployed and need a specific delta:
 | `002_staff_allowlist_and_import.sql` | Allowlist, nullable applicant, spreadsheet import |
 | `003_admin_write_policies.sql` | Admin delete/insert on applications, demographics edits |
 
+### Knowing where the database stands
+
+`db/migrate.sh plan` reports **`position`** — the highest applied migration — and that is
+the number to read, not `applied`. The count is a cardinal that looks like an ordinal:
+this directory has duplicate numbers (`036`, `037` each appear twice) and a gap at `048`
+left by a rebase renumber, so "54 applied" has never meant "through 054". The two were
+equal once by coincidence, which is exactly how it misleads.
+
+`plan` also reports:
+
+- **gaps** — a pending migration sorting *below* `position`, meaning every migration after
+  it already ran. `apply` refuses to run in that state; override with
+  `ALLOW_OUT_OF_ORDER=1` only when the migration is genuinely independent of everything
+  that followed.
+- **orphans** — a recorded version with no file, from a rename, deletion, or squash. A
+  warning, not an error.
+- **recent** — who applied the last few migrations and when. Migrations reach the database
+  from more than one place: this script run by hand, and the `db-migrate` workflow. No
+  single caller's run history is the ledger; `public.schema_migrations` is.
+
+### Naming new migrations
+
+Use a UTC timestamp prefix — `YYYYMMDDHHMMSS_description.sql`, e.g.
+`20260904214600_add_widget_table.sql`. Lexicographic order equals chronological order,
+which is what apply order depends on, and two branches cannot collide the way sequential
+integers do. Every duplicate number here, and the `048` gap, came from parallel branches
+each taking "the next number". Digits sort before `2`, so the existing `0NN_` files keep
+their place ahead of timestamped ones.
+
+**Never renumber a migration that has been applied.** `version` is the filename stem and
+the primary key of `schema_migrations`, so renaming an applied migration orphans its row
+and makes the file look pending.
+
+## Running it
+
 From the Supabase dashboard, SQL Editor → paste `schema.sql` → Run. Or from a terminal,
 with the connection string from Connect → Direct connection string:
 

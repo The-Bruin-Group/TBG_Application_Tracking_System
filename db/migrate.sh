@@ -26,8 +26,30 @@
 #   * Drift detection: if an already-applied migration's file contents no longer
 #     match the checksum recorded when it was applied, the run aborts. Edit-in-
 #     place of an applied migration is a mistake; write a new migration instead.
+#   * Out-of-order detection: a pending migration that sorts BELOW the highest
+#     applied one means every migration after it already ran. 'apply' refuses;
+#     'plan' reports it; 'baseline' allows it, since recording such files is
+#     what baseline is for. Override a refusal with ALLOW_OUT_OF_ORDER=1 only
+#     when the migration is genuinely independent of everything that followed.
 #   * The workflow serializes runs with a concurrency group; nothing here holds
 #     a cross-session lock.
+#
+# Reading the output: 'position' is the state you want, not 'applied'. The count
+# is a cardinal and reads like an ordinal -- filenames carry duplicate numbers
+# (036, 037) and a gap at 048, so "54 applied" has never meant "through 054".
+# 'recent' names who applied the last few and when, because migrations also reach
+# the database from outside this runner; no single caller's run history is the
+# ledger, only public.schema_migrations is.
+#
+# Naming new migrations: use a UTC timestamp prefix, YYYYMMDDHHMMSS_description
+# .sql (e.g. 20260904214600_add_widget_table.sql). Lexicographic order equals
+# chronological order, which is what the apply order relies on, and two branches
+# cannot collide the way sequential integers do -- every duplicate number and the
+# 048 gap in this directory came from parallel branches each taking "the next
+# number". Digits sort before '2', so the existing 0NN_ files keep their place
+# ahead of timestamped ones. Do NOT renumber anything already applied: `version`
+# is the filename stem and the primary key of the tracking table, so renaming an
+# applied migration orphans its row and makes the file look pending.
 # ===========================================================================
 set -euo pipefail
 
@@ -70,6 +92,13 @@ sm "### DB migrations — \`$MODE\`"
 
 psql_do() { psql "$DATABASE_URL" -v ON_ERROR_STOP=1 "$@"; }
 
+# True when $1 sorts strictly before $2, using the same `sort` that orders the
+# migration list — so "below the high-water mark" means the same thing here as it
+# does to the apply loop, regardless of locale.
+sorts_before() {
+  [ "$1" != "$2" ] && [ "$(printf '%s\n%s\n' "$1" "$2" | sort | head -n1)" = "$1" ]
+}
+
 # Portable md5 of a file -> lowercase hex, no filename.
 checksum() {
   if command -v md5sum >/dev/null 2>&1; then md5sum "$1" | awk '{print $1}';
@@ -105,6 +134,18 @@ APPLIED_COUNT=0
 # Echo the recorded checksum for a version, or nothing if it is not applied.
 applied_checksum() { printf '%s\n' "$APPLIED_LINES" | awk -F'|' -v v="$1" '$1==v{print $2; exit}'; }
 
+# The highest applied version in apply order — the database's *position*, which a
+# bare count cannot express: filenames carry duplicate numbers (036, 037) and a
+# gap at 048, so "54 applied" has never meant "through 054".
+HIGH_WATER=""
+[ -n "$APPLIED_LINES" ] && HIGH_WATER="$(printf '%s\n' "$APPLIED_LINES" | awk -F'|' '{print $1}' | sort | tail -n1)"
+
+# Who applied the most recent migrations, and when. Migrations reach this database
+# from more than one place -- this workflow, and migrate.sh run by hand -- so no
+# single caller's run history is the ledger. The table is.
+RECENT=""
+RECENT="$(psql_do -Atc "select version || '|' || to_char(applied_at, 'YYYY-MM-DD HH24:MI') || '|' || coalesce(applied_by, '?') from public.schema_migrations order by applied_at desc, version desc limit 5" 2>/dev/null)" || RECENT=""
+
 # ---------------------------------------------------------------------------
 # 3. Walk the migration files in order; detect drift; collect the pending list.
 # ---------------------------------------------------------------------------
@@ -113,6 +154,8 @@ FILES=("$MIG_DIR"/*.sql)
 IFS=$'\n' FILES=($(printf '%s\n' "${FILES[@]}" | sort)); unset IFS
 
 PENDING=()
+GAPS=()
+ORPHANS=()
 for f in "${FILES[@]}"; do
   base="$(basename "$f")"
   ver="${base%.sql}"
@@ -130,14 +173,23 @@ for f in "${FILES[@]}"; do
     fi
   else
     PENDING+=("$f")
+    # A pending file that sorts BELOW the high-water mark means later migrations
+    # already ran and this one never did. Applying it now would run it out of
+    # order, against a schema its author never saw.
+    if [ -n "$HIGH_WATER" ] && sorts_before "$ver" "$HIGH_WATER"; then
+      GAPS+=("$base")
+    fi
   fi
 done
 
-# Applied rows with no corresponding file (a migration was deleted) — warn only.
+# Applied rows with no corresponding file (renamed, deleted, or squashed away).
+# A warning, not an error: renaming a not-yet-applied migration is normal during
+# review, and a future baseline squash would orphan every row at once. But it has
+# to be VISIBLE -- previously this only reached stderr, never the summary panel.
 if [ -n "$APPLIED_LINES" ]; then
   while IFS='|' read -r ver _; do
     [ -z "$ver" ] && continue
-    [ -f "$MIG_DIR/$ver.sql" ] || echo "WARNING: applied migration '$ver' has no file in db/migrations/." >&2
+    [ -f "$MIG_DIR/$ver.sql" ] || ORPHANS+=("$ver")
   done <<EOF
 $APPLIED_LINES
 EOF
@@ -149,8 +201,52 @@ fi
 echo "== migration plan =="
 echo "database : $(psql_do -Atc "select current_database() || ' @ ' || inet_server_addr()" 2>/dev/null || echo '(unknown)')"
 echo "applied  : ${APPLIED_COUNT} migration(s) already recorded"
+echo "position : ${HIGH_WATER:-(nothing applied yet)}"
 sm "- **Database:** \`$(psql_do -Atc "select current_database()" 2>/dev/null || echo unknown)\`"
 sm "- **Already applied:** ${APPLIED_COUNT}"
+sm "- **Position (latest applied):** \`${HIGH_WATER:-none}\`"
+
+# Out-of-order state. Printed in every mode; fatal only for 'apply' (below).
+if [ "${#GAPS[@]}" -gt 0 ]; then
+  echo "GAPS     : ${#GAPS[@]} migration(s) sort BELOW ${HIGH_WATER} but were never applied:"
+  sm ""
+  sm "> **⚠️ Out of order: ${#GAPS[@]} migration(s) below the high-water mark were never applied.**"
+  sm ">"
+  for g in "${GAPS[@]}"; do
+    echo "           - $g"
+    sm "> - \`$g\`"
+  done
+fi
+
+if [ "${#ORPHANS[@]}" -gt 0 ]; then
+  echo "orphans  : ${#ORPHANS[@]} recorded version(s) have no file in db/migrations/:"
+  sm ""
+  sm "> **Note: ${#ORPHANS[@]} recorded version(s) have no file** (renamed, deleted, or squashed)."
+  sm ">"
+  for o in "${ORPHANS[@]}"; do
+    echo "           - $o"
+    sm "> - \`$o\`"
+  done
+fi
+
+# Provenance. Migrations also arrive from outside this workflow; without this the
+# run log looks authoritative when it is only one of several writers.
+if [ -n "$RECENT" ]; then
+  echo "recent   :"
+  sm ""
+  sm "**Most recently applied**"
+  sm ""
+  sm "| Migration | Applied at (UTC) | By |"
+  sm "|---|---|---|"
+  while IFS='|' read -r rv rt rb; do
+    [ -z "$rv" ] && continue
+    printf '           %-38s %s  %s\n' "$rv" "$rt" "$rb"
+    sm "| \`$rv\` | $rt | $rb |"
+  done <<EOF
+$RECENT
+EOF
+  sm ""
+fi
 if [ "${#PENDING[@]}" -eq 0 ]; then
   echo "pending  : none — database is up to date"
   sm "- **Pending:** none — database is up to date ✅"
@@ -209,6 +305,46 @@ fi
 # ---------------------------------------------------------------------------
 if [ "$MODE" = "plan" ]; then exit 0; fi
 if [ "${#PENDING[@]}" -eq 0 ]; then sm "- Nothing to apply — database is up to date ✅"; exit 0; fi
+
+# ---------------------------------------------------------------------------
+# 6b. Refuse to apply out of order.
+#
+# A pending migration below the high-water mark would run against a schema its
+# author never saw — every later migration has already landed. That is almost
+# always a mistake (a branch merged after its number was overtaken, or a file
+# restored from an old branch), and it is exactly the state a bare "N applied"
+# count cannot show. Fatal here; 'plan' only reports it, and 'baseline' is
+# allowed to record such files, since that is what baseline is for.
+#
+# Override with ALLOW_OUT_OF_ORDER=1 when the migration is genuinely independent
+# of everything after it — and say so in the PR that adds it.
+# ---------------------------------------------------------------------------
+if [ "${#GAPS[@]}" -gt 0 ] && [ -z "${ALLOW_OUT_OF_ORDER:-}" ]; then
+  echo "ERROR: refusing to apply out of order." >&2
+  echo "       ${#GAPS[@]} pending migration(s) sort below the high-water mark ${HIGH_WATER}:" >&2
+  for g in "${GAPS[@]}"; do echo "         - $g" >&2; done
+  echo "       Every migration after these has already been applied." >&2
+  echo "       Renumber them above ${HIGH_WATER}, or set ALLOW_OUT_OF_ORDER=1 if they are" >&2
+  echo "       genuinely independent of everything that followed." >&2
+  if [ "${#ORPHANS[@]}" -gt 0 ]; then
+    echo "       NOTE: ${#ORPHANS[@]} recorded version(s) have no file, and one may be the" >&2
+    echo "       high-water mark. If an applied migration was renamed, its new name reads as" >&2
+    echo "       out of order. Restore the original filename rather than overriding." >&2
+  fi
+  sm ""
+  sm "❌ **Refusing to apply out of order** — ${#GAPS[@]} pending migration(s) sort below \`${HIGH_WATER}\`, which is already applied."
+  sm ""
+  sm "Renumber them above \`${HIGH_WATER}\`, or set \`ALLOW_OUT_OF_ORDER=1\` if they are genuinely independent of everything that followed."
+  if [ "${#ORPHANS[@]}" -gt 0 ]; then
+    sm ""
+    sm "**Note:** ${#ORPHANS[@]} recorded version(s) have no file. If an applied migration was renamed, its new name reads as out of order — restore the original filename rather than overriding."
+  fi
+  exit 1
+fi
+if [ "${#GAPS[@]}" -gt 0 ]; then
+  echo "WARNING: applying ${#GAPS[@]} out-of-order migration(s) — ALLOW_OUT_OF_ORDER is set." >&2
+  sm "- ⚠️ Applying ${#GAPS[@]} out-of-order migration(s) — \`ALLOW_OUT_OF_ORDER\` was set."
+fi
 
 # ---------------------------------------------------------------------------
 # 7. apply — run each pending migration, atomic with its tracking row.
