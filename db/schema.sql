@@ -31,6 +31,13 @@ create type season            as enum ('fall', 'winter', 'spring');
 -- document a name-blind reviewer is ever allowed to fetch.
 create type document_kind     as enum ('resume', 'name_blocked_resume', 'headshot');
 
+-- Import state for a document whose bytes are fetched asynchronously (Google
+-- Form uploads, pulled out of Drive by the doc-sync queue consumer). A row is
+-- 'pending' from the moment the webhook records it until the bytes are in the
+-- bucket. Anything written directly through the applicant portal is 'ready'
+-- immediately.
+create type document_sync_status as enum ('pending', 'ready', 'failed');
+
 -- Self-reported, optional, and never joined into a reviewer-facing query.
 create type gender            as enum ('woman', 'man', 'nonbinary', 'self_described', 'undisclosed');
 create type race_ethnicity    as enum ('asian', 'black', 'hispanic_latino', 'mena', 'native_american', 'pacific_islander', 'white', 'undisclosed');
@@ -395,16 +402,38 @@ create table documents (
   id             uuid primary key default gen_random_uuid(),
   application_id uuid not null references applications(id) on delete cascade,
   kind           document_kind not null,
+  -- Always a path INTO the bucket, `{application_id}/{kind}.{ext}` — never an
+  -- external URL. documents_bucket_read joins this to storage.objects.name, so
+  -- a row holding anything else is invisible to that policy. It is written at
+  -- insert time even while sync_status is 'pending', so the policy is correct
+  -- the moment the object appears.
   storage_path   text not null,
   filename       text not null,
   content_type   text not null,
-  byte_size      integer not null check (byte_size > 0),
+  -- Null until an asynchronous import lands the bytes; the check below still
+  -- constrains real sizes, because a check evaluates to NULL (and passes) for a
+  -- NULL input. documents_ready_has_size is what forbids a 'ready' row with no
+  -- size.
+  byte_size      integer check (byte_size > 0),
   uploaded_at    timestamptz not null default now(),
-  unique (application_id, kind)
+  sync_status    document_sync_status not null default 'ready',
+  -- Drive file id for a Google Form upload; null for a direct portal upload.
+  source_file_id text,
+  sync_attempts  smallint not null default 0,
+  sync_error     text,
+  synced_at      timestamptz,
+  unique (application_id, kind),
+  constraint documents_ready_has_size
+    check (sync_status <> 'ready' or (byte_size is not null and byte_size > 0))
 );
 
 create index documents_application_idx on documents (application_id);
 create index if not exists documents_app_kind_idx on documents (application_id, kind);
+
+-- Partial: the reconcile sweep only ever looks for rows that are not 'ready',
+-- which is nearly none of them once a cycle settles.
+create index documents_sync_pending_idx on documents (sync_status, uploaded_at)
+  where sync_status <> 'ready';
 
 -- Separate table on purpose. It is never joined into a reviewer-facing query,
 -- and its RLS policy is admin-only — the guarantee the frontend makes in
