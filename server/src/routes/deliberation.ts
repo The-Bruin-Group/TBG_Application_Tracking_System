@@ -147,13 +147,29 @@ router.post('/notify', async (c) => {
       continue
     }
 
+    const STAGE_LABELS: Record<string, string> = {
+      application: 'Application',
+      coffee_chat: 'Coffee Chat',
+      group_showcase: 'Group Showcase',
+      final_round: 'Final Round',
+      decision: 'Decision',
+    }
+
+    const STATUS_LABELS: Record<string, string> = {
+      in_progress: 'In Progress',
+      advanced: 'Advanced',
+      accepted: 'Accepted',
+      rejected: 'Rejected',
+      withdrawn: 'Withdrawn',
+    }
+
     const template = templateMap.get(templateType)!
     const context = {
       first_name: app.first_name || '',
       last_name: app.last_name || '',
       full_name: app.full_name || '',
-      stage: app.stage,
-      status: app.status,
+      stage: STAGE_LABELS[app.stage] || app.stage,
+      status: STATUS_LABELS[app.status] || app.status,
       cycle_name: cycleName
     }
 

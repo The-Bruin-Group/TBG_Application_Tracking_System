@@ -6,9 +6,11 @@ import { useAuthedSession } from '../context/SessionContext'
 import { useCycle } from '../context/CycleContext'
 import { resolveDocumentUrl } from '../lib/documents'
 import type {
+  ApplicantPool,
   GradeCohort,
   PairwiseApplicationSummary,
   PairwiseComparisonQueueItem,
+  PairwiseComparisonReason,
   User,
 } from '../types'
 import { GRADE_COHORT_LABELS, type Cycle } from '../types'
@@ -54,7 +56,7 @@ export default function ApplicationCompare() {
 
   const targetReviewerId = role === 'admin' && !showOnlyMine ? null : user.id
 
-  const { data, loading, refetch } = useAsync<PairwiseComparisonQueueItem[]>(
+  const { data, loading } = useAsync<PairwiseComparisonQueueItem[]>(
     () =>
       cycle
         ? listPairwiseQueue(cycle.id, user.id, role, targetReviewerId)
@@ -372,7 +374,6 @@ export default function ApplicationCompare() {
             userById.get(selected.comparison.reviewer_id)?.full_name ?? 'Unknown reviewer'
           }
           isMine={selected.comparison.reviewer_id === user.id}
-          onCelebrate={handleCelebrate}
           isParentCelebrating={celebrating}
           cycle={cycle}
           onSubmitChoice={handleSubmitChoice}
@@ -410,7 +411,6 @@ function ComparisonPane({
   onNextPair,
   assignedReviewerName,
   onSubmitChoice,
-  onCelebrate,
   isParentCelebrating,
   isMine,
   cycle,
@@ -431,7 +431,6 @@ function ComparisonPane({
     notes: string
     pool: ApplicantPool
   }) => Promise<void>
-  onCelebrate: () => void
   isParentCelebrating: boolean
   isMine: boolean
   cycle?: Cycle | null
@@ -834,7 +833,7 @@ function ComparisonQueueDrawer({
           <div className="mt-3 space-y-2">
             <input
               type="text"
-              placeholder="Search candidate code or reviewer…"
+              placeholder="Filter pairs or reviewer…"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               className="w-full rounded-lg border border-slate-200 px-3 py-1.5 text-xs text-slate-800 placeholder-slate-400 focus:border-bruin-500 focus:outline-none focus:ring-1 focus:ring-bruin-500"

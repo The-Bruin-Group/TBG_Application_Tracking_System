@@ -5,7 +5,7 @@ import { getRoundCategories, getRubricBands, type RoundCategory, type RubricBand
 import { useAuthedSession } from '../context/SessionContext'
 import { useCycle } from '../context/CycleContext'
 import type { Application, Review, RubricBand, Stage } from '../types'
-import { STAGE_LABELS, isComplete, overallScore } from '../types'
+import { ROUND_CONFIG, STAGE_LABELS, isComplete, overallScore } from '../types'
 import { resolveDocumentUrl } from '../lib/documents'
 import PdfViewer from '../components/PdfViewer'
 import { useAsync } from '../components/useAsync'
@@ -22,25 +22,7 @@ export interface GradeCategory {
 export interface NoteField {
   id: string
   label: string
-  placeholder: string
-}
-
-// Default note fields per stage
-const DEFAULT_NOTE_FIELDS: Record<Stage, NoteField[]> = {
-  application: [{ id: 'notes', label: 'Reviewer notes', placeholder: 'Optional notes on this application...' }],
-  coffee_chat: [
-    { id: 'fit', label: 'Cultural & TBG fit notes', placeholder: 'Thoughts on culture, curiosity, and engagement...' },
-    { id: 'general', label: 'General observations', placeholder: 'Key strengths, concerns, or follow-ups...' },
-  ],
-  group_showcase: [
-    { id: 'collaboration', label: 'Teamwork & dynamics', placeholder: 'How did they interact with peers in the group activity?...' },
-    { id: 'problem_solving', label: 'Case & problem-solving notes', placeholder: 'Quality of ideas and execution...' },
-  ],
-  final_round: [
-    { id: 'case_notes', label: 'Case analysis & structure notes', placeholder: 'Problem breakdown, math/quant, and business insights...' },
-    { id: 'behavioral', label: 'Behavioral & leadership notes', placeholder: 'Leadership stories, communication, and executive presence...' },
-  ],
-  decision: [],
+  placeholder?: string
 }
 
 /**
@@ -134,7 +116,7 @@ export default function GradingScreen() {
   }, [rawRubricBands])
 
   const categoryIds = useMemo(() => categories.map((c) => c.id), [categories])
-  const noteFields = stage ? DEFAULT_NOTE_FIELDS[stage] ?? [] : []
+  const noteFields = stage ? ROUND_CONFIG[stage]?.noteFields ?? [] : []
 
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [queueOpen, setQueueOpen] = useState(false)
@@ -756,9 +738,25 @@ function GradingPane({
   const [scores, setScores] = useState<Record<string, number | null>>(() => ({
     ...(review?.scores ?? {}),
   }))
-  const [noteValues, setNoteValues] = useState<Record<string, string>>(() => ({
-    ...(review?.note_fields ?? {}),
-  }))
+  const [noteValues, setNoteValues] = useState<Record<string, string>>(() => {
+    const raw = review?.note_fields ?? {}
+    const initial: Record<string, string> = { ...raw }
+
+    // Fallback for legacy keys if new keys are not present
+    if (stage === 'coffee_chat') {
+      if (!initial['cc_impressions'] && initial['fit']) initial['cc_impressions'] = initial['fit']
+      if (!initial['cc_topics'] && initial['general']) initial['cc_topics'] = initial['general']
+    } else if (stage === 'group_showcase') {
+      if (!initial['gi_contribution'] && initial['collaboration']) initial['gi_contribution'] = initial['collaboration']
+      if (!initial['gi_impressions'] && initial['problem_solving']) initial['gi_impressions'] = initial['problem_solving']
+    } else if (stage === 'final_round') {
+      if (!initial['notes']) {
+        const legacy = [initial['case_notes'], initial['behavioral']].filter(Boolean).join('\n\n')
+        if (legacy) initial['notes'] = legacy
+      }
+    }
+    return initial
+  })
 
   function setNoteField(id: string, value: string) {
     setNoteValues((prev) => ({ ...prev, [id]: value }))

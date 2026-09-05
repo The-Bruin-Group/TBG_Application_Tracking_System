@@ -156,8 +156,7 @@ export const NAV_BY_ROLE: Record<Role, NavGroup[]> = {
     {
       heading: 'Menu',
       items: [
-        { to: '/apply', label: 'My application', icon: DocIcon },
-        { to: '/progress', label: 'Progress', icon: ClockIcon },
+        { to: '/progress', label: 'Application Status', icon: ClockIcon },
       ],
     },
   ],

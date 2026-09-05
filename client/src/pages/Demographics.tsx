@@ -171,7 +171,7 @@ export default function Demographics() {
   if (loading) {
     return (
       <Card className="p-12 text-center">
-        <Spinner label="Loading demographic data from Supabase..." />
+        <Spinner label="Loading demographic data..." />
       </Card>
     )
   }

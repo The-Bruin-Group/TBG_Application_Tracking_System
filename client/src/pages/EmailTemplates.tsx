@@ -6,7 +6,7 @@ import { useCycle } from '../context/CycleContext'
 
 const TEMPLATE_TYPES = [
   { id: 'coffee_chat', label: 'Coffee Chat Invite' },
-  { id: 'group_showcase', label: 'Final Round Invite' },
+  { id: 'group_showcase', label: 'Group Showcase + Final Round Invite' },
   { id: 'accepted', label: 'Acceptance' },
   { id: 'rejected', label: 'Rejection' },
   { id: 'team_invite', label: 'Team Invite (Global)' },
@@ -19,12 +19,12 @@ const VARIABLES = [
   { tag: '{{stage}}', desc: 'Current Stage (e.g. "Coffee Chat")' },
   { tag: '{{status}}', desc: 'Decision Status (e.g. "Accepted")' },
   { tag: '{{cycle_name}}', desc: 'Current Recruitment Cycle' },
-  { tag: '{{name}}', desc: 'Team Invite Name' },
+  { tag: '{{name}}', desc: 'Team Member Name (Team Invite only)' },
 ]
 
 // Very basic fallback HTML if the template hasn't been created yet
 const DEFAULT_HTML = '<p>Dear {{first_name}},</p><p>We have an update regarding your application.</p><p>Best,</p>'
-const DEFAULT_INVITE_HTML = '<p>Welcome {{name}} to The Bruin Group Recruitment Platform.</p><p>We are happy to have you on board. Click on the link below and create your account and you will have access to the system!</p><p><a href="https://thebruingroup-recruitment.com/signup">Create your account</a></p>'
+const DEFAULT_INVITE_HTML = '<p>Welcome {{name}} to The Bruin Group Recruitment Platform.</p><p>We are happy to have you on board. Click on the link below and create your account and you will have access to the system!</p><p><a href="/login?mode=signup">Create your account</a></p>'
 
 export default function EmailTemplates() {
   const { cycle } = useCycle()
@@ -33,6 +33,7 @@ export default function EmailTemplates() {
   const [subject, setSubject] = useState('')
   const [htmlBody, setHtmlBody] = useState('')
   const [saving, setSaving] = useState(false)
+  const [notification, setNotification] = useState<{ type: 'success' | 'error'; message: string } | null>(null)
 
   useEffect(() => {
     Promise.all([
@@ -58,10 +59,12 @@ export default function EmailTemplates() {
         setHtmlBody(DEFAULT_HTML)
       }
     }
+    setNotification(null)
   }, [selectedType, templates])
 
   async function handleSave(e: React.FormEvent) {
     e.preventDefault()
+    setNotification(null)
     
     const isGlobal = selectedType === 'team_invite'
     if (!isGlobal && !cycle?.id) return
@@ -86,9 +89,9 @@ export default function EmailTemplates() {
         }
         return [...prev, updated]
       })
-      alert('Template saved successfully!')
+      setNotification({ type: 'success', message: 'Template saved successfully!' })
     } catch (err: any) {
-      alert(`Error saving template: ${err.message}`)
+      setNotification({ type: 'error', message: `Error saving template: ${err.message}` })
     } finally {
       setSaving(false)
     }
@@ -104,6 +107,24 @@ export default function EmailTemplates() {
         <div className="mx-auto max-w-5xl grid grid-cols-1 md:grid-cols-3 gap-6">
           
           <div className="md:col-span-2 space-y-4">
+            {notification && (
+              <div
+                className={`rounded-xl p-4 text-sm font-medium flex items-center justify-between ${
+                  notification.type === 'success'
+                    ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+                    : 'bg-red-50 text-red-800 border border-red-200'
+                }`}
+              >
+                <span>{notification.message}</span>
+                <button
+                  type="button"
+                  onClick={() => setNotification(null)}
+                  className="text-xs font-semibold ml-3 hover:opacity-75 cursor-pointer underline"
+                >
+                  Dismiss
+                </button>
+              </div>
+            )}
             <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm">
               <h2 className="text-lg font-semibold text-slate-900 mb-4">Edit Template</h2>
               
