@@ -61,13 +61,22 @@ export default function ApplicationCompare() {
         : Promise.resolve([]),
     [cycle?.id, user.id, role, targetReviewerId],
   )
+
+  const [localQueue, setLocalQueue] = useState<PairwiseComparisonQueueItem[]>([])
+
+  useEffect(() => {
+    if (data) {
+      setLocalQueue(data)
+    }
+  }, [data])
+
   const { data: users } = useAsync<User[]>(listUsers, [])
   const userById = useMemo(
     () => new Map((users ?? []).map((u) => [u.id, u])),
     [users],
   )
 
-  const queue = data ?? []
+  const queue = localQueue
   const unfinished = queue.filter((item) => !item.comparison.submitted_at)
   const completed = queue.length - unfinished.length
   const allCompleted = queue.length > 0 && unfinished.length === 0
@@ -95,21 +104,69 @@ export default function ApplicationCompare() {
     ? queue.findIndex((item) => item.comparison.id === selected.comparison.id)
     : -1
 
-  function goNext(fromId: string) {
-    const index = queue.findIndex((item) => item.comparison.id === fromId)
-    const after = queue
+  function goNext(fromId: string, queueSnapshot?: PairwiseComparisonQueueItem[]) {
+    const q = queueSnapshot ?? queue
+    const index = q.findIndex((item) => item.comparison.id === fromId)
+    const after = q
       .slice(index + 1)
       .find((item) => !item.comparison.submitted_at)
-    const anywhere = queue.find(
+    const anywhere = q.find(
       (item) => !item.comparison.submitted_at && item.comparison.id !== fromId,
     )
-    setSelectedId((after ?? anywhere ?? queue[index] ?? queue[0])?.comparison.id ?? null)
+    setSelectedId((after ?? anywhere ?? q[index] ?? q[0])?.comparison.id ?? null)
   }
 
   function step(delta: number) {
     if (selectedIndex < 0) return
     const target = queue[selectedIndex + delta]
     if (target) setSelectedId(target.comparison.id)
+  }
+
+  async function handleSubmitChoice(submission: {
+    comparisonId: string
+    winnerApplicationId: string
+    reasonTags: PairwiseComparisonReason[]
+    notes: string
+    pool: ApplicantPool
+  }) {
+    const prevQueue = localQueue
+    const now = new Date().toISOString()
+
+    // 1. Optimistically update localQueue
+    const nextQueue = localQueue.map((item) => {
+      if (item.comparison.id !== submission.comparisonId) return item
+      return {
+        ...item,
+        comparison: {
+          ...item.comparison,
+          winner_application_id: submission.winnerApplicationId,
+          reason_tags: submission.reasonTags,
+          notes: submission.notes,
+          submitted_at: item.comparison.submitted_at ?? now,
+        },
+      }
+    })
+    setLocalQueue(nextQueue)
+
+    // 2. Immediate celebration & advance to next pair (0ms perceived latency)
+    handleCelebrate()
+    goNext(submission.comparisonId, nextQueue)
+
+    // 3. Persist in background with rollback on error
+    try {
+      await submitPairwiseComparison({
+        comparisonId: submission.comparisonId,
+        winnerApplicationId: submission.winnerApplicationId,
+        reasonTags: submission.reasonTags,
+        notes: submission.notes,
+      })
+      analytics.submitComparison({ pool: submission.pool })
+    } catch (err) {
+      // Rollback optimistic state and return focus to failing comparison
+      setLocalQueue(prevQueue)
+      setSelectedId(submission.comparisonId)
+      throw err
+    }
   }
 
   // TopBar progress indicator (single clean progress counter badge)
@@ -318,10 +375,7 @@ export default function ApplicationCompare() {
           onCelebrate={handleCelebrate}
           isParentCelebrating={celebrating}
           cycle={cycle}
-          onSaved={() => {
-            refetch()
-            goNext(selected.comparison.id)
-          }}
+          onSubmitChoice={handleSubmitChoice}
         />
       </div>
 
@@ -355,7 +409,7 @@ function ComparisonPane({
   onPrev,
   onNextPair,
   assignedReviewerName,
-  onSaved,
+  onSubmitChoice,
   onCelebrate,
   isParentCelebrating,
   isMine,
@@ -370,7 +424,13 @@ function ComparisonPane({
   onPrev: () => void
   onNextPair: () => void
   assignedReviewerName: string
-  onSaved: () => void
+  onSubmitChoice: (submission: {
+    comparisonId: string
+    winnerApplicationId: string
+    reasonTags: PairwiseComparisonReason[]
+    notes: string
+    pool: ApplicantPool
+  }) => Promise<void>
   onCelebrate: () => void
   isParentCelebrating: boolean
   isMine: boolean
@@ -397,19 +457,13 @@ function ComparisonPane({
     setSaving(true)
     setError(null)
     try {
-      await submitPairwiseComparison({
+      await onSubmitChoice({
         comparisonId: item.comparison.id,
         winnerApplicationId: winnerId,
         reasonTags: item.comparison.reason_tags ?? [],
         notes: item.comparison.notes ?? '',
+        pool: item.comparison.pool,
       })
-
-      // Track analytics event
-      analytics.submitComparison({ pool: item.comparison.pool })
-
-      // Trigger celebratory UCLA Gold & Blue confetti and smooth transition immediately
-      onCelebrate()
-      onSaved()
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to submit this comparison.')
     } finally {

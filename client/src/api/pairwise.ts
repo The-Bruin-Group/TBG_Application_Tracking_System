@@ -18,6 +18,7 @@ import type {
 import { computeRebalance, type RebalanceRow } from '../lib/pairwiseRebalance'
 import {
   generatePairwisePlan,
+  computeGraphConnectivity,
   type PairwisePlanResult,
 } from '../lib/pairwiseMatching'
 import { fetchAllRows } from '../lib/pagination'
@@ -30,41 +31,7 @@ function connectedComponents(
   appIds: string[],
   comparisons: { application_a_id: string; application_b_id: string }[],
 ): string[][] {
-  const adjacency = new Map(appIds.map((id) => [id, new Set<string>()]))
-  for (const comparison of comparisons) {
-    if (
-      !adjacency.has(comparison.application_a_id) ||
-      !adjacency.has(comparison.application_b_id)
-    ) {
-      continue
-    }
-    adjacency.get(comparison.application_a_id)!.add(comparison.application_b_id)
-    adjacency.get(comparison.application_b_id)!.add(comparison.application_a_id)
-  }
-
-  const seen = new Set<string>()
-  const components: string[][] = []
-
-  for (const id of appIds) {
-    if (seen.has(id)) continue
-    const stack = [id]
-    const component: string[] = []
-    seen.add(id)
-
-    while (stack.length > 0) {
-      const current = stack.pop()!
-      component.push(current)
-      for (const next of adjacency.get(current) ?? []) {
-        if (seen.has(next)) continue
-        seen.add(next)
-        stack.push(next)
-      }
-    }
-
-    components.push(component)
-  }
-
-  return components.sort((a, b) => b.length - a.length)
+  return computeGraphConnectivity(appIds, comparisons).components
 }
 
 /**

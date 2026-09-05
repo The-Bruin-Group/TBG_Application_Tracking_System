@@ -117,11 +117,16 @@ router.post('/notify', async (c) => {
 
   const templateMap = new Map((templates || []).map(t => [t.template_type, t]))
 
-  const { interpolate, sendEmail } = await import('../lib/email.js')
+  const { interpolate, sendEmailBatch, sendEmail } = await import('../lib/email.js')
 
   let successCount = 0
   let skipCount = 0
   let errCount = 0
+
+  const prepared: Array<{
+    appId: string
+    emailPayload: { to: string; subject: string; html: string; text?: string }
+  }> = []
 
   for (const app of apps) {
     if (app.status === 'in_progress' && app.stage === 'application') {
@@ -156,22 +161,48 @@ router.post('/notify', async (c) => {
     const htmlBody = interpolate(template.html_body, context, { escapeHtml: true })
     const textBody = template.text_body ? interpolate(template.text_body, context, { escapeHtml: false }) : undefined
 
-    const result = await sendEmail(resendApiKey, {
-      to: app.email,
-      subject,
-      html: htmlBody,
-      text: textBody
+    prepared.push({
+      appId: app.id,
+      emailPayload: {
+        to: app.email,
+        subject,
+        html: htmlBody,
+        text: textBody,
+      },
     })
+  }
 
-    if (result.success) {
-      successCount++
+  // Batch send in chunks of up to 100 emails
+  const BATCH_SIZE = 100
+  for (let i = 0; i < prepared.length; i += BATCH_SIZE) {
+    const chunk = prepared.slice(i, i + BATCH_SIZE)
+    const emailPayloads = chunk.map((item) => item.emailPayload)
+    const chunkAppIds = chunk.map((item) => item.appId)
+
+    const batchResult = await sendEmailBatch(resendApiKey, emailPayloads)
+
+    if (batchResult.success) {
+      successCount += chunk.length
       await supabase
         .from('applications')
         .update({ decision_notified_at: new Date().toISOString() })
-        .eq('id', app.id)
+        .in('id', chunkAppIds)
     } else {
-      errCount++
-      console.error(`Failed to send email to ${app.email}: ${result.error}`)
+      console.error(`Batch send failed: ${batchResult.error}. Falling back to individual sends.`)
+      // Graceful individual fallback if batch endpoint is rejected or rate-limited
+      for (const item of chunk) {
+        const singleResult = await sendEmail(resendApiKey, item.emailPayload)
+        if (singleResult.success) {
+          successCount++
+          await supabase
+            .from('applications')
+            .update({ decision_notified_at: new Date().toISOString() })
+            .eq('id', item.appId)
+        } else {
+          errCount++
+          console.error(`Failed to send email to ${item.emailPayload.to}: ${singleResult.error}`)
+        }
+      }
     }
   }
 
