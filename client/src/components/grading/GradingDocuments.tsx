@@ -1,0 +1,160 @@
+import { useState } from 'react'
+import type { Application } from '../../types'
+import { resolveDocumentUrl } from '../../lib/documents'
+import PdfViewer from '../PdfViewer'
+import { Card } from '../ui'
+import { ExternalLinkIcon } from '../icons'
+import { ChevronIcon } from './GradingNav'
+
+export function PdfFrame({ previewUrl, className = '' }: { previewUrl: string; className?: string }) {
+  return (
+    <PdfViewer
+      url={previewUrl}
+      title="Candidate Resume"
+      className={className}
+      minHeight="min-h-[30rem]"
+      maxHeight="max-h-[80vh]"
+    />
+  )
+}
+
+export function PdfPreview({ previewUrl, label }: { previewUrl: string; label: string }) {
+  const [open, setOpen] = useState(false)
+  const resolvedUrl = resolveDocumentUrl(previewUrl)
+  const isGoogleDrive = resolvedUrl?.includes('drive.google.com')
+
+  if (!resolvedUrl) {
+    return null
+  }
+
+  if (isGoogleDrive) {
+    return (
+      <a
+        href={resolvedUrl}
+        target="_blank"
+        rel="noreferrer"
+        className="inline-flex items-center gap-1.5 rounded-lg bg-bruin-600 px-3.5 py-2 text-sm font-medium text-white hover:bg-bruin-700"
+      >
+        Open Resume (Drive)
+        <ExternalLinkIcon />
+      </a>
+    )
+  }
+
+  return (
+    <>
+      <button
+        type="button"
+        onClick={() => setOpen(true)}
+        className="rounded-lg bg-bruin-600 px-3.5 py-2 text-sm font-medium text-white hover:bg-bruin-700"
+      >
+        Preview Resume
+      </button>
+
+      {open && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/70 p-4">
+          <div className="relative w-full max-w-6xl overflow-hidden rounded-3xl bg-white shadow-2xl">
+            <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4">
+              <div>
+                <h3 className="text-base font-semibold text-slate-900">Resume Preview</h3>
+                <p className="text-xs text-slate-500">{label}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setOpen(false)}
+                className="rounded-md px-3 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100"
+              >
+                Close
+              </button>
+            </div>
+            <PdfFrame previewUrl={previewUrl} className="h-[80vh]" />
+          </div>
+        </div>
+      )}
+    </>
+  )
+}
+
+export function ResumeDocument({ app, isMember }: { app: Application; isMember: boolean }) {
+  const previewUrl = isMember ? app.name_blocked_resume_url ?? app.resume_url : app.resume_url
+
+  if (isMember) {
+    return (
+      <Card className="overflow-hidden">
+        <PdfFrame previewUrl={previewUrl} className="h-[80vh]" />
+      </Card>
+    )
+  }
+
+  return (
+    <Card className="min-h-128">
+      <div className="flex items-center justify-between border-b border-slate-200 px-6 py-3">
+        <div>
+          <h3 className="text-sm font-semibold text-slate-900">Resume</h3>
+          <p className="text-xs text-slate-500">Applicant resume document.</p>
+        </div>
+        <PdfPreview previewUrl={previewUrl} label="Applicant resume" />
+      </div>
+
+      <div className="space-y-6 px-8 py-7">
+        <div className="rounded-xl border border-slate-200 bg-slate-50 p-5 text-sm text-slate-700">
+          Click &quot;Preview Resume&quot; above to view the applicant&apos;s full resume.
+        </div>
+      </div>
+    </Card>
+  )
+}
+
+export function InterviewContext({ app, isMember }: { app: Application; isMember: boolean }) {
+  const previewUrl = isMember ? app.name_blocked_resume_url ?? app.resume_url : app.resume_url
+  const [showResponses, setShowResponses] = useState(false)
+
+  return (
+    <Card>
+      <div className="flex items-center justify-between border-b border-slate-200 px-6 py-3">
+        <div>
+          <h3 className="text-sm font-semibold text-slate-900">
+            Candidate Background · Reference
+          </h3>
+          <p className="text-xs text-slate-500">Open resume and written responses during evaluation.</p>
+        </div>
+        <PdfPreview
+          previewUrl={previewUrl}
+          label={isMember ? 'Name-blocked resume' : 'Applicant resume'}
+        />
+      </div>
+
+      <div className="space-y-4 px-6 py-5">
+        <div>
+          <button
+            type="button"
+            onClick={() => setShowResponses((open) => !open)}
+            aria-expanded={showResponses}
+            className="flex w-full items-center justify-between rounded-lg border border-slate-300 px-4 py-2.5 text-left text-sm font-medium text-slate-700 hover:bg-slate-50"
+          >
+            <span>
+              Written application answers
+              <span className="ml-1.5 text-slate-400">({app.responses.length})</span>
+            </span>
+            <span className={`transition-transform ${showResponses ? 'rotate-90' : ''}`}>
+              <ChevronIcon dir="right" />
+            </span>
+          </button>
+
+          {showResponses && (
+            <ul className="mt-4 space-y-3">
+              {app.responses.map((response) => (
+                <li key={response.prompt_id} className="rounded-lg bg-slate-50 p-3">
+                  <p className="text-xs font-semibold text-slate-700">{response.prompt}</p>
+                  <p className="mt-1 text-sm leading-relaxed text-slate-600 whitespace-pre-wrap">
+                    {response.answer}
+                  </p>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      </div>
+    </Card>
+  )
+}

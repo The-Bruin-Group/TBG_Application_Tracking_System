@@ -389,7 +389,7 @@ export interface ApplicationSubmissionPayload {
  * Submit a new application.
  *
  * Migrated off the direct-to-Postgres path (Slice 1 of the backend migration).
- * This posts to the FastAPI backend, which performs the applications, responses,
+ * This posts to the Cloudflare Worker Hono backend, which performs the applications, responses,
  * documents, demographics, and audit-event writes as ONE atomic transaction.
  * Previously these were four-to-five separate supabase-js calls from the browser,
  * so a tab close or network drop mid-sequence could leave a half-created
@@ -405,7 +405,7 @@ export async function createApplication(
 /**
  * Edit an existing application.
  *
- * Migrated off the direct-to-Postgres path (Slice 2). This PATCHes the FastAPI
+ * Migrated off the direct-to-Postgres path (Slice 2). This PATCHes the Cloudflare Worker
  * backend, which applies the applications update and the responses/documents/
  * demographics upserts as ONE atomic transaction under RLS impersonation, and
  * returns the application in the same shape getMyApplication produces.

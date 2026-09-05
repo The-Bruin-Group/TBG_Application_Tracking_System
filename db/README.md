@@ -18,8 +18,8 @@ It references `auth.users` and `auth.uid()`, so it expects a Supabase database.
 
 Two sources, reconciled:
 
-- **`client/src/types/index.ts`** — already written in snake_case to mirror the
-  Pydantic models, so most tables are a direct translation.
+- **`client/src/types/index.ts`** — written in snake_case to mirror the
+  database columns and TypeScript domain models, so most tables are a direct translation.
 - **The recruiting notes** — questions, documents, per-round comments, and the coffee
   chat grouping rules, none of which the frontend could tell us.
 
@@ -302,8 +302,8 @@ all of which produce confusing errors rather than obvious ones:
 ## Not in here yet
 
 - Seed/fixture data. Synthetic applicant generators produce realistic applicants.
-- A migration tool. This is a single `schema.sql`; once the backend exists, Alembic or
-  Supabase migrations should own it and this file becomes the initial migration.
+- Migrations are managed incrementally via `db/migrate.sh` applying versioned scripts
+  in `db/migrations/` against the Supabase database.
 - Storage bucket policies. The `documents` table records the mapping; the bucket itself
   needs matching rules so a signed URL can't be requested for a document the caller
   isn't allowed to read.

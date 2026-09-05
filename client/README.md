@@ -41,7 +41,7 @@ This app deploys to **Cloudflare Pages**.
 - **Environment variables** (Pages → Settings → Environment variables):
   - `VITE_SUPABASE_URL`
   - `VITE_SUPABASE_ANON_KEY`
-  - `VITE_API_URL` — base URL of the FastAPI `server/` service.
+  - `VITE_API_URL` — base URL of the Cloudflare Worker `server/` API service.
 - **SPA routing:** `public/_redirects` (`/*  /index.html  200`) is copied into `dist/` at
   build time so client-side routes (React Router) resolve on hard refresh.
 - **Security & Caching:** `public/_headers` configures production security headers and immutable caching for `/assets/*`.

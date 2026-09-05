@@ -2,7 +2,7 @@
 -- Postgres / Supabase schema.
 --
 -- Enum values are spelled exactly as the TypeScript union types in
--- client/src/types/index.ts, so a Pydantic model can sit between them without
+-- client/src/types/index.ts, aligning seamlessly with backend models without
 -- translating anything. Same for column names: snake_case throughout, matching
 -- the client schema definitions.
 --
@@ -3786,7 +3786,7 @@ grant execute on function delete_my_account() to authenticated;
 -- ---------------------------------------------------------------------------
 -- Backend service role (Slice 1.5 — see db/migrations/034_backend_auth_context.sql)
 -- ---------------------------------------------------------------------------
--- The FastAPI backend connects as this dedicated login role. It is NOT the table
+-- The backend connects as this dedicated login role. It is NOT the table
 -- owner, is NOBYPASSRLS (RLS always applies), and NOINHERIT (holds no privileges
 -- of its own) — per request it does `SET LOCAL ROLE authenticated` with the
 -- verified JWT claims, exactly like PostgREST's authenticator. Every backend write
