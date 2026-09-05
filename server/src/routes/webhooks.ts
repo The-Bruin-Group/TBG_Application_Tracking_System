@@ -1,6 +1,21 @@
 import { Hono } from 'hono'
-import type { AppContext } from '../types'
+import type { AppContext, DocSyncMessage } from '../types'
 import { getSupabaseServiceClient } from '../lib/supabase'
+
+/**
+ * Pulls a Drive file id out of a link an applicant pasted into a text question.
+ *
+ * Only Drive links can be imported. Anything else — a Dropbox share, a personal
+ * site — is recorded as a failed document with a readable reason rather than
+ * silently dropped, so it surfaces on the sync health panel and someone can
+ * chase the applicant while it still matters.
+ */
+function driveFileIdFromUrl(url?: string): string | null {
+  if (!url) return null
+  if (!/^https?:\/\/(drive|docs)\.google\.com\//i.test(url)) return null
+  const match = url.match(/\/d\/([a-zA-Z0-9_-]+)/) || url.match(/[?&]id=([a-zA-Z0-9_-]+)/)
+  return match?.[1] ?? null
+}
 
 const webhooksRouter = new Hono<AppContext>()
 
@@ -169,42 +184,69 @@ webhooksRouter.post('/google-form', async (c) => {
 
   // Documents (batched)
   //
-  // A File upload question gives us a Drive file ID; a text question gives us
-  // whatever link the applicant pasted. Both are recorded as a Drive URL here,
-  // which keeps storage_path's shape unchanged. The queue work replaces this
-  // with a dedicated source_file_id column and real bytes in Supabase Storage,
-  // at which point the URL round-trip below goes away.
+  // Rows are written 'pending' carrying the FINAL object path and the Drive file
+  // to fetch; the doc-sync consumer lands the bytes in the documents bucket and
+  // flips them to 'ready'. Writing the real bucket path now — rather than a
+  // Drive URL, as this did before — is what makes documents_bucket_read's join
+  // to storage.objects.name correct from the moment the object appears.
   const documentKinds = [
-    { kind: 'resume', doc: resumeDoc, filename: 'Resume (Google Drive)', contentType: 'application/pdf' },
-    { kind: 'name_blocked_resume', doc: nameBlockedDoc, filename: 'Redacted Resume (Google Drive)', contentType: 'application/pdf' },
-    { kind: 'headshot', doc: headshotDoc, filename: 'Headshot (Google Drive)', contentType: 'image/jpeg' },
+    { kind: 'resume', doc: resumeDoc, ext: 'pdf', contentType: 'application/pdf' },
+    { kind: 'name_blocked_resume', doc: nameBlockedDoc, ext: 'pdf', contentType: 'application/pdf' },
+    { kind: 'headshot', doc: headshotDoc, ext: 'jpg', contentType: 'image/jpeg' },
   ] as const
 
   const docsToUpsert = []
-  for (const { kind, doc, filename, contentType } of documentKinds) {
+  const toEnqueue: DocSyncMessage[] = []
+
+  for (const { kind, doc, ext, contentType } of documentKinds) {
     if (!doc) continue
 
-    let storagePath: string
-    if (doc.fileId) {
-      storagePath = `https://drive.google.com/file/d/${doc.fileId}/view`
-    } else if (doc.url && (doc.url.startsWith('http://') || doc.url.startsWith('https://'))) {
-      storagePath = doc.url
-    } else {
-      continue
-    }
+    // A file upload hands us the id directly; a pasted link has to be parsed.
+    // Anything that is neither is not a document answer at all — ignore it.
+    const isUrl = !!doc.url && /^https?:\/\//i.test(doc.url)
+    if (!doc.fileId && !isUrl) continue
+
+    const fileId = doc.fileId ?? driveFileIdFromUrl(doc.url)
 
     docsToUpsert.push({
       application_id: appId,
       kind,
-      storage_path: storagePath,
-      filename,
+      storage_path: `${appId}/${kind}.${ext}`,
+      // Deterministic and information-free. The applicant's own filename is
+      // never stored: for name_blocked_resume it would carry the very name
+      // migrations 013/014 exist to hide, and documents_read lets members read
+      // that row. Download names are composed at signed-URL time instead, from
+      // data the caller is already authorised to see.
+      filename: `${kind}.${ext}`,
+      // The consumer corrects this from Drive's own Content-Type — a headshot
+      // may well arrive as a PNG. The path extension stays as written because
+      // the storage policy joins on the exact object name.
       content_type: contentType,
-      byte_size: 1,
+      byte_size: null,
+      source_file_id: fileId,
+      sync_status: fileId ? 'pending' : 'failed',
+      sync_attempts: 0,
+      sync_error: fileId ? null : 'not a Google Drive link, cannot be imported',
     })
+
+    if (fileId) toEnqueue.push({ application_id: appId, kind })
   }
 
   if (docsToUpsert.length > 0) {
     await supabaseAdmin.from('documents').upsert(docsToUpsert, { onConflict: 'application_id,kind' })
+  }
+
+  // Best effort, deliberately. A documents row and its queue message cannot be
+  // written in one transaction, so the row is the source of truth and the queue
+  // is only the fast path — a failed send must not fail the webhook, or Apps
+  // Script sees an error and the whole submission is lost. The reconcile sweep
+  // re-enqueues anything left 'pending'.
+  if (toEnqueue.length > 0 && c.env.DOC_SYNC) {
+    try {
+      await c.env.DOC_SYNC.sendBatch(toEnqueue.map((body) => ({ body })))
+    } catch (err) {
+      console.error('doc-sync: enqueue failed, rows left pending for the sweep', err)
+    }
   }
 
   // Responses (batched)
