@@ -129,6 +129,45 @@ function FaqItem({ faq }: { faq: any }) {
   )
 }
 
+const ADMIN_VIDEO_ID = 'YOUTUBE_VIDEO_ID_ADMIN'
+const MEMBER_VIDEO_ID = 'YOUTUBE_VIDEO_ID_MEMBER'
+
+function isRealVideoId(id: string) {
+  return Boolean(id && !id.includes('YOUTUBE_VIDEO_ID'))
+}
+
+function VideoEmbedCard({ videoId, title }: { videoId: string; title: string }) {
+  if (isRealVideoId(videoId)) {
+    return (
+      <Card className="overflow-hidden p-0 shadow-sm border border-slate-200">
+        <div className="aspect-video w-full bg-slate-50 flex items-center justify-center relative">
+          <iframe
+            src={`https://www.youtube.com/embed/${videoId}?rel=0`}
+            title={title}
+            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+            allowFullScreen
+            className="absolute inset-0 w-full h-full border-0"
+          />
+        </div>
+      </Card>
+    )
+  }
+
+  return (
+    <Card className="overflow-hidden p-0 shadow-sm border border-slate-200">
+      <div className="aspect-video w-full bg-slate-50/80 flex flex-col items-center justify-center p-6 text-center">
+        <div className="flex h-12 w-12 items-center justify-center rounded-full bg-slate-200/70 text-slate-500 mb-3">
+          <svg className="h-6 w-6 ml-0.5" viewBox="0 0 24 24" fill="currentColor">
+            <path d="M8 5v14l11-7z" />
+          </svg>
+        </div>
+        <p className="text-sm font-semibold text-slate-800">{title}</p>
+        <p className="mt-1 text-xs text-slate-500">Walkthrough video coming soon</p>
+      </div>
+    </Card>
+  )
+}
+
 export default function Help() {
   const [showEasterEgg, setShowEasterEgg] = useState(false)
 
@@ -151,31 +190,8 @@ export default function Help() {
           Video Walkthroughs
         </h2>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {/* Admin Video */}
-          <Card className="overflow-hidden p-0 shadow-sm border border-slate-200">
-            <div className="aspect-video w-full bg-slate-50 flex items-center justify-center relative">
-              <iframe
-                src="https://www.youtube.com/embed/YOUTUBE_VIDEO_ID_ADMIN?rel=0"
-                title="Admin Walkthrough"
-                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                allowFullScreen
-                className="absolute inset-0 w-full h-full border-0"
-              />
-            </div>
-          </Card>
-
-          {/* Member Video */}
-          <Card className="overflow-hidden p-0 shadow-sm border border-slate-200">
-            <div className="aspect-video w-full bg-slate-50 flex items-center justify-center relative">
-              <iframe
-                src="https://www.youtube.com/embed/YOUTUBE_VIDEO_ID_MEMBER?rel=0"
-                title="Member Walkthrough"
-                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                allowFullScreen
-                className="absolute inset-0 w-full h-full border-0"
-              />
-            </div>
-          </Card>
+          <VideoEmbedCard videoId={ADMIN_VIDEO_ID} title="Admin Walkthrough" />
+          <VideoEmbedCard videoId={MEMBER_VIDEO_ID} title="Member Walkthrough" />
         </div>
       </section>
 

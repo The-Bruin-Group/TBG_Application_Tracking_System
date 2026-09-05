@@ -7,7 +7,7 @@ import {
   StatusUpdateSchema,
 } from '../types'
 import { authMiddleware, getDbUserRole, requireAdminMiddleware } from '../middleware/auth'
-import { getSupabaseClient } from '../lib/supabase'
+import { getSupabaseClient, getSupabaseServiceClient } from '../lib/supabase'
 import { readBody } from '../lib/http'
 
 const router = new Hono<AppContext>()
@@ -157,7 +157,12 @@ router.post('/', async (c) => {
   const appId = insertedApp.id
 
   const cleanupAndFail = async (msg: string, code: number = 422) => {
-    await supabase.from('applications').delete().eq('id', appId)
+    try {
+      const adminSupabase = getSupabaseServiceClient(c.env)
+      await adminSupabase.from('applications').delete().eq('id', appId)
+    } catch {
+      await supabase.from('applications').delete().eq('id', appId)
+    }
     return c.json({ detail: msg }, code as any)
   }
 

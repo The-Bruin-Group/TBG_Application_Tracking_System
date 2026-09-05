@@ -2,7 +2,7 @@
 -- Postgres / Supabase schema.
 --
 -- Enum values are spelled exactly as the TypeScript union types in
--- client/src/types/index.ts, so a Pydantic model can sit between them without
+-- client/src/types/index.ts, aligning seamlessly with backend models without
 -- translating anything. Same for column names: snake_case throughout, matching
 -- the client schema definitions.
 --
@@ -257,6 +257,7 @@ create index applications_cycle_stage_idx  on applications (cycle_id, stage, sta
 create index applications_cycle_pool_idx   on applications (cycle_id, pool);
 create index applications_applicant_idx    on applications (applicant_id);
 create unique index applications_cycle_ucla_uid_idx on applications (cycle_id, ucla_uid);
+create index if not exists applications_cycle_fullname_idx on applications (cycle_id, full_name);
 
 create trigger applications_updated_at before update on applications
   for each row execute function set_updated_at();
@@ -403,6 +404,7 @@ create table documents (
 );
 
 create index documents_application_idx on documents (application_id);
+create index if not exists documents_app_kind_idx on documents (application_id, kind);
 
 -- Separate table on purpose. It is never joined into a reviewer-facing query,
 -- and its RLS policy is admin-only — the guarantee the frontend makes in
@@ -540,6 +542,7 @@ create index pairwise_by_reviewer_idx on pairwise_comparisons (reviewer_id, subm
 create index pairwise_by_pool_idx     on pairwise_comparisons (cycle_id, pool, submitted_at);
 create index pairwise_by_a_idx        on pairwise_comparisons (application_a_id);
 create index pairwise_by_b_idx        on pairwise_comparisons (application_b_id);
+create index if not exists pairwise_comparisons_cycle_idx on pairwise_comparisons (cycle_id);
 
 -- Rankings are not a table. The Bradley-Terry fit is cheap at this pool size
 -- and stale rankings are worse than none, so compute it on read in the API.
@@ -588,6 +591,35 @@ create trigger protect_pairwise_phase_trg
   before insert or update on pairwise_comparisons
   for each row execute function protect_review_phase();
 
+create or replace function protect_pairwise_immutable_fields()
+returns trigger
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+begin
+  if not current_role_is('admin') then
+    if (new.application_a_id is distinct from old.application_a_id or
+        new.application_b_id is distinct from old.application_b_id or
+        new.cycle_id is distinct from old.cycle_id or
+        new.pool is distinct from old.pool or
+        new.reviewer_id is distinct from old.reviewer_id) then
+      raise exception 'cannot modify candidate pair assignments or reviewer' using errcode = '42501';
+    end if;
+
+    -- Reviewers may update their choice while grading is active, but cannot un-submit
+    if old.submitted_at is not null and new.submitted_at is null then
+      raise exception 'cannot un-submit a completed comparison' using errcode = '42501';
+    end if;
+  end if;
+  return new;
+end;
+$$;
+
+create trigger trg_protect_pairwise_immutable
+  before update on pairwise_comparisons
+  for each row execute function protect_pairwise_immutable_fields();
+
 -- ---------------------------------------------------------------------------
 -- Coffee chat and group showcase grouping
 -- ---------------------------------------------------------------------------
@@ -624,6 +656,8 @@ create table pnm_group_members (
   unique (stage, application_id),
   foreign key (group_id, stage) references pnm_groups(id, stage) on delete cascade
 );
+
+create index if not exists pnm_group_members_app_idx on pnm_group_members (application_id);
 
 -- The TBG members running a given group.
 create table pnm_group_hosts (
@@ -1520,6 +1554,14 @@ drop policy if exists cycles_read on cycles;
 create policy cycles_read on cycles for select
   using (auth.uid() is not null);
 
+revoke select on cycles from authenticated, anon, public;
+grant select (
+  id, name, season, year, is_active, current_stage, current_phase,
+  applications_open_at, applications_close_at, round_started_at, round_ends_at,
+  decisions_release_at, target_class_size, field_config, created_at, updated_at
+) on cycles to authenticated;
+grant select on cycles to service_role;
+
 -- ---------------------------------------------------------------------------
 -- Create a cycle, with its prompts
 -- ---------------------------------------------------------------------------
@@ -1852,7 +1894,7 @@ create trigger staff_allowlist_domain
 -- itself, so a stale allowlist row would leave someone unable to create any
 -- account at all.
 create or replace function handle_new_user() returns trigger
-language plpgsql security definer set search_path = public as $$
+language plpgsql security definer set search_path = public, pg_temp as $$
 declare
   allowed_role role;
   first_name   text := coalesce(new.raw_user_meta_data ->> 'first_name', '');
@@ -1898,6 +1940,7 @@ begin
        set applicant_id = new.id
      where applicant_id is null
        and ucla_uid = new_ucla_uid
+       and lower(email) = lower(new.email::text)
        and cycle_id = (select id from cycles where is_active limit 1);
   else
     update applications
@@ -3743,7 +3786,7 @@ grant execute on function delete_my_account() to authenticated;
 -- ---------------------------------------------------------------------------
 -- Backend service role (Slice 1.5 — see db/migrations/034_backend_auth_context.sql)
 -- ---------------------------------------------------------------------------
--- The FastAPI backend connects as this dedicated login role. It is NOT the table
+-- The backend connects as this dedicated login role. It is NOT the table
 -- owner, is NOBYPASSRLS (RLS always applies), and NOINHERIT (holds no privileges
 -- of its own) — per request it does `SET LOCAL ROLE authenticated` with the
 -- verified JWT claims, exactly like PostgREST's authenticator. Every backend write

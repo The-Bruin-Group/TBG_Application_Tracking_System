@@ -1,4 +1,4 @@
-interface EmailPayload {
+export interface EmailPayload {
   to: string
   subject: string
   html: string
@@ -31,12 +31,32 @@ const TBG_SIGNATURE_HTML = `
 const FROM_EMAIL = 'The Bruin Group <recruiting@thebruingroup.org>' // Replace when domain is verified
 
 /**
- * Replaces {{variable}} in the string with values from context.
+ * HTML entity escaping for user-provided variables interpolated into email bodies.
  */
-export function interpolate(str: string, context: Record<string, string>): string {
+export function escapeHtml(str: string): string {
+  if (!str) return ''
+  return str
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#039;')
+}
+
+/**
+ * Replaces {{variable}} in the string with values from context.
+ * By default, context values are HTML-escaped for safe inclusion in email markup.
+ */
+export function interpolate(
+  str: string,
+  context: Record<string, string>,
+  options: { escapeHtml?: boolean } = {}
+): string {
+  const { escapeHtml: shouldEscape = true } = options
   if (!str) return ''
   return str.replace(/\{\{\s*(\w+)\s*\}\}/g, (match, key) => {
-    return context[key] !== undefined ? context[key] : match
+    if (context[key] === undefined) return match
+    return shouldEscape ? escapeHtml(context[key]) : context[key]
   })
 }
 
@@ -73,6 +93,60 @@ export async function sendEmail(
     }
 
     return { success: true }
+  } catch (err: any) {
+    return { success: false, error: err.message }
+  }
+}
+
+/**
+ * Sends a batch of emails via Resend Batch API (POST /emails/batch).
+ * Automatically formats each message with the official TBG signature and chunks into batches of up to 100.
+ */
+export async function sendEmailBatch(
+  apiKey: string,
+  payloads: EmailPayload[]
+): Promise<{ success: boolean; data?: any[]; error?: string }> {
+  if (payloads.length === 0) return { success: true, data: [] }
+  try {
+    const BATCH_SIZE = 100
+    const allResults: any[] = []
+
+    for (let i = 0; i < payloads.length; i += BATCH_SIZE) {
+      const chunk = payloads.slice(i, i + BATCH_SIZE)
+      const formattedChunk = chunk.map((payload) => ({
+        from: FROM_EMAIL,
+        to: payload.to,
+        subject: payload.subject,
+        html: `
+          <div style="font-family: Arial, sans-serif; font-size: 14px; color: #333;">
+            ${payload.html}
+            ${TBG_SIGNATURE_HTML}
+          </div>
+        `,
+        text: payload.text,
+      }))
+
+      const response = await fetch('https://api.resend.com/emails/batch', {
+        method: 'POST',
+        headers: {
+          'Authorization': `Bearer ${apiKey}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(formattedChunk),
+      })
+
+      if (!response.ok) {
+        const errorData = await response.text()
+        return { success: false, error: errorData }
+      }
+
+      const resJson = (await response.json()) as { data?: any[] }
+      if (resJson && Array.isArray(resJson.data)) {
+        allResults.push(...resJson.data)
+      }
+    }
+
+    return { success: true, data: allResults }
   } catch (err: any) {
     return { success: false, error: err.message }
   }

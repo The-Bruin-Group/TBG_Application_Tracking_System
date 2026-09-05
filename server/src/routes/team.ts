@@ -1,10 +1,10 @@
 import { Hono } from 'hono'
-import { Resend } from 'resend'
 import type { AppContext } from '../types'
 import { TeamInviteSchema, TeamSetRoleSchema } from '../types'
 import { authMiddleware, requireAdminMiddleware } from '../middleware/auth'
 import { getSupabaseClient } from '../lib/supabase'
 import { readBody } from '../lib/http'
+import { interpolate, sendEmail } from '../lib/email'
 
 const router = new Hono<AppContext>()
 
@@ -45,10 +45,8 @@ router.post('/invite', async (c) => {
     return c.json({ detail: upsertError.message }, 422)
   }
 
-  // Send the invite email using Resend
+  // Send the invite email using unified sendEmail
   if (c.env.RESEND_API_KEY) {
-    const resend = new Resend(c.env.RESEND_API_KEY)
-    
     // Fetch global team_invite template
     const { data: template } = await supabase
       .from('email_templates')
@@ -57,36 +55,47 @@ router.post('/invite', async (c) => {
       .eq('template_type', 'team_invite')
       .maybeSingle()
 
-    // Fallback if template is not configured
-    const subject = template?.subject || 'Invitation to join The Bruin Group ATS'
-    let html = template?.html_body || `<p>Welcome {{name}} to The Bruin Group Recruitment Platform.</p><p>We are happy to have you on board. Click on the link below and create your account and you will have access to the system!</p><p><a href="https://thebruingroup-recruitment.com/signup">Create your account</a></p>`
-    
-    // Compile variables
-    html = html.replace(/{{name}}/g, payload.full_name || 'there')
-
-    // The invitee is already on the allowlist at this point, so a send failure
-    // does not undo the invite — but it must not be silent. Resend reports API
-    // errors via the returned `error` (not a throw), so check both paths and
-    // surface the message to the caller as a soft warning (HTTP 200) rather than
-    // a bare 204 that hides the failure.
-    let sendError: string | null = null
+    const origin = c.req.header('origin') || c.req.header('referer') || ''
+    let baseOrigin = ''
     try {
-      const { error: resendError } = await resend.emails.send({
-        from: 'The Bruin Group <noreply@thebruingroup-recruitment.com>',
-        to: payload.email.toLowerCase(),
-        subject,
-        html,
-      })
-      if (resendError) sendError = resendError.message || String(resendError)
-    } catch (e: any) {
-      sendError = e?.message || String(e)
+      if (origin) baseOrigin = new URL(origin).origin
+    } catch {
+      // invalid origin header, fallback below
+    }
+    const signupUrl = baseOrigin ? `${baseOrigin}/login?mode=signup` : '/login?mode=signup'
+
+    const fullName = payload.full_name?.trim() || 'there'
+    const nameParts = fullName.split(' ')
+    const firstName = nameParts[0] || fullName
+    const lastName = nameParts.length > 1 ? nameParts.slice(1).join(' ') : ''
+
+    const context: Record<string, string> = {
+      name: fullName,
+      full_name: fullName,
+      first_name: firstName,
+      last_name: lastName,
+      signup_url: signupUrl,
     }
 
-    if (sendError) {
-      console.error('Failed to send invite email to', payload.email, '-', sendError)
+    const defaultHtml = `<p>Welcome {{name}} to The Bruin Group Recruitment Platform.</p><p>We are happy to have you on board. Click on the link below and create your account and you will have access to the system!</p><p><a href="${signupUrl}">Create your account</a></p>`
+    let rawHtml = template?.html_body || defaultHtml
+    // In case the template stored the old broken domain, rewrite it
+    rawHtml = rawHtml.replace(/https:\/\/thebruingroup-recruitment\.com\/signup/g, signupUrl)
+
+    const subject = interpolate(template?.subject || 'Invitation to join The Bruin Group ATS', context, { escapeHtml: false })
+    const html = interpolate(rawHtml, context, { escapeHtml: true })
+
+    const result = await sendEmail(c.env.RESEND_API_KEY, {
+      to: payload.email.toLowerCase(),
+      subject,
+      html,
+    })
+
+    if (!result.success) {
+      console.error('Failed to send invite email to', payload.email, '-', result.error)
       return c.json(
         {
-          warning: `Invite saved, but the notification email could not be sent: ${sendError}`,
+          warning: `Invite saved, but the notification email could not be sent: ${result.error}`,
         },
         200
       )

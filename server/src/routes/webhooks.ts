@@ -135,47 +135,53 @@ webhooksRouter.post('/google-form', async (c) => {
 
   const appId = application.id
 
-  // Documents
+  // Documents (batched)
+  const docsToUpsert = []
   if (resumeUrl && (resumeUrl.startsWith('http://') || resumeUrl.startsWith('https://'))) {
-    await supabaseAdmin.from('documents').upsert({
+    docsToUpsert.push({
       application_id: appId,
       kind: 'resume',
       storage_path: resumeUrl,
       filename: 'Resume (Google Drive)',
       content_type: 'application/pdf',
-      byte_size: 1
-    }, { onConflict: 'application_id,kind' })
+      byte_size: 1,
+    })
   }
 
   if (nameBlockedResumeUrl && (nameBlockedResumeUrl.startsWith('http://') || nameBlockedResumeUrl.startsWith('https://'))) {
-    await supabaseAdmin.from('documents').upsert({
+    docsToUpsert.push({
       application_id: appId,
       kind: 'name_blocked_resume',
       storage_path: nameBlockedResumeUrl,
       filename: 'Redacted Resume (Google Drive)',
       content_type: 'application/pdf',
-      byte_size: 1
-    }, { onConflict: 'application_id,kind' })
+      byte_size: 1,
+    })
   }
 
   if (headshotUrl && (headshotUrl.startsWith('http://') || headshotUrl.startsWith('https://'))) {
-    await supabaseAdmin.from('documents').upsert({
+    docsToUpsert.push({
       application_id: appId,
       kind: 'headshot',
       storage_path: headshotUrl,
       filename: 'Headshot (Google Drive)',
       content_type: 'image/jpeg',
-      byte_size: 1
-    }, { onConflict: 'application_id,kind' })
+      byte_size: 1,
+    })
   }
 
-  // Responses
+  if (docsToUpsert.length > 0) {
+    await supabaseAdmin.from('documents').upsert(docsToUpsert, { onConflict: 'application_id,kind' })
+  }
+
+  // Responses (batched)
   const { data: questions } = await supabaseAdmin
     .from('questions')
     .select('id, key, prompt')
     .eq('cycle_id', cycle.id)
   
-  if (questions) {
+  if (questions && questions.length > 0) {
+    const responsesToUpsert = []
     for (const q of questions) {
       // Find answer by key or prompt
       let ans = payload[q.key]
@@ -187,12 +193,18 @@ webhooksRouter.post('/google-form', async (c) => {
         // `answer` is jsonb (migration 043); a written answer is stored as a
         // JSON string. word_count is recomputed by the compute_word_count
         // trigger, so we don't set it here.
-        await supabaseAdmin.from('application_responses').upsert({
+        responsesToUpsert.push({
           application_id: appId,
           question_id: q.id,
-          answer: ans.trim()
-        }, { onConflict: 'application_id,question_id' })
+          answer: ans.trim(),
+        })
       }
+    }
+
+    if (responsesToUpsert.length > 0) {
+      await supabaseAdmin
+        .from('application_responses')
+        .upsert(responsesToUpsert, { onConflict: 'application_id,question_id' })
     }
   }
 

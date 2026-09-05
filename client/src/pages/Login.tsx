@@ -95,7 +95,7 @@ export default function Login() {
             {mode === 'signin'
               ? 'Sign In'
               : mode === 'signup'
-              ? 'New User'
+              ? 'Create Account'
               : mode === 'forgot'
               ? 'Reset Password'
               : 'Set New Password'}

@@ -1,0 +1,228 @@
+import type { DeliberationCandidate } from '../../api/deliberation'
+import type { GradeCohort, Stage } from '../../types'
+import { GRADE_COHORT_LABELS } from '../../types'
+import { Button, Card, EmptyState, Spinner } from '../ui'
+import { CheckIcon, XIcon } from '../icons'
+
+export type CohortFilter = GradeCohort | 'all'
+export type StatusFilter = 'all' | 'undecided' | 'advancing' | 'rejected'
+
+export function DeliberationRoster({
+  filteredCandidates,
+  selectedId,
+  onSelectCandidate,
+  selectedAppIds,
+  onToggleSelectApp,
+  onClearSelection,
+  searchQuery,
+  onSearchChange,
+  cohortFilter,
+  onCohortFilterChange,
+  statusFilter,
+  onStatusFilterChange,
+  currentStage,
+  isFinalStage,
+  onOpenCutoffModal,
+  onBatchAdvance,
+  onBatchReject,
+  onBatchNotify,
+  loading,
+  busy,
+}: {
+  filteredCandidates: DeliberationCandidate[]
+  selectedId: string | null
+  onSelectCandidate: (id: string) => void
+  selectedAppIds: Set<string>
+  onToggleSelectApp: (id: string, e: React.MouseEvent) => void
+  onClearSelection: () => void
+  searchQuery: string
+  onSearchChange: (q: string) => void
+  cohortFilter: CohortFilter
+  onCohortFilterChange: (c: CohortFilter) => void
+  statusFilter: StatusFilter
+  onStatusFilterChange: (s: StatusFilter) => void
+  currentStage: Stage
+  isFinalStage: boolean
+  onOpenCutoffModal: () => void
+  onBatchAdvance: () => void
+  onBatchReject: () => void
+  onBatchNotify: () => void
+  loading: boolean
+  busy: boolean
+}) {
+  return (
+    <Card className="flex flex-col overflow-hidden">
+      {/* Filter Bar */}
+      <div className="border-b border-slate-200 bg-slate-50/70 p-3 space-y-2.5">
+        <input
+          type="search"
+          placeholder="Search candidate name, email, or major…"
+          value={searchQuery}
+          onChange={(e) => onSearchChange(e.target.value)}
+          className="w-full rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs outline-none focus:border-bruin-500"
+        />
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <select
+              value={cohortFilter}
+              onChange={(e) => onCohortFilterChange(e.target.value as CohortFilter)}
+              className="rounded-md border border-slate-300 bg-white px-2 py-1 text-xs outline-none focus:border-bruin-500 shadow-xs"
+            >
+              <option value="all">All cohorts</option>
+              <option value="freshman">Freshman</option>
+              <option value="sophomore">Sophomore</option>
+              <option value="junior">Junior</option>
+              <option value="junior_transfer">Junior Transfer</option>
+              <option value="senior">Senior</option>
+            </select>
+            <select
+              value={statusFilter}
+              onChange={(e) => onStatusFilterChange(e.target.value as StatusFilter)}
+              className="rounded-md border border-slate-300 bg-white px-2 py-1 text-xs outline-none focus:border-bruin-500 shadow-xs"
+            >
+              <option value="all">All decisions</option>
+              <option value="undecided">Undecided</option>
+              <option value="advancing">{isFinalStage ? 'Accepted' : 'Advancing'}</option>
+              <option value="rejected">Not Selected</option>
+            </select>
+          </div>
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={onOpenCutoffModal}
+            className="text-[11px] py-1"
+          >
+            ⚡ Advance Top N
+          </Button>
+        </div>
+
+        {/* Batch Selection Action Bar */}
+        {selectedAppIds.size > 0 && (
+          <div className="flex items-center justify-between rounded-lg bg-bruin-50 px-3 py-1.5 text-xs">
+            <span className="font-semibold text-bruin-800">
+              {selectedAppIds.size} selected
+            </span>
+            <div className="flex items-center gap-1.5">
+              <Button
+                variant="gold"
+                size="sm"
+                className="py-0.5 px-2 text-xs"
+                onClick={onBatchAdvance}
+                disabled={busy}
+              >
+                {isFinalStage ? 'Accept' : 'Advance'}
+              </Button>
+              <Button
+                variant="danger"
+                size="sm"
+                className="py-0.5 px-2 text-xs"
+                onClick={onBatchReject}
+                disabled={busy}
+              >
+                Reject
+              </Button>
+              <Button
+                variant="secondary"
+                size="sm"
+                className="py-0.5 px-2 text-xs"
+                onClick={onBatchNotify}
+                disabled={busy}
+              >
+                Notify Candidates
+              </Button>
+              <button
+                onClick={onClearSelection}
+                className="text-slate-500 hover:text-slate-800 ml-1 text-xs"
+              >
+                Clear
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Candidates List */}
+      <div className="flex-1 overflow-y-auto divide-y divide-slate-100">
+        {loading ? (
+          <div className="py-12">
+            <Spinner label="Loading deliberation roster…" />
+          </div>
+        ) : filteredCandidates.length === 0 ? (
+          <EmptyState
+            title="No candidates match"
+            hint="Try resetting your search query or cohort/decision filters."
+          />
+        ) : (
+          filteredCandidates.map((c) => {
+            const isSelected = c.application.id === selectedId
+            const isChecked = selectedAppIds.has(c.application.id)
+            const isAdvancing =
+              c.application.status !== 'rejected' &&
+              (c.application.status === 'accepted' ||
+                c.application.status === 'advanced' ||
+                c.application.stage !== currentStage)
+            const isRejected = c.application.status === 'rejected'
+
+            return (
+              <div
+                key={c.application.id}
+                onClick={() => onSelectCandidate(c.application.id)}
+                className={`group relative flex cursor-pointer items-start gap-3 p-3.5 transition ${
+                  isSelected
+                    ? 'bg-bruin-50 ring-1 ring-inset ring-bruin-300/70'
+                    : 'hover:bg-slate-50'
+                }`}
+              >
+                <input
+                  type="checkbox"
+                  checked={isChecked}
+                  onChange={(e) => onToggleSelectApp(c.application.id, e as any)}
+                  onClick={(e) => e.stopPropagation()}
+                  className="mt-1 h-3.5 w-3.5 rounded border-slate-300 text-bruin-600 focus:ring-bruin-500"
+                />
+
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center justify-between gap-1">
+                    <span className="truncate font-semibold text-sm text-slate-900">
+                      {c.application.full_name}
+                    </span>
+                  </div>
+
+                  <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-500">
+                    <span>
+                      {GRADE_COHORT_LABELS[c.application.cohort as GradeCohort]}
+                    </span>
+                    <span>·</span>
+                    <span className="truncate">{c.application.major}</span>
+                  </div>
+
+                  {/* Status / Decision tag */}
+                  <div className="mt-2 flex items-center gap-2">
+                    {isAdvancing ? (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-success-bg px-2 py-0.5 text-[11px] font-semibold text-success-fg">
+                        <CheckIcon /> {isFinalStage ? 'Accepted' : 'Advancing'}
+                      </span>
+                    ) : isRejected ? (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-danger-bg px-2 py-0.5 text-[11px] font-semibold text-danger-fg">
+                        <XIcon /> Not Selected
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600">
+                        Undecided
+                      </span>
+                    )}
+                    {c.application.decision_notified_at && (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-blue-50 px-2 py-0.5 text-[11px] font-medium text-blue-700">
+                        ✉️ Notified
+                      </span>
+                    )}
+                  </div>
+                </div>
+              </div>
+            )
+          })
+        )}
+      </div>
+    </Card>
+  )
+}

@@ -1,9 +1,7 @@
 /**
  * Shared domain types.
- *
- * Fields are snake_case on purpose: these mirror the Pydantic response models
- * the FastAPI backend will return, so swapping the mock API for real fetch
- * calls needs no key remapping.
+ * Fields are snake_case on purpose: these mirror the database columns and
+ * Cloudflare Worker Hono API models, ensuring seamless type alignment without key remapping.
  */
 
 export type Role = 'admin' | 'member' | 'applicant'

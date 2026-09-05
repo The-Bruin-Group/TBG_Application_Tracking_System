@@ -140,11 +140,22 @@ export function generatePairwisePlan(input: PairwisePlanInput): PairwisePlanResu
 
   const activeReviewerSet = new Set(activeReviewers.map((r) => r.id))
 
-  // Track existing assignments
+  // Track candidate cohorts and existing assignments
+  const candidateCohortMap = new Map<string, GradeCohort>(candidates.map((c) => [c.id, c.cohort]))
   const existingPairSet = new Set<string>()
   const appPairCount = new Map<string, number>(candidates.map((c) => [c.id, 0]))
   const reviewerLoadMap = new Map<string, number>(reviewers.map((r) => [r.id, 0]))
   const candidatePairCounts = new Map<string, number>()
+  const cohortBridgeSet = new Set<string>()
+
+  function recordCohortBridge(idA: string, idB: string) {
+    const cA = candidateCohortMap.get(idA)
+    const cB = candidateCohortMap.get(idB)
+    if (cA && cB && cA !== cB) {
+      const key = cA < cB ? `${cA}__${cB}` : `${cB}__${cA}`
+      cohortBridgeSet.add(key)
+    }
+  }
 
   for (const p of existingPairs) {
     const [first, second] =
@@ -153,6 +164,7 @@ export function generatePairwisePlan(input: PairwisePlanInput): PairwisePlanResu
         : [p.application_b_id, p.application_a_id]
     existingPairSet.add(`${p.reviewer_id}__${first}__${second}`)
     candidatePairCounts.set(`${first}__${second}`, (candidatePairCounts.get(`${first}__${second}`) ?? 0) + 1)
+    recordCohortBridge(first, second)
 
     if (appPairCount.has(first)) {
       appPairCount.set(first, (appPairCount.get(first) ?? 0) + 1)
@@ -172,13 +184,14 @@ export function generatePairwisePlan(input: PairwisePlanInput): PairwisePlanResu
     if (candA.id === candB.id || candA.pool !== candB.pool) return false
     const [first, second] =
       candA.id < candB.id ? [candA.id, candB.id] : [candB.id, candA.id]
+    const pairKey = `${first}__${second}`
 
     // Find active reviewer with lightest queue who doesn't hold this pair
     let chosenReviewer: PairwiseReviewer | null = null
     let minLoad = Infinity
 
     for (const r of activeReviewers) {
-      if (existingPairSet.has(`${r.id}__${first}__${second}`)) continue
+      if (existingPairSet.has(`${r.id}__${pairKey}`)) continue
       const load = reviewerLoadMap.get(r.id) ?? 0
       if (load < minLoad) {
         minLoad = load
@@ -188,11 +201,12 @@ export function generatePairwisePlan(input: PairwisePlanInput): PairwisePlanResu
 
     if (!chosenReviewer) return false
 
-    existingPairSet.add(`${chosenReviewer.id}__${first}__${second}`)
-    candidatePairCounts.set(`${first}__${second}`, (candidatePairCounts.get(`${first}__${second}`) ?? 0) + 1)
+    existingPairSet.add(`${chosenReviewer.id}__${pairKey}`)
+    candidatePairCounts.set(pairKey, (candidatePairCounts.get(pairKey) ?? 0) + 1)
     reviewerLoadMap.set(chosenReviewer.id, (reviewerLoadMap.get(chosenReviewer.id) ?? 0) + 1)
     appPairCount.set(candA.id, (appPairCount.get(candA.id) ?? 0) + 1)
     appPairCount.set(candB.id, (appPairCount.get(candB.id) ?? 0) + 1)
+    recordCohortBridge(candA.id, candB.id)
 
     newPairs.push({
       cycle_id: cycleId,
@@ -240,22 +254,8 @@ export function generatePairwisePlan(input: PairwisePlanInput): PairwisePlanResu
 
         if (group1.length === 0 || group2.length === 0) continue
 
-        // Fast O(1) Set lookup for bridge detection
-        const g1Ids = new Set(group1.map((c) => c.id))
-        const g2Ids = new Set(group2.map((c) => c.id))
-        let hasBridge = false
-        for (const p of [...existingPairs, ...newPairs]) {
-          const aInG1 = g1Ids.has(p.application_a_id)
-          const bInG1 = g1Ids.has(p.application_b_id)
-          const aInG2 = g2Ids.has(p.application_a_id)
-          const bInG2 = g2Ids.has(p.application_b_id)
-          if ((aInG1 && bInG2) || (bInG1 && aInG2)) {
-            hasBridge = true
-            break
-          }
-        }
-
-        if (!hasBridge) {
+        const bridgeKey = cohort1 < cohort2 ? `${cohort1}__${cohort2}` : `${cohort2}__${cohort1}`
+        if (!cohortBridgeSet.has(bridgeKey)) {
           // Create bridge connection between adjacent cohorts with lowest coverage
           const sortedG1 = [...group1].sort(
             (a, b) => (appPairCount.get(a.id) ?? 0) - (appPairCount.get(b.id) ?? 0),
@@ -280,29 +280,45 @@ export function generatePairwisePlan(input: PairwisePlanInput): PairwisePlanResu
       for (const candA of sortedCandidates) {
         if ((appPairCount.get(candA.id) ?? 0) >= targetComparisons) continue
 
-        // Eligible partners must share candA's pool
-        const eligiblePartners = sortedCandidates
-          .filter((candB) => {
-            if (candB.id === candA.id) return false
-            if (mode === 'top_up' && (appPairCount.get(candB.id) ?? 0) >= targetComparisons) {
-              return false
-            }
-            return true
-          })
-          .sort((b1, b2) => {
-            // 1. Cohort distance (same cohort first)
-            const dist1 = Math.abs(GRADE_RANK[candA.cohort] - GRADE_RANK[b1.cohort])
-            const dist2 = Math.abs(GRADE_RANK[candA.cohort] - GRADE_RANK[b2.cohort])
-            if (dist1 !== dist2) return dist1 - dist2
+        // Organize cohorts by distance from candA.cohort
+        const cohortsByDist = new Map<number, GradeCohort[]>()
+        for (const cohort of presentCohorts) {
+          const dist = Math.abs(GRADE_RANK[candA.cohort] - GRADE_RANK[cohort])
+          const list = cohortsByDist.get(dist) ?? []
+          list.push(cohort)
+          cohortsByDist.set(dist, list)
+        }
+        const sortedDistances = [...cohortsByDist.keys()].sort((a, b) => a - b)
 
-            // 2. Candidate pair uniqueness (prioritize candidate pairs never compared before)
+        let paired = false
+
+        // Search in increasing order of cohort distance
+        for (const dist of sortedDistances) {
+          const targetCohorts = cohortsByDist.get(dist) ?? []
+          const potentialPartners: PairwiseCandidate[] = []
+
+          for (const tc of targetCohorts) {
+            const list = cohortMap.get(tc) ?? []
+            for (const candB of list) {
+              if (candB.id === candA.id) continue
+              if (mode === 'top_up' && (appPairCount.get(candB.id) ?? 0) >= targetComparisons) {
+                continue
+              }
+              potentialPartners.push(candB)
+            }
+          }
+
+          if (potentialPartners.length === 0) continue
+
+          potentialPartners.sort((b1, b2) => {
+            // 1. Candidate pair uniqueness (prioritize candidate pairs never compared before)
             const pairKey1 = candA.id < b1.id ? `${candA.id}__${b1.id}` : `${b1.id}__${candA.id}`
             const pairKey2 = candA.id < b2.id ? `${candA.id}__${b2.id}` : `${b2.id}__${candA.id}`
             const times1 = candidatePairCounts.get(pairKey1) ?? 0
             const times2 = candidatePairCounts.get(pairKey2) ?? 0
             if (times1 !== times2) return times1 - times2
 
-            // 3. Lowest comparison count on partner
+            // 2. Lowest comparison count on partner
             const count1 = appPairCount.get(b1.id) ?? 0
             const count2 = appPairCount.get(b2.id) ?? 0
             if (count1 !== count2) return count1 - count2
@@ -310,24 +326,33 @@ export function generatePairwisePlan(input: PairwisePlanInput): PairwisePlanResu
             return b1.id.localeCompare(b2.id)
           })
 
-        // Try primary eligible partners
-        let paired = false
-        for (const candB of eligiblePartners) {
-          if (tryAssignPair(candA, candB)) {
-            paired = true
-            break
+          for (const candB of potentialPartners) {
+            if (tryAssignPair(candA, candB)) {
+              paired = true
+              break
+            }
           }
+
+          if (paired) break
         }
 
         // If in top-up mode and no under-covered partner was available, fallback to any partner in pool
         if (!paired && mode === 'top_up') {
-          const fallbackPartners = sortedCandidates
-            .filter((candB) => candB.id !== candA.id)
-            .sort((b1, b2) => {
-              const dist1 = Math.abs(GRADE_RANK[candA.cohort] - GRADE_RANK[b1.cohort])
-              const dist2 = Math.abs(GRADE_RANK[candA.cohort] - GRADE_RANK[b2.cohort])
-              if (dist1 !== dist2) return dist1 - dist2
+          for (const dist of sortedDistances) {
+            const targetCohorts = cohortsByDist.get(dist) ?? []
+            const fallbackPartners: PairwiseCandidate[] = []
 
+            for (const tc of targetCohorts) {
+              const list = cohortMap.get(tc) ?? []
+              for (const candB of list) {
+                if (candB.id === candA.id) continue
+                fallbackPartners.push(candB)
+              }
+            }
+
+            if (fallbackPartners.length === 0) continue
+
+            fallbackPartners.sort((b1, b2) => {
               const pairKey1 = candA.id < b1.id ? `${candA.id}__${b1.id}` : `${b1.id}__${candA.id}`
               const pairKey2 = candA.id < b2.id ? `${candA.id}__${b2.id}` : `${b2.id}__${candA.id}`
               const times1 = candidatePairCounts.get(pairKey1) ?? 0
@@ -337,10 +362,14 @@ export function generatePairwisePlan(input: PairwisePlanInput): PairwisePlanResu
               return (appPairCount.get(b1.id) ?? 0) - (appPairCount.get(b2.id) ?? 0)
             })
 
-          for (const candB of fallbackPartners) {
-            if (tryAssignPair(candA, candB)) {
-              break
+            for (const candB of fallbackPartners) {
+              if (tryAssignPair(candA, candB)) {
+                paired = true
+                break
+              }
             }
+
+            if (paired) break
           }
         }
       }
@@ -367,8 +396,9 @@ export function generatePairwisePlan(input: PairwisePlanInput): PairwisePlanResu
     const poolCandIds = candidates.filter((c) => c.pool === pool).map((c) => c.id)
     if (poolCandIds.length < 2) continue
 
+    const poolCandIdSet = new Set(poolCandIds)
     const poolComparisons = allComparisons.filter(
-      (p) => poolCandIds.includes(p.application_a_id) && poolCandIds.includes(p.application_b_id),
+      (p) => poolCandIdSet.has(p.application_a_id) && poolCandIdSet.has(p.application_b_id),
     )
     const poolConn = computeGraphConnectivity(poolCandIds, poolComparisons)
     connectivityByPool[pool] = poolConn
