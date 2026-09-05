@@ -1,6 +1,6 @@
 import { describe, it, beforeEach, afterEach } from 'node:test'
 import assert from 'node:assert/strict'
-import app from '../index'
+import { app } from '../index'
 
 // ---------------------------------------------------------------------------
 // The webhook handler builds a Supabase service client and talks to PostgREST

@@ -1,6 +1,8 @@
 import { Hono } from 'hono'
 import { cors } from 'hono/cors'
-import type { AppContext } from './types'
+import type { AppContext, Bindings, DocSyncMessage } from './types'
+import { handleDocSync } from './queue/docSync'
+import { handleReconcile } from './queue/reconcile'
 
 import accountRouter from './routes/account'
 import applicationsRouter from './routes/applications'
@@ -95,4 +97,13 @@ app.all('*', async (c) => {
   return c.json({ detail: 'Not Found' }, 404)
 })
 
-export default app
+// The Worker now answers on three surfaces, not one, so the default export has
+// to be an explicit handler object rather than the Hono app itself. `app` stays
+// a named export because the route tests drive it directly with app.request().
+export { app }
+
+export default {
+  fetch: (req, env, ctx) => app.fetch(req, env, ctx),
+  queue: handleDocSync,
+  scheduled: handleReconcile,
+} satisfies ExportedHandler<Bindings, DocSyncMessage>
