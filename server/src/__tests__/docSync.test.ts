@@ -280,6 +280,17 @@ describe('doc-sync queue consumer', () => {
     assert.match(update.sync_error, /image\/heic/)
   })
 
+  it('retries a Storage 429 instead of failing the document', async () => {
+    // 4xx by number, transient by meaning. Failing permanently here would lose a
+    // resume because Storage was briefly rate-limiting us.
+    installStub({ storageStatus: 429, storageBody: 'too many requests' })
+    const [outcome] = await run()
+
+    assert.equal(outcome.retried, true)
+    assert.equal(outcome.acked, false)
+    assert.equal(captured.updates.at(-1).sync_status, undefined)
+  })
+
   it('retries when Storage is having a bad day', async () => {
     installStub({ storageStatus: 503, storageBody: 'upstream unavailable' })
     const [outcome] = await run()

@@ -151,7 +151,13 @@ export async function handleDocSync(
         // A 4xx from Storage is a decision, not a hiccup — the bucket's MIME
         // allowlist or its 10 MiB size limit rejecting the file. Retrying that
         // four more times only delays the moment someone can read the reason.
-        if (uploaded.status < 500) {
+        //
+        // 408 and 429 are the exceptions: they are 4xx by number but transient
+        // by meaning, and failing a document permanently because Storage was
+        // briefly rate-limiting us would lose it for no reason.
+        const transient =
+          uploaded.status >= 500 || uploaded.status === 408 || uploaded.status === 429
+        if (!transient) {
           await fail(db, body, attempts, `storage rejected (${uploaded.status}): ${detail}`)
           message.ack()
           continue
