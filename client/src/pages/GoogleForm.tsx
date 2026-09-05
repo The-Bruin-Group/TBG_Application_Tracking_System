@@ -31,7 +31,24 @@ function onFormSubmit(e) {
 
   const payload = {};
   e.response.getItemResponses().forEach(function (item) {
-    payload[item.getItem().getTitle()] = item.getResponse();
+    const question = item.getItem();
+    const title = question.getTitle();
+    const answer = item.getResponse();
+
+    if (question.getType() === FormApp.ItemType.FILE_UPLOAD) {
+      // A File upload question answers with an array of Drive file IDs. Send the
+      // first under a 'file:' prefix so the ATS can tell a Drive file it can
+      // download from a link somebody pasted into a text question.
+      if (answer && answer.length > 0) {
+        payload['file:' + title] = answer[0];
+      }
+      return;
+    }
+
+    // Checkbox and grid questions answer with arrays too. Flatten them — the
+    // ATS matches on text and ignores anything that is not a string, so an
+    // array would be dropped silently.
+    payload[title] = Array.isArray(answer) ? answer.join(', ') : answer;
   });
 
   UrlFetchApp.fetch(WEBHOOK_URL, {

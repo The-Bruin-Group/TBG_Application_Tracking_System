@@ -36,9 +36,12 @@ webhooksRouter.post('/google-form', async (c) => {
     return c.json({ ok: false, error: 'Invalid JSON payload' }, 400)
   }
 
-  // Fuzzy match function
+  // Fuzzy match function. Skips `file:` keys — those are File upload answers
+  // carrying a bare Drive file ID, resolved by findDocument below, and a bare ID
+  // is never a meaningful value for a scalar field.
   const findValue = (keywords: string[]): string | undefined => {
     for (const [key, val] of Object.entries(payload)) {
+      if (key.toLowerCase().startsWith('file:')) continue
       const normKey = key.toLowerCase().trim()
       if (keywords.some((kw) => normKey.includes(kw))) {
         if (typeof val === 'string' && val.trim() !== '') return val.trim()
@@ -46,6 +49,34 @@ webhooksRouter.post('/google-form', async (c) => {
       }
     }
     return undefined
+  }
+
+  // Document questions matched so far. Every document question title contains
+  // the word "resume", so without consuming matches the plain resume lookup can
+  // re-match the name-blocked question (or vice versa, depending on the order
+  // Apps Script happened to serialize the payload in) and one of the two
+  // resumes goes missing. Resolve the blind variant first, then the plain one.
+  const consumed = new Set<string>()
+
+  /**
+   * Resolves one document question to either a Drive file ID or a pasted URL.
+   *
+   * A File upload question answers with an array of Drive file IDs; the Apps
+   * Script sends the first under a `file:` prefix. A text question answers with
+   * whatever the applicant typed. Keeping the two in separate namespaces means
+   * we never have to guess which one a value is.
+   */
+  const findDocument = (keywords: string[]): { fileId?: string; url?: string } | null => {
+    for (const [key, val] of Object.entries(payload)) {
+      if (consumed.has(key)) continue
+      const isFile = key.toLowerCase().startsWith('file:')
+      const title = (isFile ? key.slice(5) : key).toLowerCase().trim()
+      if (!keywords.some((kw) => title.includes(kw))) continue
+      if (typeof val !== 'string' || val.trim() === '') continue
+      consumed.add(key)
+      return isFile ? { fileId: val.trim() } : { url: val.trim() }
+    }
+    return null
   }
 
   // Extract fields
@@ -91,9 +122,10 @@ webhooksRouter.post('/google-form', async (c) => {
   const gpaTypeStr = findValue(['gpa type'])?.toLowerCase() || ''
   const gpaType = (standing === 'freshman' && cycle.season === 'fall') ? 'high_school' : 'college'
   
-  const resumeUrl = findValue(['resume', 'cv'])
-  const nameBlockedResumeUrl = findValue(['blind', 'block', 'redact', 'name-blind resume', 'redacted resume'])
-  const headshotUrl = findValue(['headshot', 'photo', 'picture'])
+  // Blind first — see the note on `consumed`.
+  const nameBlockedDoc = findDocument(['blind', 'block', 'redact'])
+  const resumeDoc = findDocument(['resume', 'cv'])
+  const headshotDoc = findDocument(['headshot', 'photo', 'picture'])
 
   // Find existing user by UCLA UID
   const { data: user } = await supabaseAdmin
@@ -136,36 +168,37 @@ webhooksRouter.post('/google-form', async (c) => {
   const appId = application.id
 
   // Documents (batched)
+  //
+  // A File upload question gives us a Drive file ID; a text question gives us
+  // whatever link the applicant pasted. Both are recorded as a Drive URL here,
+  // which keeps storage_path's shape unchanged. The queue work replaces this
+  // with a dedicated source_file_id column and real bytes in Supabase Storage,
+  // at which point the URL round-trip below goes away.
+  const documentKinds = [
+    { kind: 'resume', doc: resumeDoc, filename: 'Resume (Google Drive)', contentType: 'application/pdf' },
+    { kind: 'name_blocked_resume', doc: nameBlockedDoc, filename: 'Redacted Resume (Google Drive)', contentType: 'application/pdf' },
+    { kind: 'headshot', doc: headshotDoc, filename: 'Headshot (Google Drive)', contentType: 'image/jpeg' },
+  ] as const
+
   const docsToUpsert = []
-  if (resumeUrl && (resumeUrl.startsWith('http://') || resumeUrl.startsWith('https://'))) {
-    docsToUpsert.push({
-      application_id: appId,
-      kind: 'resume',
-      storage_path: resumeUrl,
-      filename: 'Resume (Google Drive)',
-      content_type: 'application/pdf',
-      byte_size: 1,
-    })
-  }
+  for (const { kind, doc, filename, contentType } of documentKinds) {
+    if (!doc) continue
 
-  if (nameBlockedResumeUrl && (nameBlockedResumeUrl.startsWith('http://') || nameBlockedResumeUrl.startsWith('https://'))) {
-    docsToUpsert.push({
-      application_id: appId,
-      kind: 'name_blocked_resume',
-      storage_path: nameBlockedResumeUrl,
-      filename: 'Redacted Resume (Google Drive)',
-      content_type: 'application/pdf',
-      byte_size: 1,
-    })
-  }
+    let storagePath: string
+    if (doc.fileId) {
+      storagePath = `https://drive.google.com/file/d/${doc.fileId}/view`
+    } else if (doc.url && (doc.url.startsWith('http://') || doc.url.startsWith('https://'))) {
+      storagePath = doc.url
+    } else {
+      continue
+    }
 
-  if (headshotUrl && (headshotUrl.startsWith('http://') || headshotUrl.startsWith('https://'))) {
     docsToUpsert.push({
       application_id: appId,
-      kind: 'headshot',
-      storage_path: headshotUrl,
-      filename: 'Headshot (Google Drive)',
-      content_type: 'image/jpeg',
+      kind,
+      storage_path: storagePath,
+      filename,
+      content_type: contentType,
       byte_size: 1,
     })
   }

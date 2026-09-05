@@ -78,7 +78,9 @@ function installStub(cycleSecret = ACTIVE_CYCLE.webhook_secret) {
       return single ? json({ id: 'app-1' }) : json([{ id: 'app-1' }])
     }
     if (url.includes('/rest/v1/documents')) {
-      if (method === 'POST') captured.documents.push(Array.isArray(body) ? body[0] : body)
+      // Documents are upserted as one batch, so capture every row, not just the
+      // first — the resume/name-blocked distinction only shows up across rows.
+      if (method === 'POST') captured.documents.push(...(Array.isArray(body) ? body : [body]))
       return json([])
     }
     if (url.includes('/rest/v1/application_responses')) {
@@ -167,6 +169,84 @@ describe('POST /api/webhooks/google-form', () => {
     assert.equal(appRow.gpa, 3.85)
     // grad 2027 is two years past the 2025 cycle → junior.
     assert.equal(appRow.standing, 'junior')
+  })
+
+  it('records File upload answers as Drive files, keeping the two resumes apart', async () => {
+    const res = await post(
+      {
+        ...VALID_PAYLOAD,
+        // Deliberately plain-before-blind: every document question title
+        // contains "resume", so a matcher that does not consume its match
+        // resolves both lookups to whichever key it happens to reach first.
+        'file:Resume': 'id-resume',
+        'file:Name-blocked resume': 'id-blind',
+        'file:Headshot': 'id-headshot',
+      },
+      'right-secret',
+    )
+    assert.equal(res.status, 200)
+
+    const byKind = new Map(captured.documents.map((d) => [d.kind, d]))
+    assert.equal(byKind.size, 3)
+    assert.equal(byKind.get('resume').storage_path, 'https://drive.google.com/file/d/id-resume/view')
+    assert.equal(
+      byKind.get('name_blocked_resume').storage_path,
+      'https://drive.google.com/file/d/id-blind/view',
+    )
+    assert.equal(byKind.get('headshot').storage_path, 'https://drive.google.com/file/d/id-headshot/view')
+  })
+
+  it('keeps the two resumes apart when the blind question comes first', async () => {
+    const res = await post(
+      {
+        ...VALID_PAYLOAD,
+        'file:Redacted resume': 'id-blind',
+        'file:Resume': 'id-resume',
+      },
+      'right-secret',
+    )
+    assert.equal(res.status, 200)
+
+    const byKind = new Map(captured.documents.map((d) => [d.kind, d]))
+    assert.equal(byKind.get('resume').storage_path, 'https://drive.google.com/file/d/id-resume/view')
+    assert.equal(
+      byKind.get('name_blocked_resume').storage_path,
+      'https://drive.google.com/file/d/id-blind/view',
+    )
+  })
+
+  it('still accepts pasted links from text questions', async () => {
+    const res = await post(
+      {
+        ...VALID_PAYLOAD,
+        Resume: 'https://drive.google.com/file/d/pasted-resume/view',
+        'Name-blocked resume': 'https://drive.google.com/file/d/pasted-blind/view',
+      },
+      'right-secret',
+    )
+    assert.equal(res.status, 200)
+
+    const byKind = new Map(captured.documents.map((d) => [d.kind, d]))
+    assert.equal(byKind.get('resume').storage_path, 'https://drive.google.com/file/d/pasted-resume/view')
+    assert.equal(
+      byKind.get('name_blocked_resume').storage_path,
+      'https://drive.google.com/file/d/pasted-blind/view',
+    )
+  })
+
+  it('ignores a non-URL answer in a text document question', async () => {
+    const res = await post({ ...VALID_PAYLOAD, Resume: 'I will email it over' }, 'right-secret')
+    assert.equal(res.status, 200)
+    assert.equal(captured.documents.length, 0)
+  })
+
+  it('does not let a bare file ID leak into a scalar field', async () => {
+    // 'file:Major' is not a real question, but it proves findValue skips the
+    // file namespace: the scalar matcher must not read a bare Drive ID.
+    const { Major: _drop, ...noMajor } = VALID_PAYLOAD
+    const res = await post({ ...noMajor, 'file:Major': 'id-not-a-major' }, 'right-secret')
+    assert.equal(res.status, 200)
+    assert.equal(captured.applications[0].majors, 'Undeclared')
   })
 
   it('lower-cases the email and reads the secret from ?secret= as well', async () => {
