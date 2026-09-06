@@ -457,6 +457,23 @@ export const ResetGroupsSchema = z.object({
 })
 export type ResetGroupsPayload = z.infer<typeof ResetGroupsSchema>
 
+export const MoveGroupMemberSchema = z.object({
+  applicationId: z.string().uuid().optional(),
+  application_id: z.string().uuid().optional(),
+  toGroupId: z.string().uuid().optional(),
+  to_group_id: z.string().uuid().optional(),
+}).transform((data) => {
+  const applicationId = data.applicationId || data.application_id
+  if (!applicationId) throw new Error('Missing applicationId')
+  const toGroupId = data.toGroupId || data.to_group_id
+  if (!toGroupId) throw new Error('Missing toGroupId')
+  return {
+    application_id: applicationId,
+    to_group_id: toGroupId,
+  }
+})
+export type MoveGroupMemberPayload = z.infer<typeof MoveGroupMemberSchema>
+
 export const NotifyCandidatesSchema = z.object({
   appIds: z.array(z.string().uuid()).optional(),
   app_ids: z.array(z.string().uuid()).optional(),

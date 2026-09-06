@@ -201,6 +201,16 @@ export function TrashIcon(props: IconProps) {
 
 
 
+export function MoreIcon(props: IconProps) {
+  return (
+    <Svg className="h-[1em] w-[1em]" {...props}>
+      <circle cx="12" cy="5" r="1" fill="currentColor" />
+      <circle cx="12" cy="12" r="1" fill="currentColor" />
+      <circle cx="12" cy="19" r="1" fill="currentColor" />
+    </Svg>
+  )
+}
+
 export function HelpIcon(props: IconProps) {
   return (
     <Svg {...props}>
