@@ -477,13 +477,21 @@ export interface RoundConfig {
   noteFields: NoteField[]
 }
 
+export const VOTE_LEVELS: { score: number; label: string }[] = [
+  { score: 1, label: 'Low' },
+  { score: 2, label: 'Low Maybe' },
+  { score: 3, label: 'Maybe' },
+  { score: 4, label: 'High Maybe' },
+  { score: 5, label: 'High' },
+]
+
 /** Generic 1–5 guidance shown on live interview rounds. */
 export const INTERVIEW_RUBRIC: RubricBand[] = [
-  { score: 5, title: 'High', detail: 'Among the best you have seen this cycle. No reservations.' },
-  { score: 4, title: 'High Maybe', detail: 'Clearly above bar. A minor gap at most.' },
-  { score: 3, title: 'Maybe', detail: 'Fine, but nothing that separates them from the pool.' },
-  { score: 2, title: 'Low Maybe', detail: 'A real concern you can name specifically.' },
-  { score: 1, title: 'Low', detail: 'Would not move forward under any read.' },
+  { score: 5, title: 'High', detail: '' },
+  { score: 4, title: 'High Maybe', detail: '' },
+  { score: 3, title: 'Maybe', detail: '' },
+  { score: 2, title: 'Low Maybe', detail: '' },
+  { score: 1, title: 'Low', detail: '' },
 ]
 
 /**
@@ -512,9 +520,7 @@ export const ROUND_CONFIG: Record<Stage, RoundConfig> = {
     title: 'Coffee chat',
     surface: 'notes',
     categories: [
-      { id: 'cc_motivation', label: 'Motivation & fit' },
-      { id: 'cc_communication', label: 'Communication' },
-      { id: 'cc_curiosity', label: 'Curiosity & questions' },
+      { id: 'overall', label: 'Overall Rating' },
     ],
     guidance: INTERVIEW_RUBRIC,
     noteFields: [
@@ -527,10 +533,7 @@ export const ROUND_CONFIG: Record<Stage, RoundConfig> = {
     title: 'Group showcase',
     surface: 'notes',
     categories: [
-      { id: 'gi_collaboration', label: 'Collaboration' },
-      { id: 'gi_problem_solving', label: 'Problem-solving' },
-      { id: 'gi_communication', label: 'Communication' },
-      { id: 'gi_leadership', label: 'Leadership' },
+      { id: 'overall', label: 'Overall Rating' },
     ],
     guidance: INTERVIEW_RUBRIC,
     noteFields: [
@@ -543,10 +546,7 @@ export const ROUND_CONFIG: Record<Stage, RoundConfig> = {
     title: 'Final round',
     surface: 'interview',
     categories: [
-      { id: 'fi_structure', label: 'Structure' },
-      { id: 'fi_analysis', label: 'Analysis' },
-      { id: 'fi_business', label: 'Business sense' },
-      { id: 'fi_communication', label: 'Communication' },
+      { id: 'overall', label: 'Overall Rating' },
     ],
     guidance: INTERVIEW_RUBRIC,
     noteFields: [{ id: 'notes', label: 'Notes', placeholder: 'What stood out in the case.' }],
@@ -555,10 +555,7 @@ export const ROUND_CONFIG: Record<Stage, RoundConfig> = {
     title: 'Decision',
     surface: 'none',
     categories: [
-      { id: 'fi_structure', label: 'Structure' },
-      { id: 'fi_analysis', label: 'Analysis' },
-      { id: 'fi_business', label: 'Business sense' },
-      { id: 'fi_communication', label: 'Communication' },
+      { id: 'overall', label: 'Overall Rating' },
     ],
     guidance: [],
     noteFields: [{ id: 'notes', label: 'Notes' }],

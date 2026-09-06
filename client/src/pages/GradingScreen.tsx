@@ -52,56 +52,15 @@ export default function GradingScreen() {
   )
 
   const categories: GradeCategory[] = useMemo(() => {
-    if (rawCategories && rawCategories.length > 0) {
-      return rawCategories.map((c) => ({ id: c.key, label: c.label }))
-    }
-    // Fallbacks if no categories defined in database
-    if (stage === 'application') {
-      return [
-        { id: 'resume', label: 'Resume & Accomplishments' },
-      ]
-    }
-    if (stage === 'coffee_chat') {
-      return [
-        { id: 'motivation_fit', label: 'Motivation & fit' },
-        { id: 'communication', label: 'Communication' },
-        { id: 'curiosity', label: 'Curiosity & questions' },
-      ]
-    }
-    if (stage === 'group_showcase') {
-      return [
-        { id: 'collaboration', label: 'Collaboration' },
-        { id: 'problem_solving', label: 'Problem solving' },
-        { id: 'communication', label: 'Communication' },
-        { id: 'leadership', label: 'Leadership' },
-      ]
-    }
-    if (stage === 'final_round') {
-      return [
-        { id: 'structure', label: 'Structure & framework' },
-        { id: 'analysis', label: 'Analysis & quant' },
-        { id: 'business_sense', label: 'Business acumen' },
-        { id: 'communication', label: 'Communication & presence' },
-      ]
-    }
-    return []
-  }, [rawCategories, stage])
+    return (rawCategories ?? []).map((c) => ({ id: c.key, label: c.label }))
+  }, [rawCategories])
 
   const rubricBands: RubricBand[] = useMemo(() => {
-    if (rawRubricBands && rawRubricBands.length > 0) {
-      return rawRubricBands.map((b) => ({
-        score: b.score,
-        title: b.title,
-        detail: b.detail,
-      }))
-    }
-    return [
-      { score: 5, title: 'High', detail: 'Exceeds all expectations with outstanding depth.' },
-      { score: 4, title: 'High Maybe', detail: 'Solid execution, clear communication, above bar.' },
-      { score: 3, title: 'Maybe', detail: 'Meets minimum criteria but lacks distinct standout qualities.' },
-      { score: 2, title: 'Low Maybe', detail: 'Significant gaps in key competencies or preparation.' },
-      { score: 1, title: 'Low', detail: 'Not ready for client engagements.' },
-    ]
+    return (rawRubricBands ?? []).map((b) => ({
+      score: b.score,
+      title: b.title,
+      detail: b.detail,
+    }))
   }, [rawRubricBands])
 
   const categoryIds = useMemo(() => categories.map((c) => c.id), [categories])

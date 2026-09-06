@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { Application, Review, Stage, User } from '../types'
-import { COHORT_STAGES, ROUND_CONFIG, STAGE_LABELS } from '../types'
+import { COHORT_STAGES, ROUND_CONFIG, STAGE_LABELS, VOTE_LEVELS } from '../types'
 import {
   Avatar,
   Button,
@@ -8,6 +8,7 @@ import {
   StageBadge,
   StatusBadge,
   formatDate,
+  getVoteButtonClasses,
 } from './ui'
 import { XIcon } from './icons'
 import { useAsync } from './useAsync'
@@ -30,13 +31,6 @@ interface Props {
 
 const REVIEW_ROUNDS: Stage[] = ['coffee_chat', 'group_showcase', 'final_round']
 
-const VOTE_LEVELS: { score: number; label: string }[] = [
-  { score: 1, label: 'Low' },
-  { score: 2, label: 'Low Maybe' },
-  { score: 3, label: 'Maybe' },
-  { score: 4, label: 'High Maybe' },
-  { score: 5, label: 'High' },
-]
 
 export default function ApplicationDrawer({
   application: app,
@@ -239,20 +233,12 @@ export default function ApplicationDrawer({
                       type="button"
                       disabled={savingVote}
                       onClick={() => handleVote(level.score)}
-                      className={`flex flex-col items-center justify-center rounded-xl border p-2 text-center transition-all cursor-pointer ${
-                        isSelected
-                          ? 'border-bruin-800 bg-bruin-800 text-white shadow-sm ring-2 ring-bruin-800/20'
-                          : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300 hover:bg-slate-50'
-                      }`}
+                      className={`flex flex-col items-center justify-center rounded-xl border p-2 text-center transition-all cursor-pointer ${getVoteButtonClasses(level.score, isSelected)}`}
                     >
-                      <span className={`text-base font-bold ${isSelected ? 'text-white' : 'text-slate-900'}`}>
+                      <span className="text-base font-bold">
                         {level.score}
                       </span>
-                      <span
-                        className={`mt-0.5 text-[10px] font-semibold tracking-wide ${
-                          isSelected ? 'text-white/90' : 'text-slate-500'
-                        }`}
-                      >
+                      <span className="mt-0.5 text-[10px] font-semibold tracking-wide opacity-90">
                         {level.label}
                       </span>
                     </button>

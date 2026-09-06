@@ -2269,21 +2269,10 @@ begin
     ('application',    'resume',             'Resume',                  0),
     ('application',    'why_tbg',            'Why The Bruin Group?',    1),
     ('application',    'why_consulting',     'Why Consulting?',         2),
-    ('coffee_chat',    'cc_motivation',      'Motivation & fit',        0),
-    ('coffee_chat',    'cc_communication',   'Communication',           1),
-    ('coffee_chat',    'cc_curiosity',       'Curiosity & questions',   2),
-    ('group_showcase', 'gi_collaboration',   'Collaboration',           0),
-    ('group_showcase', 'gi_problem_solving', 'Problem-solving',         1),
-    ('group_showcase', 'gi_communication',   'Communication',           2),
-    ('group_showcase', 'gi_leadership',      'Leadership',              3),
-    ('final_round',    'fi_structure',       'Structure',               0),
-    ('final_round',    'fi_analysis',        'Analysis',                1),
-    ('final_round',    'fi_business',        'Business sense',          2),
-    ('final_round',    'fi_communication',   'Communication',           3),
-    ('decision',       'fi_structure',       'Structure',               0),
-    ('decision',       'fi_analysis',        'Analysis',                1),
-    ('decision',       'fi_business',        'Business sense',          2),
-    ('decision',       'fi_communication',   'Communication',           3)
+    ('coffee_chat',    'overall',            'Overall Rating',          0),
+    ('group_showcase', 'overall',            'Overall Rating',          0),
+    ('final_round',    'overall',            'Overall Rating',          0),
+    ('decision',       'overall',            'Overall Rating',          0)
   ) as v(stage, key, label, position)
   on conflict do nothing;
 
@@ -2303,21 +2292,21 @@ begin
     ('application',null,2,'Generic','Restates the prompt. No evidence, no specificity.'),
     ('application',null,1,'No effort','One line, off-topic, or clearly unedited.'),
     -- Live rounds
-    ('coffee_chat',null,5,'High','Among the best you have seen this cycle. No reservations.'),
-    ('coffee_chat',null,4,'High Maybe','Clearly above bar. A minor gap at most.'),
-    ('coffee_chat',null,3,'Maybe','Fine, but nothing that separates them from the pool.'),
-    ('coffee_chat',null,2,'Low Maybe','A real concern you can name specifically.'),
-    ('coffee_chat',null,1,'Low','Would not move forward under any read.'),
-    ('group_showcase',null,5,'High','Among the best you have seen this cycle. No reservations.'),
-    ('group_showcase',null,4,'High Maybe','Clearly above bar. A minor gap at most.'),
-    ('group_showcase',null,3,'Maybe','Fine, but nothing that separates them from the pool.'),
-    ('group_showcase',null,2,'Low Maybe','A real concern you can name specifically.'),
-    ('group_showcase',null,1,'Low','Would not move forward under any read.'),
-    ('final_round',null,5,'High','Among the best you have seen this cycle. No reservations.'),
-    ('final_round',null,4,'High Maybe','Clearly above bar. A minor gap at most.'),
-    ('final_round',null,3,'Maybe','Fine, but nothing that separates them from the pool.'),
-    ('final_round',null,2,'Low Maybe','A real concern you can name specifically.'),
-    ('final_round',null,1,'Low','Would not move forward under any read.')
+    ('coffee_chat',null,5,'High',''),
+    ('coffee_chat',null,4,'High Maybe',''),
+    ('coffee_chat',null,3,'Maybe',''),
+    ('coffee_chat',null,2,'Low Maybe',''),
+    ('coffee_chat',null,1,'Low',''),
+    ('group_showcase',null,5,'High',''),
+    ('group_showcase',null,4,'High Maybe',''),
+    ('group_showcase',null,3,'Maybe',''),
+    ('group_showcase',null,2,'Low Maybe',''),
+    ('group_showcase',null,1,'Low',''),
+    ('final_round',null,5,'High',''),
+    ('final_round',null,4,'High Maybe',''),
+    ('final_round',null,3,'Maybe',''),
+    ('final_round',null,2,'Low Maybe',''),
+    ('final_round',null,1,'Low','')
   ) as v(stage, category_key, score, title, detail)
   on conflict do nothing;
 end;

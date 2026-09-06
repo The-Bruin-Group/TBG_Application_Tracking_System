@@ -280,3 +280,17 @@ export function formatDateTime(iso: string) {
     minute: '2-digit',
   })
 }
+
+export function getVoteButtonClasses(score: number, isSelected: boolean) {
+  if (!isSelected) {
+    return 'border-slate-300 bg-white text-slate-600 hover:border-slate-400 hover:bg-slate-50'
+  }
+  switch (score) {
+    case 5: return 'border-emerald-600 bg-emerald-600 text-white shadow-sm ring-2 ring-emerald-600/20'
+    case 4: return 'border-lime-600 bg-lime-600 text-white shadow-sm ring-2 ring-lime-600/20'
+    case 3: return 'border-amber-500 bg-amber-500 text-white shadow-sm ring-2 ring-amber-500/20'
+    case 2: return 'border-orange-500 bg-orange-500 text-white shadow-sm ring-2 ring-orange-500/20'
+    case 1: return 'border-rose-600 bg-rose-600 text-white shadow-sm ring-2 ring-rose-600/20'
+    default: return 'border-bruin-800 bg-bruin-800 text-white shadow-sm ring-2 ring-bruin-800/20'
+  }
+}
