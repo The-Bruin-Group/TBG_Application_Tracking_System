@@ -1,7 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { supabase } from '../lib/supabase'
 import type { Cycle, Stage } from '../types'
-import { STAGE_LABELS } from '../types'
+import { STAGE_LABELS, reviewRouteForStage } from '../types'
 
 /**
  * Live Admin & Dashboard Overview API.
@@ -305,6 +305,9 @@ export async function getAdminOverview(
 
   // Construct Attention Items
   const attention: OverviewAttentionItem[] = []
+  // Grading lives on a different screen each round; this overview only ever
+  // renders for admins, so resolve the round's entry point once for them.
+  const reviewRoute = reviewRouteForStage(currentStage, 'admin')
 
   if (unassignedCount > 0) {
     attention.push({
@@ -335,8 +338,8 @@ export async function getAdminOverview(
       severity: awaiting_review > 0 ? 'warning' : 'info',
       tone: awaiting_review > 0 ? 'warn' : 'ok',
       action_label: currentStage === 'application' ? 'Pairwise Queue' : 'Grading Screen',
-      action_url: currentStage === 'application' ? '/compare' : '/grade',
-      to: currentStage === 'application' ? '/compare' : '/grade',
+      action_url: reviewRoute,
+      to: reviewRoute,
     })
   }
 

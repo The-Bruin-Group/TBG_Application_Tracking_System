@@ -1,11 +1,10 @@
 import { useState, useEffect } from 'react'
 import { Link } from 'react-router-dom'
 import { getAdminOverview, type AdminOverview } from '../api/overview'
-import { COHORT_STAGES, STAGE_LABELS } from '../types'
+import { COHORT_STAGES, STAGE_LABELS, reviewRouteForStage } from '../types'
 import { useCycle } from '../context/CycleContext'
 import { useAsync } from '../components/useAsync'
 import RoundTimeline from '../components/RoundTimeline'
-import RoundPhaseIndicator from '../components/RoundPhaseIndicator'
 import { Button, Card, EmptyState, Spinner } from '../components/ui'
 import { ArrowRightIcon, CheckIcon } from '../components/icons'
 
@@ -98,6 +97,7 @@ export default function AdminHome() {
   const pendingPct = Math.max(0, 100 - advancedPct - holdPct - rejectedPct)
 
   const reviewers = overview.reviewer_breakdown || []
+  const reviewRoute = reviewRouteForStage(currentStage, 'admin')
 
   return (
     <div className="space-y-7">
@@ -126,38 +126,36 @@ export default function AdminHome() {
       </div>
 
       {/* 1. Priority Hero Card */}
-      <div className="flex flex-col justify-between gap-6 rounded-2xl border border-slate-200/80 bg-white p-6 shadow-sm md:flex-row md:items-center">
-        <div className="max-w-xl space-y-1.5">
-          <span className="text-[11px] font-bold uppercase tracking-wider text-bruin-800">
+      <div className="flex flex-col gap-3 rounded-xl border border-slate-200/80 bg-white px-5 py-4 shadow-sm sm:flex-row sm:items-center sm:justify-between sm:gap-6">
+        <div className="min-w-0 space-y-0.5">
+          <span className="text-[10px] font-bold uppercase tracking-wider text-bruin-800">
             Needs Attention
           </span>
-          <h2 className="font-display text-2xl font-bold tracking-tight text-slate-900">
+          <h2 className="font-display text-base font-bold tracking-tight text-slate-900">
             {topAttention ? topAttention.title : 'All queues on schedule'}
           </h2>
-          <p className="text-xs text-slate-500">
+          <p className="text-xs text-slate-500 line-clamp-1">
             {topAttention
               ? `${topAttention.description} ${topAttention.detail}`
               : 'No pending blockers across candidate review queues or grader velocity.'}
           </p>
         </div>
 
-        <div className="flex flex-col items-start gap-3 border-t border-slate-100 pt-4 md:items-end md:border-t-0 md:pt-0">
-          <div className="text-left md:text-right">
+        <div className="flex shrink-0 items-center gap-4 border-t border-slate-100 pt-3 sm:border-t-0 sm:pt-0">
+          <div className="text-left sm:text-right">
             <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
               Round Progress
             </div>
-            <div className="font-display text-3xl font-extrabold text-bruin-800">
+            <div className="font-display text-xl font-extrabold leading-tight text-bruin-800">
               {reviewedPercent}%
             </div>
-            <div className="text-xs text-slate-500">
+            <div className="text-[11px] text-slate-500">
               {overview.reviewed} of {overview.in_round} reviewed
             </div>
           </div>
           <Link
-            to={
-              topAttention?.to || (currentStage === 'application' ? '/compare' : '/grade')
-            }
-            className="inline-flex items-center gap-1.5 rounded-lg bg-bruin-800 px-4 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-bruin-900"
+            to={reviewRoute}
+            className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-bruin-800 px-3.5 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-bruin-900"
           >
             Review now
             <ArrowRightIcon />
@@ -165,7 +163,25 @@ export default function AdminHome() {
         </div>
       </div>
 
-      {/* 2. Needs Attention List (Max 3 items on dashboard) */}
+      {/* 2. Cycle Progression & Round Phase */}
+      <section>
+        <SectionLabel>Cycle & Round Progression</SectionLabel>
+        <RoundTimeline
+          cycle={cycle}
+          showPhase
+          action={
+            <Link
+              to="/cycles"
+              className="inline-flex items-center gap-1 text-xs font-semibold text-bruin-800 hover:text-bruin-900 transition hover:underline"
+            >
+              Manage cycle & advance round
+              <ArrowRightIcon />
+            </Link>
+          }
+        />
+      </section>
+
+      {/* 3. Needs Attention List (Max 3 items on dashboard) */}
       <section>
         <div className="mb-2.5 flex items-center justify-between">
           <SectionLabel className="mb-0">Needs Attention</SectionLabel>
@@ -458,24 +474,6 @@ export default function AdminHome() {
             )
           })}
         </div>
-      </section>
-
-      {/* 5. Round Timeline */}
-      <section>
-        <SectionLabel>Round Timeline</SectionLabel>
-        <RoundPhaseIndicator phase={cycle.current_phase} />
-        <RoundTimeline
-          cycle={cycle}
-          action={
-            <Link
-              to="/cycles"
-              className="inline-flex items-center gap-1 text-xs font-semibold text-bruin-800 hover:text-bruin-900 transition hover:underline"
-            >
-              Manage cycle & advance round
-              <ArrowRightIcon />
-            </Link>
-          }
-        />
       </section>
 
       {/* All Attention Items Modal */}

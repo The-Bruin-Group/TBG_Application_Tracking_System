@@ -72,7 +72,7 @@ export const NAV_BY_ROLE: Record<Role, NavGroup[]> = {
         },
         {
           to: '/grade',
-          label: 'Grade Round',
+          label: 'Round Grading',
           icon: DocIcon,
           stages: ['coffee_chat', 'group_showcase', 'final_round']
         },
@@ -88,7 +88,7 @@ export const NAV_BY_ROLE: Record<Role, NavGroup[]> = {
           icon: RankingsIcon,
         },
         { to: '/deliberation', label: 'Deliberation', icon: DeliberationIcon },
-        { to: '/templates', label: 'Email Templates (Beta)', icon: DocIcon },
+        { to: '/templates', label: 'Email Management', icon: DocIcon },
         {
           to: '/scoreboard',
           label: 'Grader Progress',
@@ -145,7 +145,7 @@ export const NAV_BY_ROLE: Record<Role, NavGroup[]> = {
         },
         {
           to: '/grade',
-          label: 'Grade Round',
+          label: 'Round Grading',
           icon: DocIcon,
           stages: ['coffee_chat', 'group_showcase', 'final_round'],
         },

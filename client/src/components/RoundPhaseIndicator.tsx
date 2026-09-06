@@ -4,12 +4,22 @@ import { CheckIcon } from './icons'
 
 const PHASES: RoundPhase[] = ['setup', 'grading', 'deliberation', 'closed']
 
-export default function RoundPhaseIndicator({ phase }: { phase: RoundPhase }) {
-  return (
-    <div className="mb-4 flex flex-col sm:flex-row sm:items-center rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm gap-4">
+export default function RoundPhaseIndicator({
+  phase,
+  variant = 'card',
+  className = '',
+  description,
+}: {
+  phase: RoundPhase
+  variant?: 'card' | 'embedded'
+  className?: string
+  description?: string
+}) {
+  const content = (
+    <div className={`flex flex-col sm:flex-row sm:items-center gap-4 ${className}`}>
       <div className="sm:w-1/4">
         <h3 className="text-sm font-bold text-slate-900">Round Phase</h3>
-        <p className="text-xs text-slate-500">Current status of the round</p>
+        <p className="text-xs text-slate-500">{description || 'Current status of the round'}</p>
       </div>
       
       <ol className="flex flex-1 items-center justify-between w-full">
@@ -25,7 +35,7 @@ export default function RoundPhaseIndicator({ phase }: { phase: RoundPhase }) {
                 <div 
                   className={`flex h-6 w-6 items-center justify-center rounded-full text-[10px] font-bold ${
                     isCurrent 
-                      ? 'bg-bruin-800 text-white ring-4 ring-bruin-50' 
+                      ? 'bg-emerald-600 text-white ring-4 ring-emerald-100 shadow-xs' 
                       : isPast
                         ? 'bg-emerald-100 text-emerald-700'
                         : 'bg-slate-100 text-slate-400'
@@ -33,8 +43,8 @@ export default function RoundPhaseIndicator({ phase }: { phase: RoundPhase }) {
                 >
                   {isPast ? <CheckIcon className="h-3 w-3" /> : index + 1}
                 </div>
-                <span className={`text-[10px] font-semibold uppercase tracking-wider ${
-                  isCurrent ? 'text-bruin-900' : isPast ? 'text-slate-600' : 'text-slate-400'
+                <span className={`text-[10px] uppercase tracking-wider ${
+                  isCurrent ? 'font-bold text-emerald-800' : isPast ? 'font-semibold text-slate-600' : 'font-semibold text-slate-400'
                 }`}>
                   {ROUND_PHASE_LABELS[p]}
                 </span>
@@ -48,4 +58,15 @@ export default function RoundPhaseIndicator({ phase }: { phase: RoundPhase }) {
       </ol>
     </div>
   )
+
+  if (variant === 'embedded') {
+    return content
+  }
+
+  return (
+    <div className="mb-4 flex flex-col sm:flex-row sm:items-center rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm gap-4">
+      {content}
+    </div>
+  )
 }
+
