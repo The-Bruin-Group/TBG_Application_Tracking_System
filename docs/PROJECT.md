@@ -5,7 +5,7 @@ The Bruin Group ATS is a multi-role recruitment management application. The fron
 - **Frontend Architecture**:
   - `src/App.tsx`: Role-gated routing (`applicant`, `member`, `admin`), dynamic home routing (`HOME_BY_ROLE`), navigation protection (`RequireRole`, `ADMIN_ONLY`).
   - `src/components/AppLayout.tsx`: Role-specific navigation menus (`NAV_BY_ROLE`).
-  - `src/api/`: Supabase client-side API modules (`supabase.ts`, `applications.ts`, `reviews.ts`, `scoring.ts`, `pairwise.ts`, `cycles.ts`, `team.ts`, `demographics.ts`, `interviews.ts`).
+  - `src/api/`: Supabase client-side API modules (`supabase.ts`, `applications.ts`, `reviews.ts`, `scoring.ts`, `pairwise.ts`, `cycles.ts`, `team.ts`, `demographics.ts`).
   - `src/pages/`: Role-specific view components (`AdminHome`, `MemberHome`, `ApplicationForm`, `ApplicantProgress`, `Demographics`, `Applicants`, `Cycles`, `Team`, `PairwiseCompare`, `GradingQueue`, etc.).
 - **Backend Architecture**:
   - Cloudflare Worker (`server/src/`, Hono): CORS + JWT verification middleware (`middleware/auth.ts`), one router per resource under `routes/`, Zod-validated request bodies. Bundled to `dist/worker.js`; also serves the client bundle as static assets.
@@ -26,7 +26,7 @@ The Bruin Group ATS is a multi-role recruitment management application. The fron
 | 7 | R2.1: Live Admin Dashboard (/home) | Live Supabase queries for recruitment funnel counts, reviewer progress, attention blockers | M2 | ORIGINAL_REQUEST §R2 |
 | 8 | R2.2: Live Member Dashboard (/member) | Live Supabase queries for member timeline, Round 1 pairwise queue, interview grading queue | M2 | ORIGINAL_REQUEST §R2 |
 | 9 | R3.1: Live Application Form (/apply) | Dynamic cycle prompts, candidate info, essay responses, documents, optional demographics, event logging | M3 | ORIGINAL_REQUEST §R3 |
-| 10 | R3.2: Live Applicant Progress (/progress) | Live candidate status, stage milestones, interview slot commitments, zero score/reviewer leakage | M3 | ORIGINAL_REQUEST §R3 |
+| 10 | R3.2: Live Applicant Progress (/progress) | Live candidate status, stage milestones, zero score/reviewer leakage | M3 | ORIGINAL_REQUEST §R3 |
 | 11 | R4.1: Admin Demographics Screen (/demographics) | Dedicated Admin-only screen and route displaying live aggregated metrics per funnel stage | M4 | ORIGINAL_REQUEST §R4 |
 | 12 | R4.2: Demographics API & Aggregation | Live demographic aggregation query/RPC per stage across gender, race/ethnicity, first-gen, school | M4 | ORIGINAL_REQUEST §R4 |
 | 13 | R5.1: Elimination of Mock References | Refactor all 5 mock-dependent files (`AdminHome`, `MemberHome`, `ApplicationForm`, `ApplicantProgress`, `ApplicationDrawer`) | M5 | ORIGINAL_REQUEST §R5 |

@@ -10,42 +10,24 @@ convention (`{application_id}/{kind}.pdf`), so a resume loaded here is
 indistinguishable from one uploaded for real.
 
 Ordering matters: the written responses must exist as `applications` rows FIRST,
-because that is what the resumes join to (by EMAIL, within the cycle). You can
-create those rows two ways:
+because that is what the resumes join to (by EMAIL, within the cycle). Import
+applications through the ATS before running this script to attach resumes.
 
-  * Separately -- import responses.csv through the app's admin importer -- then
-    run this script to attach resumes; OR
-  * In one run -- pass --import-applications and this script imports the essays
-    itself (via the same import_applications RPC the app uses) and THEN uploads
-    the resumes. A candidate with no application is still reported and skipped,
-    not invented.
-
-Two credentials are involved, because the two phases run as different roles:
-
-  * Resumes (always): a SERVICE-ROLE key -- uploading into the bucket and writing
-    `documents` rows both bypass row-level security, which the anon key cannot do.
-  * Applications (--import-applications only): the import_applications RPC is
-    guarded by current_role_is('admin'), which the service-role key does NOT
-    satisfy (it has no auth.uid()). So this phase signs in as an admin USER and
-    calls the RPC with that user's token + the anon key.
+Credentials:
+  Requires a SERVICE-ROLE key -- uploading into the bucket and writing
+  `documents` rows both bypass row-level security.
 
     export SUPABASE_URL="https://<ref>.supabase.co"        # or read from ../.env
     export SUPABASE_SERVICE_ROLE_KEY="<service_role key>"   # Dashboard > Settings > API
-    # only needed with --import-applications:
-    export SUPABASE_ANON_KEY="<anon key>"                   # or read from ../.env
-    export ATS_ADMIN_EMAIL="admin@bruingroup.org"
-    export ATS_ADMIN_PASSWORD="<admin password>"
 
 Usage:
     python3 upload_resumes.py --dry-run        # show what would happen, write nothing
     python3 upload_resumes.py                   # upload resumes + write documents rows
     python3 upload_resumes.py --name-blocked    # also upload the redacted copies (manifest_blocked.csv)
     python3 upload_resumes.py --limit 5         # first 5 only, for a smoke test
-    python3 upload_resumes.py --import-applications --name-blocked   # do BOTH: import essays, then upload resumes
 
 Idempotent: re-running upserts (files with x-upsert, rows on the
-application_id+kind unique key; applications on email within the cycle), so a
-partial run is safe to repeat.
+application_id+kind unique key), so a partial run is safe to repeat.
 """
 
 import argparse
@@ -188,96 +170,6 @@ def upsert_document(base: str, key: str, row: dict) -> None:
 
 
 # --------------------------------------------------------------------------- #
-# Phase A: import applications (essays) via the admin-guarded RPC
-# --------------------------------------------------------------------------- #
-# These fields feed the import_applications RPC. The essay keys (why_tbg,
-# why_consulting) must match the cycle's `questions.key` values for the answers
-# to attach; everything else maps to columns on `applications`.
-_APP_FIELDS = ("first_name", "last_name", "email", "grad_year", "gpa",
-               "majors", "standing", "why_tbg", "why_consulting")
-
-
-def resolve_anon_key() -> str:
-    return os.environ.get("SUPABASE_ANON_KEY") or os.environ.get("SUPABASE_KEY") or ""
-
-
-def admin_sign_in(base: str, anon_key: str, email: str, password: str) -> str:
-    """Exchange an admin's email + password for an access token, so the RPC runs
-    as that admin (the service-role key cannot -- it has no auth.uid())."""
-    url = f"{base}/auth/v1/token?grant_type=password"
-    status, body = _request("POST", url, {
-        "apikey": anon_key,
-        "Content-Type": "application/json",
-    }, json.dumps({"email": email, "password": password}).encode())
-    if status >= 300:
-        sys.exit(f"Admin sign-in failed ({status}): {body.decode(errors='replace')}\n"
-                 "Check ATS_ADMIN_EMAIL / ATS_ADMIN_PASSWORD and SUPABASE_ANON_KEY.")
-    token = json.loads(body or b"{}").get("access_token")
-    if not token:
-        sys.exit("Admin sign-in returned no access_token.")
-    return token
-
-
-def load_response_rows(path: Path, limit: int | None) -> list[dict]:
-    """Build import_applications rows from responses.json (machine-keyed), which
-    already carries first_name/last_name/email/grad_year/gpa/majors/standing and
-    the two essay keys."""
-    data = json.loads(path.read_text(encoding="utf-8"))
-    rows = [{k: str(d.get(k, "")) for k in _APP_FIELDS} for d in data]
-    return rows[:limit] if limit else rows
-
-
-def call_import_applications(base: str, anon_key: str, token: str,
-                             rows: list[dict], cycle_id: str, dry_run: bool) -> dict:
-    url = f"{base}/rest/v1/rpc/import_applications"
-    status, body = _request("POST", url, {
-        "apikey": anon_key,
-        "Authorization": f"Bearer {token}",
-        "Content-Type": "application/json",
-    }, json.dumps({"rows": rows, "dry_run": dry_run, "p_cycle": cycle_id}).encode())
-    if status >= 300:
-        sys.exit(f"import_applications RPC failed ({status}): {body.decode(errors='replace')}")
-    return json.loads(body or b"{}")
-
-
-def import_applications_phase(base: str, cycle_id: str, responses: Path,
-                              limit: int | None, dry_run: bool) -> None:
-    """Sign in as an admin and import the essays into `cycle_id`. Runs a dry-run
-    validation first and aborts on any row error before writing anything."""
-    anon_key = resolve_anon_key()
-    admin_email = os.environ.get("ATS_ADMIN_EMAIL", "")
-    admin_pw = os.environ.get("ATS_ADMIN_PASSWORD", "")
-    missing = [n for n, v in (("SUPABASE_ANON_KEY", anon_key),
-                              ("ATS_ADMIN_EMAIL", admin_email),
-                              ("ATS_ADMIN_PASSWORD", admin_pw)) if not v]
-    if missing:
-        sys.exit(f"--import-applications needs: {', '.join(missing)} (see the header of this file).")
-    if not responses.is_file():
-        sys.exit(f"Responses not found: {responses} (run generate_responses.py first).")
-
-    rows = load_response_rows(responses, limit)
-    token = admin_sign_in(base, anon_key, admin_email, admin_pw)
-
-    check = call_import_applications(base, anon_key, token, rows, cycle_id, dry_run=True)
-    if not check.get("ok"):
-        errs = check.get("errors", [])
-        print(f"[apps] validation failed -- {len(errs)} problem(s), nothing imported:")
-        for e in errs[:10]:
-            print(f"    row {e.get('row')}: {e.get('field')} -- {e.get('message')}")
-        sys.exit(1)
-    print(f"[apps] dry-run OK: {check['created']} new, {check['updated']} to update "
-          f"({len(rows)} rows).")
-
-    if dry_run:
-        print("[apps] --dry-run: not writing applications.")
-        return
-    res = call_import_applications(base, anon_key, token, rows, cycle_id, dry_run=False)
-    if not res.get("ok"):
-        sys.exit(f"[apps] import failed after validation: {res}")
-    print(f"[apps] imported: {res['created']} new, {res['updated']} updated.")
-
-
-# --------------------------------------------------------------------------- #
 # Main
 # --------------------------------------------------------------------------- #
 
@@ -294,11 +186,6 @@ def main() -> None:
                     help="Manifest of redacted resumes (from generate_blocked_resumes.py).")
     ap.add_argument("--blocked-pdf-dir", type=Path, default=OUT / "pdf_blocked")
     ap.add_argument("--limit", type=int, help="Process at most N manifest rows.")
-    ap.add_argument("--import-applications", action="store_true",
-                    help="First import the essays (responses) into the cycle via the "
-                         "import_applications RPC (needs admin creds), then upload resumes.")
-    ap.add_argument("--responses", type=Path, default=OUT / "responses.json",
-                    help="Source for --import-applications (from generate_responses.py).")
     ap.add_argument("--dry-run", action="store_true",
                     help="Report what would happen; write nothing.")
     args = ap.parse_args()
@@ -316,11 +203,6 @@ def main() -> None:
         if not cycles:
             sys.exit("No active cycle. Pass --cycle <uuid> or activate a cycle first.")
         cycle_id = cycles[0]["id"]
-
-    # Phase A (optional): create the applications first, so the resumes below have
-    # something to join to. Runs as an admin user; honours --limit and --dry-run.
-    if args.import_applications:
-        import_applications_phase(base, cycle_id, args.responses, args.limit, args.dry_run)
 
     # email -> application_id for this cycle. This is the join the resumes hang on.
     apps = rest_get(base, key, "applications",

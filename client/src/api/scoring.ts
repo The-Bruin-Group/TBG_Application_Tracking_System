@@ -10,18 +10,6 @@ import type { ApplicantPool, ReviewerProgress, Stage } from '../types'
  * about who ranks where. These functions only fetch and type the results.
  */
 
-export interface ReviewScore {
-  review_id: string
-  application_id: string
-  reviewer_id: string
-  stage: Stage
-  submitted_at: string | null
-  overall_score: number | null
-  scored_count: number
-  category_count: number
-  is_complete: boolean
-}
-
 export interface ApplicationScore {
   application_id: string
   cycle_id: string
@@ -96,31 +84,9 @@ export interface RubricBand {
   detail: string
 }
 
-export interface FunnelRow {
-  stage: Stage
-  reached: number
-  active: number
-  rejected: number
-}
-
 /** Postgres returns numerics as strings to avoid precision loss in JSON. */
 const num = (v: unknown): number | null =>
   v === null || v === undefined ? null : Number(v)
-
-export async function getReviewScores(filter?: {
-  applicationId?: string
-  reviewerId?: string
-  stage?: Stage
-}): Promise<ReviewScore[]> {
-  let query = supabase.from('review_scores').select('*')
-  if (filter?.applicationId) query = query.eq('application_id', filter.applicationId)
-  if (filter?.reviewerId) query = query.eq('reviewer_id', filter.reviewerId)
-  if (filter?.stage) query = query.eq('stage', filter.stage)
-
-  const { data, error } = await query
-  if (error) throw new Error(error.message)
-  return (data ?? []).map((r) => ({ ...r, overall_score: num(r.overall_score) }) as ReviewScore)
-}
 
 export async function getApplicationScores(
   cycleId: string,
@@ -216,11 +182,6 @@ export async function getPairwiseReviewerProgress(
   }))
 }
 
-export async function getFunnelCounts(cycleId: string): Promise<FunnelRow[]> {
-  const { data, error } = await supabase.rpc('funnel_counts', { p_cycle: cycleId })
-  if (error) throw new Error(error.message)
-  return (data ?? []) as FunnelRow[]
-}
 
 /** What this round scores, and what each 1-5 is supposed to mean. */
 export async function getRoundCategories(

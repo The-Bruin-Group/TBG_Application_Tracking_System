@@ -79,7 +79,6 @@ app.route('/api/applications', applicationsRouter)
 app.route('/api/attendance', attendanceRouter)
 app.route('/api/deliberation', deliberationRouter)
 app.route('/api/groups', groupsRouter)
-app.route('/groups', groupsRouter) // Aliased for client compatibility
 app.route('/api/pairwise', pairwiseRouter)
 app.route('/api/referrals', referralsRouter)
 app.route('/api/reviews', reviewsRouter)

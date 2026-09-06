@@ -80,3 +80,14 @@ export function driveDownloadUrl(fileId: string): string {
     `?alt=media&supportsAllDrives=true`
   )
 }
+
+/**
+ * Extract Google Drive file ID from standard sharing URLs or document links.
+ */
+export function driveFileIdFromUrl(url?: string): string | null {
+  if (!url) return null
+  if (!/^https?:\/\/(drive|docs)\.google\.com\//i.test(url)) return null
+  const match = url.match(/\/d\/([a-zA-Z0-9_-]+)/) || url.match(/[?&]id=([a-zA-Z0-9_-]+)/)
+  return match?.[1] ?? null
+}
+

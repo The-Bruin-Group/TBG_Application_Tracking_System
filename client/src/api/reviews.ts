@@ -63,29 +63,16 @@ export async function listGradingQueue(
     if (error) throw new Error(error.message)
     appIds = (data ?? []).map((r) => r.id)
   } else {
-    // Member role
-    if (stage === 'application') {
-      // In resume round, members read unwithdrawn applications
-      const { data, error } = await supabase
-        .from('reviewer_applications')
-        .select('id')
-        .eq('cycle_id', cycleId)
-        .eq('stage', stage)
-        .neq('status', 'withdrawn')
-      if (error) throw new Error(error.message)
-      appIds = (data ?? []).map((r) => r.id)
-    } else {
-      // Live interview rounds: member reads their assigned candidates
-      const { data, error } = await supabase
-        .from('review_assignments')
-        .select('application_id, applications!inner(cycle_id, stage, status)')
-        .eq('reviewer_id', reviewerId)
-        .eq('stage', stage)
-        .eq('applications.cycle_id', cycleId)
-        .neq('applications.status', 'withdrawn')
-      if (error) throw new Error(error.message)
-      appIds = (data ?? []).map((r: any) => r.application_id)
-    }
+    // Member role: Live interview rounds: member reads their assigned candidates
+    const { data, error } = await supabase
+      .from('review_assignments')
+      .select('application_id, applications!inner(cycle_id, stage, status)')
+      .eq('reviewer_id', reviewerId)
+      .eq('stage', stage)
+      .eq('applications.cycle_id', cycleId)
+      .neq('applications.status', 'withdrawn')
+    if (error) throw new Error(error.message)
+    appIds = (data ?? []).map((r: any) => r.application_id)
   }
 
   if (appIds.length === 0) return []

@@ -38,11 +38,11 @@ begin
     'Newly created cycle starts in setup phase'
   );
 
-  -- Import an applicant
-  perform import_applications(
-    '[{"email": "app@ucla.edu", "first_name": "Test", "last_name": "App", "grad_year": 2030, "majors": "CS", "gpa": 4.0}]'::jsonb,
-    false,
-    v_cycle_id
+  -- Insert an applicant
+  insert into applications (
+    cycle_id, email, first_name, last_name, grad_year, majors, gpa, gpa_type, standing, stage, status
+  ) values (
+    v_cycle_id, 'app@ucla.edu', 'Test', 'App', 2030, 'CS', 4.0, 'college', 'freshman', 'application', 'in_progress'
   );
   
   select id into v_app_id from applications where cycle_id = v_cycle_id limit 1;

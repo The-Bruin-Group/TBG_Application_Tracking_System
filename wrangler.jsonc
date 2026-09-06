@@ -25,7 +25,7 @@
     // serves the SPA over GET), so writes never reach the Hono routes. Everything
     // else is still served straight from assets; the Worker's catch-all serves the
     // SPA for client routes via the ASSETS binding.
-    "run_worker_first": ["/api/*", "/groups/*", "/health"]
+    "run_worker_first": ["/api/*", "/health"]
   },
   // Asynchronous import of Google Form file uploads. The webhook writes the
   // documents row and enqueues; a consumer pulls the bytes out of Drive into
