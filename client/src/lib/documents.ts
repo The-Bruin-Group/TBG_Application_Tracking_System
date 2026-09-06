@@ -139,45 +139,10 @@ export async function getSignedDocumentUrls(
 }
 
 /**
- * Filename a downloader should receive for a document.
- *
- * Composed at request time from the application record rather than stored on the
- * row, so the privilege check that governs the name is the same one that governs
- * the data: a caller who cannot read the applicant's name cannot produce a
- * filename containing it.
- *
- * `name_blocked_resume` never gets a personalised name. It is the one document a
- * name-blind reviewer is allowed to fetch, so a filename is exactly the kind of
- * side channel that would undo what migrations 013/014 enforce in the database.
- */
-export function documentDownloadName(
-  kind: DocumentKind,
-  applicant?: { first_name?: string | null; last_name?: string | null } | null,
-): string {
-  if (kind === 'name_blocked_resume') return 'redacted-resume.pdf'
-
-  const isHeadshot = kind === 'headshot'
-  const ext = isHeadshot ? 'jpg' : 'pdf'
-  const label = isHeadshot ? 'Headshot' : 'Resume'
-
-  const parts = [applicant?.last_name, applicant?.first_name]
-    .map((v) => (v ?? '').trim())
-    .filter(Boolean)
-
-  if (parts.length === 0) return `${label.toLowerCase()}.${ext}`
-  return `${parts.join('_')}_${label}.${ext}`.replace(/\s+/g, '-')
-}
-
-/**
  * Resolves a single document storage path into a signed URL from Supabase Storage.
- *
- * `downloadAs` sets the filename the browser saves it under, via Storage's own
- * Content-Disposition — see documentDownloadName for why that is composed here
- * rather than read off the row.
  */
 export async function getSignedDocumentUrl(
   path?: string | null,
-  downloadAs?: string,
 ): Promise<string | null> {
   if (!path || path === '#' || path.trim() === '') return null
   const trimmed = path.trim()
@@ -189,7 +154,7 @@ export async function getSignedDocumentUrl(
   try {
     const { data, error } = await supabase.storage
       .from('documents')
-      .createSignedUrl(trimmed, 3600, downloadAs ? { download: downloadAs } : undefined)
+      .createSignedUrl(trimmed, 3600)
 
     if (!error && data?.signedUrl) {
       return data.signedUrl

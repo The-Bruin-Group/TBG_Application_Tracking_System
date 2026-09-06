@@ -328,6 +328,14 @@ describe('POST /api/webhooks/google-form', () => {
     assert.equal(captured.applications[0].majors, 'Undeclared')
   })
 
+  it('guards the Drive status probe behind admin auth', async () => {
+    // The probe mints a Google token and names the connected account. It sits on
+    // the otherwise secret-authenticated webhooks router, so the guard being
+    // attached is the thing worth pinning.
+    const res = await app.request('/api/webhooks/drive-status', { method: 'GET' }, ENV)
+    assert.equal(res.status, 401)
+  })
+
   it('lower-cases the email and reads the secret from ?secret= as well', async () => {
     const res = await app.request(
       '/api/webhooks/google-form?secret=right-secret',

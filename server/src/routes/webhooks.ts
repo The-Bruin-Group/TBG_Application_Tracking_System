@@ -1,6 +1,8 @@
 import { Hono } from 'hono'
 import type { AppContext, DocSyncMessage } from '../types'
 import { getSupabaseServiceClient } from '../lib/supabase'
+import { authMiddleware, requireAdminMiddleware } from '../middleware/auth'
+import { driveAccessToken } from '../lib/drive'
 
 /**
  * Pulls a Drive file id out of a link an applicant pasted into a text question.
@@ -289,6 +291,45 @@ webhooksRouter.post('/google-form', async (c) => {
     email,
     ucla_uid: uclaUid
   })
+})
+
+/**
+ * GET /api/webhooks/drive-status — is the Google credential still alive?
+ *
+ * The document import depends on one refresh token for the shared Drive
+ * account, and the two ways it dies are both silent and both routine: someone
+ * changes that account's password, or revokes the app under its security
+ * settings. Either one stops every import with no error anyone would see until a
+ * reviewer opens an empty resume weeks later.
+ *
+ * `drive/v3/about` is enough to answer it. Because the files are owned by the
+ * account we authenticate as — rather than shared into a service account — there
+ * is no folder permission to check separately: if the token works, the files are
+ * reachable.
+ */
+webhooksRouter.get('/drive-status', authMiddleware, requireAdminMiddleware, async (c) => {
+  if (!c.env.GOOGLE_REFRESH_TOKEN) {
+    return c.json({ ok: false, error: 'Google account is not connected yet.' })
+  }
+
+  try {
+    const res = await fetch(
+      'https://www.googleapis.com/drive/v3/about?fields=user(emailAddress)',
+      { headers: { Authorization: `Bearer ${await driveAccessToken(c.env)}` } },
+    )
+
+    if (!res.ok) {
+      return c.json({ ok: false, error: `Google refused the request (${res.status}).` })
+    }
+
+    const about = (await res.json()) as { user?: { emailAddress?: string } }
+    return c.json({ ok: true, account: about.user?.emailAddress ?? null })
+  } catch (err) {
+    // The token mint itself failed — almost always a revoked or expired refresh
+    // token. Report it, do not leak the underlying message to the browser.
+    console.error('drive-status probe failed:', err)
+    return c.json({ ok: false, error: 'Could not authenticate with Google.' })
+  }
 })
 
 export default webhooksRouter

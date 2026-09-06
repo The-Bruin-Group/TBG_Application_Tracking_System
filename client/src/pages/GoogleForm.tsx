@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useCycle } from '../context/CycleContext'
 import { useAsync } from '../components/useAsync'
-import { getWebhookConfig, rotateWebhookSecret } from '../api/webhook'
+import { getWebhookConfig, rotateWebhookSecret, getDriveStatus } from '../api/webhook'
 import { Button, Card, SectionHeading, Spinner, EmptyState } from '../components/ui'
 import { CheckIcon, ClipboardIcon } from '../components/icons'
 
@@ -81,6 +81,47 @@ function CopyButton({ text, label = 'Copy' }: { text: string; label?: string }) 
       {copied ? <CheckIcon className="h-3.5 w-3.5" /> : <ClipboardIcon className="h-3.5 w-3.5" />}
       {copied ? 'Copied' : label}
     </Button>
+  )
+}
+
+/**
+ * Live check that the Google credential still works.
+ *
+ * Worth its own row on this page because the failure is invisible: nothing on
+ * the form breaks, submissions keep arriving, and only the file imports stop.
+ * Without this the first symptom is a reviewer opening an empty resume.
+ */
+function DriveStatusRow() {
+  const { data, loading, error, refetch } = useAsync(() => getDriveStatus(), [])
+
+  const tone = loading
+    ? 'text-slate-500'
+    : data?.ok
+      ? 'text-emerald-700'
+      : 'text-danger'
+
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-slate-50 px-3 py-2.5 ring-1 ring-inset ring-slate-200">
+      <div className="min-w-0">
+        <p className={`text-sm font-medium ${tone}`}>
+          {loading
+            ? 'Checking Google connection…'
+            : data?.ok
+              ? 'Google connected'
+              : 'Google not connected'}
+        </p>
+        <p className="mt-0.5 truncate text-xs text-slate-500">
+          {loading
+            ? ' '
+            : data?.ok
+              ? `Uploaded files are being imported${data.account ? ` as ${data.account}` : ''}.`
+              : (data?.error ?? error ?? 'Resume and headshot imports are stopped.')}
+        </p>
+      </div>
+      <Button variant="secondary" size="sm" onClick={refetch} disabled={loading}>
+        Re-check
+      </Button>
+    </div>
   )
 }
 
@@ -196,6 +237,72 @@ export default function GoogleForm() {
           </p>
           {rotateError && <p className="text-xs text-danger">{rotateError}</p>}
         </div>
+
+        <div className="space-y-1.5">
+          <label className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+            Google connection
+          </label>
+          <DriveStatusRow />
+        </div>
+      </Card>
+
+      {/* Form question setup */}
+      <Card className="p-6 space-y-4">
+        <h3 className="font-display text-lg font-semibold text-slate-900">Form question setup</h3>
+        <p className="text-sm text-slate-700">
+          The three document questions must be <strong>File upload</strong> questions — not
+          short-answer link fields. Set each one up exactly like this:
+        </p>
+
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[34rem] border-collapse text-sm">
+            <thead>
+              <tr className="border-b border-slate-200 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
+                <th className="py-2 pr-4">Question</th>
+                <th className="py-2 pr-4">File types</th>
+                <th className="py-2 pr-4">Max files</th>
+                <th className="py-2">Max size</th>
+              </tr>
+            </thead>
+            <tbody className="text-slate-700">
+              {[
+                ['Resume', 'PDF only', '1', '10 MB'],
+                ['Name-blocked resume', 'PDF only', '1', '10 MB'],
+                ['Headshot', 'JPG or PNG', '1', '10 MB'],
+              ].map(([question, types, count, size]) => (
+                <tr key={question} className="border-b border-slate-100 last:border-0">
+                  <td className="py-2 pr-4 font-medium text-slate-800">{question}</td>
+                  <td className="py-2 pr-4">{types}</td>
+                  <td className="py-2 pr-4">{count}</td>
+                  <td className="py-2">{size}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+
+        <ul className="list-disc space-y-2 pl-5 text-sm text-slate-700 marker:text-slate-400">
+          <li>
+            The <strong>10 MB</strong> cap is deliberately the same as the storage limit on our side.
+            Raising it here without raising it there means the form accepts a file that then fails to
+            import.
+          </li>
+          <li>
+            Headshots must be <strong>JPG or PNG</strong>. Photos taken on an iPhone are HEIC by
+            default and will not import — restrict the question to images, and add a note asking
+            applicants to convert if they hit trouble.
+          </li>
+          <li>
+            Question titles are matched by keyword, so each title must contain the word{' '}
+            <code>resume</code>, <code>blind</code> / <code>redacted</code>, or <code>headshot</code>{' '}
+            / <code>photo</code> respectively.
+          </li>
+          <li>
+            Uploaded files are copied across in the background, so a resume can take a few minutes to
+            appear after a submission. Reviewers see “Still importing” until it lands, never a blank
+            page.
+          </li>
+        </ul>
       </Card>
 
       {/* Setup steps */}
@@ -226,6 +333,12 @@ export default function GoogleForm() {
             Make sure the Form asks for an <strong>email</strong> and a 9-digit{' '}
             <strong>UCLA ID (UID)</strong> — both are required, and fields are matched by keyword, so
             question titles like “UCLA ID”, “GPA”, or “Major” map automatically.
+          </li>
+          <li>
+            Set up the three document questions as <strong>File upload</strong> questions using the
+            settings in “Form question setup” below. This part matters: a link-paste question sends
+            us a URL we may not be able to read, and the wrong file type fails on import rather than
+            at the form.
           </li>
           <li>Submit a test response and confirm the applicant appears on the Applicants page.</li>
         </ol>
