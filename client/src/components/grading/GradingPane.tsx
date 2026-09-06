@@ -1,9 +1,9 @@
 import { useState } from 'react'
 import type { Application, Review, RubricBand, Stage } from '../../types'
-import { STAGE_LABELS } from '../../types'
+import { STAGE_LABELS, VOTE_LEVELS } from '../../types'
 import { saveReview } from '../../api/reviews'
 import { analytics } from '../../lib/analytics'
-import { Card, formatDate } from '../ui'
+import { Card, formatDate, getVoteButtonClasses } from '../ui'
 import { CandidateIdentity, LiveRoundBanner, NavArrows, isLiveRound } from './GradingNav'
 import { InterviewContext, ResumeDocument } from './GradingDocuments'
 
@@ -18,44 +18,6 @@ export interface NoteField {
   placeholder?: string
 }
 
-export function ScoreRow({
-  label,
-  value,
-  onChange,
-  disabled,
-}: {
-  label: string
-  value: number | null
-  onChange: (n: number) => void
-  disabled?: boolean
-}) {
-  return (
-    <div className="flex items-center justify-between gap-3 px-5 py-3">
-      <span className="text-sm font-medium text-slate-700">{label}</span>
-      <span className="flex items-center gap-1" role="group" aria-label={label}>
-        {[1, 2, 3, 4, 5].map((n) => (
-          <button
-            key={n}
-            type="button"
-            onClick={() => !disabled && onChange(n)}
-            aria-label={`${label}: ${n} of 5`}
-            aria-pressed={value === n}
-            disabled={disabled}
-            className={`h-9 w-9 rounded-lg border text-sm font-semibold transition-all ${
-              disabled ? 'cursor-not-allowed opacity-60' : 'cursor-pointer'
-            } ${
-              value !== null && n <= value
-                ? 'border-bruin-800 bg-bruin-800 text-white shadow-xs'
-                : 'border-slate-300 text-slate-500 hover:border-slate-400 hover:bg-slate-50'
-            }`}
-          >
-            {n}
-          </button>
-        ))}
-      </span>
-    </div>
-  )
-}
 
 export function RubricCard({ title, bands }: { title: string; bands: RubricBand[] }) {
   return (
@@ -70,12 +32,14 @@ export function RubricCard({ title, bands }: { title: string; bands: RubricBand[
               {band.score}
             </span>
             <span className="min-w-0">
-              <span className="block text-xs font-semibold text-slate-800">
+              <span className={`block text-xs font-semibold text-slate-800 ${!band.detail && 'pt-0.5'}`}>
                 {band.title}
               </span>
-              <span className="block text-xs leading-relaxed text-slate-500">
-                {band.detail}
-              </span>
+              {band.detail && (
+                <span className="block text-xs leading-relaxed text-slate-500">
+                  {band.detail}
+                </span>
+              )}
             </span>
           </li>
         ))}
@@ -249,7 +213,7 @@ export function GradingPane({
   const material =
     stage === 'application' ? (
       <ResumeDocument app={app} isMember={isMember} />
-    ) : stage === 'group_showcase' ? null : (
+    ) : (
       <InterviewContext app={app} isMember={isMember} />
     )
 
@@ -257,18 +221,12 @@ export function GradingPane({
     <NoteFieldsCard fields={noteFields} values={noteValues} onChange={setNoteField} disabled={disabled} />
   )
 
-  const leftColumn =
-    stage === 'final_round' ? (
-      <>
-        {notesCard}
-        {material}
-      </>
-    ) : (
-      <>
-        {material}
-        {notesCard}
-      </>
-    )
+  const leftColumn = (
+    <>
+      {notesCard}
+      {material}
+    </>
+  )
 
   return (
     <div className="space-y-5">
@@ -353,45 +311,49 @@ export function GradingPane({
               )}
             </div>
             <div className="divide-y divide-slate-100">
-              {shown.map((category) => (
-                <ScoreRow
-                  key={category.id}
-                  label={category.label}
-                  value={scores[category.id] ?? null}
-                  onChange={(n) => setScore(category.id, n)}
-                  disabled={disabled}
-                />
-              ))}
+              {shown.map((category) => {
+                const value = scores[category.id] ?? null
+                return (
+                  <div key={category.id} className="px-5 py-4">
+                    <div className="mb-3 flex items-center justify-between">
+                      <span className="text-sm font-semibold text-slate-900">{category.label}</span>
+                      {value ? (
+                        <span className="rounded-full bg-bruin-800 px-2.5 py-0.5 text-xs font-semibold text-white">
+                          Voted: {VOTE_LEVELS.find((v) => v.score === value)?.label}
+                        </span>
+                      ) : (
+                        <span className="rounded-full bg-slate-100 border border-slate-200 px-2.5 py-0.5 text-xs font-medium text-slate-400">
+                          Vote: N/A
+                        </span>
+                      )}
+                    </div>
+                    <div className="grid grid-cols-5 gap-2">
+                      {VOTE_LEVELS.map((level) => {
+                        const isSelected = value === level.score
+                        return (
+                          <button
+                            key={level.score}
+                            type="button"
+                            disabled={disabled}
+                            onClick={() => setScore(category.id, level.score)}
+                            className={`flex flex-col items-center justify-center rounded-xl border p-2 text-center transition-all cursor-pointer ${getVoteButtonClasses(level.score, isSelected)}`}
+                          >
+                            <span className="text-base font-bold">
+                              {level.score}
+                            </span>
+                            <span className="mt-0.5 text-[10px] font-semibold tracking-wide opacity-90 text-balance leading-tight">
+                              {level.label}
+                            </span>
+                          </button>
+                        )
+                      })}
+                    </div>
+                  </div>
+                )
+              })}
             </div>
           </Card>
 
-          <Card className="px-5 py-4">
-            <div className="flex items-end justify-between">
-              <div className="flex items-baseline gap-1.5">
-                <span
-                  className={`text-4xl font-semibold ${
-                    running === null ? 'text-slate-300' : 'text-slate-900'
-                  }`}
-                >
-                  {running === null ? '0.0' : running.toFixed(1)}
-                </span>
-                <span className="text-lg text-slate-400">/ 5</span>
-              </div>
-              <span className="text-xs text-slate-500">
-                Categories scored{' '}
-                <span className="font-semibold text-slate-900">{scoredCount}</span> / {total}
-              </span>
-            </div>
-            <div className="mt-1 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-              Aggregate score
-            </div>
-            <div className="mt-3 h-2 w-full overflow-hidden rounded-full bg-slate-100">
-              <div
-                className="h-full rounded-full bg-bruin-600 transition-all"
-                style={{ width: `${total > 0 ? (scoredCount / total) * 100 : 0}%` }}
-              />
-            </div>
-          </Card>
 
           <Card className="px-5 py-4">
             <div className="flex flex-wrap items-center gap-2">
