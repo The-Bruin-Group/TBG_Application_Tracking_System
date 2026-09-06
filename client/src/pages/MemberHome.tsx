@@ -5,7 +5,7 @@ import { getRoundCategories } from '../api/scoring'
 import { useAuthedSession } from '../context/SessionContext'
 import { useCycle } from '../context/CycleContext'
 import type { Role, Stage } from '../types'
-import { STAGE_LABELS } from '../types'
+import { STAGE_LABELS, reviewRouteForStage } from '../types'
 import { summarizeMemberQueue, type MemberQueueStats } from '../lib/memberQueue'
 import { useAsync } from '../components/useAsync'
 import RoundTimeline from '../components/RoundTimeline'
@@ -84,6 +84,7 @@ export default function MemberHome() {
   const isPairwise = stats?.mode === 'pairwise'
   const isDecision = stats?.mode === 'decision'
   const usesGroups = stage === 'coffee_chat' || stage === 'group_showcase'
+  const gradeRoute = stage ? reviewRouteForStage(stage, role) : '/grade'
   const assigned = stats?.assigned ?? 0
   const done = stats?.done ?? 0
   const remaining = stats?.remaining ?? 0
@@ -112,7 +113,7 @@ export default function MemberHome() {
           </Link>
         ) : !isDecision ? (
           <Link
-            to={usesGroups ? '/groups' : '/grade'}
+            to={gradeRoute}
             className="inline-flex items-center gap-1.5 rounded-lg bg-bruin-800 px-4 py-2 text-xs font-semibold text-white shadow-sm hover:bg-bruin-900 transition"
           >
             {usesGroups
@@ -164,7 +165,7 @@ export default function MemberHome() {
               </Link>
             ) : (
               <Link
-                to={usesGroups ? '/groups' : '/grade'}
+                to={gradeRoute}
                 className="inline-flex items-center gap-1.5 rounded-lg bg-bruin-800 px-4 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-bruin-900"
               >
                 {remaining > 0 ? 'Start Evaluating' : 'Review Queue'}
