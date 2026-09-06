@@ -38,6 +38,9 @@ set title = case score
     detail = ''
 where stage in ('coffee_chat', 'group_showcase', 'final_round');
 
+-- Delete legacy rubric bands for application round (the app uses pairwise comparison)
+delete from rubric_bands where stage = 'application';
+
 -- 3. Update seed_default_round_config for future cycles
 create or replace function seed_default_round_config(p_cycle uuid) returns void
 language plpgsql security definer set search_path = public as $$
@@ -58,18 +61,6 @@ begin
   insert into rubric_bands (cycle_id, stage, category_key, score, title, detail)
   select p_cycle, v.stage::stage, v.category_key, v.score, v.title, v.detail
   from (values
-    -- Resume screen, resume itself
-    ('application','resume',5,'Exceptional','Multiple roles they clearly owned, each with a number attached. Would be a strong candidate anywhere.'),
-    ('application','resume',4,'Strong','Real responsibility somewhere — a lead role, an internship with output, or something they built and shipped.'),
-    ('application','resume',3,'Solid','Involved and consistent, but the impact is described rather than measured.'),
-    ('application','resume',2,'Thin','Membership without responsibility. Titles with no work behind them.'),
-    ('application','resume',1,'No signal','Little to evaluate, or nothing beyond coursework.'),
-    -- Resume screen, written answers
-    ('application',null,5,'Exceptional','Specific, self-aware, and reasoned. Tells you something the resume could not.'),
-    ('application',null,4,'Strong','Concrete example with a clear why. Answers the prompt that was asked.'),
-    ('application',null,3,'Solid','Reasonable and on-topic, but could have been written by half the pool.'),
-    ('application',null,2,'Generic','Restates the prompt. No evidence, no specificity.'),
-    ('application',null,1,'No effort','One line, off-topic, or clearly unedited.'),
     -- Live rounds
     ('coffee_chat',null,5,'High',''),
     ('coffee_chat',null,4,'High Maybe',''),
