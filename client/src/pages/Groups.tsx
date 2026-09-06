@@ -4,17 +4,22 @@ import {
   claimPnmGroupReviews,
   DEFAULT_GROUP_SIZE,
   generatePnmGroups,
+  listGroupableApplicants,
   listPnmGroups,
   MAX_GROUP_SIZE,
   MIN_GROUP_SIZE,
+  movePnmGroupMember,
   resetPnmGroups,
   type GroupPool,
   type PnmGroup,
+  type PnmGroupMember,
 } from '../api/groups'
 import { listAttendance } from '../api/attendance'
 import { useAsync } from '../components/useAsync'
 import { Avatar, Button, Card, EmptyState, Spinner } from '../components/ui'
 import { CheckIcon } from '../components/icons'
+import { MoveApplicantMenu } from '../components/groups/MoveApplicantMenu'
+import type { MoveTargetGroup } from '../lib/groupMoves'
 import { useCycle } from '../context/CycleContext'
 import { useAuthedSession } from '../context/SessionContext'
 import {
@@ -44,6 +49,7 @@ export default function Groups() {
   const [confirmingReset, setConfirmingReset] = useState(false)
   const [groupSize, setGroupSize] = useState(DEFAULT_GROUP_SIZE)
   const [message, setMessage] = useState<string | null>(null)
+  const [movingAppId, setMovingAppId] = useState<string | null>(null)
 
   const { data: groups, loading, error, refetch } = useAsync<PnmGroup[]>(
     () => (cycle && stage && canGroup ? listPnmGroups(cycle.id, stage) : Promise.resolve([])),
@@ -58,6 +64,43 @@ export default function Groups() {
   const checkedInAppIds = useMemo(
     () => new Set((attendance ?? []).map((a) => a.application_id)),
     [attendance],
+  )
+
+  // Everyone eligible for this round, so the page can surface the ones sitting
+  // in no group at all — candidates who advanced after the draw. Admin-only:
+  // members have no way to place anyone, so there is nothing to show them.
+  const { data: groupable } = useAsync<PnmGroupMember[]>(
+    () =>
+      cycle && stage && canGroup && role === 'admin'
+        ? listGroupableApplicants(cycle.id, stage)
+        : Promise.resolve([]),
+    [cycle?.id, stage, canGroup, role],
+  )
+
+  // Moves are a live-round correction, so they follow the same window as
+  // claiming a group. Outside it the server rejects them anyway.
+  const canMove = role === 'admin' && (cycle?.current_phase === 'setup' || cycle?.current_phase === 'grading')
+
+  const moveTargets = useMemo<MoveTargetGroup[]>(
+    () =>
+      (groups ?? []).map((group) => ({
+        id: group.id,
+        label: group.label,
+        pool: group.pool,
+        capacity: group.capacity,
+        memberPools: group.members.map((m) => m.pool),
+      })),
+    [groups],
+  )
+
+  const groupedAppIds = useMemo(
+    () => new Set((groups ?? []).flatMap((g) => g.members.map((m) => m.application_id))),
+    [groups],
+  )
+
+  const ungrouped = useMemo(
+    () => (groupable ?? []).filter((app) => !groupedAppIds.has(app.application_id)),
+    [groupable, groupedAppIds],
   )
 
   async function handleGenerate() {
@@ -94,6 +137,30 @@ export default function Groups() {
       setMessage(err instanceof Error ? err.message : 'Failed to regenerate groups.')
     } finally {
       setGenerating(false)
+    }
+  }
+
+  async function handleMove(applicationId: string, toGroupId: string) {
+    setMovingAppId(applicationId)
+    setMessage(null)
+    try {
+      const result = await movePnmGroupMember(applicationId, toGroupId)
+      const target = (groups ?? []).find((g) => g.id === toGroupId)
+      const parts = [`Moved to ${target?.label ?? 'the selected group'}.`]
+      if (result.to_group_pool === 'mixed' && target?.pool !== 'mixed') {
+        parts.push('That group now holds both pools and is marked Mixed.')
+      }
+      if (result.assignments_removed > 0 || result.assignments_created > 0) {
+        parts.push(
+          `Grading assignments updated (${result.assignments_removed} cleared, ${result.assignments_created} added).`,
+        )
+      }
+      setMessage(parts.join(' '))
+      await refetch()
+    } catch (err) {
+      setMessage(err instanceof Error ? err.message : 'Failed to move applicant.')
+    } finally {
+      setMovingAppId(null)
     }
   }
 
@@ -218,6 +285,16 @@ export default function Groups() {
         </Card>
       )}
 
+      {canMove && groupRows.length > 0 && ungrouped.length > 0 && (
+        <UnassignedCard
+          applicants={ungrouped}
+          stage={stage}
+          moveTargets={moveTargets}
+          movingAppId={movingAppId}
+          onMove={handleMove}
+        />
+      )}
+
       {groupRows.length === 0 ? (
         <Card className="p-8">
           <EmptyState
@@ -240,6 +317,10 @@ export default function Groups() {
               busy={busyGroup === group.id}
               onChoose={() => handleChoose(group)}
               checkedInAppIds={checkedInAppIds}
+              canMove={canMove}
+              moveTargets={moveTargets}
+              movingAppId={movingAppId}
+              onMove={handleMove}
             />
           ))}
         </div>
@@ -255,6 +336,10 @@ function GroupCard({
   busy,
   onChoose,
   checkedInAppIds,
+  canMove,
+  moveTargets,
+  movingAppId,
+  onMove,
 }: {
   group: PnmGroup
   currentUserId: string
@@ -262,6 +347,10 @@ function GroupCard({
   busy: boolean
   onChoose: () => void
   checkedInAppIds: Set<string>
+  canMove: boolean
+  moveTargets: MoveTargetGroup[]
+  movingAppId: string | null
+  onMove: (applicationId: string, toGroupId: string) => void
 }) {
   const chosen = group.hosts.some((host) => host.member_id === currentUserId)
   const checkedInCount = group.members.filter((m) =>
@@ -331,6 +420,16 @@ function GroupCard({
                     Not checked in
                   </span>
                 )}
+                {canMove && (
+                  <MoveApplicantMenu
+                    applicantName={member.full_name}
+                    applicantPool={member.pool}
+                    currentGroupId={group.id}
+                    groups={moveTargets}
+                    busy={movingAppId === member.application_id}
+                    onMove={(toGroupId) => onMove(member.application_id, toGroupId)}
+                  />
+                )}
               </div>
             </li>
           )
@@ -348,6 +447,72 @@ function GroupCard({
           </p>
         </div>
       )}
+    </Card>
+  )
+}
+
+/**
+ * Applicants eligible for this round who are in no group — almost always
+ * candidates who advanced after the draw. Before per-applicant moves existed,
+ * the only way to seat them was a full regenerate, which wipes every host
+ * claim for the round; now they can be placed one at a time.
+ */
+function UnassignedCard({
+  applicants,
+  stage,
+  moveTargets,
+  movingAppId,
+  onMove,
+}: {
+  applicants: PnmGroupMember[]
+  stage: Stage
+  moveTargets: MoveTargetGroup[]
+  movingAppId: string | null
+  onMove: (applicationId: string, toGroupId: string) => void
+}) {
+  return (
+    <Card className="overflow-hidden border-gold-300/60">
+      <div className="border-b border-slate-200 bg-gold-50/50 px-5 py-4">
+        <h2 className="text-base font-semibold text-slate-900">
+          Not in a group ({applicants.length})
+        </h2>
+        <p className="mt-1 text-xs text-slate-600">
+          Eligible for {STAGE_LABELS[stage]} but never drawn — usually candidates who advanced
+          after groups were generated. Place them without reshuffling the round.
+        </p>
+      </div>
+
+      <ul className="divide-y divide-slate-100">
+        {applicants.map((applicant) => (
+          <li key={applicant.application_id} className="flex items-center gap-3 px-5 py-3">
+            <Avatar
+              name={applicant.full_name}
+              size="sm"
+              headshotUrl={stageRevealsIdentity(stage) ? applicant.headshot_url : undefined}
+            />
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-sm font-medium text-slate-900">{applicant.full_name}</p>
+              <p className="truncate text-xs text-slate-500">
+                {applicant.majors ?? 'Undeclared'} · Class of {applicant.grad_year}
+              </p>
+            </div>
+            <div className="flex shrink-0 items-center gap-2">
+              <span className="rounded-full bg-bruin-50 px-2 py-0.5 text-[11px] font-semibold text-bruin-700">
+                {GRADE_COHORT_LABELS[applicant.cohort as GradeCohort]}
+              </span>
+              <MoveApplicantMenu
+                applicantName={applicant.full_name}
+                applicantPool={applicant.pool}
+                currentGroupId={null}
+                groups={moveTargets}
+                busy={movingAppId === applicant.application_id}
+                onMove={(toGroupId) => onMove(applicant.application_id, toGroupId)}
+                label="Place"
+              />
+            </div>
+          </li>
+        ))}
+      </ul>
     </Card>
   )
 }

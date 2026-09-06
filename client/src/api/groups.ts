@@ -165,3 +165,78 @@ export async function resetPnmGroups(
     stage,
   })
 }
+
+export interface MoveGroupMemberResult {
+  moved: boolean
+  from_group_id: string | null
+  to_group_id: string
+  to_group_pool: GroupPool | null
+  assignments_removed: number
+  assignments_created: number
+}
+
+/**
+ * Move one applicant into another group for the round, or place an applicant
+ * who has no group yet. The surgical alternative to reset + regenerate, which
+ * wipes every group, host claim, and grading assignment for the stage.
+ *
+ * The server re-syncs grading claims (old group's hosts lose this applicant,
+ * the new group's hosts gain them) and re-derives both groups' pool badges.
+ * Hosts who already submitted a grade keep their assignment.
+ */
+export async function movePnmGroupMember(
+  applicationId: string,
+  toGroupId: string,
+): Promise<MoveGroupMemberResult> {
+  return await apiPost<MoveGroupMemberResult>('/api/groups/move', {
+    applicationId,
+    toGroupId,
+  })
+}
+
+/**
+ * Everyone eligible for this round's groups, grouped or not. The page subtracts
+ * the ids already in a group to find the applicants who advanced after the draw
+ * and are currently sitting in no group at all.
+ *
+ * Eligibility mirrors generate_pnm_groups: this cycle, this stage, not withdrawn.
+ */
+export async function listGroupableApplicants(
+  cycleId: string,
+  stage: Stage,
+): Promise<PnmGroupMember[]> {
+  const { data, error } = await supabase
+    .from('applications')
+    .select(`
+      id,
+      full_name,
+      pool,
+      cohort,
+      standing,
+      status,
+      grad_year,
+      majors,
+      documents ( kind, storage_path )
+    `)
+    .eq('cycle_id', cycleId)
+    .eq('stage', stage)
+    .neq('status', 'withdrawn')
+    .order('full_name', { ascending: true })
+
+  if (error) throw new Error(error.message)
+
+  return ((data ?? []) as any[]).map((app): PnmGroupMember => {
+    const headshot = (app.documents ?? []).find((d: any) => d.kind === 'headshot')
+    return {
+      application_id: app.id,
+      full_name: app.full_name ?? 'Applicant',
+      pool: app.pool as ApplicantPool,
+      cohort: app.cohort as GradeCohort,
+      standing: app.standing ?? null,
+      status: app.status ?? 'in_progress',
+      grad_year: app.grad_year ?? 0,
+      majors: app.majors ?? null,
+      headshot_url: headshot?.storage_path ?? undefined,
+    }
+  })
+}
