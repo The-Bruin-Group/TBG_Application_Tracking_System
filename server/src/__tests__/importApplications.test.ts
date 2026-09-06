@@ -1,0 +1,501 @@
+import { describe, it, beforeEach, afterEach } from 'node:test'
+import assert from 'node:assert/strict'
+import crypto from 'node:crypto'
+import { app } from '../index'
+
+const JWT_SECRET = 'super-secret-jwt-key-for-test-suite-only-12345'
+
+const ENV = {
+  SUPABASE_URL: 'https://stub.supabase.co',
+  SUPABASE_SERVICE_ROLE_KEY: 'service-role-key',
+  SUPABASE_ANON_KEY: 'anon-key',
+  SUPABASE_JWT_SECRET: JWT_SECRET,
+  ALLOWED_ORIGINS: '',
+}
+
+function makeToken(user: { id: string; email: string; role?: string }): string {
+  const header = { alg: 'HS256', typ: 'JWT' }
+  const b64 = (obj: any) => Buffer.from(JSON.stringify(obj)).toString('base64url')
+  const h = b64(header)
+  const p = b64({
+    aud: 'authenticated',
+    sub: user.id,
+    email: user.email,
+    role: user.role ?? 'authenticated',
+    exp: Math.floor(Date.now() / 1000) + 3600,
+  })
+  const sig = crypto.createHmac('sha256', JWT_SECRET).update(`${h}.${p}`).digest('base64url')
+  return `${h}.${p}.${sig}`
+}
+
+const ADMIN_USER = { id: crypto.randomUUID(), email: 'admin@ucla.edu' }
+const MEMBER_USER = { id: crypto.randomUUID(), email: 'member@ucla.edu' }
+
+const CYCLE_ID = crypto.randomUUID()
+const ACTIVE_CYCLE = {
+  id: CYCLE_ID,
+  term: 'Fall 2026',
+  year: 2026,
+}
+
+interface Captured {
+  applications: any[]
+  applicationsUpdated: any[]
+  documents: any[]
+  responses: any[]
+  events: any[]
+  enqueued: any[]
+}
+
+let captured: Captured
+const realFetch = globalThis.fetch
+
+function queueStub(fail = false) {
+  const batchCalls: any[][] = []
+  return {
+    batchCalls,
+    sendBatch: async (messages: { body: unknown }[]) => {
+      if (fail) throw new Error('queue unavailable')
+      batchCalls.push(messages)
+      captured.enqueued.push(...messages.map((m) => m.body))
+    },
+  }
+}
+
+function json(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'content-type': 'application/json' },
+  })
+}
+
+function installStub(options: { existingApps?: any[]; userRole?: string; cycleFound?: boolean } = {}) {
+  captured = {
+    applications: [],
+    applicationsUpdated: [],
+    documents: [],
+    responses: [],
+    events: [],
+    enqueued: [],
+  }
+
+  const role = options.userRole ?? 'admin'
+  const existingApps = options.existingApps ?? []
+  const cycleFound = options.cycleFound ?? true
+
+  globalThis.fetch = (async (input: any, init?: RequestInit): Promise<Response> => {
+    const url = typeof input === 'string' ? input : input.url
+    const method = (init?.method || 'GET').toUpperCase()
+    const body = init?.body ? JSON.parse(init.body as string) : undefined
+
+    // User role check in requireAdminMiddleware
+    if (url.includes('/rest/v1/users?select=role')) {
+      return json({ role })
+    }
+
+    // User lookup by UCLA UID or email
+    if (url.includes('/rest/v1/users?select=id')) {
+      return json({ code: 'PGRST116', message: 'no rows' }, 406)
+    }
+
+    // Cycle check
+    if (url.includes('/rest/v1/cycles')) {
+      if (!cycleFound) return json({ code: 'PGRST116', message: 'no rows' }, 406)
+      return json(ACTIVE_CYCLE)
+    }
+
+    // Existing applications check
+    if (url.includes('/rest/v1/applications?select=id%2Cucla_uid%2Cemail') || url.includes('/rest/v1/applications?select=id,ucla_uid,email')) {
+      return json(existingApps)
+    }
+
+    // Application inserts or updates
+    if (url.includes('/rest/v1/applications')) {
+      if (method === 'POST') {
+        captured.applications.push(body)
+        return json({ id: 'app-new-' + (captured.applications.length) })
+      }
+      if (method === 'PATCH') {
+        captured.applicationsUpdated.push(body)
+        return json({ id: 'app-updated-1' })
+      }
+      return json([])
+    }
+
+    // Documents upsert
+    if (url.includes('/rest/v1/documents')) {
+      if (method === 'POST') {
+        captured.documents.push(...(Array.isArray(body) ? body : [body]))
+      }
+      return json([])
+    }
+
+    // Application responses upsert
+    if (url.includes('/rest/v1/application_responses')) {
+      if (method === 'POST') {
+        captured.responses.push(...(Array.isArray(body) ? body : [body]))
+      }
+      return json([])
+    }
+
+    // Application events insert
+    if (url.includes('/rest/v1/application_events')) {
+      if (method === 'POST') {
+        captured.events.push(body)
+      }
+      return json([])
+    }
+
+    return json([])
+  }) as typeof fetch
+}
+
+const VALID_ROW = {
+  ucla_uid: '123456789',
+  first_name: 'Jane',
+  last_name: 'Bruin',
+  email: 'jane@ucla.edu',
+  grad_year: 2028,
+  majors: 'Business Economics',
+  gpa: 3.9,
+  resume_url: 'https://drive.google.com/file/d/1A2B3C4D_resume/view',
+  name_blocked_resume_url: 'https://drive.google.com/file/d/1A2B3C4D_blind/view',
+  responses: {
+    'q-1': 'I want to solve high-impact strategy problems.',
+  },
+}
+
+describe('POST /api/applications/import', () => {
+  beforeEach(() => {
+    installStub()
+  })
+
+  afterEach(() => {
+    globalThis.fetch = realFetch
+  })
+
+  it('rejects unauthenticated requests with 401', async () => {
+    const res = await app.request(
+      '/api/applications/import',
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ cycle_id: CYCLE_ID, rows: [VALID_ROW] }),
+      },
+      ENV,
+    )
+    assert.equal(res.status, 401)
+  })
+
+  it('rejects non-admin requests with 403', async () => {
+    installStub({ userRole: 'member' })
+    const token = makeToken(MEMBER_USER)
+    const res = await app.request(
+      '/api/applications/import',
+      {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ cycle_id: CYCLE_ID, rows: [VALID_ROW] }),
+      },
+      ENV,
+    )
+    assert.equal(res.status, 403)
+  })
+
+  it('rejects invalid payloads with 400 (missing required documents)', async () => {
+    const token = makeToken(ADMIN_USER)
+    const invalidRow = { ...VALID_ROW, resume_url: '' }
+    const res = await app.request(
+      '/api/applications/import',
+      {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ cycle_id: CYCLE_ID, rows: [invalidRow] }),
+      },
+      ENV,
+    )
+    assert.equal(res.status, 422)
+    const body = await res.json() as any
+    assert.match(body.detail[0].message, /Resume link is required/)
+  })
+
+  it('rejects rows with invalid 8-digit UCLA UID with 422', async () => {
+    const token = makeToken(ADMIN_USER)
+    const invalidRow = { ...VALID_ROW, ucla_uid: '12345678' }
+    const res = await app.request(
+      '/api/applications/import',
+      {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ cycle_id: CYCLE_ID, rows: [invalidRow] }),
+      },
+      ENV,
+    )
+    assert.equal(res.status, 422)
+  })
+
+  it('successfully imports valid row, derives standing/gpa_type, and enqueues DOC_SYNC', async () => {
+    const token = makeToken(ADMIN_USER)
+    const queue = queueStub()
+    const res = await app.request(
+      '/api/applications/import',
+      {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          cycle_id: CYCLE_ID,
+          overwrite: false,
+          rows: [VALID_ROW],
+        }),
+      },
+      { ...ENV, DOC_SYNC: queue },
+    )
+
+    assert.equal(res.status, 200)
+    const data = await res.json() as any
+    assert.equal(data.ok, true)
+    assert.equal(data.total, 1)
+    assert.equal(data.created, 1)
+    assert.equal(data.updated, 0)
+    assert.equal(data.skipped, 0)
+    assert.equal(data.enqueued_documents, 2)
+
+    // Check application insert
+    assert.equal(captured.applications.length, 1)
+    const appRow = captured.applications[0]
+    assert.equal(appRow.ucla_uid, '123456789')
+    assert.equal(appRow.email, 'jane@ucla.edu')
+    assert.equal(appRow.standing, 'junior')
+    assert.equal(appRow.stage, 'application')
+    assert.equal(appRow.status, 'in_progress')
+
+    // Check documents upsert
+    assert.equal(captured.documents.length, 2)
+    const resumeDoc = captured.documents.find((d) => d.kind === 'resume')
+    const blindDoc = captured.documents.find((d) => d.kind === 'name_blocked_resume')
+    assert.equal(resumeDoc.source_file_id, '1A2B3C4D_resume')
+    assert.equal(resumeDoc.sync_status, 'pending')
+    assert.equal(blindDoc.source_file_id, '1A2B3C4D_blind')
+    assert.equal(blindDoc.sync_status, 'pending')
+
+    // Check queue messages
+    assert.equal(captured.enqueued.length, 2)
+    assert.deepEqual(captured.enqueued, [
+      { application_id: 'app-new-1', kind: 'resume' },
+      { application_id: 'app-new-1', kind: 'name_blocked_resume' },
+    ])
+
+    // Check responses upsert
+    assert.equal(captured.responses.length, 1)
+    assert.equal(captured.responses[0].question_id, 'q-1')
+    assert.equal(captured.responses[0].answer, 'I want to solve high-impact strategy problems.')
+  })
+
+  it('skips existing applications when overwrite is false', async () => {
+    installStub({
+      existingApps: [{ id: 'existing-app-1', ucla_uid: '123456789', email: 'jane@ucla.edu' }],
+    })
+    const token = makeToken(ADMIN_USER)
+    const res = await app.request(
+      '/api/applications/import',
+      {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          cycle_id: CYCLE_ID,
+          overwrite: false,
+          rows: [VALID_ROW],
+        }),
+      },
+      ENV,
+    )
+
+    assert.equal(res.status, 200)
+    const data = await res.json() as any
+    assert.equal(data.total, 1)
+    assert.equal(data.created, 0)
+    assert.equal(data.updated, 0)
+    assert.equal(data.skipped, 1)
+    assert.equal(captured.applications.length, 0)
+  })
+
+  it('updates existing application when overwrite is true', async () => {
+    installStub({
+      existingApps: [{ id: 'existing-app-1', ucla_uid: '123456789', email: 'jane@ucla.edu' }],
+    })
+    const token = makeToken(ADMIN_USER)
+    const res = await app.request(
+      '/api/applications/import',
+      {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          cycle_id: CYCLE_ID,
+          overwrite: true,
+          rows: [{ ...VALID_ROW, gpa: 4.0 }],
+        }),
+      },
+      ENV,
+    )
+
+    assert.equal(res.status, 200)
+    const data = await res.json() as any
+    assert.equal(data.total, 1)
+    assert.equal(data.created, 0)
+    assert.equal(data.updated, 1)
+    assert.equal(data.skipped, 0)
+    assert.equal(captured.applicationsUpdated.length, 1)
+    assert.equal(captured.applicationsUpdated[0].gpa, 4.0)
+  })
+
+  it('marks non-Drive links as failed with readable error and does not queue them', async () => {
+    const token = makeToken(ADMIN_USER)
+    const queue = queueStub()
+    const nonDriveRow = {
+      ...VALID_ROW,
+      resume_url: 'https://dropbox.com/s/12345/resume.pdf',
+    }
+    const res = await app.request(
+      '/api/applications/import',
+      {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          cycle_id: CYCLE_ID,
+          overwrite: false,
+          rows: [nonDriveRow],
+        }),
+      },
+      { ...ENV, DOC_SYNC: queue },
+    )
+
+    assert.equal(res.status, 200)
+    const resumeDoc = captured.documents.find((d) => d.kind === 'resume')
+    assert.equal(resumeDoc.sync_status, 'failed')
+    assert.equal(resumeDoc.source_file_id, null)
+    assert.match(resumeDoc.sync_error, /Google Drive/)
+    // Only name_blocked_resume was a valid Drive link, so only 1 enqueued
+    assert.equal(captured.enqueued.length, 1)
+    assert.equal(captured.enqueued[0].kind, 'name_blocked_resume')
+  })
+
+  it('rejects with 404 when target cycle is not found', async () => {
+    installStub({ cycleFound: false })
+    const token = makeToken(ADMIN_USER)
+    const res = await app.request(
+      '/api/applications/import',
+      {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          cycle_id: crypto.randomUUID(),
+          overwrite: false,
+          rows: [VALID_ROW],
+        }),
+      },
+      ENV,
+    )
+
+    assert.equal(res.status, 404)
+    const data = await res.json() as any
+    assert.equal(data.ok, false)
+    assert.match(data.error, /Cycle not found/)
+  })
+
+  it('skips duplicate applicants within the same spreadsheet batch and reports descriptive errors', async () => {
+    const token = makeToken(ADMIN_USER)
+    const duplicateBatch = [
+      VALID_ROW,
+      { ...VALID_ROW, first_name: 'Second Jane' },
+    ]
+    const res = await app.request(
+      '/api/applications/import',
+      {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          cycle_id: CYCLE_ID,
+          overwrite: false,
+          rows: duplicateBatch,
+        }),
+      },
+      ENV,
+    )
+
+    assert.equal(res.status, 200)
+    const data = await res.json() as any
+    assert.equal(data.total, 2)
+    assert.equal(data.created, 1)
+    assert.equal(data.skipped, 1)
+    assert.equal(data.errors.length, 1)
+    assert.match(data.errors[0].message, /Duplicate UCLA UID within spreadsheet batch/)
+  })
+
+  it('chunks queue messages into batches of 100 when handling large imports', async () => {
+    const token = makeToken(ADMIN_USER)
+    const queue = queueStub()
+
+    // 60 applicants with resume + blind resume = 120 messages total -> should chunk into 100 + 20
+    const largeRows = Array.from({ length: 60 }, (_, i) => ({
+      ...VALID_ROW,
+      ucla_uid: String(100000000 + i),
+      email: `candidate_${i}@ucla.edu`,
+      resume_url: `https://drive.google.com/file/d/res_${i}/view`,
+      name_blocked_resume_url: `https://drive.google.com/file/d/blind_${i}/view`,
+    }))
+
+    const res = await app.request(
+      '/api/applications/import',
+      {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          cycle_id: CYCLE_ID,
+          overwrite: false,
+          rows: largeRows,
+        }),
+      },
+      { ...ENV, DOC_SYNC: queue },
+    )
+
+    assert.equal(res.status, 200)
+    const data = await res.json() as any
+    assert.equal(data.total, 60)
+    assert.equal(data.created, 60)
+    assert.equal(data.enqueued_documents, 120)
+    assert.equal(queue.batchCalls.length, 2)
+    assert.equal(queue.batchCalls[0].length, 100)
+    assert.equal(queue.batchCalls[1].length, 20)
+  })
+})
+

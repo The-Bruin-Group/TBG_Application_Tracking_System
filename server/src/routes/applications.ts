@@ -1,13 +1,15 @@
 import { Hono } from 'hono'
 import type { SupabaseClient } from '@supabase/supabase-js'
-import type { AppContext } from '../types'
+import type { AppContext, DocSyncMessage, ApplicationImportResult } from '../types'
 import {
   ApplicationSubmissionSchema,
   ApplicationUpdateSchema,
+  ApplicationImportRequestSchema,
 } from '../types'
 import { authMiddleware, getDbUserRole, requireAdminMiddleware } from '../middleware/auth'
 import { getSupabaseClient, getSupabaseServiceClient } from '../lib/supabase'
 import { readBody } from '../lib/http'
+import { driveFileIdFromUrl } from '../lib/drive'
 
 const router = new Hono<AppContext>()
 
@@ -455,6 +457,258 @@ router.post('/:id/advance', requireAdminMiddleware, async (c) => {
   })
 
   return c.json({ stage: nextStage, status: 'in_progress' })
+})
+
+router.post('/import', requireAdminMiddleware, async (c) => {
+  const user = c.get('user')
+  const [payload, err] = await readBody(c, ApplicationImportRequestSchema)
+  if (err) return err
+
+  const { cycle_id, overwrite, rows } = payload
+  const supabaseAdmin = getSupabaseServiceClient(c.env)
+
+  // 1. Verify cycle exists
+  const { data: cycle, error: cycleErr } = await supabaseAdmin
+    .from('cycles')
+    .select('id, term, year')
+    .eq('id', cycle_id)
+    .maybeSingle()
+
+  if (cycleErr || !cycle) {
+    return c.json({ ok: false, error: 'Cycle not found' }, 404)
+  }
+
+  // 2. Fetch existing applications for this cycle to detect duplicates
+  const { data: existingApps, error: existingErr } = await supabaseAdmin
+    .from('applications')
+    .select('id, ucla_uid, email')
+    .eq('cycle_id', cycle_id)
+
+  if (existingErr) {
+    return c.json({ ok: false, error: 'Failed to query existing applications' }, 500)
+  }
+
+  const existingByUid = new Map<string, string>()
+  const existingByEmail = new Map<string, string>()
+  for (const app of (existingApps || [])) {
+    if (app.ucla_uid) existingByUid.set(app.ucla_uid, app.id)
+    if (app.email) existingByEmail.set(app.email.toLowerCase(), app.id)
+  }
+
+  let created = 0
+  let updated = 0
+  let skipped = 0
+  let enqueuedDocuments = 0
+  const errors: { row: number; ucla_uid?: string; email?: string; message: string }[] = []
+  const toEnqueue: DocSyncMessage[] = []
+
+  const seenInBatchUid = new Set<string>()
+  const seenInBatchEmail = new Set<string>()
+
+  for (let i = 0; i < rows.length; i++) {
+    const row = rows[i]
+    const rowNum = i + 1
+    const normalizedEmail = row.email.toLowerCase()
+
+    // Deduplicate within the uploaded batch itself
+    if (seenInBatchUid.has(row.ucla_uid)) {
+      errors.push({ row: rowNum, ucla_uid: row.ucla_uid, email: row.email, message: 'Duplicate UCLA UID within spreadsheet batch' })
+      skipped++
+      continue
+    }
+    if (seenInBatchEmail.has(normalizedEmail)) {
+      errors.push({ row: rowNum, ucla_uid: row.ucla_uid, email: row.email, message: 'Duplicate email within spreadsheet batch' })
+      skipped++
+      continue
+    }
+    seenInBatchUid.add(row.ucla_uid)
+    seenInBatchEmail.add(normalizedEmail)
+
+    const existingId = existingByUid.get(row.ucla_uid) || existingByEmail.get(normalizedEmail)
+    const isExisting = Boolean(existingId)
+
+    if (isExisting && !overwrite) {
+      skipped++
+      continue
+    }
+
+    try {
+      // Derive standing if not explicitly given
+      let standing = row.standing
+      if (!standing) {
+        const cycleYear = cycle.year || new Date().getFullYear()
+        const diff = row.grad_year - cycleYear
+        if (diff <= 1) standing = 'senior'
+        else if (diff === 2) standing = 'junior'
+        else if (diff === 3) standing = 'sophomore'
+        else standing = 'freshman'
+      }
+
+      // Derive gpa_type if not explicitly given
+      const isFall = cycle.term?.toLowerCase().includes('fall')
+      const gpaType = row.gpa_type || ((standing === 'freshman' && isFall) ? 'high_school' : 'college')
+
+      // Look up existing applicant user by UCLA UID or email
+      let applicantId: string | null = null
+      const { data: matchedUser } = await supabaseAdmin
+        .from('users')
+        .select('id')
+        .or(`ucla_uid.eq.${row.ucla_uid},email.eq.${normalizedEmail}`)
+        .maybeSingle()
+
+      if (matchedUser?.id) {
+        applicantId = matchedUser.id
+      }
+
+      const applicationPayload: Record<string, any> = {
+        cycle_id,
+        applicant_id: applicantId,
+        first_name: row.first_name,
+        middle_name: row.middle_name || null,
+        last_name: row.last_name,
+        email: normalizedEmail,
+        phone: row.phone || null,
+        ucla_uid: row.ucla_uid,
+        grad_year: row.grad_year,
+        standing,
+        majors: row.majors,
+        minor: row.minor || null,
+        gpa: row.gpa,
+        gpa_type: gpaType,
+        stage: 'application',
+        status: 'in_progress',
+        submitted_at: new Date().toISOString(),
+      }
+
+      let appId: string
+      if (isExisting && existingId) {
+        const { data: updatedApp, error: updateErr } = await supabaseAdmin
+          .from('applications')
+          .update(applicationPayload)
+          .eq('id', existingId)
+          .select('id')
+          .single()
+
+        if (updateErr || !updatedApp) {
+          throw new Error(updateErr?.message || 'Failed to update existing application')
+        }
+        appId = updatedApp.id
+        updated++
+      } else {
+        const { data: newApp, error: insertErr } = await supabaseAdmin
+          .from('applications')
+          .insert(applicationPayload)
+          .select('id')
+          .single()
+
+        if (insertErr || !newApp) {
+          throw new Error(insertErr?.message || 'Failed to insert application')
+        }
+        appId = newApp.id
+        created++
+        existingByUid.set(row.ucla_uid, appId)
+        existingByEmail.set(normalizedEmail, appId)
+      }
+
+      // Upsert documents & extract Google Drive file IDs
+      const docsToUpsert: any[] = []
+      const docConfigs = [
+        { kind: 'resume' as const, url: row.resume_url, ext: 'pdf', contentType: 'application/pdf' },
+        { kind: 'name_blocked_resume' as const, url: row.name_blocked_resume_url, ext: 'pdf', contentType: 'application/pdf' },
+        ...(row.headshot_url ? [{ kind: 'headshot' as const, url: row.headshot_url, ext: 'jpg', contentType: 'image/jpeg' }] : []),
+      ]
+
+      for (const { kind, url, ext, contentType } of docConfigs) {
+        const fileId = driveFileIdFromUrl(url)
+        docsToUpsert.push({
+          application_id: appId,
+          kind,
+          storage_path: `${appId}/${kind}.${ext}`,
+          filename: `${kind}.${ext}`,
+          content_type: contentType,
+          byte_size: null,
+          source_file_id: fileId,
+          sync_status: fileId ? 'pending' : 'failed',
+          sync_attempts: 0,
+          sync_error: fileId ? null : 'not a Google Drive link, cannot be imported',
+        })
+
+        if (fileId) {
+          toEnqueue.push({ application_id: appId, kind })
+          enqueuedDocuments++
+        }
+      }
+
+      if (docsToUpsert.length > 0) {
+        const { error: docErr } = await supabaseAdmin
+          .from('documents')
+          .upsert(docsToUpsert, { onConflict: 'application_id,kind' })
+
+        if (docErr) {
+          console.error(`Failed to upsert documents for app ${appId}:`, docErr)
+        }
+      }
+
+      // Upsert essay/question responses if provided
+      if (row.responses && Object.keys(row.responses).length > 0) {
+        const responsesToUpsert = Object.entries(row.responses)
+          .filter(([_, ans]) => ans && typeof ans === 'string' && ans.trim().length > 0)
+          .map(([questionId, ans]) => ({
+            application_id: appId,
+            question_id: questionId,
+            answer: ans.trim(),
+          }))
+
+        if (responsesToUpsert.length > 0) {
+          const { error: respErr } = await supabaseAdmin
+            .from('application_responses')
+            .upsert(responsesToUpsert, { onConflict: 'application_id,question_id' })
+
+          if (respErr) {
+            console.error(`Failed to upsert responses for app ${appId}:`, respErr)
+          }
+        }
+      }
+
+      // Insert audit event
+      await supabaseAdmin.from('application_events').insert({
+        application_id: appId,
+        actor_id: user.id,
+        to_stage: 'application',
+        to_status: 'in_progress',
+        note: isExisting ? 'Updated via CSV import' : 'Imported via CSV',
+      })
+    } catch (err: any) {
+      errors.push({
+        row: rowNum,
+        ucla_uid: row.ucla_uid,
+        email: row.email,
+        message: err?.message || 'Error processing row',
+      })
+    }
+  }
+
+  // Enqueue documents to Cloudflare Queue DOC_SYNC in batches of 100
+  if (toEnqueue.length > 0 && c.env.DOC_SYNC) {
+    for (let b = 0; b < toEnqueue.length; b += 100) {
+      const chunk = toEnqueue.slice(b, b + 100)
+      try {
+        await c.env.DOC_SYNC.sendBatch(chunk.map((body) => ({ body })))
+      } catch (err) {
+        console.error('doc-sync: enqueue failed, rows left pending for reconcile sweep', err)
+      }
+    }
+  }
+
+  return c.json<ApplicationImportResult>({
+    ok: errors.length === 0,
+    total: rows.length,
+    created,
+    updated,
+    skipped,
+    enqueued_documents: enqueuedDocuments,
+    errors,
+  })
 })
 
 export default router

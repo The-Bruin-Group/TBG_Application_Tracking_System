@@ -4,6 +4,7 @@ import { useAsync } from '../components/useAsync'
 import { getWebhookConfig, rotateWebhookSecret, getDriveStatus } from '../api/webhook'
 import { Button, Card, SectionHeading, Spinner, EmptyState } from '../components/ui'
 import { CheckIcon, ClipboardIcon } from '../components/icons'
+import { ImportApplicationsModal } from '../components/google-form/ImportApplicationsModal'
 
 const WEBHOOK_PATH = '/api/webhooks/google-form'
 
@@ -138,6 +139,7 @@ export default function GoogleForm() {
   const [revealed, setRevealed] = useState(false)
   const [rotating, setRotating] = useState(false)
   const [rotateError, setRotateError] = useState<string | null>(null)
+  const [importModalOpen, setImportModalOpen] = useState(false)
 
   const webhookUrl = `${window.location.origin}${WEBHOOK_PATH}`
 
@@ -197,7 +199,46 @@ export default function GoogleForm() {
       <SectionHeading
         title="Google Form Sync"
         subtitle={`Applications submitted through your Google Form flow straight into ${config.cycle_name}.`}
+        action={
+          <Button variant="primary" onClick={() => setImportModalOpen(true)}>
+            Import CSV Applications
+          </Button>
+        }
       />
+
+      {/* Manual Spreadsheet Import (CSV) Card */}
+      <Card className="p-6 space-y-4 border border-indigo-100 bg-gradient-to-br from-white via-indigo-50/20 to-white shadow-sm">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div className="space-y-1 max-w-2xl">
+            <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-indigo-100 text-indigo-800">
+              Bulk Spreadsheet Ingestion
+            </div>
+            <h3 className="font-display text-lg font-semibold text-slate-900">
+              Manual Spreadsheet Import (CSV)
+            </h3>
+            <p className="text-sm text-slate-600 leading-relaxed">
+              Export recruitment responses directly from Google Sheets or historical forms and import them in bulk. Includes automatic column matching, Google Drive document synchronization for resumes, and duplicate conflict handling.
+            </p>
+          </div>
+          <Button variant="primary" onClick={() => setImportModalOpen(true)}>
+            Import CSV Applications
+          </Button>
+        </div>
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3 pt-2 text-xs text-slate-500 border-t border-slate-100">
+          <div className="flex items-center gap-2">
+            <span className="h-2 w-2 rounded-full bg-emerald-500 shrink-0" />
+            <span><strong>Mandatory:</strong> Resume & Blind Resume Drive links</span>
+          </div>
+          <div className="flex items-center gap-2">
+            <span className="h-2 w-2 rounded-full bg-blue-500 shrink-0" />
+            <span><strong>Auto-Sync:</strong> Enqueued to DOC_SYNC pipeline</span>
+          </div>
+          <div className="flex items-center gap-2">
+            <span className="h-2 w-2 rounded-full bg-amber-500 shrink-0" />
+            <span><strong>Conflicts:</strong> Skip or overwrite existing candidates</span>
+          </div>
+        </div>
+      </Card>
 
       {/* Connection details */}
       <Card className="p-6 space-y-5">
@@ -358,6 +399,15 @@ export default function GoogleForm() {
           <code>{appsScript(webhookUrl)}</code>
         </pre>
       </Card>
+
+      {cycleId && (
+        <ImportApplicationsModal
+          isOpen={importModalOpen}
+          onClose={() => setImportModalOpen(false)}
+          cycleId={cycleId}
+          cycleName={config.cycle_name}
+        />
+      )}
     </div>
   )
 }

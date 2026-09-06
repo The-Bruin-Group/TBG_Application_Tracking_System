@@ -2,22 +2,7 @@ import { Hono } from 'hono'
 import type { AppContext, DocSyncMessage } from '../types'
 import { getSupabaseServiceClient } from '../lib/supabase'
 import { authMiddleware, requireAdminMiddleware } from '../middleware/auth'
-import { driveAccessToken } from '../lib/drive'
-
-/**
- * Pulls a Drive file id out of a link an applicant pasted into a text question.
- *
- * Only Drive links can be imported. Anything else — a Dropbox share, a personal
- * site — is recorded as a failed document with a readable reason rather than
- * silently dropped, so it surfaces on the sync health panel and someone can
- * chase the applicant while it still matters.
- */
-function driveFileIdFromUrl(url?: string): string | null {
-  if (!url) return null
-  if (!/^https?:\/\/(drive|docs)\.google\.com\//i.test(url)) return null
-  const match = url.match(/\/d\/([a-zA-Z0-9_-]+)/) || url.match(/[?&]id=([a-zA-Z0-9_-]+)/)
-  return match?.[1] ?? null
-}
+import { driveAccessToken, driveFileIdFromUrl } from '../lib/drive'
 
 const webhooksRouter = new Hono<AppContext>()
 

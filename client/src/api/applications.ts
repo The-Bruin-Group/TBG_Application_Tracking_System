@@ -375,6 +375,51 @@ export async function updateApplication(
   return apiPatch<Application>(`/api/applications/${applicationId}`, payload)
 }
 
+export interface ApplicationImportRow {
+  ucla_uid: string
+  first_name: string
+  middle_name?: string | null
+  last_name: string
+  email: string
+  phone?: string | null
+  grad_year: number
+  standing?: Standing | null
+  majors: string
+  minor?: string | null
+  gpa?: number
+  gpa_type?: GpaType | null
+  responses?: Record<string, string>
+  resume_url: string
+  name_blocked_resume_url: string
+  headshot_url?: string | null
+}
+
+export interface ApplicationImportRequest {
+  cycle_id: string
+  overwrite: boolean
+  rows: ApplicationImportRow[]
+}
+
+export interface ApplicationImportResult {
+  ok: boolean
+  total: number
+  created: number
+  updated: number
+  skipped: number
+  enqueued_documents: number
+  errors: { row: number; ucla_uid?: string; email?: string; message: string }[]
+}
+
+/**
+ * Bulk import applicant rows from parsed CSV data.
+ * Enqueues documents for background Google Drive sync.
+ */
+export async function importApplications(
+  payload: ApplicationImportRequest,
+): Promise<ApplicationImportResult> {
+  return apiPost<ApplicationImportResult>('/api/applications/import', payload)
+}
+
 export async function getTimeline(
   applicationId: string,
   cycleId?: string,

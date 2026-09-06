@@ -198,6 +198,45 @@ export const ApplicationUpdateSchema = z.object({
 })
 export type ApplicationUpdatePayload = z.infer<typeof ApplicationUpdateSchema>
 
+export const ApplicationImportRowSchema = z.object({
+  ucla_uid: z.string().trim().regex(/^[0-9]{9}$/, 'Must be a 9-digit UCLA UID'),
+  first_name: z.string().trim().min(1, 'First name is required'),
+  middle_name: z.string().trim().nullable().optional(),
+  last_name: z.string().trim().min(1, 'Last name is required'),
+  email: z.string().trim().toLowerCase().email('Invalid email address'),
+  phone: z.string().trim().nullable().optional(),
+  grad_year: z.number().int().min(2000).max(2100),
+  standing: StandingEnum.nullable().optional(),
+  majors: z.string().trim().min(1, 'Major is required'),
+  minor: z.string().trim().nullable().optional(),
+  gpa: z.number().min(0).max(4.3).optional().default(4.0),
+  gpa_type: GpaTypeEnum.nullable().optional(),
+  responses: z.record(z.string(), z.string()).optional(),
+  // Strictly required (non-nullable) documents
+  resume_url: z.string().trim().min(1, 'Resume link is required'),
+  name_blocked_resume_url: z.string().trim().min(1, 'Name-blocked resume link is required'),
+  // Optional document
+  headshot_url: z.string().trim().nullable().optional(),
+})
+export type ApplicationImportRow = z.infer<typeof ApplicationImportRowSchema>
+
+export const ApplicationImportRequestSchema = z.object({
+  cycle_id: z.string().uuid(),
+  overwrite: z.boolean().default(false),
+  rows: z.array(ApplicationImportRowSchema).min(1, 'At least one row is required'),
+})
+export type ApplicationImportRequest = z.infer<typeof ApplicationImportRequestSchema>
+
+export interface ApplicationImportResult {
+  ok: boolean
+  total: number
+  created: number
+  updated: number
+  skipped: number
+  enqueued_documents: number
+  errors: { row: number; ucla_uid?: string; email?: string; message: string }[]
+}
+
 
 export const ReviewSaveSchema = z.object({
   applicationId: z.string().uuid().optional(),
