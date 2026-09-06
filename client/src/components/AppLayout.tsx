@@ -72,7 +72,7 @@ export const NAV_BY_ROLE: Record<Role, NavGroup[]> = {
         },
         {
           to: '/grade',
-          label: 'Grade Round',
+          label: 'Round Grading',
           icon: DocIcon,
           stages: ['coffee_chat', 'group_showcase', 'final_round']
         },
@@ -145,7 +145,7 @@ export const NAV_BY_ROLE: Record<Role, NavGroup[]> = {
         },
         {
           to: '/grade',
-          label: 'Grade Round',
+          label: 'Round Grading',
           icon: DocIcon,
           stages: ['coffee_chat', 'group_showcase', 'final_round'],
         },

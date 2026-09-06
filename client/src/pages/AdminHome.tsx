@@ -154,7 +154,7 @@ export default function AdminHome() {
             </div>
           </div>
           <Link
-            to={topAttention?.to || reviewRoute}
+            to={reviewRoute}
             className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-bruin-800 px-3.5 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-bruin-900"
           >
             Review now

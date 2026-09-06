@@ -60,12 +60,12 @@ export function stageRevealsIdentity(stage: Stage): boolean {
 /**
  * Where the "review now" style shortcuts should land for a given round.
  *
- * Grading is not one screen: the application round is pairwise (`/compare`),
- * coffee chat and group showcase are graded a group at a time so the entry
- * point is the group picker (`/grade` without a `?group` is a dead end), the
- * final round grades straight off the queue, and once the cycle reaches the
- * decision round there is nothing left to grade — admins deliberate, members
- * only have the roster.
+ * Grading is not one screen. The application round is pairwise (`/compare`).
+ * Coffee chat and group showcase are run a group at a time, so members start
+ * at the group picker while admins go straight to `/grade`, which without a
+ * `?group` loads the whole stage for them. The final round grades off one
+ * shared queue. Once the cycle reaches the decision round there is nothing
+ * left to grade -- admins deliberate, members only have the roster.
  */
 export function reviewRouteForStage(stage: Stage, role: Role): string {
   switch (stage) {
@@ -73,7 +73,7 @@ export function reviewRouteForStage(stage: Stage, role: Role): string {
       return '/compare'
     case 'coffee_chat':
     case 'group_showcase':
-      return '/groups'
+      return role === 'admin' ? '/grade' : '/groups'
     case 'final_round':
       return '/grade'
     case 'decision':
