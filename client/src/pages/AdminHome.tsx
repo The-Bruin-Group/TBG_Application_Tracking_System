@@ -5,7 +5,6 @@ import { COHORT_STAGES, STAGE_LABELS } from '../types'
 import { useCycle } from '../context/CycleContext'
 import { useAsync } from '../components/useAsync'
 import RoundTimeline from '../components/RoundTimeline'
-import RoundPhaseIndicator from '../components/RoundPhaseIndicator'
 import { Button, Card, EmptyState, Spinner } from '../components/ui'
 import { ArrowRightIcon, CheckIcon } from '../components/icons'
 
@@ -165,7 +164,25 @@ export default function AdminHome() {
         </div>
       </div>
 
-      {/* 2. Needs Attention List (Max 3 items on dashboard) */}
+      {/* 2. Cycle Progression & Round Phase */}
+      <section>
+        <SectionLabel>Cycle & Round Progression</SectionLabel>
+        <RoundTimeline
+          cycle={cycle}
+          showPhase
+          action={
+            <Link
+              to="/cycles"
+              className="inline-flex items-center gap-1 text-xs font-semibold text-bruin-800 hover:text-bruin-900 transition hover:underline"
+            >
+              Manage cycle & advance round
+              <ArrowRightIcon />
+            </Link>
+          }
+        />
+      </section>
+
+      {/* 3. Needs Attention List (Max 3 items on dashboard) */}
       <section>
         <div className="mb-2.5 flex items-center justify-between">
           <SectionLabel className="mb-0">Needs Attention</SectionLabel>
@@ -458,24 +475,6 @@ export default function AdminHome() {
             )
           })}
         </div>
-      </section>
-
-      {/* 5. Round Timeline */}
-      <section>
-        <SectionLabel>Round Timeline</SectionLabel>
-        <RoundPhaseIndicator phase={cycle.current_phase} />
-        <RoundTimeline
-          cycle={cycle}
-          action={
-            <Link
-              to="/cycles"
-              className="inline-flex items-center gap-1 text-xs font-semibold text-bruin-800 hover:text-bruin-900 transition hover:underline"
-            >
-              Manage cycle & advance round
-              <ArrowRightIcon />
-            </Link>
-          }
-        />
       </section>
 
       {/* All Attention Items Modal */}
