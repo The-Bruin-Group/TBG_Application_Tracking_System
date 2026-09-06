@@ -485,6 +485,26 @@ export async function notifyCandidates(applicationIds: string[]): Promise<{ sent
   }) as { sent: number; skipped: number; errors: number }
 }
 
+export async function notifyRoundDecisions(payload: {
+  cycleId?: string
+  stage: Stage
+  advancingAppIds: string[]
+  rejectedAppIds: string[]
+  advancingTemplateOverride?: { subject: string; html_body: string }
+  rejectedTemplateOverride?: { subject: string; html_body: string }
+  skipAlreadyNotified?: boolean
+}): Promise<{ sent: number; skipped: number; errors: number }> {
+  return (await apiPost('/api/deliberation/notify-round', {
+    cycle_id: payload.cycleId,
+    stage: payload.stage,
+    advancing_app_ids: payload.advancingAppIds,
+    rejected_app_ids: payload.rejectedAppIds,
+    advancing_template_override: payload.advancingTemplateOverride,
+    rejected_template_override: payload.rejectedTemplateOverride,
+    skip_already_notified: payload.skipAlreadyNotified ?? true,
+  })) as { sent: number; skipped: number; errors: number }
+}
+
 export interface DeliberationVote {
   id: string
   cycle_id: string

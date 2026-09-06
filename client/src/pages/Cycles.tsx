@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import type { Season, Stage, RoundPhase } from '../types'
 import { SEASON_LABELS, STAGE_LABELS, STAGE_ORDER, stageState, ROUND_PHASE_LABELS } from '../types'
 import { useCycle, type NewCycleInput } from '../context/CycleContext'
@@ -36,6 +36,9 @@ export default function Cycles() {
     advance,
     setPhase,
   } = useCycle()
+
+  const navigate = useNavigate()
+  const [showClosedPrompt, setShowClosedPrompt] = useState(false)
 
   const [pending, setPending] = useState<
     Stage | RoundPhase | 'advance' | 'activate' | 'close' | 'delete' | null
@@ -355,7 +358,19 @@ export default function Cycles() {
                     {!isActive &&
                       (pending === phase ? (
                         <span className="flex items-center gap-2">
-                          <Button size="sm" onClick={() => run(() => setPhase(phase))} disabled={busy}>
+                          <Button
+                            size="sm"
+                            onClick={() =>
+                              run(async () => {
+                                const res = await setPhase(phase)
+                                if (!res.error && phase === 'closed') {
+                                  setShowClosedPrompt(true)
+                                }
+                                return res
+                              })
+                            }
+                            disabled={busy}
+                          >
                             {busy ? 'Working…' : 'Confirm'}
                           </Button>
                           <Button variant="secondary" size="sm" onClick={() => setPending(null)}>
@@ -424,6 +439,47 @@ export default function Cycles() {
           </Card>
 
         </>
+      )}
+
+      {showClosedPrompt && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
+          <Card className="w-full max-w-md p-6 shadow-xl space-y-4">
+            <div className="flex items-start justify-between">
+              <h3 className="font-display text-lg font-bold text-slate-900">
+                Round Closed
+              </h3>
+              <button
+                type="button"
+                onClick={() => setShowClosedPrompt(false)}
+                className="text-slate-400 hover:text-slate-600 text-lg leading-none cursor-pointer"
+              >
+                ✕
+              </button>
+            </div>
+            <p className="text-sm text-slate-600 leading-relaxed">
+              The current round phase has been set to <strong>Closed</strong>. Would you like to go to <strong>Email Management</strong> to review templates and send decision emails to candidates?
+            </p>
+            <div className="flex items-center justify-end gap-3 pt-2">
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => setShowClosedPrompt(false)}
+              >
+                Dismiss / Stay on Cycles
+              </Button>
+              <Button
+                variant="primary"
+                size="sm"
+                onClick={() => {
+                  setShowClosedPrompt(false)
+                  navigate('/templates')
+                }}
+              >
+                Go to Email Management →
+              </Button>
+            </div>
+          </Card>
+        </div>
       )}
     </div>
   )
