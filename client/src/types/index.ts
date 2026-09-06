@@ -222,6 +222,9 @@ export const STANDING_LABELS: Record<Standing, string> = {
 
 export type DocumentKind = 'resume' | 'name_blocked_resume' | 'headshot'
 
+/** Mirrors the `document_sync_status` enum in db/schema.sql. */
+export type DocumentSyncStatus = 'pending' | 'ready' | 'failed'
+
 /** Whether a reported GPA is from high school or college. */
 export type GpaType = 'high_school' | 'college'
 
@@ -267,9 +270,16 @@ export interface Application {
   name_blocked_resume_filename?: string
   name_blocked_resume_url?: string
   headshot_filename?: string
-  /** Raw headshot URL (usually a Google Drive link). The Avatar derives a small
-   *  thumbnail from it — the full image is never streamed. */
+  /** Raw headshot URL. The Avatar derives a small thumbnail from it — the full
+   *  image is never streamed. */
   headshot_url?: string
+  /**
+   * Import state of each document. Google Form uploads are copied out of Drive
+   * asynchronously, so 'pending' means the row exists and the bytes are still
+   * on their way — distinct from the document never having been provided.
+   */
+  resume_sync_status?: DocumentSyncStatus
+  name_blocked_resume_sync_status?: DocumentSyncStatus
   submitted_at: string
   decision_notified_at?: string
   stage: Stage
@@ -305,6 +315,7 @@ export interface PairwiseApplicationSummary {
   major: string
   gpa: number
   name_blocked_resume_url: string
+  name_blocked_resume_sync_status?: DocumentSyncStatus
   responses: EssayResponse[]
   submitted_at: string
 }

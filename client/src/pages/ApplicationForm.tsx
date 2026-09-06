@@ -24,6 +24,7 @@ import {
   STANDING_LABELS,
   type Application,
   type DocumentKind,
+  type DocumentSyncStatus,
   type FirstGen,
   type Gender,
   type HearAbout,
@@ -85,6 +86,23 @@ const STEPS = [
 export function countWords(text: string): number {
   const cleaned = text.normalize('NFC').replace(/[\u200B-\u200D\uFEFF]/g, '')
   return (cleaned.match(/[\p{L}\p{N}][\p{L}\p{N}'’.-]*/gu) ?? []).length
+}
+
+/**
+ * What to tell an applicant about a document on their submitted application.
+ *
+ * An application that arrived through the Google Form has its files copied out
+ * of Drive in the background, so between submitting and the import finishing the
+ * row exists with no bytes behind it. Reporting the filename there would claim
+ * more than is true; reporting nothing would look like it went missing.
+ */
+function documentStatusLabel(
+  status: DocumentSyncStatus | undefined,
+  filename: string | undefined,
+): string {
+  if (status === 'pending') return 'Importing from your application form…'
+  if (status === 'failed') return 'Could not be imported — please contact us'
+  return filename || 'Uploaded'
 }
 
 export default function ApplicationForm() {
@@ -487,11 +505,18 @@ export default function ApplicationForm() {
           <div className="grid gap-4 sm:grid-cols-2">
             <div>
               <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Resume</p>
-              <p className="mt-1 text-sm text-slate-700">{existingApp.resume_filename ?? 'Uploaded'}</p>
+              <p className="mt-1 text-sm text-slate-700">
+                {documentStatusLabel(existingApp.resume_sync_status, existingApp.resume_filename)}
+              </p>
             </div>
             <div>
               <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Name-blocked resume</p>
-              <p className="mt-1 text-sm text-slate-700">{existingApp.name_blocked_resume_filename ?? 'Uploaded'}</p>
+              <p className="mt-1 text-sm text-slate-700">
+                {documentStatusLabel(
+                  existingApp.name_blocked_resume_sync_status,
+                  existingApp.name_blocked_resume_filename,
+                )}
+              </p>
             </div>
             <div>
               <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Headshot</p>

@@ -4,6 +4,7 @@ import { getSignedDocumentUrls } from '../lib/documents'
 import type {
   Application,
   ApplicationStatus,
+  DocumentSyncStatus,
   EssayResponse,
   FirstGen,
   Gender,
@@ -103,11 +104,9 @@ export async function listApplications(cycleId: string): Promise<Application[]> 
         .from('review_assignments')
         .select('application_id, reviewer_id')
         .in('application_id', ids),
-      // Just the headshot's stored URL (a Drive link) — the Avatar derives a
-      // small thumbnail from it, so this is a cheap string, not an image.
       supabase
         .from('documents')
-        .select('application_id, storage_path')
+        .select('application_id, storage_path, sync_status')
         .eq('kind', 'headshot')
         .in('application_id', ids),
     ])
@@ -117,8 +116,19 @@ export async function listApplications(cycleId: string): Promise<Application[]> 
       list.push(a.reviewer_id)
       assignedByApp.set(a.application_id, list)
     }
-    for (const d of headshotsRes.data ?? []) {
-      if (d.storage_path) headshotByApp.set(d.application_id, d.storage_path)
+
+    // Headshots are bucket objects, so the Avatar needs a signed URL rather than
+    // the raw path. One batched call for the whole page; a row still importing
+    // has no object to sign yet and simply falls through to initials.
+    const readyHeadshots = (headshotsRes.data ?? []).filter(
+      (d) => d.storage_path && d.sync_status === 'ready',
+    )
+    const headshotUrls = await getSignedDocumentUrls(
+      readyHeadshots.map((d) => d.storage_path),
+    )
+    for (const d of readyHeadshots) {
+      const signed = headshotUrls.get(d.storage_path)
+      if (signed) headshotByApp.set(d.application_id, signed)
     }
   }
 
@@ -143,9 +153,11 @@ export async function listUsers(): Promise<User[]> {
 
 export interface ApplicationDetail {
   responses: EssayResponse[]
-  /** Null until file storage is wired — see docs/ROADMAP.md. */
   resume_url: string | null
   name_blocked_resume_url: string | null
+  /** Import state, so the viewer can say "still importing" rather than "missing". */
+  resume_sync_status: DocumentSyncStatus | null
+  name_blocked_resume_sync_status: DocumentSyncStatus | null
 }
 
 /**
@@ -174,7 +186,7 @@ export async function getApplicationDetail(
   // Documents resolution with Supabase signed URLs
   const { data: docs, error: dErr } = await supabase
     .from('documents')
-    .select('kind, storage_path')
+    .select('kind, storage_path, sync_status')
     .eq('application_id', applicationId)
   if (dErr) throw new Error(dErr.message)
 
@@ -184,10 +196,13 @@ export async function getApplicationDetail(
   const byKind = new Map(
     (docs ?? []).map((d) => [d.kind, signedUrlMap.get(d.storage_path) ?? d.storage_path]),
   )
+  const statusByKind = new Map((docs ?? []).map((d) => [d.kind, d.sync_status]))
   return {
     responses,
     resume_url: byKind.get('resume') ?? null,
     name_blocked_resume_url: byKind.get('name_blocked_resume') ?? null,
+    resume_sync_status: statusByKind.get('resume') ?? null,
+    name_blocked_resume_sync_status: statusByKind.get('name_blocked_resume') ?? null,
   }
 }
 
@@ -314,7 +329,7 @@ export async function getMyApplication(
   // Fetch documents
   const { data: docRows, error: docErr } = await supabase
     .from('documents')
-    .select('kind, storage_path, filename')
+    .select('kind, storage_path, filename, sync_status')
     .eq('application_id', appRow.id)
 
   if (docErr) throw new Error(docErr.message)
@@ -346,8 +361,10 @@ export async function getMyApplication(
     status: appRow.status,
     resume_url: resumeDoc?.storage_path ?? '',
     resume_filename: resumeDoc?.filename ?? '',
+    resume_sync_status: resumeDoc?.sync_status ?? undefined,
     name_blocked_resume_url: nameBlockedDoc?.storage_path ?? '',
     name_blocked_resume_filename: nameBlockedDoc?.filename ?? '',
+    name_blocked_resume_sync_status: nameBlockedDoc?.sync_status ?? undefined,
     headshot_filename: headshotDoc?.filename ?? '',
     responses,
     assigned_reviewer_ids: [],

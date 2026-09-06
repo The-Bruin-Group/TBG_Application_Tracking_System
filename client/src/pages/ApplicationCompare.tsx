@@ -610,7 +610,6 @@ function CandidateCard({
   disabled?: boolean
 }) {
   const previewUrl = resolveDocumentUrl(candidate.name_blocked_resume_url)
-  const isGoogleDrive = previewUrl?.includes('drive.google.com')
   const cohort = candidate.cohort as GradeCohort
   const cohortLabel = GRADE_COHORT_LABELS[cohort]
 
@@ -649,7 +648,7 @@ function CandidateCard({
                 rel="noreferrer"
                 className="inline-flex items-center gap-1 text-xs font-medium text-bruin-600 hover:underline"
               >
-                {isGoogleDrive ? 'Open in Google Drive' : 'Open in new tab'}
+                Open in new tab
                 <ExternalLinkIcon />
               </a>
             )}
@@ -660,6 +659,7 @@ function CandidateCard({
             url={candidate.name_blocked_resume_url}
             title={`${label} Redacted Resume`}
             className="w-full shadow-inner"
+            syncStatus={candidate.name_blocked_resume_sync_status}
           />
 
           {candidate.responses && candidate.responses.length > 0 && (

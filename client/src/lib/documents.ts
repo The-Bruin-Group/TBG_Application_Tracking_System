@@ -139,10 +139,45 @@ export async function getSignedDocumentUrls(
 }
 
 /**
+ * Filename a downloader should receive for a document.
+ *
+ * Composed at request time from the application record rather than stored on the
+ * row, so the privilege check that governs the name is the same one that governs
+ * the data: a caller who cannot read the applicant's name cannot produce a
+ * filename containing it.
+ *
+ * `name_blocked_resume` never gets a personalised name. It is the one document a
+ * name-blind reviewer is allowed to fetch, so a filename is exactly the kind of
+ * side channel that would undo what migrations 013/014 enforce in the database.
+ */
+export function documentDownloadName(
+  kind: DocumentKind,
+  applicant?: { first_name?: string | null; last_name?: string | null } | null,
+): string {
+  if (kind === 'name_blocked_resume') return 'redacted-resume.pdf'
+
+  const isHeadshot = kind === 'headshot'
+  const ext = isHeadshot ? 'jpg' : 'pdf'
+  const label = isHeadshot ? 'Headshot' : 'Resume'
+
+  const parts = [applicant?.last_name, applicant?.first_name]
+    .map((v) => (v ?? '').trim())
+    .filter(Boolean)
+
+  if (parts.length === 0) return `${label.toLowerCase()}.${ext}`
+  return `${parts.join('_')}_${label}.${ext}`.replace(/\s+/g, '-')
+}
+
+/**
  * Resolves a single document storage path into a signed URL from Supabase Storage.
+ *
+ * `downloadAs` sets the filename the browser saves it under, via Storage's own
+ * Content-Disposition — see documentDownloadName for why that is composed here
+ * rather than read off the row.
  */
 export async function getSignedDocumentUrl(
   path?: string | null,
+  downloadAs?: string,
 ): Promise<string | null> {
   if (!path || path === '#' || path.trim() === '') return null
   const trimmed = path.trim()
@@ -154,7 +189,7 @@ export async function getSignedDocumentUrl(
   try {
     const { data, error } = await supabase.storage
       .from('documents')
-      .createSignedUrl(trimmed, 3600)
+      .createSignedUrl(trimmed, 3600, downloadAs ? { download: downloadAs } : undefined)
 
     if (!error && data?.signedUrl) {
       return data.signedUrl
@@ -172,8 +207,11 @@ export async function getSignedDocumentUrl(
  * Resolves a raw document storage path or URL into a viewable preview URL.
  * - Enforces strict protocol validation: only HTTPS, local blob, and local dev HTTP.
  * - Explicitly neutralizes javascript: and data: schemes.
- * - Validates Google Drive URLs only after protocol and hostname verification.
  * - Relative / seed paths that are not served directly map to `/resume-placeholder.pdf`.
+ *
+ * Document bytes now live in the Supabase `documents` bucket, so there is no
+ * Google Drive branch: a Drive link was never a path this app could sign, gate,
+ * or render with pdf.js. Documents reach here as signed bucket URLs.
  */
 export function resolveDocumentUrl(path?: string | null): string | null {
   if (!path || path === '#' || path.trim() === '') {
@@ -198,15 +236,6 @@ export function resolveDocumentUrl(path?: string | null): string | null {
     // Reject non-secure schemes (including data: and javascript:)
     if (!isHttps && !isBlob && !isLocalDev) {
       return '/resume-placeholder.pdf'
-    }
-
-    // Google Drive URL transformation (verified hostname)
-    if (parsed.hostname === 'drive.google.com' || parsed.hostname.endsWith('.drive.google.com')) {
-      const fileIdMatch =
-        trimmed.match(/\/d\/([a-zA-Z0-9_-]+)/) || trimmed.match(/[?&]id=([a-zA-Z0-9_-]+)/)
-      if (fileIdMatch && fileIdMatch[1]) {
-        return `https://drive.google.com/file/d/${fileIdMatch[1]}/preview`
-      }
     }
 
     return trimmed
