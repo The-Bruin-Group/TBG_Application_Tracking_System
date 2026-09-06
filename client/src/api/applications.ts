@@ -3,8 +3,6 @@ import { apiDelete, apiPatch, apiPost } from '../lib/api'
 import { getSignedDocumentUrls } from '../lib/documents'
 import type {
   Application,
-  ApplicationStatus,
-  DocumentSyncStatus,
   EssayResponse,
   FirstGen,
   Gender,
@@ -69,7 +67,7 @@ function toApplication(
     submitted_at: row.submitted_at,
     stage: row.stage,
     status: row.status,
-    // Filled lazily by getApplicationDetail when the drawer opens — the table
+    // Filled lazily when the drawer opens — the table
     // does not need them, and loading every essay for every row is wasteful.
     resume_url: '',
     responses: [],
@@ -151,60 +149,6 @@ export async function listUsers(): Promise<User[]> {
   return (data ?? []) as User[]
 }
 
-export interface ApplicationDetail {
-  responses: EssayResponse[]
-  resume_url: string | null
-  name_blocked_resume_url: string | null
-  /** Import state, so the viewer can say "still importing" rather than "missing". */
-  resume_sync_status: DocumentSyncStatus | null
-  name_blocked_resume_sync_status: DocumentSyncStatus | null
-}
-
-/**
- * The written responses and resume links for one application — loaded when the
- * drawer opens rather than for the whole table.
- */
-export async function getApplicationDetail(
-  applicationId: string,
-): Promise<ApplicationDetail> {
-  const { data: responseRows, error } = await supabase
-    .from('application_responses')
-    .select('answer, question:questions(id, prompt, position)')
-    .eq('application_id', applicationId)
-  if (error) throw new Error(error.message)
-
-  const responses: EssayResponse[] = (responseRows ?? [])
-    .map((r: any) => ({
-      prompt_id: r.question.id as string,
-      prompt: r.question.prompt as string,
-      answer: r.answer as string,
-      position: r.question.position as number,
-    }))
-    .sort((a, b) => a.position - b.position)
-    .map(({ position: _position, ...rest }) => rest)
-
-  // Documents resolution with Supabase signed URLs
-  const { data: docs, error: dErr } = await supabase
-    .from('documents')
-    .select('kind, storage_path, sync_status')
-    .eq('application_id', applicationId)
-  if (dErr) throw new Error(dErr.message)
-
-  const docPaths = (docs ?? []).map((d) => d.storage_path).filter(Boolean)
-  const signedUrlMap = await getSignedDocumentUrls(docPaths)
-
-  const byKind = new Map(
-    (docs ?? []).map((d) => [d.kind, signedUrlMap.get(d.storage_path) ?? d.storage_path]),
-  )
-  const statusByKind = new Map((docs ?? []).map((d) => [d.kind, d.sync_status]))
-  return {
-    responses,
-    resume_url: byKind.get('resume') ?? null,
-    name_blocked_resume_url: byKind.get('name_blocked_resume') ?? null,
-    resume_sync_status: statusByKind.get('resume') ?? null,
-    name_blocked_resume_sync_status: statusByKind.get('name_blocked_resume') ?? null,
-  }
-}
 
 /**
  * Just the written responses for one application (no documents/signed URLs).
@@ -253,16 +197,6 @@ export async function advanceStage(applicationId: string): Promise<void> {
   await apiPost(`/api/applications/${applicationId}/advance`)
 }
 
-/**
- * Record a final decision (admin-only). Accept/reject also lands the applicant on
- * the decision stage. Migrated behind the service (Slice 3).
- */
-export async function setStatus(
-  applicationId: string,
-  status: ApplicationStatus,
-): Promise<void> {
-  await apiPost(`/api/applications/${applicationId}/status`, { status })
-}
 
 export interface Question {
   id: string
@@ -391,9 +325,12 @@ export interface ApplicationSubmissionPayload {
   responses: { prompt_id: string; prompt?: string; answer: string }[]
   resume_filename?: string
   resume_url?: string
+  resume_byte_size?: number
   name_blocked_resume_filename?: string
   name_blocked_resume_url?: string
+  name_blocked_resume_byte_size?: number
   headshot_filename?: string
+  headshot_byte_size?: number
   demographics?: {
     gender?: Gender
     race_ethnicity?: RaceEthnicity[]

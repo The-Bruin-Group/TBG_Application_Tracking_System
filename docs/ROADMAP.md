@@ -48,24 +48,12 @@ Demographic information is collected optionally with strict isolation to admin r
 
 ## 2. Needed for a real cycle
 
-### Interview scheduling
-The biggest unbuilt feature. Tables exist (`interview_slots`,
-`interview_slot_interviewers`); there is no way to create one.
-
-- [ ] Admin creates slots for a round
-- [ ] Assign interviewers to slots
-- [ ] Applicant self-schedules from open slots
-- [ ] Show the booking on `/progress` and in the grading screen
-
 ### Coffee chat grouping
-Rules, tables, and group generators exist (`pnm_groups`, `pnm_group_members`, `pnm_group_hosts`,
-`coffee_chat_preferences`, `generate_pnm_groups`).
+Rules, tables, and group generators exist (`pnm_groups`, `pnm_group_members`, `pnm_group_hosts`, `generate_pnm_groups`).
 
-- [ ] Form for PNMs to pick TBG members
 - [x] Group generator: max 5 per group, single-pool first, `mixed` only for leftovers
-- [ ] **Open question:** do the member picks decide who hosts a PNM's group, or are they
-      collected and ignored for grouping? The schema supports both; the assigner differs.
-- [x] Group showcase generator (fully random, same tables)
+- [x] Group showcase generator (same tables)
+- [x] Manual group reassignment and presence tracking
 
 ### Email
 Nothing sends mail. `cycles.decisions_release_at` currently does nothing.

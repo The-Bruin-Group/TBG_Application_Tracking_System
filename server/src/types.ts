@@ -161,9 +161,12 @@ export const ApplicationSubmissionSchema = z.object({
   responses: z.array(ResponseInSchema).max(100).default([]),
   resume_filename: z.string().max(255).nullable().optional(),
   resume_url: z.string().max(1024).nullable().optional(),
+  resume_byte_size: z.number().int().positive().nullable().optional(),
   name_blocked_resume_filename: z.string().max(255).nullable().optional(),
   name_blocked_resume_url: z.string().max(1024).nullable().optional(),
+  name_blocked_resume_byte_size: z.number().int().positive().nullable().optional(),
   headshot_filename: z.string().max(255).nullable().optional(),
+  headshot_byte_size: z.number().int().positive().nullable().optional(),
   demographics: DemographicsInSchema.nullable().optional(),
 })
 export type ApplicationSubmissionPayload = z.infer<typeof ApplicationSubmissionSchema>
@@ -185,17 +188,16 @@ export const ApplicationUpdateSchema = z.object({
   responses: z.array(ResponseInSchema).max(100).optional(),
   resume_filename: z.string().max(255).nullable().optional(),
   resume_url: z.string().max(1024).nullable().optional(),
+  resume_byte_size: z.number().int().positive().nullable().optional(),
   name_blocked_resume_filename: z.string().max(255).nullable().optional(),
   name_blocked_resume_url: z.string().max(1024).nullable().optional(),
+  name_blocked_resume_byte_size: z.number().int().positive().nullable().optional(),
   headshot_filename: z.string().max(255).nullable().optional(),
+  headshot_byte_size: z.number().int().positive().nullable().optional(),
   demographics: DemographicsInSchema.nullable().optional(),
 })
 export type ApplicationUpdatePayload = z.infer<typeof ApplicationUpdateSchema>
 
-export const StatusUpdateSchema = z.object({
-  status: ApplicationStatusEnum,
-})
-export type StatusUpdatePayload = z.infer<typeof StatusUpdateSchema>
 
 export const ReviewSaveSchema = z.object({
   applicationId: z.string().uuid().optional(),

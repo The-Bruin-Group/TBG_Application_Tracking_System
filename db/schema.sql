@@ -2890,27 +2890,6 @@ language sql immutable as $$
   select case when s = 'final_round' then 'group_showcase'::stage else s end;
 $$;
 
-create or replace function funnel_counts(p_cycle uuid)
-returns table (stage stage, reached integer, active integer, rejected integer)
-language sql stable security definer set search_path = public as $$
-  select
-    s.stage,
-    count(a.id) filter (where array_position(enum_range(null::stage), a.stage)
-                            >= array_position(enum_range(null::stage), s.stage))::integer,
-    count(a.id) filter (where a.stage = s.stage
-                          and a.status not in ('rejected', 'withdrawn'))::integer,
-    count(a.id) filter (where a.stage = s.stage and a.status = 'rejected')::integer
-  from unnest(enum_range(null::stage)) as s(stage)
-  left join applications a on a.cycle_id = p_cycle and a.status <> 'withdrawn'
-  -- `final_round` is not a cohort position (it shares Group Showcase's cohort),
-  -- so it never gets its own funnel row.
-  where is_staff() and s.stage <> 'final_round'
-  group by s.stage
-  order by array_position(enum_range(null::stage), s.stage);
-$$;
-
-revoke all on function funnel_counts(uuid) from public, anon;
-grant execute on function funnel_counts(uuid) to authenticated;
 
 -- ---------------------------------------------------------------------------
 -- New cycles inherit the rubric

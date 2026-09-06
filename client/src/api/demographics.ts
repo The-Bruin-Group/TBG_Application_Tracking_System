@@ -379,10 +379,3 @@ export async function getDemographicBreakdown(cycleId: string): Promise<Demograp
   }
 }
 
-/**
- * Returns raw breakdowns array matching the legacy getDemographics signature.
- */
-export async function getDemographics(cycleId: string): Promise<DemographicBreakdown[]> {
-  const analytics = await getDemographicBreakdown(cycleId)
-  return analytics.breakdowns
-}

@@ -62,12 +62,15 @@ const initialFormState = {
   resume_filename: '',
   resume_storage_path: '',
   resume_preview_url: '',
+  resume_byte_size: 0,
   name_blocked_resume_filename: '',
   name_blocked_resume_storage_path: '',
   name_blocked_resume_preview_url: '',
+  name_blocked_resume_byte_size: 0,
   headshot_filename: '',
   headshot_storage_path: '',
   headshot_preview_url: '',
+  headshot_byte_size: 0,
   gender: 'undisclosed' as Gender,
   race_ethnicity: ['undisclosed'] as RaceEthnicity[],
   first_gen: 'undisclosed' as FirstGen,
@@ -191,12 +194,15 @@ export default function ApplicationForm() {
         resume_filename: existingApp.resume_filename ?? '',
         resume_storage_path: existingApp.resume_url ?? '',
         resume_preview_url: existingApp.resume_url ?? '',
+        resume_byte_size: 0,
         name_blocked_resume_filename: existingApp.name_blocked_resume_filename ?? '',
         name_blocked_resume_storage_path: existingApp.name_blocked_resume_url ?? '',
         name_blocked_resume_preview_url: existingApp.name_blocked_resume_url ?? '',
+        name_blocked_resume_byte_size: 0,
         headshot_filename: existingApp.headshot_filename ?? '',
         headshot_storage_path: '',
         headshot_preview_url: '',
+        headshot_byte_size: 0,
         gender: existingApp.demographics?.gender ?? 'undisclosed',
         race_ethnicity: existingApp.demographics?.race_ethnicity ?? ['undisclosed'],
         first_gen: existingApp.demographics?.first_gen ?? 'undisclosed',
@@ -300,6 +306,7 @@ export default function ApplicationForm() {
           resume_filename: res.filename,
           resume_storage_path: res.storage_path,
           resume_preview_url: res.preview_url,
+          resume_byte_size: res.byte_size,
         }))
       } else if (kind === 'name_blocked_resume') {
         setForm((prev) => ({
@@ -307,6 +314,7 @@ export default function ApplicationForm() {
           name_blocked_resume_filename: res.filename,
           name_blocked_resume_storage_path: res.storage_path,
           name_blocked_resume_preview_url: res.preview_url,
+          name_blocked_resume_byte_size: res.byte_size,
         }))
       } else if (kind === 'headshot') {
         setForm((prev) => ({
@@ -314,6 +322,7 @@ export default function ApplicationForm() {
           headshot_filename: res.filename,
           headshot_storage_path: res.storage_path,
           headshot_preview_url: res.preview_url,
+          headshot_byte_size: res.byte_size,
         }))
       }
     } catch (err) {
@@ -402,9 +411,12 @@ export default function ApplicationForm() {
         responses: submissionResponses,
         resume_filename: form.resume_filename,
         resume_url: form.resume_storage_path || undefined,
+        resume_byte_size: form.resume_byte_size || undefined,
         name_blocked_resume_filename: form.name_blocked_resume_filename,
         name_blocked_resume_url: form.name_blocked_resume_storage_path || undefined,
+        name_blocked_resume_byte_size: form.name_blocked_resume_byte_size || undefined,
         headshot_filename: form.headshot_filename,
+        headshot_byte_size: form.headshot_byte_size || undefined,
         demographics: {
           gender: form.gender,
           race_ethnicity: form.race_ethnicity,

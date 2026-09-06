@@ -4,7 +4,6 @@ import type { AppContext } from '../types'
 import {
   ApplicationSubmissionSchema,
   ApplicationUpdateSchema,
-  StatusUpdateSchema,
 } from '../types'
 import { authMiddleware, getDbUserRole, requireAdminMiddleware } from '../middleware/auth'
 import { getSupabaseClient, getSupabaseServiceClient } from '../lib/supabase'
@@ -15,11 +14,6 @@ const router = new Hono<AppContext>()
 router.use('*', authMiddleware)
 
 const COHORT = ['application', 'coffee_chat', 'group_showcase', 'decision']
-const DECIDED_STATUSES = ['accepted', 'rejected']
-
-const RESUME_BYTES = 184320
-const NAME_BLOCKED_BYTES = 181248
-const HEADSHOT_BYTES = 102400
 
 function countWords(str: string | null | undefined): number {
   return (str || '').trim().split(/\s+/).filter(Boolean).length
@@ -196,7 +190,7 @@ router.post('/', async (c) => {
         storage_path: cleanStoragePath(payload.resume_url, `${appId}/resume.pdf`),
         filename: payload.resume_filename,
         content_type: 'application/pdf',
-        byte_size: RESUME_BYTES,
+        byte_size: payload.resume_byte_size ?? 1,
       })
     }
     if (payload.name_blocked_resume_filename) {
@@ -206,7 +200,7 @@ router.post('/', async (c) => {
         storage_path: cleanStoragePath(payload.name_blocked_resume_url, `${appId}/name_blocked_resume.pdf`),
         filename: payload.name_blocked_resume_filename,
         content_type: 'application/pdf',
-        byte_size: NAME_BLOCKED_BYTES,
+        byte_size: payload.name_blocked_resume_byte_size ?? 1,
       })
     }
     if (payload.headshot_filename) {
@@ -216,7 +210,7 @@ router.post('/', async (c) => {
         storage_path: `${appId}/headshot.jpg`,
         filename: payload.headshot_filename,
         content_type: 'image/jpeg',
-        byte_size: HEADSHOT_BYTES,
+        byte_size: payload.headshot_byte_size ?? 1,
       })
     }
 
@@ -353,7 +347,7 @@ router.patch('/:id', async (c) => {
       storage_path: cleanStoragePath(payload.resume_url, `${appId}/resume.pdf`),
       filename: payload.resume_filename,
       content_type: 'application/pdf',
-      byte_size: RESUME_BYTES,
+      byte_size: payload.resume_byte_size ?? 1,
     })
   }
   if (payload.name_blocked_resume_filename) {
@@ -363,7 +357,7 @@ router.patch('/:id', async (c) => {
       storage_path: cleanStoragePath(payload.name_blocked_resume_url, `${appId}/name_blocked_resume.pdf`),
       filename: payload.name_blocked_resume_filename,
       content_type: 'application/pdf',
-      byte_size: NAME_BLOCKED_BYTES,
+      byte_size: payload.name_blocked_resume_byte_size ?? 1,
     })
   }
   if (payload.headshot_filename) {
@@ -373,7 +367,7 @@ router.patch('/:id', async (c) => {
       storage_path: `${appId}/headshot.jpg`,
       filename: payload.headshot_filename,
       content_type: 'image/jpeg',
-      byte_size: HEADSHOT_BYTES,
+      byte_size: payload.headshot_byte_size ?? 1,
     })
   }
 
@@ -461,52 +455,6 @@ router.post('/:id/advance', requireAdminMiddleware, async (c) => {
   })
 
   return c.json({ stage: nextStage, status: 'in_progress' })
-})
-
-/**
- * POST /api/applications/:id/status: Admin set status.
- */
-router.post('/:id/status', requireAdminMiddleware, async (c) => {
-  const appId = c.req.param('id')
-  const user = c.get('user')
-  const token = c.get('token')
-  const supabase = getSupabaseClient(c.env, token)
-
-  const [payload, err] = await readBody(c, StatusUpdateSchema)
-  if (err) return err
-  const { status } = payload
-
-  const { data: current, error: fetchError } = await supabase
-    .from('applications')
-    .select('stage, status')
-    .eq('id', appId)
-    .maybeSingle()
-
-  if (fetchError || !current) {
-    return c.json({ detail: 'Application not found' }, 404)
-  }
-
-  const toStage = DECIDED_STATUSES.includes(status) ? 'decision' : current.stage
-
-  const { error: updateError } = await supabase
-    .from('applications')
-    .update({ status, stage: toStage })
-    .eq('id', appId)
-
-  if (updateError) {
-    return c.json({ detail: updateError.message }, 422)
-  }
-
-  await supabase.from('application_events').insert({
-    application_id: appId,
-    actor_id: user.id,
-    from_stage: current.stage,
-    to_stage: toStage,
-    from_status: current.status,
-    to_status: status,
-  })
-
-  return c.json({ stage: toStage, status })
 })
 
 export default router

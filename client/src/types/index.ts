@@ -228,11 +228,6 @@ export type DocumentSyncStatus = 'pending' | 'ready' | 'failed'
 /** Whether a reported GPA is from high school or college. */
 export type GpaType = 'high_school' | 'college'
 
-export const GPA_TYPE_LABELS: Record<GpaType, string> = {
-  high_school: 'High School GPA',
-  college: 'College GPA',
-}
-
 /** Where an applicant first heard about The Bruin Group. Multi-select on the form. */
 export type HearAbout = 'friend' | 'tbg_event' | 'eaf' | 'social_media' | 'other'
 
@@ -325,13 +320,6 @@ export type PairwiseComparisonReason =
   | 'why_tbg'
   | 'why_consulting'
   | 'overall'
-
-export const PAIRWISE_REASON_LABELS: Record<PairwiseComparisonReason, string> = {
-  resume: 'Stronger resume',
-  why_tbg: 'Stronger Why TBG',
-  why_consulting: 'Stronger Why Consulting',
-  overall: 'Stronger overall',
-}
 
 /**
  * One assigned name-blind comparison. The reviewer chooses which application is
@@ -499,22 +487,12 @@ export const INTERVIEW_RUBRIC: RubricBand[] = [
  */
 export const ROUND_CONFIG: Record<Stage, RoundConfig> = {
   application: {
+    // Round 1 evaluates candidates via pairwise comparisons (/compare), not rubric scoring.
     title: 'Resume screen',
-    surface: 'application',
-    categories: [
-      { id: 'resume', label: 'Resume' },
-      { id: 'why_tbg', label: 'Why The Bruin Group?' },
-      { id: 'why_consulting', label: 'Why Consulting?' },
-    ],
+    surface: 'none',
+    categories: [],
     guidance: [],
-    noteFields: [
-      {
-        id: 'notes',
-        label: 'Notes',
-        placeholder:
-          'Strengths, flags, notable context — specific enough that someone who wasn’t there can follow your reasoning.',
-      },
-    ],
+    noteFields: [],
   },
   coffee_chat: {
     title: 'Coffee chat',
@@ -560,11 +538,6 @@ export const ROUND_CONFIG: Record<Stage, RoundConfig> = {
     guidance: [],
     noteFields: [{ id: 'notes', label: 'Notes' }],
   },
-}
-
-/** Score-key list for a round — what `isComplete` checks against. */
-export function categoryIdsFor(stage: Stage): string[] {
-  return ROUND_CONFIG[stage].categories.map((c) => c.id)
 }
 
 
