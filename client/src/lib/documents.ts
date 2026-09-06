@@ -172,8 +172,11 @@ export async function getSignedDocumentUrl(
  * Resolves a raw document storage path or URL into a viewable preview URL.
  * - Enforces strict protocol validation: only HTTPS, local blob, and local dev HTTP.
  * - Explicitly neutralizes javascript: and data: schemes.
- * - Validates Google Drive URLs only after protocol and hostname verification.
  * - Relative / seed paths that are not served directly map to `/resume-placeholder.pdf`.
+ *
+ * Document bytes now live in the Supabase `documents` bucket, so there is no
+ * Google Drive branch: a Drive link was never a path this app could sign, gate,
+ * or render with pdf.js. Documents reach here as signed bucket URLs.
  */
 export function resolveDocumentUrl(path?: string | null): string | null {
   if (!path || path === '#' || path.trim() === '') {
@@ -198,15 +201,6 @@ export function resolveDocumentUrl(path?: string | null): string | null {
     // Reject non-secure schemes (including data: and javascript:)
     if (!isHttps && !isBlob && !isLocalDev) {
       return '/resume-placeholder.pdf'
-    }
-
-    // Google Drive URL transformation (verified hostname)
-    if (parsed.hostname === 'drive.google.com' || parsed.hostname.endsWith('.drive.google.com')) {
-      const fileIdMatch =
-        trimmed.match(/\/d\/([a-zA-Z0-9_-]+)/) || trimmed.match(/[?&]id=([a-zA-Z0-9_-]+)/)
-      if (fileIdMatch && fileIdMatch[1]) {
-        return `https://drive.google.com/file/d/${fileIdMatch[1]}/preview`
-      }
     }
 
     return trimmed

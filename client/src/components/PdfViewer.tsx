@@ -14,6 +14,13 @@ export interface PdfViewerProps {
   minHeight?: string
   maxHeight?: string
   onLoadSuccess?: (numPages: number) => void
+  /**
+   * Import state of the underlying document row. Google Form uploads are fetched
+   * out of Drive asynchronously, so a document can legitimately exist with no
+   * bytes behind it yet — without this the viewer reports "not uploaded", which
+   * is wrong and sends reviewers chasing applicants who did nothing wrong.
+   */
+  syncStatus?: 'pending' | 'ready' | 'failed' | null
 }
 
 export default function PdfViewer({
@@ -23,6 +30,7 @@ export default function PdfViewer({
   minHeight = 'min-h-[28rem]',
   maxHeight = '',
   onLoadSuccess,
+  syncStatus,
 }: PdfViewerProps) {
   const [numPages, setNumPages] = useState<number>(0)
   const [pageNumber, setPageNumber] = useState<number>(1)
@@ -36,11 +44,13 @@ export default function PdfViewer({
   const renderTaskRef = useRef<pdfjsLib.RenderTask | null>(null)
 
   const resolvedUrl = resolveDocumentUrl(url)
-  const isGoogleDrive = resolvedUrl?.includes('drive.google.com')
+  // Bytes are not there yet (or never will be); there is nothing for pdf.js to
+  // fetch and the states below explain why instead of guessing.
+  const unavailable = syncStatus === 'pending' || syncStatus === 'failed'
 
   // 1. Load the PDF Document
   useEffect(() => {
-    if (!resolvedUrl || isGoogleDrive) {
+    if (!resolvedUrl || unavailable) {
       setLoading(false)
       setNumPages(0)
       setPageNumber(1)
@@ -75,7 +85,7 @@ export default function PdfViewer({
       loadingTask.destroy()
       pdfDocRef.current = null
     }
-  }, [resolvedUrl, isGoogleDrive, onLoadSuccess])
+  }, [resolvedUrl, unavailable, onLoadSuccess])
 
   // 2. Render the active page onto the HTML5 Canvas
   useEffect(() => {
@@ -153,37 +163,43 @@ export default function PdfViewer({
     )
   }
 
-  if (isGoogleDrive) {
+  if (unavailable) {
+    const failed = syncStatus === 'failed'
     return (
       <div
-        className={`flex flex-col items-center justify-center gap-3 rounded-lg border border-slate-200 bg-slate-50 p-8 text-center text-sm text-slate-600 ${minHeight} ${className}`}
-        aria-label={`${title} hosted on Google Drive`}
+        className={`flex flex-col items-center justify-center gap-3 rounded-lg border border-dashed ${
+          failed ? 'border-red-200 bg-red-50/60' : 'border-slate-200 bg-slate-50'
+        } p-8 text-center text-sm ${minHeight} ${className}`}
+        aria-label={`${title} ${failed ? 'could not be imported' : 'still importing'}`}
       >
-        <div className="flex h-12 w-12 items-center justify-center rounded-full bg-bruin-50 text-bruin-600">
+        <div
+          className={`flex h-12 w-12 items-center justify-center rounded-full ${
+            failed ? 'bg-red-100 text-red-600' : 'bg-bruin-50 text-bruin-600'
+          }`}
+        >
           <svg className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
             <path
               strokeLinecap="round"
               strokeLinejoin="round"
               strokeWidth={2}
-              d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"
+              d={
+                failed
+                  ? 'M12 9v2m0 4h.01M5 19h14a2 2 0 001.84-2.75L13.74 4a2 2 0 00-3.48 0L3.16 16.25A2 2 0 005 19z'
+                  : 'M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z'
+              }
             />
           </svg>
         </div>
         <div>
-          <p className="font-semibold text-slate-800">Hosted on Google Drive</p>
+          <p className="font-semibold text-slate-800">
+            {failed ? 'Could not import this document' : 'Still importing'}
+          </p>
           <p className="mt-0.5 text-xs text-slate-500">
-            Click below to open and view the resume directly on Google Drive.
+            {failed
+              ? 'An admin can see the reason on the Google Form Sync page.'
+              : 'The file is being copied across from the application form. Check back shortly.'}
           </p>
         </div>
-        <a
-          href={resolvedUrl}
-          target="_blank"
-          rel="noreferrer"
-          className="mt-2 inline-flex items-center gap-1.5 rounded-lg bg-bruin-600 px-4 py-2 text-sm font-medium text-white shadow-sm hover:bg-bruin-700"
-        >
-          Open in Google Drive
-          <ExternalLinkIcon />
-        </a>
       </div>
     )
   }

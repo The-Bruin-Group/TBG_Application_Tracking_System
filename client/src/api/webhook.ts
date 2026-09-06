@@ -1,4 +1,5 @@
 import { supabase } from '../lib/supabase'
+import { apiGet } from '../lib/api'
 
 /**
  * The Google Form sync secret for a cycle. Admin-only — the value never rides
@@ -30,4 +31,19 @@ export async function rotateWebhookSecret(cycleId: string): Promise<string> {
   })
   if (error) throw new Error(error.message)
   return (data as { webhook_secret: string }).webhook_secret
+}
+
+/**
+ * Whether the Google account that owns the form's file uploads is still
+ * reachable. The credential dies silently — a password change or a revoked
+ * app — so the sync page checks rather than assumes.
+ */
+export interface DriveStatus {
+  ok: boolean
+  account?: string | null
+  error?: string
+}
+
+export async function getDriveStatus(): Promise<DriveStatus> {
+  return apiGet<DriveStatus>('/api/webhooks/drive-status')
 }

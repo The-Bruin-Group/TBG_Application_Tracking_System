@@ -270,15 +270,22 @@ async function attachHeadshots(data: DeliberationStageData): Promise<Deliberatio
 
   const { data: docs } = await supabase
     .from('documents')
-    .select('application_id, storage_path')
+    .select('application_id, storage_path, sync_status')
     .eq('kind', 'headshot')
     .in('application_id', appIds)
 
   if (!docs || docs.length === 0) return data
 
+  // Headshots are bucket objects, so the Avatar needs signed URLs — one batched
+  // call for the roster. A row still importing has no object to sign yet and
+  // falls through to initials.
+  const ready = docs.filter((d) => d.storage_path && d.sync_status === 'ready')
+  const signed = await getSignedDocumentUrls(ready.map((d) => d.storage_path))
+
   const byApp = new Map<string, string>()
-  for (const d of docs) {
-    if (d.storage_path) byApp.set(d.application_id, d.storage_path)
+  for (const d of ready) {
+    const url = signed.get(d.storage_path)
+    if (url) byApp.set(d.application_id, url)
   }
 
   for (const c of data.candidates) {

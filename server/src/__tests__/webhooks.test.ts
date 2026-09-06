@@ -1,6 +1,6 @@
 import { describe, it, beforeEach, afterEach } from 'node:test'
 import assert from 'node:assert/strict'
-import app from '../index'
+import { app } from '../index'
 
 // ---------------------------------------------------------------------------
 // The webhook handler builds a Supabase service client and talks to PostgREST
@@ -33,6 +33,22 @@ interface Captured {
   applications: any[]
   documents: any[]
   responses: any[]
+  /** Message bodies handed to DOC_SYNC.sendBatch. */
+  enqueued: any[]
+}
+
+/**
+ * Stand-in for the DOC_SYNC queue binding. `fail` drives the branch where the
+ * send throws — the webhook must still answer 200, because the documents row is
+ * the source of truth and the reconcile sweep re-enqueues it.
+ */
+function queueStub(fail = false) {
+  return {
+    sendBatch: async (messages: { body: unknown }[]) => {
+      if (fail) throw new Error('queue unavailable')
+      captured.enqueued.push(...messages.map((m) => m.body))
+    },
+  }
 }
 
 const realFetch = globalThis.fetch
@@ -57,7 +73,7 @@ function json(body: unknown, status = 200): Response {
  * lets a test set what the stored secret is, to drive the mismatch branch.
  */
 function installStub(cycleSecret = ACTIVE_CYCLE.webhook_secret) {
-  captured = { applications: [], documents: [], responses: [] }
+  captured = { applications: [], documents: [], responses: [], enqueued: [] }
 
   globalThis.fetch = (async (input: any, init?: RequestInit): Promise<Response> => {
     const url = typeof input === 'string' ? input : input.url
@@ -95,13 +111,13 @@ function installStub(cycleSecret = ACTIVE_CYCLE.webhook_secret) {
 }
 
 /** POST a form payload to the webhook with an optional secret header. */
-function post(payload: unknown, secret?: string, rawBody?: string) {
+function post(payload: unknown, secret?: string, rawBody?: string, queue: unknown = queueStub()) {
   const headers: Record<string, string> = { 'content-type': 'application/json' }
   if (secret !== undefined) headers['x-webhook-secret'] = secret
   return app.request(
     '/api/webhooks/google-form',
     { method: 'POST', headers, body: rawBody ?? JSON.stringify(payload) },
-    ENV,
+    { ...ENV, DOC_SYNC: queue },
   )
 }
 
@@ -171,7 +187,7 @@ describe('POST /api/webhooks/google-form', () => {
     assert.equal(appRow.standing, 'junior')
   })
 
-  it('records File upload answers as Drive files, keeping the two resumes apart', async () => {
+  it('records File upload answers as pending imports, keeping the two resumes apart', async () => {
     const res = await post(
       {
         ...VALID_PAYLOAD,
@@ -188,12 +204,65 @@ describe('POST /api/webhooks/google-form', () => {
 
     const byKind = new Map(captured.documents.map((d) => [d.kind, d]))
     assert.equal(byKind.size, 3)
-    assert.equal(byKind.get('resume').storage_path, 'https://drive.google.com/file/d/id-resume/view')
-    assert.equal(
-      byKind.get('name_blocked_resume').storage_path,
-      'https://drive.google.com/file/d/id-blind/view',
+    assert.equal(byKind.get('resume').source_file_id, 'id-resume')
+    assert.equal(byKind.get('name_blocked_resume').source_file_id, 'id-blind')
+    assert.equal(byKind.get('headshot').source_file_id, 'id-headshot')
+  })
+
+  it('writes the final bucket path, not a Drive URL, so the storage policy matches', async () => {
+    const res = await post({ ...VALID_PAYLOAD, 'file:Resume': 'id-resume' }, 'right-secret')
+    assert.equal(res.status, 200)
+
+    const doc = captured.documents[0]
+    assert.equal(doc.storage_path, 'app-1/resume.pdf')
+    assert.equal(doc.sync_status, 'pending')
+    assert.equal(doc.byte_size, null)
+  })
+
+  it('stores an information-free filename, never the applicant\'s own', async () => {
+    const res = await post(
+      { ...VALID_PAYLOAD, 'file:Name-blocked resume': 'id-blind' },
+      'right-secret',
     )
-    assert.equal(byKind.get('headshot').storage_path, 'https://drive.google.com/file/d/id-headshot/view')
+    assert.equal(res.status, 200)
+
+    // documents_read lets members select this row, so anything identifying in
+    // `filename` would undo the name-blindness migrations 013/014 enforce.
+    assert.equal(captured.documents[0].filename, 'name_blocked_resume.pdf')
+  })
+
+  it('enqueues one message per importable document', async () => {
+    const res = await post(
+      {
+        ...VALID_PAYLOAD,
+        'file:Resume': 'id-resume',
+        'file:Name-blocked resume': 'id-blind',
+      },
+      'right-secret',
+    )
+    assert.equal(res.status, 200)
+
+    assert.equal(captured.enqueued.length, 2)
+    assert.deepEqual(
+      captured.enqueued.map((m) => m.kind).sort(),
+      ['name_blocked_resume', 'resume'],
+    )
+    assert.ok(captured.enqueued.every((m) => m.application_id === 'app-1'))
+    // Ids and URLs stay out of the message — the consumer re-reads the row, so a
+    // retry always acts on current state.
+    assert.deepEqual(Object.keys(captured.enqueued[0]).sort(), ['application_id', 'kind'])
+  })
+
+  it('still answers 200 when the enqueue fails, leaving the row pending', async () => {
+    const res = await post(
+      { ...VALID_PAYLOAD, 'file:Resume': 'id-resume' },
+      'right-secret',
+      undefined,
+      queueStub(true),
+    )
+    assert.equal(res.status, 200)
+    assert.equal(captured.documents[0].sync_status, 'pending')
+    assert.equal(captured.enqueued.length, 0)
   })
 
   it('keeps the two resumes apart when the blind question comes first', async () => {
@@ -208,30 +277,40 @@ describe('POST /api/webhooks/google-form', () => {
     assert.equal(res.status, 200)
 
     const byKind = new Map(captured.documents.map((d) => [d.kind, d]))
-    assert.equal(byKind.get('resume').storage_path, 'https://drive.google.com/file/d/id-resume/view')
-    assert.equal(
-      byKind.get('name_blocked_resume').storage_path,
-      'https://drive.google.com/file/d/id-blind/view',
-    )
+    assert.equal(byKind.get('resume').source_file_id, 'id-resume')
+    assert.equal(byKind.get('name_blocked_resume').source_file_id, 'id-blind')
   })
 
-  it('still accepts pasted links from text questions', async () => {
+  it('extracts the file id from a pasted Drive link', async () => {
     const res = await post(
       {
         ...VALID_PAYLOAD,
-        Resume: 'https://drive.google.com/file/d/pasted-resume/view',
-        'Name-blocked resume': 'https://drive.google.com/file/d/pasted-blind/view',
+        Resume: 'https://drive.google.com/file/d/pasted-resume/view?usp=sharing',
+        'Name-blocked resume': 'https://drive.google.com/open?id=pasted-blind',
       },
       'right-secret',
     )
     assert.equal(res.status, 200)
 
     const byKind = new Map(captured.documents.map((d) => [d.kind, d]))
-    assert.equal(byKind.get('resume').storage_path, 'https://drive.google.com/file/d/pasted-resume/view')
-    assert.equal(
-      byKind.get('name_blocked_resume').storage_path,
-      'https://drive.google.com/file/d/pasted-blind/view',
+    assert.equal(byKind.get('resume').source_file_id, 'pasted-resume')
+    assert.equal(byKind.get('name_blocked_resume').source_file_id, 'pasted-blind')
+    assert.equal(captured.enqueued.length, 2)
+  })
+
+  it('marks a non-Drive link failed with a readable reason instead of dropping it', async () => {
+    const res = await post(
+      { ...VALID_PAYLOAD, Resume: 'https://www.dropbox.com/s/abc/resume.pdf' },
+      'right-secret',
     )
+    assert.equal(res.status, 200)
+
+    const doc = captured.documents[0]
+    assert.equal(doc.sync_status, 'failed')
+    assert.equal(doc.source_file_id, null)
+    assert.match(doc.sync_error, /Google Drive/)
+    // Nothing to fetch, so nothing is queued for it.
+    assert.equal(captured.enqueued.length, 0)
   })
 
   it('ignores a non-URL answer in a text document question', async () => {
@@ -247,6 +326,14 @@ describe('POST /api/webhooks/google-form', () => {
     const res = await post({ ...noMajor, 'file:Major': 'id-not-a-major' }, 'right-secret')
     assert.equal(res.status, 200)
     assert.equal(captured.applications[0].majors, 'Undeclared')
+  })
+
+  it('guards the Drive status probe behind admin auth', async () => {
+    // The probe mints a Google token and names the connected account. It sits on
+    // the otherwise secret-authenticated webhooks router, so the guard being
+    // attached is the thing worth pinning.
+    const res = await app.request('/api/webhooks/drive-status', { method: 'GET' }, ENV)
+    assert.equal(res.status, 401)
   })
 
   it('lower-cases the email and reads the secret from ?secret= as well', async () => {

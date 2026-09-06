@@ -1,12 +1,33 @@
 import { useState } from 'react'
-import type { Application } from '../../types'
+import type { Application, DocumentSyncStatus } from '../../types'
 import { resolveDocumentUrl } from '../../lib/documents'
 import PdfViewer from '../PdfViewer'
 import { Card } from '../ui'
-import { ExternalLinkIcon } from '../icons'
 import { ChevronIcon } from './GradingNav'
 
-export function PdfFrame({ previewUrl, className = '' }: { previewUrl: string; className?: string }) {
+/**
+ * Which document a reviewer sees, and its import state, together — they have to
+ * be chosen by the same rule or the viewer reports the wrong one's status.
+ */
+function reviewerDocument(app: Application, isMember: boolean) {
+  if (isMember) {
+    return {
+      url: app.name_blocked_resume_url ?? app.resume_url,
+      syncStatus: app.name_blocked_resume_sync_status ?? app.resume_sync_status,
+    }
+  }
+  return { url: app.resume_url, syncStatus: app.resume_sync_status }
+}
+
+export function PdfFrame({
+  previewUrl,
+  className = '',
+  syncStatus,
+}: {
+  previewUrl: string
+  className?: string
+  syncStatus?: DocumentSyncStatus
+}) {
   return (
     <PdfViewer
       url={previewUrl}
@@ -14,31 +35,25 @@ export function PdfFrame({ previewUrl, className = '' }: { previewUrl: string; c
       className={className}
       minHeight="min-h-[30rem]"
       maxHeight="max-h-[80vh]"
+      syncStatus={syncStatus}
     />
   )
 }
 
-export function PdfPreview({ previewUrl, label }: { previewUrl: string; label: string }) {
+export function PdfPreview({
+  previewUrl,
+  label,
+  syncStatus,
+}: {
+  previewUrl: string
+  label: string
+  syncStatus?: DocumentSyncStatus
+}) {
   const [open, setOpen] = useState(false)
   const resolvedUrl = resolveDocumentUrl(previewUrl)
-  const isGoogleDrive = resolvedUrl?.includes('drive.google.com')
 
   if (!resolvedUrl) {
     return null
-  }
-
-  if (isGoogleDrive) {
-    return (
-      <a
-        href={resolvedUrl}
-        target="_blank"
-        rel="noreferrer"
-        className="inline-flex items-center gap-1.5 rounded-lg bg-bruin-600 px-3.5 py-2 text-sm font-medium text-white hover:bg-bruin-700"
-      >
-        Open Resume (Drive)
-        <ExternalLinkIcon />
-      </a>
-    )
   }
 
   return (
@@ -67,7 +82,7 @@ export function PdfPreview({ previewUrl, label }: { previewUrl: string; label: s
                 Close
               </button>
             </div>
-            <PdfFrame previewUrl={previewUrl} className="h-[80vh]" />
+            <PdfFrame previewUrl={previewUrl} className="h-[80vh]" syncStatus={syncStatus} />
           </div>
         </div>
       )}
@@ -76,12 +91,12 @@ export function PdfPreview({ previewUrl, label }: { previewUrl: string; label: s
 }
 
 export function ResumeDocument({ app, isMember }: { app: Application; isMember: boolean }) {
-  const previewUrl = isMember ? app.name_blocked_resume_url ?? app.resume_url : app.resume_url
+  const { url: previewUrl, syncStatus } = reviewerDocument(app, isMember)
 
   if (isMember) {
     return (
       <Card className="overflow-hidden">
-        <PdfFrame previewUrl={previewUrl} className="h-[80vh]" />
+        <PdfFrame previewUrl={previewUrl} className="h-[80vh]" syncStatus={syncStatus} />
       </Card>
     )
   }
@@ -93,7 +108,7 @@ export function ResumeDocument({ app, isMember }: { app: Application; isMember: 
           <h3 className="text-sm font-semibold text-slate-900">Resume</h3>
           <p className="text-xs text-slate-500">Applicant resume document.</p>
         </div>
-        <PdfPreview previewUrl={previewUrl} label="Applicant resume" />
+        <PdfPreview previewUrl={previewUrl} label="Applicant resume" syncStatus={syncStatus} />
       </div>
 
       <div className="space-y-6 px-8 py-7">
@@ -106,7 +121,7 @@ export function ResumeDocument({ app, isMember }: { app: Application; isMember: 
 }
 
 export function InterviewContext({ app, isMember }: { app: Application; isMember: boolean }) {
-  const previewUrl = isMember ? app.name_blocked_resume_url ?? app.resume_url : app.resume_url
+  const { url: previewUrl, syncStatus } = reviewerDocument(app, isMember)
   const [showResponses, setShowResponses] = useState(false)
 
   return (
@@ -121,6 +136,7 @@ export function InterviewContext({ app, isMember }: { app: Application; isMember
         <PdfPreview
           previewUrl={previewUrl}
           label={isMember ? 'Name-blocked resume' : 'Applicant resume'}
+          syncStatus={syncStatus}
         />
       </div>
 

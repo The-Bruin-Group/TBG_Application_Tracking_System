@@ -3,6 +3,7 @@ import { apiPut } from '../lib/api'
 import { getSignedDocumentUrls } from '../lib/documents'
 import type {
   Application,
+  DocumentSyncStatus,
   EssayResponse,
   GpaType,
   HearAbout,
@@ -132,7 +133,7 @@ export async function listGradingQueue(
   // Query documents (resumes)
   const { data: docRows } = await supabase
     .from('documents')
-    .select('application_id, kind, storage_path')
+    .select('application_id, kind, storage_path, sync_status')
     .in('application_id', appIds)
 
   const docPaths = (docRows ?? []).map((d) => d.storage_path).filter(Boolean)
@@ -140,15 +141,29 @@ export async function listGradingQueue(
 
   const docsByApp = new Map<
     string,
-    { resume?: string; nameBlocked?: string; headshot?: string }
+    {
+      resume?: string
+      nameBlocked?: string
+      headshot?: string
+      resumeStatus?: DocumentSyncStatus
+      nameBlockedStatus?: DocumentSyncStatus
+    }
   >()
   for (const doc of docRows ?? []) {
     const current = docsByApp.get(doc.application_id) ?? {}
     const resolved = signedUrlMap.get(doc.storage_path) ?? doc.storage_path
-    if (doc.kind === 'resume') current.resume = resolved
-    if (doc.kind === 'name_blocked_resume') current.nameBlocked = resolved
-    // Raw headshot URL (Drive link passes through unsigned); the Avatar thumbnails it.
-    if (doc.kind === 'headshot') current.headshot = doc.storage_path
+    const status = doc.sync_status as DocumentSyncStatus
+    if (doc.kind === 'resume') {
+      current.resume = resolved
+      current.resumeStatus = status
+    }
+    if (doc.kind === 'name_blocked_resume') {
+      current.nameBlocked = resolved
+      current.nameBlockedStatus = status
+    }
+    // Headshots are bucket objects now, so the Avatar needs the signed URL too —
+    // a raw path would silently fall back to initials.
+    if (doc.kind === 'headshot') current.headshot = resolved
     docsByApp.set(doc.application_id, current)
   }
 
@@ -177,6 +192,8 @@ export async function listGradingQueue(
       status: r.status,
       resume_url: isBlind ? (docs.nameBlocked ?? docs.resume ?? '') : (docs.resume ?? docs.nameBlocked ?? ''),
       name_blocked_resume_url: docs.nameBlocked,
+      resume_sync_status: docs.resumeStatus,
+      name_blocked_resume_sync_status: docs.nameBlockedStatus,
       // Never expose a face in name-blind mode.
       headshot_url: isBlind ? undefined : docs.headshot,
       responses: responsesByApp.get(r.id) ?? [],

@@ -17,6 +17,29 @@ export interface Bindings {
   ALLOWED_ORIGINS?: string
   RESEND_API_KEY?: string
   ASSETS?: Fetcher
+  // Producer binding for the doc-sync queue. Optional so the webhook degrades
+  // to "row written, nothing enqueued" rather than throwing when the binding is
+  // absent (local dev, tests) — the reconcile sweep re-enqueues those rows.
+  DOC_SYNC?: Queue<DocSyncMessage>
+  // Google OAuth for reading Form file uploads out of the owner's Drive. All
+  // three are Worker secrets (`wrangler secret put`), never plain vars. The
+  // refresh token belongs to the shared org Drive account, not an individual.
+  GOOGLE_CLIENT_ID?: string
+  GOOGLE_CLIENT_SECRET?: string
+  GOOGLE_REFRESH_TOKEN?: string
+}
+
+/**
+ * One document to import, addressed by row rather than by value.
+ *
+ * The message deliberately carries no Drive id and no URL: the consumer re-reads
+ * `documents` for the row, so a retry always acts on current state, and a queue
+ * message can never go stale against the table. It also keeps messages far
+ * inside the 128 KB limit no matter what the applicant uploaded.
+ */
+export interface DocSyncMessage {
+  application_id: string
+  kind: DocumentKind
 }
 
 export interface User {
@@ -76,6 +99,9 @@ export const SchoolEnum = z.enum([
   'undisclosed',
 ])
 export type School = z.infer<typeof SchoolEnum>
+
+export const DocumentKindEnum = z.enum(['resume', 'name_blocked_resume', 'headshot'])
+export type DocumentKind = z.infer<typeof DocumentKindEnum>
 
 export const StageEnum = z.enum(['application', 'coffee_chat', 'group_showcase', 'final_round', 'decision'])
 export type Stage = z.infer<typeof StageEnum>

@@ -4,6 +4,7 @@ import { getSignedDocumentUrls } from '../lib/documents'
 import { getPairwiseReviewerProgress } from './scoring'
 import type {
   ApplicantPool,
+  DocumentSyncStatus,
   EssayResponse,
   GradeCohort,
   PairwiseApplicationSummary,
@@ -72,18 +73,20 @@ export async function listPairwiseQueue(
   // Query redacted resume documents
   const { data: docRows } = await supabase
     .from('documents')
-    .select('application_id, kind, storage_path')
+    .select('application_id, kind, storage_path, sync_status')
     .in('application_id', appIds)
 
   const docPaths = (docRows ?? []).map((d) => d.storage_path).filter(Boolean)
   const signedUrlMap = await getSignedDocumentUrls(docPaths)
 
   const docsByApp = new Map<string, string>()
+  const statusByApp = new Map<string, DocumentSyncStatus>()
   for (const doc of docRows ?? []) {
     if (doc.kind === 'name_blocked_resume' || doc.kind === 'resume') {
       if (!docsByApp.has(doc.application_id) || doc.kind === 'name_blocked_resume') {
         const resolved = signedUrlMap.get(doc.storage_path) ?? doc.storage_path
         docsByApp.set(doc.application_id, resolved)
+        statusByApp.set(doc.application_id, doc.sync_status as DocumentSyncStatus)
       }
     }
   }
@@ -119,6 +122,7 @@ export async function listPairwiseQueue(
       major: row.majors || 'Undeclared',
       gpa: Number(row.gpa),
       name_blocked_resume_url: docsByApp.get(row.id) ?? '#',
+      name_blocked_resume_sync_status: statusByApp.get(row.id),
       responses: responsesByApp.get(row.id) ?? [],
       submitted_at: row.submitted_at,
     })
