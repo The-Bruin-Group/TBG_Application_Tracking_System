@@ -76,13 +76,15 @@ export default function Deliberation() {
   const { data: adjustedRows } = useAsync(
     () => {
       if (!cycle) return Promise.resolve([])
-      if (currentStage === 'group_showcase') {
-        return Promise.all([
-          getAdjustedScores(cycle.id, 'group_showcase'),
-          getAdjustedScores(cycle.id, 'final_round'),
-        ]).then(([a, b]) => [...a, ...b])
-      }
       return getAdjustedScores(cycle.id, currentStage)
+    },
+    [cycle?.id, currentStage],
+  )
+
+  const { data: finalRoundAdjustedRows } = useAsync(
+    () => {
+      if (!cycle || currentStage !== 'group_showcase') return Promise.resolve([])
+      return getAdjustedScores(cycle.id, 'final_round')
     },
     [cycle?.id, currentStage],
   )
@@ -101,6 +103,21 @@ export default function Deliberation() {
     }
     return map
   }, [adjustedRows])
+
+  const adjustedFinalRoundByApp = useMemo(() => {
+    const map = new Map<string, { raw_mean: number | null; adjusted_mean: number | null; n_reviews: number }>()
+    for (const r of finalRoundAdjustedRows ?? []) {
+      const existing = map.get(r.application_id)
+      if (!existing || (r.raw_mean !== null && (existing.raw_mean === null || r.n_reviews > existing.n_reviews))) {
+        map.set(r.application_id, {
+          raw_mean: r.raw_mean,
+          adjusted_mean: r.adjusted_mean,
+          n_reviews: r.n_reviews,
+        })
+      }
+    }
+    return map
+  }, [finalRoundAdjustedRows])
 
   // Fetch deliberation voting bias-adjusted scores
   const { data: delibAdjustedRows } = useAsync(
@@ -557,6 +574,7 @@ export default function Deliberation() {
           isFinalStage={isFinalStage}
           delibByApp={delibByApp}
           adjustedByApp={adjustedByApp}
+          adjustedFinalRoundByApp={adjustedFinalRoundByApp}
           activeDetail={activeDetail}
           detailLoading={detailLoading}
           candidateKeywords={candidateKeywords}

@@ -51,6 +51,7 @@ export function DeliberationDossier({
   isFinalStage,
   delibByApp,
   adjustedByApp,
+  adjustedFinalRoundByApp,
   activeDetail,
   detailLoading,
   candidateKeywords,
@@ -69,6 +70,7 @@ export function DeliberationDossier({
   isFinalStage: boolean
   delibByApp: Map<string, CandidateAdjustedSummary>
   adjustedByApp: Map<string, CandidateAdjustedSummary>
+  adjustedFinalRoundByApp?: Map<string, CandidateAdjustedSummary>
   activeDetail: DeliberationCandidateDetail | null
   detailLoading: boolean
   candidateKeywords: WordFrequency[]
@@ -270,11 +272,18 @@ export function DeliberationDossier({
                 </div>
               ) : (() => {
                 const roundAdj = adjustedByApp.get(activeCandidate.application.id)
-                const roundMean = roundAdj?.raw_mean ?? activeCandidate.meanScore
-                const roundCount = roundAdj?.n_reviews ?? activeCandidate.reviewsCount
+                const roundMean = roundAdj?.raw_mean ?? (currentStage !== 'group_showcase' ? activeCandidate.meanScore : null)
+                const roundCount = roundAdj?.n_reviews ?? (currentStage !== 'group_showcase' ? activeCandidate.reviewsCount : 0)
                 const hasRoundMean = roundMean !== null && roundMean !== undefined
                 const hasRoundAdj = hasRoundMean && roundAdj?.adjusted_mean !== null && roundAdj?.adjusted_mean !== undefined
                 const hasRoundCount = roundCount > 0
+
+                const finalRoundAdj = adjustedFinalRoundByApp?.get(activeCandidate.application.id)
+                const finalRoundMean = finalRoundAdj?.raw_mean
+                const finalRoundCount = finalRoundAdj?.n_reviews ?? 0
+                const hasFinalRoundMean = finalRoundMean !== null && finalRoundMean !== undefined
+                const hasFinalRoundAdj = hasFinalRoundMean && finalRoundAdj?.adjusted_mean !== null && finalRoundAdj?.adjusted_mean !== undefined
+                const hasFinalRoundCount = finalRoundCount > 0
 
                 const voteData = delibByApp.get(activeCandidate.application.id)
                 const hasVoteMean = voteData?.raw_mean !== null && voteData?.raw_mean !== undefined
@@ -286,7 +295,7 @@ export function DeliberationDossier({
                     {/* Section 1: Round Grading */}
                     <div>
                       <div className="text-xs font-bold uppercase tracking-wider text-slate-600 mb-2">
-                        {currentStage === 'group_showcase' ? 'Showcase & Final Round Grading' : `${STAGE_LABELS[currentStage]} Grading`}
+                        {currentStage === 'group_showcase' ? 'Group Showcase Grading' : `${STAGE_LABELS[currentStage]} Grading`}
                       </div>
                       <div className="grid grid-cols-3 gap-3">
                         <div>
@@ -330,6 +339,55 @@ export function DeliberationDossier({
                         </div>
                       </div>
                     </div>
+
+                    {currentStage === 'group_showcase' && (
+                      <div className="border-t border-slate-200 pt-3">
+                        <div className="text-xs font-bold uppercase tracking-wider text-slate-600 mb-2">
+                          Final Round Grading
+                        </div>
+                        <div className="grid grid-cols-3 gap-3">
+                          <div>
+                            <div className="flex items-center gap-2">
+                              <span
+                                className={`tabular text-2xl font-bold ${
+                                  hasFinalRoundMean ? 'text-success' : 'text-slate-400'
+                                }`}
+                              >
+                                {hasFinalRoundMean ? finalRoundMean.toFixed(2) : 'N/A'}
+                              </span>
+                              {hasFinalRoundMean && <RatingStars value={finalRoundMean} />}
+                            </div>
+                            <div className={`text-[11px] font-semibold uppercase ${hasFinalRoundMean ? 'text-slate-500' : 'text-slate-400'}`}>
+                              Consensus mean
+                            </div>
+                          </div>
+                          <div>
+                            <div
+                              className={`tabular text-2xl font-bold ${
+                                hasFinalRoundAdj ? 'text-bruin-800' : 'text-slate-400'
+                              }`}
+                            >
+                              {hasFinalRoundAdj ? finalRoundAdj.adjusted_mean!.toFixed(2) : 'N/A'}
+                            </div>
+                            <div className={`text-[11px] font-semibold uppercase ${hasFinalRoundAdj ? 'text-slate-500' : 'text-slate-400'}`}>
+                              Bias-Adjusted
+                            </div>
+                          </div>
+                          <div>
+                            <div
+                              className={`tabular text-xl font-semibold ${
+                                hasFinalRoundCount ? 'text-slate-800' : 'text-slate-400'
+                              }`}
+                            >
+                              {hasFinalRoundCount ? `${finalRoundCount} completed` : 'N/A'}
+                            </div>
+                            <div className={`text-[11px] font-semibold uppercase ${hasFinalRoundCount ? 'text-slate-500' : 'text-slate-400'}`}>
+                              Reviews submitted
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    )}
 
                     {/* Gray dividing line */}
                     <div className="border-t border-slate-200 pt-3">
@@ -482,99 +540,118 @@ export function DeliberationDossier({
                 />
 
                 {/* Member Notes & Feedback for this Stage */}
-                <div className="space-y-3">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400">
-                      {STAGE_LABELS[currentStage]} Member Notes & Feedback
-                    </h3>
-                    {stageReviews.length > 0 && (
-                      <span className="text-xs text-slate-500 tabular">
-                        {displayedReviews.length} of {stageReviews.length} review{stageReviews.length === 1 ? '' : 's'}
-                        {selectedTerm ? ` matching "${selectedTerm.word}"` : ''}
-                      </span>
-                    )}
-                  </div>
-
-                  {!activeDetail && detailLoading ? (
-                    <div className="py-6">
-                      <Spinner label="Loading member notes…" />
-                    </div>
-                  ) : displayedReviews.length > 0 ? (
+                {(() => {
+                  const renderNotesSection = (title: string, reviews: DeliberationReview[], totalStageReviews: number) => (
                     <div className="space-y-3">
-                      {displayedReviews.map((rev) => (
-                        <div
-                          key={rev.id}
-                          className="rounded-lg border border-slate-200 bg-white p-4 shadow-2xs"
-                        >
-                          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2">
-                            <div className="flex items-center gap-2">
-                              <Avatar name={rev.reviewer_name ?? 'R'} size="sm" />
-                              <span className="font-semibold text-sm text-slate-800">
-                                {rev.reviewer_name}
-                              </span>
-                              <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[11px] font-medium text-slate-600">
-                                {STAGE_LABELS[rev.stage as Stage]}
-                              </span>
-                            </div>
-                            {rev.submitted_at ? (
-                              <span className="text-xs text-slate-400">
-                                Submitted {formatDate(rev.submitted_at)}
-                              </span>
-                            ) : (
-                              <span className="rounded bg-warning-bg px-1.5 py-0.5 text-[11px] font-medium text-warning-fg">
-                                Draft
-                              </span>
-                            )}
-                          </div>
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400">
+                          {title}
+                        </h3>
+                        {totalStageReviews > 0 && (
+                          <span className="text-xs text-slate-500 tabular">
+                            {reviews.length} of {totalStageReviews} review{totalStageReviews === 1 ? '' : 's'}
+                            {selectedTerm ? ` matching "${selectedTerm.word}"` : ''}
+                          </span>
+                        )}
+                      </div>
 
-                          {/* Category Scores */}
-                          <div className="mt-2.5 flex flex-wrap gap-1.5">
-                            {ROUND_CONFIG[rev.stage as Stage]?.categories.map((cat) => (
-                              <span
-                                key={cat.id}
-                                className="rounded bg-bruin-50 px-2 py-0.5 text-xs font-semibold text-bruin-800"
-                              >
-                                {cat.label}: {rev.scores[cat.id] ?? '—'}
-                              </span>
-                            ))}
-                          </div>
-
-                          {/* Qualitative Notes with Keyword Highlighting */}
-                          {ROUND_CONFIG[rev.stage as Stage]?.noteFields.map((field) => {
-                            const text = rev.note_fields[field.id]
-                            if (!text) return null
-                            return (
-                              <div key={field.id} className="mt-2.5 rounded bg-slate-50 p-2.5">
-                                <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                                  {field.label}
-                                </div>
-                                <p className="mt-1 text-xs text-slate-700 leading-relaxed whitespace-pre-wrap">
-                                  <HighlightedText text={text} terms={selectedTerm?.surfaceForms ?? null} />
-                                </p>
-                              </div>
-                            )
-                          })}
+                      {!activeDetail && detailLoading ? (
+                        <div className="py-6">
+                          <Spinner label="Loading member notes…" />
                         </div>
-                      ))}
-                    </div>
-                  ) : (
-                    <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50/50 p-6 text-center">
-                      <p className="text-xs text-slate-400 italic">
-                        {selectedTerm
-                          ? `No member notes containing "${selectedTerm.word}" found.`
-                          : `No member notes recorded yet for ${STAGE_LABELS[currentStage]}.`}
-                      </p>
-                      {selectedTerm && (
-                        <button
-                          onClick={() => onSelectTerm(null)}
-                          className="mt-2 text-xs font-medium text-bruin-600 hover:underline cursor-pointer"
-                        >
-                          Clear keyword filter
-                        </button>
+                      ) : reviews.length > 0 ? (
+                        <div className="space-y-3">
+                          {reviews.map((rev) => (
+                            <div
+                              key={rev.id}
+                              className="rounded-lg border border-slate-200 bg-white p-4 shadow-2xs"
+                            >
+                              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2">
+                                <div className="flex items-center gap-2">
+                                  <Avatar name={rev.reviewer_name ?? 'R'} size="sm" />
+                                  <span className="font-semibold text-sm text-slate-800">
+                                    {rev.reviewer_name}
+                                  </span>
+                                  <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[11px] font-medium text-slate-600">
+                                    {STAGE_LABELS[rev.stage as Stage]}
+                                  </span>
+                                </div>
+                                {rev.submitted_at ? (
+                                  <span className="text-xs text-slate-400">
+                                    Submitted {formatDate(rev.submitted_at)}
+                                  </span>
+                                ) : (
+                                  <span className="rounded bg-warning-bg px-1.5 py-0.5 text-[11px] font-medium text-warning-fg">
+                                    Draft
+                                  </span>
+                                )}
+                              </div>
+
+                              {/* Category Scores */}
+                              <div className="mt-2.5 flex flex-wrap gap-1.5">
+                                {ROUND_CONFIG[rev.stage as Stage]?.categories.map((cat) => (
+                                  <span
+                                    key={cat.id}
+                                    className="rounded bg-bruin-50 px-2 py-0.5 text-xs font-semibold text-bruin-800"
+                                  >
+                                    {cat.label}: {rev.scores[cat.id] ?? '—'}
+                                  </span>
+                                ))}
+                              </div>
+
+                              {/* Qualitative Notes with Keyword Highlighting */}
+                              {ROUND_CONFIG[rev.stage as Stage]?.noteFields.map((field) => {
+                                const text = rev.note_fields[field.id]
+                                if (!text) return null
+                                return (
+                                  <div key={field.id} className="mt-2.5 rounded bg-slate-50 p-2.5">
+                                    <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                                      {field.label}
+                                    </div>
+                                    <p className="mt-1 text-xs text-slate-700 leading-relaxed whitespace-pre-wrap">
+                                      <HighlightedText text={text} terms={selectedTerm?.surfaceForms ?? null} />
+                                    </p>
+                                  </div>
+                                )
+                              })}
+                            </div>
+                          ))}
+                        </div>
+                      ) : (
+                        <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50/50 p-6 text-center">
+                          <p className="text-xs text-slate-400 italic">
+                            {selectedTerm
+                              ? `No member notes containing "${selectedTerm.word}" found.`
+                              : `No member notes recorded yet for this round.`}
+                          </p>
+                          {selectedTerm && (
+                            <button
+                              onClick={() => onSelectTerm(null)}
+                              className="mt-2 text-xs font-medium text-bruin-600 hover:underline cursor-pointer"
+                            >
+                              Clear keyword filter
+                            </button>
+                          )}
+                        </div>
                       )}
                     </div>
-                  )}
-                </div>
+                  )
+
+                  if (currentStage === 'group_showcase') {
+                    const showcaseReviews = displayedReviews.filter(r => r.stage === 'group_showcase')
+                    const finalRoundReviews = displayedReviews.filter(r => r.stage === 'final_round')
+                    const showcaseTotal = stageReviews.filter(r => r.stage === 'group_showcase').length
+                    const finalRoundTotal = stageReviews.filter(r => r.stage === 'final_round').length
+                    return (
+                      <div className="space-y-6">
+                        {renderNotesSection('Showcase Member Notes', showcaseReviews, showcaseTotal)}
+                        {renderNotesSection('Final Round Member Notes', finalRoundReviews, finalRoundTotal)}
+                      </div>
+                    )
+                  }
+                  
+                  return renderNotesSection(`${STAGE_LABELS[currentStage]} Member Notes & Feedback`, displayedReviews, stageReviews.length)
+                })()}
               </section>
             )}
           </div>
