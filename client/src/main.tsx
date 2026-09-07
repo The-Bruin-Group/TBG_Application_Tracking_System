@@ -7,6 +7,7 @@ import './lib/analytics'
 import App from './App.tsx'
 import { SessionProvider } from './context/SessionContext.tsx'
 import { CycleProvider } from './context/CycleContext.tsx'
+import { ErrorBoundary } from './components/ErrorBoundary.tsx'
 
 const queryClient = new QueryClient()
 
@@ -16,7 +17,9 @@ createRoot(document.getElementById('root')!).render(
       <BrowserRouter>
         <SessionProvider>
           <CycleProvider>
-            <App />
+            <ErrorBoundary>
+              <App />
+            </ErrorBoundary>
           </CycleProvider>
         </SessionProvider>
       </BrowserRouter>
