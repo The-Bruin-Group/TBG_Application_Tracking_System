@@ -440,7 +440,7 @@ export default function ApplicationRankings() {
         <div className="flex flex-wrap items-center gap-3">
           {/* Primary Deliberation Mode Entry Button */}
           <Link
-            to={`/deliberation?stage=${currentStage}`}
+            to="/deliberation"
             className="inline-flex items-center gap-2 rounded-lg bg-gold-400 px-4 py-2 text-sm font-bold text-bruin-900 shadow-sm transition hover:bg-gold-500"
           >
             Enter deliberation mode

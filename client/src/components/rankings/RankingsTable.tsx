@@ -33,10 +33,10 @@ export function ApplicationRankingsTable({
         <div className="flex items-center gap-3">
           {cohortSelect}
           <Link
-            to="/deliberation?stage=application"
+            to="/deliberation"
             className="text-xs font-semibold text-bruin-600 hover:text-bruin-800 underline"
           >
-            Open in Deliberation Room &rarr;
+            Open in Deliberation &rarr;
           </Link>
         </div>
       </div>
@@ -139,10 +139,10 @@ export function CoffeeChatRankingsTable({
         <div className="flex items-center gap-3">
           {cohortSelect}
           <Link
-            to="/deliberation?stage=coffee_chat"
+            to="/deliberation"
             className="text-xs font-semibold text-bruin-600 hover:text-bruin-800 underline"
           >
-            Open in Deliberation Room &rarr;
+            Open in Deliberation &rarr;
           </Link>
         </div>
       </div>
@@ -248,10 +248,10 @@ export function FinalRoundRankingsTable({
         <div className="flex items-center gap-3">
           {cohortSelect}
           <Link
-            to="/deliberation?stage=group_showcase"
+            to="/deliberation"
             className="text-xs font-semibold text-bruin-600 hover:text-bruin-800 underline"
           >
-            Open in Deliberation Room &rarr;
+            Open in Deliberation &rarr;
           </Link>
         </div>
       </div>

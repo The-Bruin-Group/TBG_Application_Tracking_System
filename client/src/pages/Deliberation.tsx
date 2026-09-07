@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
 import {
   advanceCandidate,
   batchAdvanceStage,
@@ -15,16 +14,18 @@ import {
 } from '../api/deliberation'
 import { getAdjustedScores } from '../api/scoring'
 import { useCycle } from '../context/CycleContext'
-import { COHORT_STAGES, type GradeCohort, type Stage } from '../types'
+import { COHORT_STAGES, STAGE_LABELS, type GradeCohort, type Stage } from '../types'
 import { useAsync } from '../components/useAsync'
 import { extractKeywords, type WordFrequency } from '../lib/wordCloud'
 import { analytics } from '../lib/analytics'
+import { SectionHeading } from '../components/ui'
 import {
   CutoffAdvanceModal,
   DeliberationDossier,
-  DeliberationHeader,
   DeliberationRoster,
+  DeliberationStatsPanel,
   type CohortFilter,
+  type CohortStat,
   type StatusFilter,
 } from '../components/deliberation'
 
@@ -63,11 +64,7 @@ function noteTextsFrom(reviews: DeliberationReview[]): string[] {
 
 export default function Deliberation() {
   const { cycle } = useCycle()
-  const [searchParams, setSearchParams] = useSearchParams()
-
-  const activeStageParam = searchParams.get('stage') as Stage | null
-  const defaultStage = cycle ? toCohortStage(cycle.current_stage) : 'application'
-  const currentStage: Stage = toCohortStage(activeStageParam || defaultStage)
+  const currentStage: Stage = cycle ? toCohortStage(cycle.current_stage) : 'application'
 
   const { data: stageData, loading, refetch } = useAsync(
     () => (cycle ? getStageDeliberationData(cycle.id, currentStage) : Promise.resolve(null)),
@@ -335,11 +332,39 @@ export default function Deliberation() {
     }
   }, [candidates, currentStage, stageData])
 
-  function handleStageChange(newStage: Stage) {
-    setSearchParams({ stage: newStage })
-    setSelectedAppIds(new Set())
-    setSelectedId(null)
-  }
+  // Cohort breakdown for the right-hand stats panel
+  const ALL_COHORTS: GradeCohort[] = [
+    'freshman',
+    'sophomore',
+    'junior',
+    'junior_transfer',
+    'senior',
+  ]
+
+  const cohortStats = useMemo<CohortStat[]>(() => {
+    const counts = new Map<GradeCohort, { total: number; advancing: number }>()
+    for (const ch of ALL_COHORTS) {
+      counts.set(ch, { total: 0, advancing: 0 })
+    }
+    for (const c of candidates) {
+      const ch = c.application.cohort as GradeCohort
+      const entry = counts.get(ch)
+      if (entry) {
+        entry.total++
+        const isAdv =
+          c.application.status !== 'rejected' &&
+          (c.application.status === 'accepted' ||
+            c.application.status === 'advanced' ||
+            c.application.stage !== currentStage)
+        if (isAdv) entry.advancing++
+      }
+    }
+    return ALL_COHORTS.map((cohort) => ({
+      cohort,
+      total: counts.get(cohort)?.total ?? 0,
+      advancing: counts.get(cohort)?.advancing ?? 0,
+    }))
+  }, [candidates, currentStage])
 
   // Action handlers
   async function handleAdvanceSingle(appId: string) {
@@ -454,16 +479,20 @@ export default function Deliberation() {
 
   return (
     <div className="flex h-[calc(100vh-7.5rem)] flex-col space-y-4">
-      <DeliberationHeader
-        currentStage={currentStage}
-        onStageChange={handleStageChange}
-        metrics={metrics}
-        isFinalStage={isFinalStage}
-        nextCohortStage={nextCohortStage}
+      <SectionHeading
+        title="Deliberation"
+        subtitle="Live ranking, candidate review calibration, and batch cohort advancement"
+        action={
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-bruin-200 bg-bruin-50 px-3 py-1 text-xs font-semibold text-bruin-800 shadow-2xs">
+            <span className="h-1.5 w-1.5 rounded-full bg-bruin-600" />
+            Current Round: {currentStage === 'group_showcase' ? 'Showcase & Final Round' : STAGE_LABELS[currentStage]}
+          </span>
+        }
       />
 
-      {/* Main Split Interface */}
-      <div className="grid min-h-0 flex-1 grid-cols-1 gap-4 lg:grid-cols-[420px_1fr]">
+      {/* Main Three-Part Interface */}
+      <div className="grid min-h-0 flex-1 grid-cols-1 gap-4 lg:grid-cols-[380px_1fr_320px] xl:grid-cols-[410px_1fr_340px] 2xl:grid-cols-[440px_1fr_360px]">
+        {/* Leftmost Column: Candidate Roster with Search & Filters */}
         <DeliberationRoster
           filteredCandidates={filteredCandidates}
           selectedId={selectedId}
@@ -487,6 +516,7 @@ export default function Deliberation() {
           busy={busy}
         />
 
+        {/* Middle Column: Rendered Candidate Dossier */}
         <DeliberationDossier
           activeCandidate={activeCandidate}
           currentStage={currentStage}
@@ -505,6 +535,15 @@ export default function Deliberation() {
           onRejectSingle={handleRejectSingle}
           onResetSingle={handleResetSingle}
           busy={busy}
+        />
+
+        {/* Right Column: Stage Numbers & Cohort Metrics */}
+        <DeliberationStatsPanel
+          currentStage={currentStage}
+          metrics={metrics}
+          isFinalStage={isFinalStage}
+          nextCohortStage={nextCohortStage}
+          cohortStats={cohortStats}
         />
       </div>
 

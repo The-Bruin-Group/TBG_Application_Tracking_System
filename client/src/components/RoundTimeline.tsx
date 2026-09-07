@@ -57,7 +57,7 @@ export default function RoundTimeline({
 
         <div className={`space-y-2 ${showPhase ? 'border-t border-slate-100 pt-5' : ''}`}>
           <div className={SUB_LABEL}>Cycle</div>
-          <StepRow steps={stageSteps} activeBadge="You are here" />
+          <StepRow steps={stageSteps} />
         </div>
       </div>
     </div>

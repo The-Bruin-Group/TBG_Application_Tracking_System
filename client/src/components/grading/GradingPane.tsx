@@ -110,6 +110,7 @@ export function GradingPane({
   queueLength,
   groupNumber,
   groupCount,
+  groupLabel,
   disabled,
 }: {
   app: Application
@@ -131,6 +132,7 @@ export function GradingPane({
   queueLength: number
   groupNumber: number
   groupCount: number
+  groupLabel?: string | null
   disabled?: boolean
 }) {
   const [scores, setScores] = useState<Record<string, number | null>>(() => ({
@@ -241,6 +243,7 @@ export function GradingPane({
           hasNext={hasNext}
           groupNumber={groupNumber}
           groupCount={groupCount}
+          groupLabel={groupLabel}
           queuePosition={queuePosition}
           queueLength={queueLength}
         />

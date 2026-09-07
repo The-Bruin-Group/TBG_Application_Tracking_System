@@ -448,5 +448,117 @@ describe('Pipeline Deliberation Mode & Multi-Stage Rankings', () => {
       assert.equal(nonMatchingReviews.length, 0)
     })
   })
+
+  describe('Suite 8: Deliberation Stage Locking & Stats Panel Numbers', () => {
+    it('locks deliberation stage to cycle current stage, mapping final_round to group_showcase cohort gate', () => {
+      assert.equal(toCohortStage('application'), 'application')
+      assert.equal(toCohortStage('coffee_chat'), 'coffee_chat')
+      assert.equal(toCohortStage('group_showcase'), 'group_showcase')
+      assert.equal(toCohortStage('final_round'), 'group_showcase')
+      assert.equal(toCohortStage('decision'), 'decision')
+    })
+
+    it('accurately computes cohort distribution and advancing counts for Deliberation numbers panel', () => {
+      const candidates = [
+        {
+          application: {
+            id: 'c1',
+            cohort: 'freshman',
+            status: 'advanced' as ApplicationStatus,
+            stage: 'coffee_chat' as Stage,
+          },
+        },
+        {
+          application: {
+            id: 'c2',
+            cohort: 'freshman',
+            status: 'in_progress' as ApplicationStatus,
+            stage: 'application' as Stage,
+          },
+        },
+        {
+          application: {
+            id: 'c3',
+            cohort: 'sophomore',
+            status: 'rejected' as ApplicationStatus,
+            stage: 'application' as Stage,
+          },
+        },
+        {
+          application: {
+            id: 'c4',
+            cohort: 'junior_transfer',
+            status: 'accepted' as ApplicationStatus,
+            stage: 'application' as Stage,
+          },
+        },
+      ]
+
+      const currentStage: Stage = 'application'
+      const ALL_COHORTS = ['freshman', 'sophomore', 'junior', 'junior_transfer', 'senior']
+
+      const counts = new Map<string, { total: number; advancing: number }>()
+      for (const ch of ALL_COHORTS) {
+        counts.set(ch, { total: 0, advancing: 0 })
+      }
+
+      for (const c of candidates) {
+        const ch = c.application.cohort
+        const entry = counts.get(ch)
+        if (entry) {
+          entry.total++
+          const isAdv =
+            c.application.status !== 'rejected' &&
+            (c.application.status === 'accepted' ||
+              c.application.status === 'advanced' ||
+              c.application.stage !== currentStage)
+          if (isAdv) entry.advancing++
+        }
+      }
+
+      assert.equal(counts.get('freshman')?.total, 2)
+      assert.equal(counts.get('freshman')?.advancing, 1) // c1 advanced to coffee_chat
+      assert.equal(counts.get('sophomore')?.total, 1)
+      assert.equal(counts.get('sophomore')?.advancing, 0) // c3 rejected
+      assert.equal(counts.get('junior_transfer')?.total, 1)
+      assert.equal(counts.get('junior_transfer')?.advancing, 1) // c4 accepted
+      assert.equal(counts.get('junior')?.total, 0)
+      assert.equal(counts.get('senior')?.total, 0)
+    })
+
+    it('accurately calculates top-level metrics (total, advancing, undecided, rejected)', () => {
+      const candidates = [
+        { application: { status: 'rejected', stage: 'application' } },
+        { application: { status: 'accepted', stage: 'application' } },
+        { application: { status: 'in_progress', stage: 'coffee_chat' } }, // stage != currentStage -> advancing
+        { application: { status: 'in_progress', stage: 'application' } }, // undecided
+      ]
+
+      const currentStage: Stage = 'application'
+      let advancing = 0
+      let rejected = 0
+      let undecided = 0
+
+      for (const c of candidates) {
+        if (c.application.status === 'rejected') {
+          rejected++
+        } else if (
+          c.application.status === 'accepted' ||
+          c.application.stage !== currentStage ||
+          c.application.status === 'advanced'
+        ) {
+          advancing++
+        } else {
+          undecided++
+        }
+      }
+
+      assert.equal(candidates.length, 4)
+      assert.equal(advancing, 2)
+      assert.equal(rejected, 1)
+      assert.equal(undecided, 1)
+    })
+  })
 })
+
 

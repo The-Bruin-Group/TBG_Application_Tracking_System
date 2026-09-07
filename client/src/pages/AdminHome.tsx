@@ -35,7 +35,7 @@ export default function AdminHome() {
 
   if (cycleLoading || (loading && !data)) {
     return (
-      <Card className="p-8">
+      <Card className="mx-auto w-full max-w-4xl p-8">
         <Spinner label="Loading overview…" />
       </Card>
     )
@@ -43,7 +43,7 @@ export default function AdminHome() {
 
   if (!cycle) {
     return (
-      <Card className="p-8">
+      <Card className="mx-auto w-full max-w-4xl p-8">
         <EmptyState
           title="No cycle selected"
           hint="Pick a cycle to see its overview."
@@ -63,7 +63,7 @@ export default function AdminHome() {
 
   if (error) {
     return (
-      <Card className="p-8">
+      <Card className="mx-auto w-full max-w-4xl p-8">
         <div className="text-center">
           <div className="inline-flex h-10 w-10 items-center justify-center rounded-full bg-danger-bg text-danger mb-3">
             <span className="text-lg font-bold">!</span>
@@ -108,7 +108,9 @@ export default function AdminHome() {
   const reviewRoute = reviewRouteForStage(currentStage, 'admin')
 
   return (
-    <div className="space-y-7">
+    // Same content width as the member home, so neither page's boxes run the
+    // full width of a wide monitor.
+    <div className="mx-auto w-full max-w-4xl space-y-7">
       <h1 className="font-display text-2xl font-bold tracking-tight text-slate-900">
         {cycle.name} Dashboard
       </h1>

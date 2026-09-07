@@ -82,7 +82,7 @@ export function DeliberationDossier({
   busy: boolean
 }) {
   return (
-    <Card className="flex flex-col overflow-hidden">
+    <Card className="flex h-full flex-col overflow-hidden">
       {activeCandidate ? (
         <div className="flex h-full flex-col overflow-y-auto">
           {/* Dossier Header */}

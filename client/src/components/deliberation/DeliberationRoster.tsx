@@ -51,7 +51,7 @@ export function DeliberationRoster({
   busy: boolean
 }) {
   return (
-    <Card className="flex flex-col overflow-hidden">
+    <Card className="flex h-full flex-col overflow-hidden">
       {/* Filter Bar */}
       <div className="border-b border-slate-200 bg-slate-50/70 p-3 space-y-2.5">
         <input

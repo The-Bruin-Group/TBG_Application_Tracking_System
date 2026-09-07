@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { listGradingQueue, listReviewsForReviewer } from '../api/reviews'
+import { listPnmGroups, type PnmGroup } from '../api/groups'
+import { buildQueueGroups, groupWindow, orderQueueByGroups } from '../lib/gradingQueue'
 import { getRoundCategories, getRubricBands, type RoundCategory, type RubricBand as ScoringRubricBand } from '../api/scoring'
 import { useAuthedSession } from '../context/SessionContext'
 import { useCycle } from '../context/CycleContext'
@@ -10,7 +12,14 @@ import { useAsync } from '../components/useAsync'
 import { useTopBarActions } from '../components/topbar'
 import { Button, Card, EmptyState, Spinner } from '../components/ui'
 import { ArrowRightIcon, UsersIcon } from '../components/icons'
-import { GROUP_SIZE, GradingPane, QueuePanel, isLiveRound, type GradeCategory, type NoteField } from '../components/grading'
+import {
+  GradingPane,
+  QueuePanel,
+  isLiveRound,
+  type GradeCategory,
+  type NoteField,
+  type QueueGroup,
+} from '../components/grading'
 
 export type { GradeCategory, NoteField }
 
@@ -51,6 +60,15 @@ export default function GradingScreen() {
     [cycle?.id, stage],
   )
 
+  // The real groups drawn on the server. Coffee Chat and Group Showcase are the
+  // only rounds that have them; their size is chosen by an admin, so it must be
+  // read rather than assumed.
+  const isGroupStage = stage === 'coffee_chat' || stage === 'group_showcase'
+  const { data: pnmGroups } = useAsync<PnmGroup[]>(
+    () => (cycle && stage && isGroupStage ? listPnmGroups(cycle.id, stage) : Promise.resolve([])),
+    [cycle?.id, stage, isGroupStage],
+  )
+
   const categories: GradeCategory[] = useMemo(() => {
     return (rawCategories ?? []).map((c) => ({ id: c.key, label: c.label }))
   }, [rawCategories])
@@ -78,7 +96,7 @@ export default function GradingScreen() {
     return map
   }, [myReviews, stage])
 
-  const queue = useMemo(() => {
+  const unorderedQueue = useMemo(() => {
     if (!stage) return []
     return (apps ?? [])
       .filter((app) =>
@@ -94,6 +112,16 @@ export default function GradingScreen() {
         return { app, review, done }
       })
   }, [apps, reviewFor, stage, categoryIds])
+
+  const queueGroups: QueueGroup[] | null = useMemo(
+    () => buildQueueGroups(isGroupStage ? pnmGroups : null, unorderedQueue),
+    [isGroupStage, pnmGroups, unorderedQueue],
+  )
+
+  const queue = useMemo(
+    () => orderQueueByGroups(queueGroups, unorderedQueue),
+    [queueGroups, unorderedQueue],
+  )
 
   const doneCount = queue.filter((q) => q.done).length
 
@@ -214,11 +242,16 @@ export default function GradingScreen() {
   const selected = queue.find((q) => q.app.id === selectedId) ?? queue[0]
   const selectedIndex = queue.findIndex((q) => q.app.id === selected.app.id)
 
-  const grouped = stage === 'coffee_chat' || stage === 'group_showcase'
-  const groupStart = grouped ? Math.floor(selectedIndex / GROUP_SIZE) * GROUP_SIZE : 0
-  const groupEnd = grouped ? Math.min(groupStart + GROUP_SIZE, queue.length) : queue.length
-  const groupNumber = Math.floor(selectedIndex / GROUP_SIZE) + 1
-  const groupCount = Math.ceil(queue.length / GROUP_SIZE)
+  // Prev/next stay within the selected candidate's real group. With no groups
+  // (or a candidate outside them) the whole queue is the window.
+  const {
+    index: activeGroupIndex,
+    start: groupStart,
+    end: groupEnd,
+    group: activeGroup,
+  } = groupWindow(queueGroups, queue, selected.app.id)
+  const groupNumber = activeGroupIndex + 1
+  const groupCount = queueGroups?.length ?? 0
 
   function goNext(fromId: string) {
     const index = queue.findIndex((q) => q.app.id === fromId)
@@ -280,6 +313,7 @@ export default function GradingScreen() {
         queueLength={queue.length}
         groupNumber={groupNumber}
         groupCount={groupCount}
+        groupLabel={activeGroup?.label ?? null}
         onSaved={() => {
           refetchReviews()
           refetchApps()
@@ -292,7 +326,7 @@ export default function GradingScreen() {
         <QueuePanel
           queue={queue}
           stage={stage}
-          grouped={grouped}
+          groups={queueGroups}
           selectedId={selected.app.id}
           onSelect={(id) => {
             setSelectedId(id)
