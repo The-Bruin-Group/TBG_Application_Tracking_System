@@ -98,25 +98,32 @@ function DriveStatusRow() {
   const tone = loading
     ? 'text-slate-500'
     : data?.ok
-      ? 'text-success-fg'
+      ? 'text-emerald-700'
       : 'text-danger'
 
   return (
-    <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-slate-50 px-3 py-2.5 ring-1 ring-inset ring-slate-200">
+    <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-slate-50 p-3.5 border border-slate-200/80">
       <div className="min-w-0">
-        <p className={`text-sm font-medium ${tone}`}>
+        <div className="flex items-center gap-2">
+          <span
+            className={`h-2.5 w-2.5 rounded-full ${
+              loading ? 'bg-slate-400' : data?.ok ? 'bg-emerald-500' : 'bg-rose-500'
+            }`}
+          />
+          <p className={`text-sm font-semibold ${tone}`}>
+            {loading
+              ? 'Checking Google connection…'
+              : data?.ok
+                ? 'Google Drive API Connected'
+                : 'Google Drive Not Connected'}
+          </p>
+        </div>
+        <p className="mt-1 text-xs text-slate-500">
           {loading
-            ? 'Checking Google connection…'
+            ? 'Testing background service account access…'
             : data?.ok
-              ? 'Google connected'
-              : 'Google not connected'}
-        </p>
-        <p className="mt-0.5 truncate text-xs text-slate-500">
-          {loading
-            ? ' '
-            : data?.ok
-              ? `Uploaded files are being imported${data.account ? ` as ${data.account}` : ''}.`
-              : (data?.error ?? error ?? 'Resume and headshot imports are stopped.')}
+              ? `Uploaded resumes & headshots will be automatically downloaded${data.account ? ` via ${data.account}` : ''}.`
+              : (data?.error ?? error ?? 'Resume and headshot background imports are currently halted.')}
         </p>
       </div>
       <Button variant="secondary" size="sm" onClick={refetch} disabled={loading}>
@@ -196,196 +203,360 @@ export default function GoogleForm() {
 
   return (
     <div className="space-y-6">
+      {/* Top Page Header */}
       <SectionHeading
         title="Google Form Sync"
-        subtitle={config.cycle_name}
+        subtitle={`Real-time application ingestion for ${config.cycle_name}`}
         action={
-          <Button variant="primary" onClick={() => setImportModalOpen(true)}>
-            Import CSV
+          <Button variant="secondary" onClick={() => setImportModalOpen(true)}>
+            Import from Spreadsheet
           </Button>
         }
       />
 
+      {/* 1. Connection Credentials & Drive Health */}
+      <Card className="p-6 space-y-5">
+        <div>
+          <h3 className="font-display text-lg font-semibold text-slate-900">
+            Live Connection & Credentials
+          </h3>
+          <p className="mt-0.5 text-xs text-slate-500">
+            These credentials authenticate submissions from your Google Form into this recruitment cycle.
+          </p>
+        </div>
+
+        <div className="grid gap-4 md:grid-cols-2">
+          {/* Webhook URL */}
+          <div className="space-y-1.5">
+            <label className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+              Webhook URL
+            </label>
+            <div className="flex items-center gap-2">
+              <code className="flex-1 min-w-0 truncate rounded-lg bg-slate-50 px-3 py-2 font-mono text-xs text-slate-800 ring-1 ring-inset ring-slate-200">
+                {webhookUrl}
+              </code>
+              <CopyButton text={webhookUrl} />
+            </div>
+            <p className="text-[11px] text-slate-400">
+              Pre-populated in the Apps Script below.
+            </p>
+          </div>
+
+          {/* Webhook Secret */}
+          <div className="space-y-1.5">
+            <label className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+              Webhook Secret
+            </label>
+            <div className="flex items-center gap-2">
+              <code className="flex-1 min-w-0 truncate rounded-lg bg-slate-50 px-3 py-2 font-mono text-xs text-slate-800 ring-1 ring-inset ring-slate-200">
+                {maskedSecret}
+              </code>
+              <Button variant="secondary" size="sm" onClick={() => setRevealed((v) => !v)}>
+                {revealed ? 'Hide' : 'Reveal'}
+              </Button>
+              <CopyButton text={secret} />
+              <Button variant="secondary" size="sm" onClick={rotate} disabled={rotating}>
+                {rotating ? 'Rotating…' : 'Rotate'}
+              </Button>
+            </div>
+            <p className="text-[11px] text-slate-400">
+              Used in Step 3 as the <code className="font-semibold text-slate-600">WEBHOOK_SECRET</code> Script Property.
+            </p>
+            {rotateError && <p className="text-xs text-danger">{rotateError}</p>}
+          </div>
+        </div>
+
+        {/* Google Drive Status */}
+        <div className="pt-2 border-t border-slate-100">
+          <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-slate-500">
+            Google Drive Ingestion Service
+          </label>
+          <DriveStatusRow />
+        </div>
+      </Card>
+
+      {/* 2. Step-by-Step Setup Guide */}
+      <Card className="p-6 space-y-8">
+        <div>
+          <h3 className="font-display text-lg font-semibold text-slate-900">
+            Google Form Setup Guide
+          </h3>
+          <p className="mt-0.5 text-xs text-slate-500">
+            Follow these 5 steps in order to connect your Google Form for real-time application syncing.
+          </p>
+        </div>
+
+        <div className="space-y-8">
+          {/* STEP 1: FORM QUESTIONS */}
+          <div className="space-y-5 pb-8 border-b border-slate-200/75">
+            <div className="flex items-center gap-3">
+              <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-bruin-800 text-xs font-bold text-white shadow-2xs">
+                1
+              </span>
+              <h4 className="text-base font-semibold text-slate-900">
+                Configure Questions in Google Form
+              </h4>
+            </div>
+
+            <p className="text-sm text-slate-600 pl-10">
+              Create your questions in Google Forms. The ATS matches question titles automatically by keyword:
+            </p>
+
+            <div className="ml-10 space-y-6">
+              {/* Part A: Core Applicant Questions */}
+              <div className="space-y-3">
+                <h5 className="text-sm font-semibold text-slate-900">
+                  A. Core Applicant Questions
+                </h5>
+                <ul className="space-y-2 text-xs text-slate-700 list-disc pl-5">
+                  <li>
+                    <strong className="font-semibold text-slate-900">Email Address</strong>{' '}
+                    <span className="font-semibold text-rose-600">(Required)</span> — Question title must contain{' '}
+                    <code className="font-mono text-slate-900">email</code>.
+                  </li>
+                  <li>
+                    <strong className="font-semibold text-slate-900">UCLA UID (9 Digits)</strong>{' '}
+                    <span className="font-semibold text-rose-600">(Required)</span> — Question title must contain{' '}
+                    <code className="font-mono text-slate-900">ucla id</code>,{' '}
+                    <code className="font-mono text-slate-900">uid</code>, or{' '}
+                    <code className="font-mono text-slate-900">student id</code>.
+                  </li>
+                  <li>
+                    <strong className="font-semibold text-slate-900">Full Name</strong>{' '}
+                    <span className="font-medium text-slate-500">(Recommended)</span> — Question title should include{' '}
+                    <code className="font-mono text-slate-900">first name</code>,{' '}
+                    <code className="font-mono text-slate-900">last name</code>, or full name.
+                  </li>
+                  <li>
+                    <strong className="font-semibold text-slate-900">Major</strong>{' '}
+                    <span className="font-medium text-slate-500">(Recommended)</span> — Question title must contain{' '}
+                    <code className="font-mono text-slate-900">major</code>. Please make it a drop down of all valid UCLA majors.
+                  </li>
+                  <li>
+                    <strong className="font-semibold text-slate-900">Academic Information</strong>{' '}
+                    <span className="font-medium text-slate-500">(Optional)</span> — Keyword matches include{' '}
+                    <code className="font-mono text-slate-900">grad year</code>,{' '}
+                    <code className="font-mono text-slate-900">standing</code>, and{' '}
+                    <code className="font-mono text-slate-900">gpa</code>.
+                  </li>
+                </ul>
+              </div>
+
+              {/* Part B: Document Upload Questions */}
+              <div className="space-y-3">
+                <h5 className="text-sm font-semibold text-slate-900">
+                  B. Document Upload Questions (Native "File upload" Type Only)
+                </h5>
+                <div className="overflow-x-auto rounded-xl border border-slate-200/80 bg-white">
+                  <table className="w-full min-w-[34rem] border-collapse text-left text-sm">
+                    <thead className="border-b border-slate-200 bg-slate-50/75 text-xs font-semibold uppercase tracking-wide text-slate-500">
+                      <tr>
+                        <th className="py-2.5 px-4">Document Question</th>
+                        <th className="py-2.5 px-4">Required Type</th>
+                        <th className="py-2.5 px-4">Allowed Format</th>
+                        <th className="py-2.5 px-4">Max Size</th>
+                        <th className="py-2.5 px-4">Keyword Match</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 text-xs text-slate-700">
+                      <tr>
+                        <td className="py-3 px-4 font-semibold text-slate-900">Standard Resume</td>
+                        <td className="py-3 px-4"><span className="rounded-md bg-blue-50 px-2 py-0.5 font-medium text-blue-700">File upload</span></td>
+                        <td className="py-3 px-4 font-medium text-slate-800">PDF only (1 file)</td>
+                        <td className="py-3 px-4 font-mono text-slate-600">10 MB</td>
+                        <td className="py-3 px-4"><code className="font-mono text-slate-700">resume</code></td>
+                      </tr>
+                      <tr>
+                        <td className="py-3 px-4 font-semibold text-slate-900">Name-Blocked Resume</td>
+                        <td className="py-3 px-4"><span className="rounded-md bg-blue-50 px-2 py-0.5 font-medium text-blue-700">File upload</span></td>
+                        <td className="py-3 px-4 font-medium text-slate-800">PDF only (1 file)</td>
+                        <td className="py-3 px-4 font-mono text-slate-600">10 MB</td>
+                        <td className="py-3 px-4"><code className="font-mono text-slate-700">blind</code>, <code className="font-mono text-slate-700">redacted</code>, or <code className="font-mono text-slate-700">name-blocked</code></td>
+                      </tr>
+                      <tr>
+                        <td className="py-3 px-4 font-semibold text-slate-900">Headshot (Optional)</td>
+                        <td className="py-3 px-4"><span className="rounded-md bg-blue-50 px-2 py-0.5 font-medium text-blue-700">File upload</span></td>
+                        <td className="py-3 px-4 font-medium text-slate-800">JPG or PNG (1 file)</td>
+                        <td className="py-3 px-4 font-mono text-slate-600">10 MB</td>
+                        <td className="py-3 px-4"><code className="font-mono text-slate-700">headshot</code> or <code className="font-mono text-slate-700">photo</code></td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+
+              {/* Part C: Important Requirements */}
+              <div className="space-y-3">
+                <h5 className="text-sm font-semibold text-slate-900">
+                  C. Important Requirements
+                </h5>
+                <ul className="list-disc pl-5 space-y-2 text-xs text-slate-700">
+                  <li>
+                    <strong className="font-semibold text-slate-900">Use Native "File upload" Type Only:</strong> Do not use short-answer link fields. The native File upload question provides the Google Drive file ID necessary for the ATS service account to download the file directly.
+                  </li>
+                  <li>
+                    <strong className="font-semibold text-slate-900">10 MB Storage Limit:</strong> Keep the file size limit set to 10 MB in Google Forms. Files larger than 10 MB cannot be stored by the ATS.
+                  </li>
+                  <li>
+                    <strong className="font-semibold text-slate-900">Image Restrictions (No iPhone HEIC):</strong> Restrict the headshot question to images (JPG/PNG). Photos taken on an iPhone are HEIC by default and will fail import; instruct applicants to convert HEIC to JPG/PNG.
+                  </li>
+                  <li>
+                    <strong className="font-semibold text-slate-900">Background Processing:</strong> Uploaded documents are transferred in the background. Reviewers will see "Still importing" until files finish copying.
+                  </li>
+                </ul>
+              </div>
+            </div>
+          </div>
+
+          {/* STEP 2: APPS SCRIPT */}
+          <div className="space-y-4 pb-8 border-b border-slate-200/75">
+            <div className="flex items-center gap-3">
+              <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-bruin-800 text-xs font-bold text-white shadow-2xs">
+                2
+              </span>
+              <h4 className="text-base font-semibold text-slate-900">
+                Install Apps Script in Google Form
+              </h4>
+            </div>
+
+            <ol className="list-decimal space-y-1.5 pl-14 text-sm text-slate-700 marker:font-semibold marker:text-slate-400">
+              <li>In your Google Form, click <strong>Extensions → Apps Script</strong>.</li>
+              <li>Delete any existing template code in the editor (<code>Code.gs</code>).</li>
+              <li>Copy and paste the script below, then click <strong>Save</strong> (💾).</li>
+            </ol>
+
+            <div className="ml-10 rounded-2xl border border-slate-200 bg-slate-900 overflow-hidden shadow-sm">
+              <div className="flex items-center justify-between border-b border-slate-800 bg-slate-950 px-4 py-2.5">
+                <div className="flex items-center gap-2">
+                  <span className="font-mono text-xs font-medium text-slate-300">Code.gs</span>
+                  <span className="text-[11px] text-slate-500">(pre-configured with your cycle webhook URL)</span>
+                </div>
+                <CopyButton text={appsScript(webhookUrl)} label="Copy Script" />
+              </div>
+              <pre className="overflow-x-auto p-4 text-xs font-mono leading-relaxed text-slate-200">
+                <code>{appsScript(webhookUrl)}</code>
+              </pre>
+            </div>
+            <p className="ml-10 text-xs text-slate-500">
+              Notice: The script contains no credentials or sensitive tokens. It securely retrieves the secret from Script Properties in Step 3.
+            </p>
+          </div>
+
+          {/* STEP 3: SCRIPT PROPERTIES */}
+          <div className="space-y-4 pb-8 border-b border-slate-200/75">
+            <div className="flex items-center gap-3">
+              <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-bruin-800 text-xs font-bold text-white shadow-2xs">
+                3
+              </span>
+              <h4 className="text-base font-semibold text-slate-900">
+                Save Webhook Secret as a Script Property
+              </h4>
+            </div>
+
+            <ol className="list-decimal space-y-2 pl-14 text-sm text-slate-700 marker:font-semibold marker:text-slate-400">
+              <li>
+                In the Apps Script editor left sidebar, click <strong>Project Settings</strong> (⚙️ gear icon).
+              </li>
+              <li>
+                Scroll down to the <strong>Script Properties</strong> section and click <strong>Add script property</strong>.
+              </li>
+              <li>
+                Set the property name to <code className="font-mono font-semibold text-slate-900">WEBHOOK_SECRET</code>.
+              </li>
+              <li>
+                Set the property value by copying the <strong>Webhook Secret</strong> from the <em>Live Connection &amp; Credentials</em> card at the top of this page.
+              </li>
+              <li>
+                Click <strong>Save script properties</strong>.
+              </li>
+            </ol>
+            <p className="ml-10 text-xs text-slate-500">
+              Note: Whenever you rotate the webhook secret at the top of this page, be sure to update this Script Property in your Google Form project settings.
+            </p>
+          </div>
+
+          {/* STEP 4: TRIGGER */}
+          <div className="space-y-4 pb-8 border-b border-slate-200/75">
+            <div className="flex items-center gap-3">
+              <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-bruin-800 text-xs font-bold text-white shadow-2xs">
+                4
+              </span>
+              <h4 className="text-base font-semibold text-slate-900">
+                Create the Form Submit Trigger
+              </h4>
+            </div>
+
+            <ol className="list-decimal space-y-2 pl-14 text-sm text-slate-700 marker:font-semibold marker:text-slate-400">
+              <li>In the Apps Script left sidebar, click <strong>Triggers</strong> (🕒 clock icon).</li>
+              <li>Click <strong>+ Add Trigger</strong> (in the bottom right corner).</li>
+              <li>
+                Configure the trigger fields exactly as follows:
+                <ul className="mt-2 space-y-1.5 pl-4 text-xs text-slate-700 list-disc">
+                  <li>
+                    <span className="text-slate-600">Choose which function to run:</span>{' '}
+                    <code className="font-mono font-bold text-slate-900">onFormSubmit</code>
+                  </li>
+                  <li>
+                    <span className="text-slate-600">Select event source:</span>{' '}
+                    <strong className="font-semibold text-slate-900">From form</strong>
+                  </li>
+                  <li>
+                    <span className="text-slate-600">Select event type:</span>{' '}
+                    <strong className="font-semibold text-slate-900">On form submit</strong>
+                  </li>
+                </ul>
+              </li>
+              <li>
+                Click <strong>Save</strong>. If Google displays an authorization prompt ("Choose an account" / "Google hasn't verified this app"), click <strong>Advanced → Go to (script name) → Allow</strong>.
+              </li>
+            </ol>
+          </div>
+
+          {/* STEP 5: VERIFY */}
+          <div className="space-y-4">
+            <div className="flex items-center gap-3">
+              <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-bruin-800 text-xs font-bold text-white shadow-2xs">
+                5
+              </span>
+              <h4 className="text-base font-semibold text-slate-900">
+                Verify &amp; Test Live Sync
+              </h4>
+            </div>
+
+            <div className="ml-10 space-y-2 text-sm text-slate-700">
+              <p>
+                Submit a test response through your live Google Form using a test applicant (ensure the UCLA UID has 9 digits and test files are uploaded).
+              </p>
+              <ul className="list-disc pl-4 space-y-1 text-xs text-slate-600">
+                <li>The candidate will appear immediately on the <strong>Applicants</strong> page.</li>
+                <li>The resume and headshot will be queued for background download via Google Drive.</li>
+                <li>Once verified, your Google Form is ready for live candidate submissions!</li>
+              </ul>
+            </div>
+          </div>
+        </div>
+      </Card>
+
+      {/* 3. Bottom Card: Alternative CSV / Spreadsheet Import */}
       <Card className="p-6 space-y-4">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="space-y-1 max-w-2xl">
             <h3 className="font-display text-lg font-semibold text-slate-900">
-              Import from a spreadsheet
+              Alternative: Import from a Spreadsheet or Past Form
             </h3>
             <p className="text-sm text-slate-600">
-              Bring in responses exported from Google Sheets or a past form. Columns are matched
-              automatically and resumes are pulled from Drive.
+              Already have responses collected in Google Sheets or a past application cycle? Import them directly via CSV. Columns are matched automatically and files are pulled from Drive.
             </p>
           </div>
           <Button variant="primary" onClick={() => setImportModalOpen(true)}>
             Import CSV
           </Button>
         </div>
-        <ul className="grid grid-cols-1 md:grid-cols-3 gap-3 pt-2 text-xs text-slate-500 border-t border-slate-100">
-          <li><strong className="font-semibold text-slate-700">Required:</strong> resume and blind-resume Drive links</li>
-          <li><strong className="font-semibold text-slate-700">Documents:</strong> synced in the background</li>
-          <li><strong className="font-semibold text-slate-700">Duplicates:</strong> skip or overwrite</li>
-        </ul>
-      </Card>
-
-      {/* Connection details */}
-      <Card className="p-6 space-y-5">
-        <h3 className="font-display text-lg font-semibold text-slate-900">Connection details</h3>
-
-        <div className="space-y-1.5">
-          <label className="text-xs font-semibold uppercase tracking-wide text-slate-500">
-            Webhook URL
-          </label>
-          <div className="flex flex-wrap items-center gap-2">
-            <code className="flex-1 min-w-0 truncate rounded-lg bg-slate-50 px-3 py-2 font-mono text-sm text-slate-800 ring-1 ring-inset ring-slate-200">
-              {webhookUrl}
-            </code>
-            <CopyButton text={webhookUrl} />
-          </div>
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-3 text-xs text-slate-500 border-t border-slate-100">
+          <div><strong className="font-semibold text-slate-700">Required:</strong> 9-digit UID, email, resume Drive links</div>
+          <div><strong className="font-semibold text-slate-700">Documents:</strong> Downloaded in background from Drive</div>
+          <div><strong className="font-semibold text-slate-700">Duplicates:</strong> Option to skip or overwrite existing</div>
         </div>
-
-        <div className="space-y-1.5">
-          <label className="text-xs font-semibold uppercase tracking-wide text-slate-500">
-            Webhook secret
-          </label>
-          <div className="flex flex-wrap items-center gap-2">
-            <code className="flex-1 min-w-0 truncate rounded-lg bg-slate-50 px-3 py-2 font-mono text-sm text-slate-800 ring-1 ring-inset ring-slate-200">
-              {maskedSecret}
-            </code>
-            <Button variant="secondary" size="sm" onClick={() => setRevealed((v) => !v)}>
-              {revealed ? 'Hide' : 'Reveal'}
-            </Button>
-            <CopyButton text={secret} />
-            <Button variant="secondary" size="sm" onClick={rotate} disabled={rotating}>
-              {rotating ? 'Rotating…' : 'Rotate'}
-            </Button>
-          </div>
-          <p className="text-xs text-slate-500">
-            Treat this like a password. Rotating it immediately invalidates the old value, so update
-            the Apps Script afterward.
-          </p>
-          {rotateError && <p className="text-xs text-danger">{rotateError}</p>}
-        </div>
-
-        <div className="space-y-1.5">
-          <label className="text-xs font-semibold uppercase tracking-wide text-slate-500">
-            Google connection
-          </label>
-          <DriveStatusRow />
-        </div>
-      </Card>
-
-      {/* Form question setup */}
-      <Card className="p-6 space-y-4">
-        <h3 className="font-display text-lg font-semibold text-slate-900">Form question setup</h3>
-        <p className="text-sm text-slate-700">
-          The three document questions must be <strong>File upload</strong> questions — not
-          short-answer link fields. Set each one up exactly like this:
-        </p>
-
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[34rem] border-collapse text-sm">
-            <thead>
-              <tr className="border-b border-slate-200 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
-                <th className="py-2 pr-4">Question</th>
-                <th className="py-2 pr-4">File types</th>
-                <th className="py-2 pr-4">Max files</th>
-                <th className="py-2">Max size</th>
-              </tr>
-            </thead>
-            <tbody className="text-slate-700">
-              {[
-                ['Resume', 'PDF only', '1', '10 MB'],
-                ['Name-blocked resume', 'PDF only', '1', '10 MB'],
-                ['Headshot', 'JPG or PNG', '1', '10 MB'],
-              ].map(([question, types, count, size]) => (
-                <tr key={question} className="border-b border-slate-100 last:border-0">
-                  <td className="py-2 pr-4 font-medium text-slate-800">{question}</td>
-                  <td className="py-2 pr-4">{types}</td>
-                  <td className="py-2 pr-4">{count}</td>
-                  <td className="py-2">{size}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-
-        <ul className="list-disc space-y-2 pl-5 text-sm text-slate-700 marker:text-slate-400">
-          <li>
-            The <strong>10 MB</strong> cap is deliberately the same as the storage limit on our side.
-            Raising it here without raising it there means the form accepts a file that then fails to
-            import.
-          </li>
-          <li>
-            Headshots must be <strong>JPG or PNG</strong>. Photos taken on an iPhone are HEIC by
-            default and will not import — restrict the question to images, and add a note asking
-            applicants to convert if they hit trouble.
-          </li>
-          <li>
-            Question titles are matched by keyword, so each title must contain the word{' '}
-            <code>resume</code>, <code>blind</code> / <code>redacted</code>, or <code>headshot</code>{' '}
-            / <code>photo</code> respectively.
-          </li>
-          <li>
-            Uploaded files are copied across in the background, so a resume can take a few minutes to
-            appear after a submission. Reviewers see “Still importing” until it lands, never a blank
-            page.
-          </li>
-        </ul>
-      </Card>
-
-      {/* Setup steps */}
-      <Card className="p-6 space-y-4">
-        <h3 className="font-display text-lg font-semibold text-slate-900">Setup</h3>
-        <ol className="list-decimal space-y-3 pl-5 text-sm text-slate-700 marker:font-semibold marker:text-slate-400">
-          <li>
-            Open your Google Form, then go to <strong>Extensions → Apps Script</strong>.
-          </li>
-          <li>
-            Delete any placeholder code, paste the script below, and <strong>Save</strong>. The
-            webhook URL is already filled in; the secret is read from a Script Property (next step),
-            so it never lives in the code.
-          </li>
-          <li>
-            Open <strong>Project Settings</strong> (the gear icon) →{' '}
-            <strong>Script Properties</strong> → <strong>Add script property</strong>. Set the name
-            to <code>WEBHOOK_SECRET</code> and paste the secret above as its value, then{' '}
-            <strong>Save</strong>. Update this property whenever you rotate the secret.
-          </li>
-          <li>
-            In the Apps Script sidebar open <strong>Triggers</strong> (the clock icon) →{' '}
-            <strong>Add Trigger</strong>. Choose function <code>onFormSubmit</code>, event source{' '}
-            <strong>From form</strong>, event type <strong>On form submit</strong>, then authorize
-            when prompted.
-          </li>
-          <li>
-            Make sure the Form asks for an <strong>email</strong> and a 9-digit{' '}
-            <strong>UCLA ID (UID)</strong> — both are required, and fields are matched by keyword, so
-            question titles like “UCLA ID”, “GPA”, or “Major” map automatically.
-          </li>
-          <li>
-            Set up the three document questions as <strong>File upload</strong> questions using the
-            settings in “Form question setup” below. This part matters: a link-paste question sends
-            us a URL we may not be able to read, and the wrong file type fails on import rather than
-            at the form.
-          </li>
-          <li>Submit a test response and confirm the applicant appears on the Applicants page.</li>
-        </ol>
-      </Card>
-
-      {/* Apps Script */}
-      <Card className="p-6 space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <h3 className="font-display text-lg font-semibold text-slate-900">Apps Script</h3>
-          <CopyButton text={appsScript(webhookUrl)} label="Copy script" />
-        </div>
-        <p className="text-xs text-slate-500">
-          The script reads the secret from a Script Property, so it contains no credential — safe to
-          copy, share, or store.
-        </p>
-        <pre className="overflow-x-auto rounded-xl bg-slate-900 p-4 text-xs leading-relaxed text-slate-100">
-          <code>{appsScript(webhookUrl)}</code>
-        </pre>
       </Card>
 
       {cycleId && (

@@ -586,12 +586,43 @@ describe('Pipeline Deliberation Mode & Multi-Stage Rankings', () => {
       assert.ok(!source.includes('1. Application Review ('), 'ApplicationRankings must not render stage tab buttons')
       assert.ok(!source.includes('2. Coffee Chats ('), 'ApplicationRankings must not render stage tab buttons')
       assert.ok(!source.includes('3. Showcase & Final Round ('), 'ApplicationRankings must not render stage tab buttons')
+    })
+  })
 
-      // Must render Round badge in the header
-      assert.ok(
-        source.includes("Round: {currentStage === 'group_showcase' ? 'Showcase & Final Round' : STAGE_LABELS[currentStage]}"),
-        'ApplicationRankings must render Round badge',
-      )
+  describe('Suite 10: Google Form Sync Unified Instructions & Sequential Layout', () => {
+    it('structures Google Form setup into a sequential 5-step guide with clean dividers and A/B/C subparts', () => {
+      const googleFormPath = path.resolve(__dirname, '../pages/GoogleForm.tsx')
+      const source = fs.readFileSync(googleFormPath, 'utf8')
+
+      // 1. Top connection credentials card
+      assert.ok(source.includes('Live Connection & Credentials'), 'Must contain top credentials overview card')
+      assert.ok(source.includes('Webhook URL'), 'Must include Webhook URL row')
+      assert.ok(source.includes('Webhook Secret'), 'Must include Webhook Secret row')
+      assert.ok(source.includes('Google Drive Ingestion Service'), 'Must include Google Drive status in top card')
+
+      // 2. Step-by-Step Setup Guide
+      assert.ok(source.includes('Google Form Setup Guide'), 'Must include Setup Guide heading')
+      assert.ok(source.includes('Configure Questions in Google Form'), 'Must include Step 1: Configure Questions')
+      assert.ok(source.includes('Install Apps Script in Google Form'), 'Must include Step 2: Install Apps Script')
+      assert.ok(source.includes('Save Webhook Secret as a Script Property'), 'Must include Step 3: Script Property')
+      assert.ok(source.includes('Create the Form Submit Trigger'), 'Must include Step 4: Form Submit Trigger')
+      assert.ok(source.includes('Verify &amp; Test Live Sync') || source.includes('Verify & Test Live Sync'), 'Must include Step 5: Verify & Test')
+
+      // 3. Step 1 has A, B, and C
+      assert.ok(source.includes('Core Applicant Questions'), 'Step 1 must have Part A')
+      assert.ok(source.includes('Document Upload Questions'), 'Step 1 must have Part B')
+      assert.ok(source.includes('Important Requirements'), 'Step 1 must have Part C')
+
+      // 4. Step 3 refers to secret from top
+      assert.ok(source.includes('from the <em>Live Connection &amp; Credentials</em> card at the top'), 'Step 3 must refer to copying secret from top')
+
+      // 5. Trigger details in Step 4
+      assert.ok(source.includes('onFormSubmit'), 'Must specify onFormSubmit function name')
+      assert.ok(source.includes('From form'), 'Must specify From form source')
+      assert.ok(source.includes('On form submit'), 'Must specify On form submit event')
+
+      // 6. Alternative Spreadsheet CSV import section placed at bottom
+      assert.ok(source.includes('Alternative: Import from a Spreadsheet or Past Form'), 'Must have alternative spreadsheet import section')
     })
   })
 })

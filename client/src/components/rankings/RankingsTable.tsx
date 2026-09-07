@@ -26,18 +26,9 @@ export function ApplicationRankingsTable({
           <h2 className="text-sm font-semibold text-slate-900">
             Ranked applications
           </h2>
-          <p className="text-xs text-slate-500">
-            Bradley-Terry continuous strength estimate calculated server-side in Postgres.
-          </p>
         </div>
         <div className="flex items-center gap-3">
           {cohortSelect}
-          <Link
-            to="/deliberation"
-            className="text-xs font-semibold text-bruin-600 hover:text-bruin-800 underline"
-          >
-            Open in Deliberation &rarr;
-          </Link>
         </div>
       </div>
 

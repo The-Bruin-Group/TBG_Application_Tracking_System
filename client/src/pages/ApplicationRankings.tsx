@@ -421,10 +421,6 @@ export default function ApplicationRankings() {
             <h1 className="font-display text-2xl font-bold tracking-tight text-bruin-900">
               {isApplicationReview ? 'Pairwise Generator' : 'Applicant Rankings'}
             </h1>
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-bruin-200 bg-bruin-50 px-2.5 py-0.5 text-xs font-semibold text-bruin-800 shadow-2xs">
-              <span className="h-1.5 w-1.5 rounded-full bg-bruin-600" />
-              Round: {currentStage === 'group_showcase' ? 'Showcase & Final Round' : STAGE_LABELS[currentStage]}
-            </span>
           </div>
           <p className="mt-1 text-sm text-slate-500">
             {isApplicationReview
@@ -443,7 +439,7 @@ export default function ApplicationRankings() {
             to="/deliberation"
             className="inline-flex items-center gap-2 rounded-lg bg-gold-400 px-4 py-2 text-sm font-bold text-bruin-900 shadow-sm transition hover:bg-gold-500"
           >
-            Enter deliberation mode
+            Begin Deliberation Here
           </Link>
         </div>
       </div>
@@ -453,21 +449,6 @@ export default function ApplicationRankings() {
       {/* ========================================================================= */}
       {currentStage === 'application' && (
         <div className="space-y-6">
-          <div className="grid gap-4 sm:grid-cols-3">
-            <Metric label="Ranked Applicants" value={rankedRows.length} />
-            <Metric
-              label="Comparisons Submitted"
-              value={rankedRows.reduce((sum, row) => sum + row.ranking.comparison_count, 0) / 2}
-            />
-            <Metric
-              label="Needs Coverage"
-              value={
-                rankedRows.filter(
-                  (row) => (assignedCounts?.get(row.ranking.application_id) ?? 0) < targetCoverage,
-                ).length
-              }
-            />
-          </div>
 
           {/* Assignment Generator Panel */}
           <PairwiseOperationsPanel

@@ -503,10 +503,6 @@ export default function Deliberation() {
         subtitle="Live ranking, candidate review calibration, and batch cohort advancement"
         action={
           <div className="flex flex-wrap items-center gap-2">
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-bruin-200 bg-bruin-50 px-2.5 py-1 text-xs font-semibold text-bruin-800 shadow-2xs">
-              <span className="h-1.5 w-1.5 rounded-full bg-bruin-600" />
-              Round: {currentStage === 'group_showcase' ? 'Showcase & Final Round' : STAGE_LABELS[currentStage]}
-            </span>
             <Button
               variant={showStats ? 'secondary' : 'primary'}
               size="sm"
