@@ -369,7 +369,7 @@ function GroupCard({
           </div>
           <p className="mt-1 text-xs text-slate-500">
             {group.members.length} / {group.capacity} applicants
-            <span className="tabular font-medium text-emerald-700 ml-1.5">
+            <span className="tabular font-medium text-success-fg ml-1.5">
               ({checkedInCount} checked in)
             </span>
             {group.hosts.length > 0 && (
@@ -410,7 +410,7 @@ function GroupCard({
                   {GRADE_COHORT_LABELS[member.cohort as GradeCohort]}
                 </span>
                 {isCheckedIn ? (
-                  <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700 ring-1 ring-inset ring-emerald-200">
+                  <span className="inline-flex items-center gap-1 rounded-full bg-success-bg px-2 py-0.5 text-[11px] font-semibold text-success-fg ring-1 ring-inset ring-success">
                     <CheckIcon className="h-3 w-3" />
                     Checked in
                   </span>
@@ -439,7 +439,7 @@ function GroupCard({
       {group.hosts.length > 0 && (
         <div className="border-t border-slate-200 bg-slate-50 px-5 py-3">
           <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-            <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
+            <span className="h-1.5 w-1.5 rounded-full bg-success animate-pulse" />
             <span>Actively grading</span>
           </div>
           <p className="mt-1 text-sm font-medium text-slate-700">

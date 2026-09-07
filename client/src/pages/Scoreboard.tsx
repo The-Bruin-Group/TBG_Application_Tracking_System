@@ -124,7 +124,7 @@ function RubricBoard({
           </div>
           <div className="flex gap-4 text-xs">
             <Legend className="bg-bruin-800" label="Complete" value={totals.complete} />
-            <Legend className="bg-amber-400" label="Draft" value={totals.inProgress} />
+            <Legend className="bg-warning" label="Draft" value={totals.inProgress} />
             <Legend className="bg-slate-200" label="Not started" value={totals.notStarted} />
           </div>
         </div>
@@ -133,7 +133,7 @@ function RubricBoard({
             total={totals.assigned}
             segments={[
               { value: totals.complete, className: 'bg-bruin-800', label: 'Complete' },
-              { value: totals.inProgress, className: 'bg-amber-400', label: 'Draft' },
+              { value: totals.inProgress, className: 'bg-warning', label: 'Draft' },
               { value: totals.notStarted, className: 'bg-slate-200', label: 'Not started' },
             ]}
           />
@@ -295,7 +295,7 @@ function PairwiseBoard({
           <p className="px-5 py-6 text-sm text-slate-600">
             No comparisons have been assigned yet. Generate them from{' '}
             <Link to="/rankings?stage=application" className="font-medium text-bruin-600 underline">
-              Pairwise Generator
+              Pairwise generator
             </Link>
             .
           </p>

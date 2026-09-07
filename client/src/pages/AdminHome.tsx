@@ -36,7 +36,7 @@ export default function AdminHome() {
   if (cycleLoading || (loading && !data)) {
     return (
       <Card className="p-8">
-        <Spinner label="Loading recruitment overview..." />
+        <Spinner label="Loading overview…" />
       </Card>
     )
   }
@@ -45,15 +45,15 @@ export default function AdminHome() {
     return (
       <Card className="p-8">
         <EmptyState
-          title="No Recruitment Cycle Selected"
-          hint="Create a new recruitment cycle or activate an existing one to view live overview metrics."
+          title="No cycle selected"
+          hint="Pick a cycle to see its overview."
         />
         <div className="mt-4 flex justify-center">
           <Link
             to="/cycles"
             className="inline-flex items-center gap-1.5 rounded-lg bg-bruin-600 px-4 py-2 text-sm font-medium text-white hover:bg-bruin-700"
           >
-            Go to Cycles
+            Go to cycles
             <ArrowRightIcon />
           </Link>
         </div>
@@ -65,7 +65,7 @@ export default function AdminHome() {
     return (
       <Card className="p-8">
         <div className="text-center">
-          <div className="inline-flex h-10 w-10 items-center justify-center rounded-full bg-red-100 text-red-600 mb-3">
+          <div className="inline-flex h-10 w-10 items-center justify-center rounded-full bg-danger-bg text-danger mb-3">
             <span className="text-lg font-bold">!</span>
           </div>
           <h3 className="text-base font-semibold text-slate-900">Failed to load overview</h3>
@@ -85,7 +85,6 @@ export default function AdminHome() {
   const reviewedPercent =
     overview.in_round > 0 ? Math.round((overview.reviewed / overview.in_round) * 100) : 0
 
-  const topAttention = overview.attention[0]
   const displayedAttention = overview.attention.slice(0, 3)
   const decisions = overview.decisions || { advanced: 0, hold: 0, rejected: 0, pending: 0 }
   const totalDecisions =
@@ -96,76 +95,69 @@ export default function AdminHome() {
   const rejectedPct = Math.round((decisions.rejected / totalDecisions) * 100)
   const pendingPct = Math.max(0, 100 - advancedPct - holdPct - rejectedPct)
 
+  // One list drives both the segmented bar and its legend, so the two cannot
+  // disagree. The bar carries the proportion; the legend carries the counts.
+  const decisionRows = [
+    { label: 'Advanced', value: decisions.advanced, pct: advancedPct, className: 'bg-success' },
+    { label: 'Hold', value: decisions.hold, pct: holdPct, className: 'bg-warning' },
+    { label: 'Rejected', value: decisions.rejected, pct: rejectedPct, className: 'bg-danger' },
+    { label: 'Pending', value: decisions.pending, pct: pendingPct, className: 'bg-slate-400' },
+  ]
+
   const reviewers = overview.reviewer_breakdown || []
   const reviewRoute = reviewRouteForStage(currentStage, 'admin')
 
   return (
     <div className="space-y-7">
-      {/* Header */}
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h1 className="font-display text-2xl font-bold tracking-tight text-slate-900">
-            {cycle.name} Dashboard
-          </h1>
-        </div>
-        <div className="flex items-center gap-3">
-          <Link
-            to="/applicants"
-            className="rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 shadow-sm hover:bg-slate-50 transition"
-          >
-            View Applicants
-          </Link>
-          <Link
-            to="/scoreboard"
-            className="inline-flex items-center gap-1.5 rounded-lg bg-bruin-800 px-3.5 py-2 text-sm font-medium text-white shadow-sm hover:bg-bruin-900 transition"
-          >
-            Graders
-            <ArrowRightIcon />
-          </Link>
-        </div>
-      </div>
+      <h1 className="font-display text-2xl font-bold tracking-tight text-slate-900">
+        {cycle.name} Dashboard
+      </h1>
 
-      {/* 1. Priority Hero Card */}
-      <div className="flex flex-col gap-3 rounded-xl border border-slate-200/80 bg-white px-5 py-4 shadow-sm sm:flex-row sm:items-center sm:justify-between sm:gap-6">
-        <div className="min-w-0 space-y-0.5">
-          <span className="text-[10px] font-bold uppercase tracking-wider text-bruin-800">
-            Needs Attention
-          </span>
-          <h2 className="font-display text-base font-bold tracking-tight text-slate-900">
-            {topAttention ? topAttention.title : 'All queues on schedule'}
-          </h2>
-          <p className="text-xs text-slate-500 line-clamp-1">
-            {topAttention
-              ? `${topAttention.description} ${topAttention.detail}`
-              : 'No pending blockers across candidate review queues or grader velocity.'}
-          </p>
-        </div>
-
-        <div className="flex shrink-0 items-center gap-4 border-t border-slate-100 pt-3 sm:border-t-0 sm:pt-0">
-          <div className="text-left sm:text-right">
-            <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-              Round Progress
-            </div>
-            <div className="font-display text-xl font-extrabold leading-tight text-bruin-800">
-              {reviewedPercent}%
-            </div>
-            <div className="text-[11px] text-slate-500">
-              {overview.reviewed} of {overview.in_round} reviewed
-            </div>
-          </div>
-          <Link
-            to={reviewRoute}
-            className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-bruin-800 px-3.5 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-bruin-900"
-          >
-            Review now
-            <ArrowRightIcon />
-          </Link>
-        </div>
-      </div>
-
-      {/* 2. Cycle Progression & Round Phase */}
+      {/* The one place blockers are listed, with the round's primary action
+          alongside them. Review progress lives in the Pipeline card below. */}
       <section>
-        <SectionLabel>Cycle & Round Progression</SectionLabel>
+        <div className="mb-2.5 flex flex-wrap items-center justify-between gap-3">
+          <SectionLabel className="mb-0">Needs attention</SectionLabel>
+          <div className="flex items-center gap-4">
+            {overview.attention.length > displayedAttention.length && (
+              <button
+                type="button"
+                onClick={() => setShowAttentionModal(true)}
+                className="inline-flex items-center gap-1 text-xs font-semibold text-bruin-800 hover:text-bruin-900 transition hover:underline cursor-pointer"
+              >
+                View all {overview.attention.length}
+                <ArrowRightIcon />
+              </button>
+            )}
+            <Link
+              to={reviewRoute}
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-bruin-800 px-3.5 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-bruin-900"
+            >
+              Review now
+              <ArrowRightIcon />
+            </Link>
+          </div>
+        </div>
+
+        {overview.attention.length === 0 ? (
+          <Card className="flex items-center gap-3 border-success/30 bg-success-bg px-5 py-4">
+            <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-success/15 text-success-fg">
+              <CheckIcon className="h-4 w-4" />
+            </span>
+            <p className="text-sm font-semibold text-success-fg">Nothing needs attention</p>
+          </Card>
+        ) : (
+          <div className="divide-y divide-slate-100 rounded-2xl border border-slate-200/80 bg-white shadow-sm overflow-hidden">
+            {displayedAttention.map((item) => (
+              <AttentionRow key={item.id || item.key} item={item} />
+            ))}
+          </div>
+        )}
+      </section>
+
+      {/* Cycle progression & round phase */}
+      <section>
+        <SectionLabel>Cycle progress</SectionLabel>
         <RoundTimeline
           cycle={cycle}
           showPhase
@@ -174,86 +166,14 @@ export default function AdminHome() {
               to="/cycles"
               className="inline-flex items-center gap-1 text-xs font-semibold text-bruin-800 hover:text-bruin-900 transition hover:underline"
             >
-              Manage cycle & advance round
+              Manage cycle
               <ArrowRightIcon />
             </Link>
           }
         />
       </section>
 
-      {/* 3. Needs Attention List (Max 3 items on dashboard) */}
-      <section>
-        <div className="mb-2.5 flex items-center justify-between">
-          <SectionLabel className="mb-0">Needs Attention</SectionLabel>
-          {overview.attention.length > 0 && (
-            <button
-              type="button"
-              onClick={() => setShowAttentionModal(true)}
-              className="inline-flex items-center gap-1 text-xs font-semibold text-bruin-800 hover:text-bruin-900 transition hover:underline cursor-pointer"
-            >
-              View all {overview.attention.length} items
-              <ArrowRightIcon />
-            </button>
-          )}
-        </div>
-
-        {overview.attention.length === 0 ? (
-          <Card className="flex items-center gap-3 border-emerald-200 bg-emerald-50/40 px-5 py-4">
-            <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-emerald-100 text-emerald-700">
-              <CheckIcon className="h-4 w-4" />
-            </span>
-            <div>
-              <p className="text-sm font-semibold text-emerald-900">
-                All clear — no pending blockers
-              </p>
-              <p className="text-xs text-emerald-700">
-                Review queues are progressing on schedule without unassigned candidates or delinquent graders.
-              </p>
-            </div>
-          </Card>
-        ) : (
-          <div className="divide-y divide-slate-100 rounded-2xl border border-slate-200/80 bg-white shadow-sm overflow-hidden">
-            {displayedAttention.map((item) => {
-              const isWarn = item.tone === 'warn' || item.severity === 'warning' || item.severity === 'error'
-              return (
-                <Link
-                  key={item.id || item.key}
-                  to={item.to || item.action_url || '/scoreboard'}
-                  className="flex items-center justify-between p-4 transition-colors hover:bg-slate-50/80"
-                >
-                  <div className="flex items-center gap-3.5 min-w-0 pr-4">
-                    <span
-                      className={`h-2.5 w-2.5 shrink-0 rounded-full ${
-                        isWarn ? 'bg-amber-500' : 'bg-emerald-500'
-                      }`}
-                      aria-hidden
-                    />
-                    <div className="min-w-0">
-                      <p className="truncate text-sm font-semibold text-slate-900">
-                        {item.title}
-                      </p>
-                      <p className="truncate text-xs text-slate-500">
-                        {item.description || item.detail}
-                      </p>
-                    </div>
-                  </div>
-                  <span
-                    className={`inline-flex h-6 min-w-6 shrink-0 items-center justify-center rounded-full px-2.5 text-xs font-bold ${
-                      isWarn
-                        ? 'border border-amber-200 bg-amber-50 text-amber-800'
-                        : 'border border-emerald-200 bg-emerald-50 text-emerald-800'
-                    }`}
-                  >
-                    {item.count}
-                  </span>
-                </Link>
-              )
-            })}
-          </div>
-        )}
-      </section>
-
-      {/* 3. Pipeline & Team Health Analytics Grid */}
+      {/* Pipeline & graders */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
         {/* Pipeline Card */}
         <div className="flex flex-col justify-between rounded-2xl border border-slate-200/80 bg-white p-6 shadow-sm">
@@ -262,7 +182,7 @@ export default function AdminHome() {
             <div className="flex items-center justify-between">
               <span className="text-sm font-semibold text-slate-900">Review progress</span>
               <span className="text-sm font-bold text-bruin-800 tabular">
-                {overview.reviewed} / {overview.in_round} ({reviewedPercent}%)
+                {overview.reviewed} / {overview.in_round}
               </span>
             </div>
             <div className="mt-2.5 h-3 w-full overflow-hidden rounded-full bg-slate-100">
@@ -273,114 +193,54 @@ export default function AdminHome() {
             </div>
 
             <div className="mt-6 mb-2 text-[11px] font-bold uppercase tracking-wider text-slate-400">
-              Decision Outcomes
+              Decisions
             </div>
-            {/* Multi-segment outcomes bar */}
             <div className="flex h-3 w-full gap-0.5 overflow-hidden rounded-full bg-slate-100">
-              {advancedPct > 0 && (
-                <div
-                  style={{ width: `${advancedPct}%` }}
-                  className="bg-emerald-600 first:rounded-l-full last:rounded-r-full"
-                  title={`Advanced: ${decisions.advanced}`}
-                />
-              )}
-              {holdPct > 0 && (
-                <div
-                  style={{ width: `${holdPct}%` }}
-                  className="bg-amber-500 first:rounded-l-full last:rounded-r-full"
-                  title={`Hold: ${decisions.hold}`}
-                />
-              )}
-              {rejectedPct > 0 && (
-                <div
-                  style={{ width: `${rejectedPct}%` }}
-                  className="bg-danger first:rounded-l-full last:rounded-r-full"
-                  title={`Rejected: ${decisions.rejected}`}
-                />
-              )}
-              {pendingPct > 0 && (
-                <div
-                  style={{ width: `${pendingPct}%` }}
-                  className="bg-slate-400 first:rounded-l-full last:rounded-r-full"
-                  title={`Pending: ${decisions.pending}`}
-                />
-              )}
+              {decisionRows
+                .filter((row) => row.pct > 0)
+                .map((row) => (
+                  <div
+                    key={row.label}
+                    style={{ width: `${row.pct}%` }}
+                    className={`${row.className} first:rounded-l-full last:rounded-r-full`}
+                    title={`${row.label}: ${row.value}`}
+                  />
+                ))}
             </div>
           </div>
 
           <div className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-4 pt-3 border-t border-slate-100">
-            <div>
-              <div className="flex items-center gap-1.5 text-[11px] font-medium text-slate-500">
-                <span className="h-2 w-2 rounded-full bg-emerald-600" />
-                Advanced
+            {decisionRows.map((row) => (
+              <div key={row.label}>
+                <div className="flex items-center gap-1.5 text-[11px] font-medium text-slate-500">
+                  <span className={`h-2 w-2 rounded-full ${row.className}`} />
+                  {row.label}
+                </div>
+                <div className="mt-0.5 text-base font-bold text-slate-900 tabular">{row.value}</div>
               </div>
-              <div className="mt-0.5 text-base font-bold text-slate-900">
-                {decisions.advanced}{' '}
-                <span className="text-[11px] font-normal text-slate-400 tabular">
-                  {advancedPct}%
-                </span>
-              </div>
-            </div>
-            <div>
-              <div className="flex items-center gap-1.5 text-[11px] font-medium text-slate-500">
-                <span className="h-2 w-2 rounded-full bg-amber-500" />
-                Hold
-              </div>
-              <div className="mt-0.5 text-base font-bold text-slate-900">
-                {decisions.hold}{' '}
-                <span className="text-[11px] font-normal text-slate-400 tabular">
-                  {holdPct}%
-                </span>
-              </div>
-            </div>
-            <div>
-              <div className="flex items-center gap-1.5 text-[11px] font-medium text-slate-500">
-                <span className="h-2 w-2 rounded-full bg-danger" />
-                Rejected
-              </div>
-              <div className="mt-0.5 text-base font-bold text-slate-900">
-                {decisions.rejected}{' '}
-                <span className="text-[11px] font-normal text-slate-400 tabular">
-                  {rejectedPct}%
-                </span>
-              </div>
-            </div>
-            <div>
-              <div className="flex items-center gap-1.5 text-[11px] font-medium text-slate-500">
-                <span className="h-2 w-2 rounded-full bg-slate-400" />
-                Pending
-              </div>
-              <div className="mt-0.5 text-base font-bold text-slate-900">
-                {decisions.pending}{' '}
-                <span className="text-[11px] font-normal text-slate-400 tabular">
-                  {pendingPct}%
-                </span>
-              </div>
-            </div>
+            ))}
           </div>
         </div>
 
         {/* Team Health Card */}
         <div className="flex flex-col justify-between rounded-2xl border border-slate-200/80 bg-white p-6 shadow-sm">
           <div>
-            <SectionLabel className="mb-2">Team Health</SectionLabel>
+            <SectionLabel className="mb-2">Graders</SectionLabel>
+            {/* One cohort-level line: the rows below only cover the first few, so
+                this says what they cannot. Per-grader state is read off the rows. */}
             <div className="flex items-center justify-between">
               <span className="text-sm font-semibold text-slate-900">
-                {overview.graders_active} active <span className="font-normal text-slate-500">of {overview.graders_total} graders</span>
+                {overview.graders_active} of {overview.graders_total} started
               </span>
-              <span className="text-xs font-bold text-amber-600">
-                {overview.graders_not_started > 0
-                  ? `${overview.graders_not_started} not started`
-                  : 'All graders started'}
-              </span>
-            </div>
-
-            <div className="mt-6 mb-3 text-[11px] font-bold uppercase tracking-wider text-slate-400">
-              Grader Progress & Velocity
+              {overview.graders_not_started > 0 && (
+                <span className="text-xs font-bold text-warning-fg">
+                  {overview.graders_not_started} not started
+                </span>
+              )}
             </div>
 
             {reviewers.length > 0 ? (
-              <div className="space-y-3.5">
+              <div className="mt-5 space-y-3.5">
                 {reviewers.slice(0, 4).map((r) => {
                   const pct = r.assigned > 0 ? Math.round((r.completed / r.assigned) * 100) : 100
                   return (
@@ -403,8 +263,7 @@ export default function AdminHome() {
               </div>
             ) : (
               <div className="flex flex-col items-center justify-center py-6 text-center text-xs text-slate-400">
-                <p className="font-medium text-slate-600">No active assignment queues in this round.</p>
-                <p className="mt-0.5">Assigned graders and progress bars will render live here.</p>
+                <p className="font-medium text-slate-600">No assignments in this round yet.</p>
               </div>
             )}
           </div>
@@ -414,65 +273,35 @@ export default function AdminHome() {
               to="/scoreboard"
               className="inline-flex items-center gap-1 text-xs font-semibold text-bruin-800 hover:text-bruin-900 transition hover:underline"
             >
-              Open full graders dashboard
+              Open graders
               <ArrowRightIcon />
             </Link>
           </div>
         </div>
       </div>
 
-      {/* 4. Stage Breakdown */}
+      {/* Headcount per stage. Where the cycle currently sits is the Cycle
+          progress box's job, so these read uniformly. */}
       <section>
-        <SectionLabel>Stage Breakdown</SectionLabel>
+        <SectionLabel>Stages</SectionLabel>
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-          {COHORT_STAGES.map((stage) => {
-            const currentCohort =
-              currentStage === 'final_round' ? 'group_showcase' : currentStage
-            const isCurrent = stage === currentCohort
-            const count = overview.stage_counts[stage] || 0
-            return (
-              <Link
-                key={stage}
-                to={`/applicants?stage=${stage}`}
-                className={`flex flex-col justify-between rounded-xl border p-3 transition-all hover:shadow-md ${
-                  isCurrent
-                    ? 'border-bruin-800 bg-bruin-800 text-white shadow-sm ring-1 ring-bruin-800'
-                    : 'border-slate-200 bg-white text-slate-900 hover:border-slate-300'
-                }`}
-              >
-                <div className="flex items-center justify-between">
-                  <span
-                    className={`text-[11px] font-semibold ${
-                      isCurrent ? 'text-white' : 'text-slate-500'
-                    }`}
-                  >
-                    {STAGE_LABELS[stage]}
-                  </span>
-                  {isCurrent && (
-                    <span className="inline-flex items-center rounded-full bg-white/20 px-2 py-0.5 text-[10px] font-bold text-white uppercase tracking-wider">
-                      Current
-                    </span>
-                  )}
-                </div>
-                <div className="mt-1.5">
-                  <span
-                    className={`text-lg font-bold ${
-                      isCurrent ? 'text-white' : 'text-slate-900'
-                    }`}
-                  >
-                    {count}
-                  </span>
-                  <span
-                    className={`ml-1.5 text-[11px] ${
-                      isCurrent ? 'text-white/80' : 'text-slate-500'
-                    }`}
-                  >
-                    candidates
-                  </span>
-                </div>
-              </Link>
-            )
-          })}
+          {COHORT_STAGES.map((stage) => (
+            <Link
+              key={stage}
+              to={`/applicants?stage=${stage}`}
+              className="flex flex-col justify-between rounded-xl border border-slate-200 bg-white p-3 text-slate-900 transition-all hover:border-slate-300 hover:shadow-md"
+            >
+              <span className="text-[11px] font-semibold text-slate-500">
+                {STAGE_LABELS[stage]}
+              </span>
+              <div className="mt-1.5">
+                <span className="text-lg font-bold text-slate-900">
+                  {overview.stage_counts[stage] || 0}
+                </span>
+                <span className="ml-1.5 text-[11px] text-slate-500">candidates</span>
+              </div>
+            </Link>
+          ))}
         </div>
       </section>
 
@@ -504,48 +333,58 @@ export default function AdminHome() {
             </div>
 
             <div className="mt-4 max-h-[60vh] overflow-y-auto divide-y divide-slate-100 rounded-xl border border-slate-200">
-              {overview.attention.map((item) => {
-                const isWarn = item.tone === 'warn' || item.severity === 'warning' || item.severity === 'error'
-                return (
-                  <Link
-                    key={item.id || item.key}
-                    to={item.to || item.action_url || '/scoreboard'}
-                    onClick={() => setShowAttentionModal(false)}
-                    className="flex items-center justify-between p-4 transition-colors hover:bg-slate-50/80"
-                  >
-                    <div className="flex items-center gap-3.5 min-w-0 pr-4">
-                      <span
-                        className={`h-2.5 w-2.5 shrink-0 rounded-full ${
-                          isWarn ? 'bg-amber-500' : 'bg-emerald-500'
-                        }`}
-                        aria-hidden
-                      />
-                      <div className="min-w-0">
-                        <p className="truncate text-sm font-semibold text-slate-900">
-                          {item.title}
-                        </p>
-                        <p className="truncate text-xs text-slate-500">
-                          {item.description || item.detail}
-                        </p>
-                      </div>
-                    </div>
-                    <span
-                      className={`inline-flex h-6 min-w-6 shrink-0 items-center justify-center rounded-full px-2.5 text-xs font-bold ${
-                        isWarn
-                          ? 'border border-amber-200 bg-amber-50 text-amber-800'
-                          : 'border border-emerald-200 bg-emerald-50 text-emerald-800'
-                      }`}
-                    >
-                      {item.count}
-                    </span>
-                  </Link>
-                )
-              })}
+              {overview.attention.map((item) => (
+                <AttentionRow
+                  key={item.id || item.key}
+                  item={item}
+                  onNavigate={() => setShowAttentionModal(false)}
+                />
+              ))}
             </div>
           </div>
         </div>
       )}
     </div>
+  )
+}
+
+/** One blocker row. Shared by the dashboard list and the "view all" modal. */
+function AttentionRow({
+  item,
+  onNavigate,
+}: {
+  item: AdminOverview['attention'][number]
+  onNavigate?: () => void
+}) {
+  const isWarn =
+    item.tone === 'warn' || item.severity === 'warning' || item.severity === 'error'
+
+  return (
+    <Link
+      to={item.to || item.action_url || '/scoreboard'}
+      onClick={onNavigate}
+      className="flex items-center justify-between p-4 transition-colors hover:bg-slate-50/80"
+    >
+      <div className="flex items-center gap-3.5 min-w-0 pr-4">
+        <span
+          className={`h-2.5 w-2.5 shrink-0 rounded-full ${isWarn ? 'bg-warning' : 'bg-success'}`}
+          aria-hidden
+        />
+        <div className="min-w-0">
+          <p className="truncate text-sm font-semibold text-slate-900">{item.title}</p>
+          <p className="truncate text-xs text-slate-500">{item.description || item.detail}</p>
+        </div>
+      </div>
+      <span
+        className={`inline-flex h-6 min-w-6 shrink-0 items-center justify-center rounded-full px-2.5 text-xs font-bold ${
+          isWarn
+            ? 'border border-warning/30 bg-warning-bg text-warning-fg'
+            : 'border border-success/30 bg-success-bg text-success-fg'
+        }`}
+      >
+        {item.count}
+      </span>
+    </Link>
   )
 }
 

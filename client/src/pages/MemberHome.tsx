@@ -9,7 +9,6 @@ import { STAGE_LABELS, reviewRouteForStage } from '../types'
 import { summarizeMemberQueue, type MemberQueueStats } from '../lib/memberQueue'
 import { useAsync } from '../components/useAsync'
 import RoundTimeline from '../components/RoundTimeline'
-import RoundPhaseIndicator from '../components/RoundPhaseIndicator'
 import { ArrowRightIcon } from '../components/icons'
 import { Button, Card, EmptyState, ProgressBar, Spinner } from '../components/ui'
 
@@ -45,7 +44,7 @@ export default function MemberHome() {
   if (cycleLoading || (statsLoading && !stats)) {
     return (
       <Card className="p-8">
-        <Spinner label="Loading your member dashboard..." />
+        <Spinner label="Loading your queue…" />
       </Card>
     )
   }
@@ -54,8 +53,8 @@ export default function MemberHome() {
     return (
       <Card className="p-8">
         <EmptyState
-          title="No Active Recruitment Cycle"
-          hint="There is currently no active recruitment cycle running for The Bruin Group."
+          title="No active cycle"
+          hint="Nothing is open for review right now."
         />
       </Card>
     )
@@ -65,7 +64,7 @@ export default function MemberHome() {
     return (
       <Card className="p-8">
         <div className="text-center">
-          <div className="inline-flex h-10 w-10 items-center justify-center rounded-full bg-red-100 text-red-600 mb-3">
+          <div className="inline-flex h-10 w-10 items-center justify-center rounded-full bg-danger-bg text-danger mb-3">
             <span className="text-lg font-bold">!</span>
           </div>
           <h3 className="text-base font-semibold text-slate-900">Failed to load member queue</h3>
@@ -99,8 +98,8 @@ export default function MemberHome() {
             Welcome back, {firstName}
           </h1>
           <p className="mt-0.5 text-xs text-slate-500">
-            Here's where {cycle.name} stands and what's on your plate for{' '}
-            <span className="font-semibold text-slate-700">{STAGE_LABELS[cycle.current_stage]}</span>.
+            {cycle.name} ·{' '}
+            <span className="font-semibold text-slate-700">{STAGE_LABELS[cycle.current_stage]}</span>
           </p>
         </div>
         {isPairwise ? (
@@ -108,7 +107,7 @@ export default function MemberHome() {
             to="/compare"
             className="inline-flex items-center gap-1.5 rounded-lg bg-bruin-800 px-4 py-2 text-xs font-semibold text-white shadow-sm hover:bg-bruin-900 transition"
           >
-            {remaining > 0 ? 'Resume Comparisons' : 'View Comparisons'}
+            {remaining > 0 ? 'Resume comparisons' : 'View comparisons'}
             <ArrowRightIcon />
           </Link>
         ) : !isDecision ? (
@@ -131,22 +130,22 @@ export default function MemberHome() {
         <div className="flex flex-col justify-between gap-6 rounded-2xl border border-slate-200/80 bg-white p-6 shadow-sm md:flex-row md:items-center">
           <div className="max-w-xl space-y-1.5">
             <span className="text-[11px] font-bold uppercase tracking-wider text-bruin-800">
-              Your Review Queue
+              Your queue
             </span>
             <h2 className="font-display text-2xl font-bold tracking-tight text-slate-900">
-              {remaining > 0 ? `${remaining} evaluations remaining` : 'All assigned reviews submitted'}
+              {remaining > 0 ? `${remaining} left to review` : 'All reviews submitted'}
             </h2>
             <p className="text-xs text-slate-500">
               {isPairwise
-                ? 'Name-blind pairwise comparisons calibrate candidates across standardized essay and resume dimensions.'
-                : `1–5 rubric evaluations calibrate candidate competency for ${STAGE_LABELS[cycle.current_stage]}.`}
+                ? 'Name-blind — pick the stronger of two applications.'
+                : `Score each candidate 1–5 on the ${STAGE_LABELS[cycle.current_stage]} rubric.`}
             </p>
           </div>
 
           <div className="flex flex-col items-start gap-3 border-t border-slate-100 pt-4 md:items-end md:border-t-0 md:pt-0">
             <div className="text-left md:text-right">
               <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                Queue Progress
+                Queue progress
               </div>
               <div className="font-display text-3xl font-extrabold text-bruin-800">
                 {percentComplete}%
@@ -160,7 +159,7 @@ export default function MemberHome() {
                 to="/compare"
                 className="inline-flex items-center gap-1.5 rounded-lg bg-bruin-800 px-4 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-bruin-900"
               >
-                {remaining > 0 ? 'Start Evaluating' : 'Review Queue'}
+                {remaining > 0 ? 'Start reviewing' : 'View queue'}
                 <ArrowRightIcon />
               </Link>
             ) : (
@@ -168,7 +167,7 @@ export default function MemberHome() {
                 to={gradeRoute}
                 className="inline-flex items-center gap-1.5 rounded-lg bg-bruin-800 px-4 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-bruin-900"
               >
-                {remaining > 0 ? 'Start Evaluating' : 'Review Queue'}
+                {remaining > 0 ? 'Start reviewing' : 'View queue'}
                 <ArrowRightIcon />
               </Link>
             )}
@@ -178,21 +177,20 @@ export default function MemberHome() {
 
       {/* Member Assignment Queue Details */}
       <section>
-        <SectionLabel>Assignment Breakdown</SectionLabel>
+        <SectionLabel>Your assignments</SectionLabel>
         <Card className="p-6">
           {isDecision ? (
             <div className="py-2">
               <div className="flex items-center gap-2">
-                <span className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-blue-100 text-xs font-bold text-bruin-800">
+                <span className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-info-bg text-xs font-bold text-info-fg">
                   ℹ
                 </span>
                 <p className="text-sm font-semibold text-slate-900">
-                  Deliberation Round — No Active Grading
+                  Deliberation round — no grading
                 </p>
               </div>
               <p className="mt-1 text-xs text-slate-500 pl-8">
-                The club is currently reviewing consensus scores and finalizing cohort decisions.
-                Sit tight — interview or application assignments will show up when the next cycle or round opens.
+                New assignments appear here when the next round opens.
               </p>
             </div>
           ) : assigned === 0 ? (
@@ -201,9 +199,7 @@ export default function MemberHome() {
                 Nothing assigned to you yet in {STAGE_LABELS[cycle.current_stage]}
               </p>
               <p className="mt-1 text-xs text-slate-500">
-                {isPairwise
-                  ? 'Pairwise comparison pairs will appear here once assignments are distributed by club leadership.'
-                  : `Candidates for ${STAGE_LABELS[cycle.current_stage]} will appear here once interview slots or review assignments are allocated.`}
+                Your assignments appear here once an admin distributes them.
               </p>
             </div>
           ) : (
@@ -213,7 +209,7 @@ export default function MemberHome() {
                   <BigStat
                     value={remaining}
                     label={isPairwise ? 'comparisons left' : 'left to grade'}
-                    accent={remaining > 0 ? 'amber' : 'emerald'}
+                    accent={remaining > 0 ? 'warning' : 'success'}
                   />
                   <BigStat
                     value={done}
@@ -235,12 +231,12 @@ export default function MemberHome() {
                   segments={[
                     {
                       value: done,
-                      className: 'bg-emerald-500',
+                      className: 'bg-success',
                       label: 'Submitted',
                     },
                     {
                       value: remaining,
-                      className: 'bg-amber-400',
+                      className: 'bg-warning',
                       label: 'Remaining',
                     },
                   ]}
@@ -257,9 +253,8 @@ export default function MemberHome() {
 
       {/* Cycle Round Timeline */}
       <section>
-        <SectionLabel>Recruitment Timeline</SectionLabel>
-        <RoundPhaseIndicator phase={cycle.current_phase} />
-        <RoundTimeline cycle={cycle} />
+        <SectionLabel>Cycle progress</SectionLabel>
+        <RoundTimeline cycle={cycle} showPhase />
       </section>
     </div>
   )
@@ -317,13 +312,13 @@ function BigStat({
   value: number
   label: string
   muted?: boolean
-  accent?: 'emerald' | 'amber' | 'bruin'
+  accent?: 'success' | 'warning' | 'bruin'
 }) {
   const colorClass = accent
-    ? accent === 'emerald'
-      ? 'text-emerald-600'
-      : accent === 'amber'
-      ? 'text-amber-600'
+    ? accent === 'success'
+      ? 'text-success-fg'
+      : accent === 'warning'
+      ? 'text-warning-fg'
       : 'text-bruin-600'
     : muted
     ? 'text-slate-400'

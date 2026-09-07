@@ -204,7 +204,7 @@ export function PairwiseCoverageSummary({
                   <button
                     type="button"
                     onClick={() => onOffloadReviewer(row.reviewer.id, row.reviewer.full_name)}
-                    className="shrink-0 rounded-md border border-amber-300 bg-amber-50 px-2 py-1 text-[11px] font-semibold text-amber-800 hover:bg-amber-100 transition shadow-2xs cursor-pointer"
+                    className="shrink-0 rounded-md border border-warning/30 bg-warning-bg px-2 py-1 text-[11px] font-semibold text-warning-fg hover:bg-warning/20 transition shadow-2xs cursor-pointer"
                     title="Reassign unsubmitted comparisons to other active reviewers"
                   >
                     Offload backlog

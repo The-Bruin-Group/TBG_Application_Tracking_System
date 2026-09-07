@@ -92,7 +92,7 @@ export function DeliberationRoster({
             onClick={onOpenCutoffModal}
             className="text-[11px] py-1"
           >
-            ⚡ Advance Top N
+            Advance top N
           </Button>
         </div>
 
@@ -213,7 +213,7 @@ export function DeliberationRoster({
                     )}
                     {c.application.decision_notified_at && (
                       <span className="inline-flex items-center gap-1 rounded-full bg-blue-50 px-2 py-0.5 text-[11px] font-medium text-blue-700">
-                        ✉️ Notified
+                        Notified
                       </span>
                     )}
                   </div>

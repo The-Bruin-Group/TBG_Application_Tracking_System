@@ -203,15 +203,13 @@ export default function ApplicationDrawer({
         <div className="flex-1 space-y-7 px-6 py-6">
           {/* Deliberation phase voting for members and admins */}
           {cycle?.current_phase === 'deliberation' && (
-            <section className="rounded-2xl border border-bruin-200 bg-gradient-to-br from-bruin-50/70 to-slate-50 p-4 shadow-xs">
+            <section className="rounded-2xl border border-bruin-200 bg-bruin-50/60 p-4 shadow-xs">
               <div className="flex items-center justify-between gap-2">
                 <div>
                   <h3 className="text-xs font-bold uppercase tracking-wider text-bruin-900">
-                    Deliberation Vote
+                    Deliberation vote
                   </h3>
-                  <p className="text-xs text-slate-500">
-                    Cast your deliberation score for this candidate ({STAGE_LABELS[scorecardStage]})
-                  </p>
+                  <p className="text-xs text-slate-500">{STAGE_LABELS[scorecardStage]}</p>
                 </div>
                 {existingVote ? (
                   <span className="rounded-full bg-bruin-800 px-2.5 py-0.5 text-xs font-semibold text-white">

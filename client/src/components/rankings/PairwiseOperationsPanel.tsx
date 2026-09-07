@@ -183,7 +183,7 @@ export function PairwiseOperationsPanel({
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="min-w-64 flex-1">
           <h2 className="text-base font-semibold text-slate-900">
-            Pairwise Assignment Generator
+            Pairwise generator
           </h2>
           <p className="mt-0.5 text-sm text-slate-500">
             Hands out name-blind “which is stronger?” comparisons until the pool links
@@ -269,7 +269,7 @@ export function PairwiseOperationsPanel({
       </div>
 
       {noReviewers && cyclePresent && (
-        <p className="mt-2.5 text-xs font-medium text-amber-700">
+        <p className="mt-2.5 text-xs font-medium text-warning-fg">
           No active reviewers selected — pick at least one before previewing or generating.
         </p>
       )}

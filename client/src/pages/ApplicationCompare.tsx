@@ -19,7 +19,6 @@ import { useTopBarActions } from '../components/topbar'
 import { Button, Card, EmptyState, SectionHeading, Spinner, formatDate } from '../components/ui'
 import { ArrowRightIcon, CheckIcon, ExternalLinkIcon } from '../components/icons'
 import PdfViewer from '../components/PdfViewer'
-import ConfettiCanvas from '../components/ConfettiCanvas'
 import { analytics } from '../lib/analytics'
 
 function getPairComparisonLabel(item: PairwiseComparisonQueueItem): string {
@@ -226,11 +225,11 @@ export default function ApplicationCompare() {
           <div className="mt-4 flex justify-center gap-3">
             {showOnlyMine && (
               <Button variant="secondary" onClick={() => setShowOnlyMine(false)}>
-                View All Reviewer Pairs
+                View all reviewer pairs
               </Button>
             )}
             <Link to="/rankings?stage=application">
-              <Button>Go to Pairwise Generator <ArrowRightIcon /></Button>
+              <Button>Go to pairwise generator <ArrowRightIcon /></Button>
             </Link>
           </div>
         )}
@@ -241,14 +240,14 @@ export default function ApplicationCompare() {
   return (
     <div className="space-y-6">
       {cycle && cycle.current_phase !== 'grading' && (
-        <div className="flex items-center gap-2 rounded-xl border border-amber-200 bg-amber-50 px-5 py-3 text-sm font-medium text-amber-900 shadow-sm">
-          <span>⚠️ Grading is currently locked for this round (Phase: {cycle.current_phase}).</span>
+        <div className="flex items-center gap-2 rounded-xl border border-warning/30 bg-warning-bg px-5 py-3 text-sm font-medium text-warning-fg shadow-sm">
+          <span>Grading is locked for this round (phase: {cycle.current_phase}).</span>
         </div>
       )}
 
       <SectionHeading
         title="Compare Applications"
-        subtitle={`Pick the stronger candidate in each assigned pair (${cycle.name}).`}
+        subtitle={cycle.name}
         action={
           <div className="flex flex-wrap items-center justify-end gap-3 sm:gap-4">
             {role === 'admin' && (
@@ -287,7 +286,7 @@ export default function ApplicationCompare() {
               <svg className="h-4 w-4 text-slate-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 6h16M4 12h16M4 18h16" />
               </svg>
-              <span>View Queue</span>
+              <span>View queue</span>
               <span className="rounded-full bg-bruin-50 px-2 py-0.5 text-xs font-bold text-bruin-800 border border-bruin-200">
                 {completed}/{queue.length}
               </span>
@@ -296,70 +295,33 @@ export default function ApplicationCompare() {
         }
       />
 
-      {/* Completion Milestone Card when all assigned pairs are submitted */}
       {allCompleted && (
-        <Card className="relative overflow-hidden border-2 border-gold-400/80 bg-gradient-to-br from-amber-50/70 via-white to-blue-50/50 p-6 shadow-sm">
-          <div className="flex flex-col items-center text-center sm:flex-row sm:text-left sm:justify-between gap-4">
-            <div className="flex items-center gap-3.5">
-              <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-gold-400 text-2xl shadow-sm">
-                🏆
-              </div>
-              <div>
-                <h3 className="text-base font-bold text-slate-900">
-                  All {queue.length} Comparisons Completed!
-                </h3>
-                <p className="text-xs text-slate-600">
-                  You have reviewed and submitted every candidate pair in your assigned queue.
-                </p>
-              </div>
-            </div>
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setQueueOpen(true)}
-                className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+        <Card className="flex flex-wrap items-center justify-between gap-3 px-5 py-4">
+          <p className="text-sm font-semibold text-slate-900">
+            All {queue.length} comparisons submitted
+          </p>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setQueueOpen(true)}
+              className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+            >
+              Review queue
+            </button>
+            {role === 'admin' && (
+              <Link
+                to="/rankings?stage=application"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-bruin-800 px-3 py-1.5 text-xs font-semibold text-white shadow-sm hover:bg-bruin-900"
               >
-                Review Submitted Queue
-              </button>
-              {role === 'admin' && (
-                <Link
-                  to="/rankings?stage=application"
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-bruin-600 px-3 py-1.5 text-xs font-semibold text-white shadow-sm hover:bg-bruin-700"
-                >
-                  Pairwise Generator
-                  <ArrowRightIcon />
-                </Link>
-              )}
-            </div>
+                Pairwise generator
+                <ArrowRightIcon />
+              </Link>
+            )}
           </div>
         </Card>
       )}
 
       <div className="relative">
-        {celebrating && (
-          <div className="absolute inset-0 z-40 overflow-hidden rounded-xl">
-            <ConfettiCanvas
-              durationMs={1500}
-              particleCount={85}
-              onComplete={() => {}}
-            />
-            <div className="absolute inset-0 flex flex-col items-center justify-center bg-slate-900/40 backdrop-blur-xs transition-all duration-300">
-              <div className="flex scale-100 flex-col items-center gap-3 rounded-2xl border border-gold-300/40 bg-white/95 px-8 py-6 text-center shadow-2xl backdrop-blur-md">
-                <div className="flex h-14 w-14 items-center justify-center rounded-full bg-gradient-to-tr from-gold-400 to-amber-300 text-bruin-900 shadow-md">
-                  <CheckIcon className="h-7 w-7" />
-                </div>
-                <div>
-                  <h3 className="font-display text-lg font-bold text-slate-900">
-                    Choice Recorded!
-                  </h3>
-                  <p className="mt-0.5 text-xs font-medium text-slate-500">
-                    Prepping next candidate pair…
-                  </p>
-                </div>
-              </div>
-            </div>
-          </div>
-        )}
         <ComparisonPane
           key={selected.comparison.id}
           item={selected}
@@ -472,7 +434,7 @@ function ComparisonPane({
 
   return (
     <Card className="relative shadow-sm">
-      {/* Top Banner with Navigation & Grade Cohort Context */}
+      {/* Top Banner with Navigation & Grade cohort Context */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-slate-50/70 px-5 py-3.5">
         <div className="flex items-center gap-3">
           {/* Previous / Next Stepper */}
@@ -516,16 +478,16 @@ function ComparisonPane({
         </div>
 
         {submitted ? (
-          <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-3 py-1 text-xs font-semibold text-emerald-700">
+          <span className="inline-flex items-center gap-1 rounded-full bg-success-bg px-3 py-1 text-xs font-semibold text-success-fg">
             <svg className="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M5 13l4 4L19 7" />
             </svg>
             Submitted {formatDate(item.comparison.submitted_at!)}
           </span>
         ) : (
-          <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2.5 py-1 text-xs font-semibold text-amber-800">
-            <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
-            Awaiting Comparison
+          <span className="inline-flex items-center gap-1 rounded-full bg-warning-bg px-2.5 py-1 text-xs font-semibold text-warning-fg">
+            <span className="h-1.5 w-1.5 rounded-full bg-warning" />
+            Awaiting comparison
           </span>
         )}
       </div>
@@ -565,26 +527,26 @@ function ComparisonPane({
               Click &quot;Choose as stronger&quot; on Candidate 1 or Candidate 2 above to record your vote.
             </p>
           )}
-          {error && <p className="mt-1 text-sm font-medium text-red-600">{error}</p>}
+          {error && <p className="mt-1 text-sm font-medium text-danger">{error}</p>}
         </div>
 
         <div className="flex items-center gap-3"> 
           <Button onClick={save} disabled={!canSubmit} className="min-w-36">
             {!isMine ? (
-              'Not Assigned'
+              'Not assigned'
             ) : cycle?.current_phase !== 'grading' ? (
-              'Grading Locked'
+              'Grading locked'
             ) : saving ? (
               'Submitting…'
             ) : isParentCelebrating ? (
               <>
-                <CheckIcon /> Recorded!
+                <CheckIcon /> Recorded
               </>
             ) : submitted ? (
-              'Update Choice'
+              'Update choice'
             ) : (
               <>
-                Submit &amp; Next Pair <ArrowRightIcon />
+                Submit &amp; next pair <ArrowRightIcon />
               </>
             )}
           </Button>
@@ -665,7 +627,7 @@ function CandidateCard({
           {candidate.responses && candidate.responses.length > 0 && (
             <div className="mt-6 flex flex-col gap-4 border-t border-slate-200 pt-5">
               <h3 className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                Free Responses
+                Free responses
               </h3>
               {candidate.responses.map((resp, i) => (
                 <div key={resp.prompt_id || i} className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
@@ -692,7 +654,7 @@ function CandidateCard({
         >
           {selected ? (
             <>
-              <CheckIcon /> Stronger Candidate
+              <CheckIcon /> Stronger candidate
             </>
           ) : (
             'Choose as stronger'
@@ -776,7 +738,7 @@ function ComparisonQueueDrawer({
         <div className="border-b border-slate-200 px-6 py-4">
           <div className="flex items-center justify-between">
             <div>
-              <h2 className="font-display text-lg font-bold text-slate-900">Comparison Queue</h2>
+              <h2 className="font-display text-lg font-bold text-slate-900">Queue</h2>
               <p className="text-xs text-slate-500">
                 {completed} of {queue.length} submitted ({percent}%)
               </p>
@@ -813,7 +775,7 @@ function ComparisonQueueDrawer({
                     : 'text-slate-500 hover:text-slate-900'
                 }`}
               >
-                My Queue
+                My queue
               </button>
               <button
                 type="button"
@@ -824,7 +786,7 @@ function ComparisonQueueDrawer({
                     : 'text-slate-500 hover:text-slate-900'
                 }`}
               >
-                All Reviewers
+                All reviewers
               </button>
             </div>
           )}
@@ -843,14 +805,14 @@ function ComparisonQueueDrawer({
             <div className="grid grid-cols-2 gap-2 pt-1">
               <div>
                 <label className="block text-[10px] font-semibold text-slate-500 uppercase tracking-wider mb-1">
-                  Grade Cohort
+                  Grade cohort
                 </label>
                 <select
                   value={selectedCohort}
                   onChange={(e) => setSelectedCohort(e.target.value as GradeCohort | 'all')}
                   className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-800 shadow-xs focus:border-bruin-500 focus:outline-none focus:ring-1 focus:ring-bruin-500"
                 >
-                  <option value="all">All Grades</option>
+                  <option value="all">All grades</option>
                   <option value="freshman">Freshman</option>
                   <option value="sophomore">Sophomore</option>
                   <option value="junior">Junior</option>
@@ -861,14 +823,14 @@ function ComparisonQueueDrawer({
 
               <div>
                 <label className="block text-[10px] font-semibold text-slate-500 uppercase tracking-wider mb-1">
-                  Review Status
+                  Review status
                 </label>
                 <select
                   value={statusFilter}
                   onChange={(e) => setStatusFilter(e.target.value as 'all' | 'open' | 'submitted')}
                   className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-800 shadow-xs focus:border-bruin-500 focus:outline-none focus:ring-1 focus:ring-bruin-500"
                 >
-                  <option value="all">All Statuses</option>
+                  <option value="all">All statuses</option>
                   <option value="open">Open (Awaiting)</option>
                   <option value="submitted">Submitted</option>
                 </select>
@@ -925,7 +887,7 @@ function ComparisonQueueDrawer({
 
                   <span
                     className={`shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
-                      done ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700'
+                      done ? 'bg-success-bg text-success-fg' : 'bg-warning-bg text-warning-fg'
                     }`}
                   >
                     {done ? 'Submitted' : 'Open'}

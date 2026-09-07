@@ -81,7 +81,7 @@ export default function Cycles() {
     <div className="space-y-6">
       <SectionHeading
         title="Recruitment cycles"
-        subtitle="Start a cycle, choose which one you are working in, and move it through the rounds."
+        subtitle="One live cycle at a time"
       />
 
       {error && (
@@ -287,7 +287,7 @@ export default function Cycles() {
                       onClick={() => run(() => closeCycle(cycle.id))}
                       disabled={busy}
                     >
-                      {busy ? 'Closing…' : 'Confirm Close Cycle'}
+                      {busy ? 'Closing…' : 'Confirm close'}
                     </Button>
                     <Button variant="secondary" onClick={() => setPending(null)}>
                       Cancel
@@ -295,12 +295,12 @@ export default function Cycles() {
                   </div>
                 ) : (
                   <Button variant="danger" onClick={() => setPending('close')}>
-                    Close Cycle
+                    Close cycle
                   </Button>
                 )
               ) : (
                 <span className="rounded-full bg-slate-100 px-3 py-1.5 text-xs font-semibold uppercase tracking-wide text-slate-600">
-                  Cycle Concluded & Closed
+                  Cycle closed
                 </span>
               )}
             </div>
@@ -316,7 +316,7 @@ export default function Cycles() {
 
           <Card className="px-0 py-0">
             <div className="border-b border-slate-200 px-5 py-4">
-              <h3 className="text-base font-semibold text-slate-900">Workflow Phase</h3>
+              <h3 className="text-base font-semibold text-slate-900">Phase</h3>
               <p className="text-sm text-slate-500">
                 Control what members can do during the current round.
               </p>
@@ -379,7 +379,7 @@ export default function Cycles() {
                         </span>
                       ) : (
                         <Button variant="secondary" size="sm" onClick={() => setPending(phase)}>
-                          Set Phase
+                          Set phase
                         </Button>
                       ))}
                   </li>
@@ -446,7 +446,7 @@ export default function Cycles() {
           <Card className="w-full max-w-md p-6 shadow-xl space-y-4">
             <div className="flex items-start justify-between">
               <h3 className="font-display text-lg font-bold text-slate-900">
-                Round Closed
+                Round closed
               </h3>
               <button
                 type="button"
@@ -457,7 +457,7 @@ export default function Cycles() {
               </button>
             </div>
             <p className="text-sm text-slate-600 leading-relaxed">
-              The current round phase has been set to <strong>Closed</strong>. Would you like to go to <strong>Email Management</strong> to review templates and send decision emails to candidates?
+              The current round phase has been set to <strong>Closed</strong>. Would you like to go to <strong>Email</strong> to review templates and send decision emails to candidates?
             </p>
             <div className="flex items-center justify-end gap-3 pt-2">
               <Button
@@ -475,7 +475,7 @@ export default function Cycles() {
                   navigate('/templates')
                 }}
               >
-                Go to Email Management →
+                Go to Email →
               </Button>
             </div>
           </Card>

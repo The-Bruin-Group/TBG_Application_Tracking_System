@@ -325,7 +325,7 @@ export default function AppLayout() {
         <header className="flex h-16 shrink-0 items-center gap-3 border-b border-slate-200 bg-white px-6">
           <CyclePicker cycle={cycle} />
           <span className="inline-flex items-center gap-1.5 rounded-full bg-slate-100 px-3 py-1 text-xs font-medium text-slate-600">
-            <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" aria-hidden />
+            <span className="h-1.5 w-1.5 rounded-full bg-success" aria-hidden />
             {ROLE_LABELS[role]}
           </span>
           <div className="ml-auto flex items-center gap-3">{actions}</div>

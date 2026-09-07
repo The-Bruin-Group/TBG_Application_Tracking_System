@@ -98,7 +98,7 @@ function DriveStatusRow() {
   const tone = loading
     ? 'text-slate-500'
     : data?.ok
-      ? 'text-emerald-700'
+      ? 'text-success-fg'
       : 'text-danger'
 
   return (
@@ -198,46 +198,34 @@ export default function GoogleForm() {
     <div className="space-y-6">
       <SectionHeading
         title="Google Form Sync"
-        subtitle={`Applications submitted through your Google Form flow straight into ${config.cycle_name}.`}
+        subtitle={config.cycle_name}
         action={
           <Button variant="primary" onClick={() => setImportModalOpen(true)}>
-            Import CSV Applications
+            Import CSV
           </Button>
         }
       />
 
-      {/* Manual Spreadsheet Import (CSV) Card */}
-      <Card className="p-6 space-y-4 border border-indigo-100 bg-gradient-to-br from-white via-indigo-50/20 to-white shadow-sm">
+      <Card className="p-6 space-y-4">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="space-y-1 max-w-2xl">
-            <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-indigo-100 text-indigo-800">
-              Bulk Spreadsheet Ingestion
-            </div>
             <h3 className="font-display text-lg font-semibold text-slate-900">
-              Manual Spreadsheet Import (CSV)
+              Import from a spreadsheet
             </h3>
-            <p className="text-sm text-slate-600 leading-relaxed">
-              Export recruitment responses directly from Google Sheets or historical forms and import them in bulk. Includes automatic column matching, Google Drive document synchronization for resumes, and duplicate conflict handling.
+            <p className="text-sm text-slate-600">
+              Bring in responses exported from Google Sheets or a past form. Columns are matched
+              automatically and resumes are pulled from Drive.
             </p>
           </div>
           <Button variant="primary" onClick={() => setImportModalOpen(true)}>
-            Import CSV Applications
+            Import CSV
           </Button>
         </div>
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-3 pt-2 text-xs text-slate-500 border-t border-slate-100">
-          <div className="flex items-center gap-2">
-            <span className="h-2 w-2 rounded-full bg-emerald-500 shrink-0" />
-            <span><strong>Mandatory:</strong> Resume & Blind Resume Drive links</span>
-          </div>
-          <div className="flex items-center gap-2">
-            <span className="h-2 w-2 rounded-full bg-blue-500 shrink-0" />
-            <span><strong>Auto-Sync:</strong> Enqueued to DOC_SYNC pipeline</span>
-          </div>
-          <div className="flex items-center gap-2">
-            <span className="h-2 w-2 rounded-full bg-amber-500 shrink-0" />
-            <span><strong>Conflicts:</strong> Skip or overwrite existing candidates</span>
-          </div>
-        </div>
+        <ul className="grid grid-cols-1 md:grid-cols-3 gap-3 pt-2 text-xs text-slate-500 border-t border-slate-100">
+          <li><strong className="font-semibold text-slate-700">Required:</strong> resume and blind-resume Drive links</li>
+          <li><strong className="font-semibold text-slate-700">Documents:</strong> synced in the background</li>
+          <li><strong className="font-semibold text-slate-700">Duplicates:</strong> skip or overwrite</li>
+        </ul>
       </Card>
 
       {/* Connection details */}

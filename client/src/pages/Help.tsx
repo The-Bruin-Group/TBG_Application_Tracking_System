@@ -187,7 +187,7 @@ export default function Help() {
       {/* Video Placeholders */}
       <section className="space-y-3">
         <h2 className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-          Video Walkthroughs
+          Walkthroughs
         </h2>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <VideoEmbedCard videoId={ADMIN_VIDEO_ID} title="Admin Walkthrough" />
@@ -198,7 +198,7 @@ export default function Help() {
       {/* FAQs */}
       <section className="space-y-3">
         <h2 className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-          Frequently Asked Questions
+          FAQ
         </h2>
         <div className="space-y-3">
           {FAQS.map((faq, index) => (

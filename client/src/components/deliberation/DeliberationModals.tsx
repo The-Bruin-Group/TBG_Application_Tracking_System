@@ -23,11 +23,10 @@ export function CutoffAdvanceModal({
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
       <Card className="w-full max-w-md p-6 shadow-xl space-y-4">
         <h3 className="font-display text-lg font-bold text-bruin-900">
-          ⚡ Advance Top Ranked Candidates
+          Advance top-ranked candidates
         </h3>
         <p className="text-xs text-slate-600 leading-relaxed">
-          Batch-advance the top candidates in the currently filtered view based on their ranking
-          order.
+          Advances the highest-ranked candidates in the current view.
         </p>
         <div className="space-y-1.5">
           <label className="text-xs font-semibold text-slate-700">

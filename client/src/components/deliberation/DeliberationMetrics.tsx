@@ -59,7 +59,7 @@ export function DeliberationHeader({
           <div>
             <div className="flex items-center gap-2">
               <h1 className="font-display text-xl font-bold tracking-tight text-slate-900">
-                Deliberation Room
+                Deliberation
               </h1>
             </div>
             <p className="text-xs text-slate-500">

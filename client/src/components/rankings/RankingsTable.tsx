@@ -24,7 +24,7 @@ export function ApplicationRankingsTable({
       <div className="border-b border-slate-200 px-6 py-4 flex items-center justify-between">
         <div>
           <h2 className="text-sm font-semibold text-slate-900">
-            Ranked Application Pool
+            Ranked applications
           </h2>
           <p className="text-xs text-slate-500">
             Bradley-Terry continuous strength estimate calculated server-side in Postgres.
@@ -130,7 +130,7 @@ export function CoffeeChatRankingsTable({
       <div className="border-b border-slate-200 px-6 py-4 flex items-center justify-between">
         <div>
           <h2 className="text-sm font-semibold text-slate-900">
-            Coffee Chat Candidate Consensus
+            Coffee chat consensus
           </h2>
           <p className="text-xs text-slate-500">
             Ranked by overall mean rubric score submitted by club interviewers.
@@ -163,9 +163,9 @@ export function CoffeeChatRankingsTable({
                 <th className="px-4 py-2.5">Applicant</th>
                 <th className="px-4 py-2.5">Pool</th>
                 <th className="px-4 py-2.5">Status</th>
-                <th className="px-4 py-2.5 text-right">Consensus Score</th>
+                <th className="px-4 py-2.5 text-right">Consensus</th>
                 <th className="px-4 py-2.5 text-right">Reviews</th>
-                <th className="px-4 py-2.5 text-right">Score Range</th>
+                <th className="px-4 py-2.5 text-right">Range</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -198,7 +198,7 @@ export function CoffeeChatRankingsTable({
                   <td className="px-4 py-3 text-right">
                     {mean !== null ? (
                       <div>
-                        <div className="tabular text-sm font-bold text-emerald-600">
+                        <div className="tabular text-sm font-bold text-success">
                           {mean.toFixed(2)}
                         </div>
                         <RatingStars value={mean} />
@@ -241,11 +241,9 @@ export function FinalRoundRankingsTable({
       <div className="border-b border-slate-200 px-6 py-4 flex items-center justify-between">
         <div>
           <h2 className="text-sm font-semibold text-slate-900">
-            Combined Final Round & Showcase Leaderboard
+            Final round and showcase
           </h2>
-          <p className="text-xs text-slate-500">
-            Aggregated average across Group Showcase case interviews and Final Round evaluations.
-          </p>
+          <p className="text-xs text-slate-500">Average across both rounds.</p>
         </div>
         <div className="flex items-center gap-3">
           {cohortSelect}
@@ -274,9 +272,9 @@ export function FinalRoundRankingsTable({
                 <th className="px-4 py-2.5">Applicant</th>
                 <th className="px-4 py-2.5">Pool</th>
                 <th className="px-4 py-2.5">Decision</th>
-                <th className="px-4 py-2.5 text-right">Combined Mean</th>
-                <th className="px-4 py-2.5 text-right">Total Reviews</th>
-                <th className="px-4 py-2.5 text-right">Class Cutoff</th>
+                <th className="px-4 py-2.5 text-right">Mean</th>
+                <th className="px-4 py-2.5 text-right">Reviews</th>
+                <th className="px-4 py-2.5 text-right">Cutoff</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -311,7 +309,7 @@ export function FinalRoundRankingsTable({
                     <td className="px-4 py-3 text-right">
                       {mean !== null ? (
                         <div>
-                          <div className="tabular text-sm font-bold text-emerald-600">
+                          <div className="tabular text-sm font-bold text-success">
                             {mean.toFixed(2)}
                           </div>
                           <RatingStars value={mean} />

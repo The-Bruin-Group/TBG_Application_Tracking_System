@@ -113,7 +113,7 @@ export default function GradingScreen() {
             className="flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition shadow-sm"
           >
             <UsersIcon className="h-4 w-4 text-slate-500" />
-            <span>All Groups</span>
+            <span>All groups</span>
           </Link>
         )}
         {queue.length > 0 && (
@@ -160,7 +160,7 @@ export default function GradingScreen() {
         />
         <div className="mt-4 flex justify-center">
           <Link to="/applicants">
-            <Button>Go to Applicants List <ArrowRightIcon /></Button>
+            <Button>Go to applicants <ArrowRightIcon /></Button>
           </Link>
         </div>
       </Card>
@@ -176,7 +176,7 @@ export default function GradingScreen() {
         />
         <div className="mt-4 flex justify-center">
           <Link to="/compare">
-            <Button>Go to Application Compare <ArrowRightIcon /></Button>
+            <Button>Go to comparisons <ArrowRightIcon /></Button>
           </Link>
         </div>
       </Card>
@@ -238,26 +238,26 @@ export default function GradingScreen() {
   return (
     <>
       {doneCount === queue.length && queue.length > 0 && (stage === 'coffee_chat' || stage === 'group_showcase') && (
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-200 bg-emerald-50 px-5 py-3 text-xs text-emerald-800 shadow-sm">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-success/30 bg-success-bg px-5 py-3 text-xs text-success-fg shadow-sm">
           <div className="flex items-center gap-2">
-            <span className="flex h-5 w-5 items-center justify-center rounded-full bg-emerald-600 text-white font-bold text-[10px]">
+            <span className="flex h-5 w-5 items-center justify-center rounded-full bg-success text-white font-bold text-[10px]">
               ✓
             </span>
-            <span className="font-semibold text-emerald-950">
+            <span className="font-semibold text-success-fg">
               All {queue.length} applicants in this group have been evaluated!
             </span>
           </div>
           <Link
             to="/groups"
-            className="inline-flex items-center gap-1 font-semibold text-emerald-900 hover:text-emerald-950 underline underline-offset-2"
+            className="inline-flex items-center gap-1 font-semibold text-success-fg hover:text-success underline underline-offset-2"
           >
             Choose another group <ArrowRightIcon className="h-3 w-3" />
           </Link>
         </div>
       )}
       {cycle && cycle.current_phase !== 'grading' && (
-        <div className="mb-4 flex items-center gap-2 rounded-xl border border-amber-200 bg-amber-50 px-5 py-3 text-sm font-medium text-amber-900 shadow-sm">
-          <span>⚠️ Grading is currently locked for this round (Phase: {cycle.current_phase}).</span>
+        <div className="mb-4 flex items-center gap-2 rounded-xl border border-warning/30 bg-warning-bg px-5 py-3 text-sm font-medium text-warning-fg shadow-sm">
+          <span>Grading is locked for this round (phase: {cycle.current_phase}).</span>
         </div>
       )}
 

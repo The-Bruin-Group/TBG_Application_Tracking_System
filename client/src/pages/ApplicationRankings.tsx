@@ -443,7 +443,7 @@ export default function ApplicationRankings() {
             to={`/deliberation?stage=${currentStage}`}
             className="inline-flex items-center gap-2 rounded-lg bg-gold-400 px-4 py-2 text-sm font-bold text-bruin-900 shadow-sm transition hover:bg-gold-500"
           >
-            ⚖️ Enter Deliberation Mode
+            Enter deliberation mode
           </Link>
         </div>
       </div>

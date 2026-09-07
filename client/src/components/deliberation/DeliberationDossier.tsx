@@ -151,7 +151,7 @@ export function DeliberationDossier({
             {/* 1. Evaluation & Consensus Summary */}
             <section>
               <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400">
-                Consensus Review Feedback
+                Review feedback
               </h3>
 
               {currentStage === 'application' ? (
@@ -215,7 +215,7 @@ export function DeliberationDossier({
                   {/* Gray dividing line */}
                   <div className="border-t border-slate-200 pt-3">
                     <div className="text-xs font-bold uppercase tracking-wider text-bruin-800 mb-2">
-                      Deliberation Voting
+                      Deliberation vote
                     </div>
                     {(() => {
                       const voteData = delibByApp.get(activeCandidate.application.id)
@@ -228,7 +228,7 @@ export function DeliberationDossier({
                             <div className="flex items-center gap-2">
                               <span
                                 className={`tabular text-2xl font-bold ${
-                                  hasMean ? 'text-emerald-600' : 'text-slate-400'
+                                  hasMean ? 'text-success' : 'text-slate-400'
                                 }`}
                               >
                                 {hasMean ? voteData.raw_mean!.toFixed(2) : 'N/A'}
@@ -236,7 +236,7 @@ export function DeliberationDossier({
                               {hasMean && <RatingStars value={voteData.raw_mean!} />}
                             </div>
                             <div className={`text-[11px] font-semibold uppercase ${hasMean ? 'text-slate-500' : 'text-slate-400'}`}>
-                              Consensus Mean
+                              Consensus mean
                             </div>
                           </div>
                           <div>
@@ -260,7 +260,7 @@ export function DeliberationDossier({
                               {hasCount ? `${voteData.n_reviews} completed` : 'N/A'}
                             </div>
                             <div className={`text-[11px] font-semibold uppercase ${hasCount ? 'text-slate-500' : 'text-slate-400'}`}>
-                              Votes Cast
+                              Votes cast
                             </div>
                           </div>
                         </div>
@@ -293,7 +293,7 @@ export function DeliberationDossier({
                           <div className="flex items-center gap-2">
                             <span
                               className={`tabular text-2xl font-bold ${
-                                hasRoundMean ? 'text-emerald-600' : 'text-slate-400'
+                                hasRoundMean ? 'text-success' : 'text-slate-400'
                               }`}
                             >
                               {hasRoundMean ? roundMean.toFixed(2) : 'N/A'}
@@ -301,7 +301,7 @@ export function DeliberationDossier({
                             {hasRoundMean && <RatingStars value={roundMean} />}
                           </div>
                           <div className={`text-[11px] font-semibold uppercase ${hasRoundMean ? 'text-slate-500' : 'text-slate-400'}`}>
-                            Consensus Mean
+                            Consensus mean
                           </div>
                         </div>
                         <div>
@@ -325,7 +325,7 @@ export function DeliberationDossier({
                             {hasRoundCount ? `${roundCount} completed` : 'N/A'}
                           </div>
                           <div className={`text-[11px] font-semibold uppercase ${hasRoundCount ? 'text-slate-500' : 'text-slate-400'}`}>
-                            Reviews Submitted
+                            Reviews submitted
                           </div>
                         </div>
                       </div>
@@ -333,16 +333,16 @@ export function DeliberationDossier({
 
                     {/* Gray dividing line */}
                     <div className="border-t border-slate-200 pt-3">
-                      {/* Section 2: Deliberation Voting */}
+                      {/* Section 2: Deliberation vote */}
                       <div className="text-xs font-bold uppercase tracking-wider text-bruin-800 mb-2">
-                        Deliberation Voting
+                        Deliberation vote
                       </div>
                       <div className="grid grid-cols-3 gap-3">
                         <div>
                           <div className="flex items-center gap-2">
                             <span
                               className={`tabular text-2xl font-bold ${
-                                hasVoteMean ? 'text-emerald-600' : 'text-slate-400'
+                                hasVoteMean ? 'text-success' : 'text-slate-400'
                               }`}
                             >
                               {hasVoteMean ? voteData.raw_mean!.toFixed(2) : 'N/A'}
@@ -350,7 +350,7 @@ export function DeliberationDossier({
                             {hasVoteMean && <RatingStars value={voteData.raw_mean!} />}
                           </div>
                           <div className={`text-[11px] font-semibold uppercase ${hasVoteMean ? 'text-slate-500' : 'text-slate-400'}`}>
-                            Consensus Mean
+                            Consensus mean
                           </div>
                         </div>
                         <div>
@@ -374,7 +374,7 @@ export function DeliberationDossier({
                             {hasVoteCount ? `${voteData.n_reviews} completed` : 'N/A'}
                           </div>
                           <div className={`text-[11px] font-semibold uppercase ${hasVoteCount ? 'text-slate-500' : 'text-slate-400'}`}>
-                            Votes Cast
+                            Votes cast
                           </div>
                         </div>
                       </div>
@@ -406,7 +406,7 @@ export function DeliberationDossier({
                             Submitted {formatDate(rev.submitted_at)}
                           </span>
                         ) : (
-                          <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[11px] font-medium text-amber-700">
+                          <span className="rounded bg-warning-bg px-1.5 py-0.5 text-[11px] font-medium text-warning-fg">
                             Draft
                           </span>
                         )}
@@ -449,7 +449,7 @@ export function DeliberationDossier({
             {currentStage === 'application' ? (
               <section className="border-t border-slate-200 pt-5">
                 <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400">
-                  Application Essay Responses
+                  Essay responses
                 </h3>
                 {!activeDetail && detailLoading ? (
                   <div className="mt-3 flex items-center gap-2 text-xs text-slate-400">
@@ -521,7 +521,7 @@ export function DeliberationDossier({
                                 Submitted {formatDate(rev.submitted_at)}
                               </span>
                             ) : (
-                              <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[11px] font-medium text-amber-700">
+                              <span className="rounded bg-warning-bg px-1.5 py-0.5 text-[11px] font-medium text-warning-fg">
                                 Draft
                               </span>
                             )}

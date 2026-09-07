@@ -110,7 +110,7 @@ export function MoveApplicantMenu({
                     <span className="block text-[11px] text-slate-500">
                       {POOL_LABELS[target.pool] ?? target.pool}
                       {target.crossPool && (
-                        <span className="ml-1 font-semibold text-amber-700">
+                        <span className="ml-1 font-semibold text-warning-fg">
                           · becomes mixed
                         </span>
                       )}

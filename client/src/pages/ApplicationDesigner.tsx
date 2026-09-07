@@ -222,7 +222,7 @@ export default function ApplicationDesigner() {
   if (!cycle) {
     return (
       <div className="space-y-6">
-        <SectionHeading title="Application Form" subtitle="Design the prompts PNMs answer when they apply." />
+        <SectionHeading title="Application form" />
         <EmptyState title="No cycle selected" hint="Pick a cycle to design its application." />
       </div>
     )
@@ -232,12 +232,12 @@ export default function ApplicationDesigner() {
     <div className="space-y-6">
       <SectionHeading
         title="Application Form"
-        subtitle={`Design the written prompts PNMs answer when they apply to ${cycle.name}.`}
+        subtitle={cycle.name}
       />
 
       <Card className="px-5 py-4 text-xs text-slate-600 space-y-4">
         <div>
-          <p className="font-semibold text-slate-800 mb-1">Standard Profile Fields</p>
+          <p className="font-semibold text-slate-800 mb-1">Standard fields</p>
           <p>
             First/Last Name, Email, Major/Pre-Major, and UCLA UID are always collected. 
             Toggle the remaining optional fields below.

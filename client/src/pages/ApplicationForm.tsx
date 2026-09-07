@@ -614,7 +614,7 @@ export default function ApplicationForm() {
                 isCurrent
                   ? 'border-bruin-600 bg-bruin-50/60 ring-2 ring-bruin-500/20'
                   : isCompleted
-                    ? 'border-emerald-200 bg-emerald-50/40 hover:bg-emerald-50/80 cursor-pointer'
+                    ? 'border-success/30 bg-success-bg/40 hover:bg-success-bg/80 cursor-pointer'
                     : 'border-slate-200 bg-white opacity-70 cursor-not-allowed'
               }`}
             >
@@ -623,7 +623,7 @@ export default function ApplicationForm() {
                   isCurrent
                     ? 'bg-bruin-600 text-white shadow-xs'
                     : isCompleted
-                      ? 'bg-emerald-600 text-white'
+                      ? 'bg-success text-white'
                       : 'bg-slate-100 text-slate-500'
                 }`}
               >
@@ -856,10 +856,8 @@ export default function ApplicationForm() {
           {currentStep === 2 && (
             <div className="space-y-6">
               <div className="border-b border-slate-100 pb-3">
-                <h3 className="text-base font-semibold text-slate-900">Step 2: Written Responses</h3>
-                <p className="text-xs text-slate-500">
-                  Please answer each prompt within the stated word limits. Word counts are calculated dynamically.
-                </p>
+                <h3 className="text-base font-semibold text-slate-900">Step 2: Written responses</h3>
+                <p className="text-xs text-slate-500">Stay within each prompt's word limit.</p>
               </div>
 
               {effectiveQuestions.map((q) => {
@@ -874,12 +872,12 @@ export default function ApplicationForm() {
                       <span>
                         {q.prompt}
                         {q.is_required ? (
-                          <span className="ml-1 text-rose-500">*</span>
+                          <span className="ml-1 text-danger">*</span>
                         ) : (
                           <span className="ml-1 text-xs font-normal text-slate-400">(optional)</span>
                         )}
                       </span>
-                      <span className={`text-xs font-mono ${isOver ? 'text-rose-600 font-bold' : 'text-slate-400'}`}>
+                      <span className={`text-xs font-mono ${isOver ? 'text-danger font-bold' : 'text-slate-400'}`}>
                         {words} / {maxWords} words{isOver ? ' · OVER LIMIT' : ''}
                       </span>
                     </div>
@@ -891,7 +889,7 @@ export default function ApplicationForm() {
                       maxLength={6000}
                       className={`w-full rounded-lg border px-3 py-2 text-sm outline-none transition ${
                         isOver
-                          ? 'border-rose-300 bg-rose-50/20 focus:ring-1 focus:ring-rose-500'
+                          ? 'border-danger/30 bg-danger-bg/20 focus:ring-1 focus:ring-danger'
                           : 'border-slate-300 focus:ring-1 focus:ring-bruin-500'
                       }`}
                     />
@@ -922,7 +920,7 @@ export default function ApplicationForm() {
                     {form.resume_filename ? (
                       <div className="rounded-lg bg-white border border-slate-200 p-2.5 text-xs flex items-center justify-between">
                         <span className="font-medium text-slate-800 truncate max-w-[140px]">{form.resume_filename}</span>
-                        <span className="text-[10px] text-emerald-600 font-bold uppercase">Ready</span>
+                        <span className="text-[10px] text-success font-bold uppercase">Ready</span>
                       </div>
                     ) : null}
                     <label className="flex cursor-pointer items-center justify-center rounded-lg bg-bruin-800 px-3 py-2 text-xs font-semibold text-white shadow-xs hover:bg-bruin-900 transition">
@@ -957,7 +955,7 @@ export default function ApplicationForm() {
                         <span className="font-medium text-slate-800 truncate max-w-[140px]">
                           {form.name_blocked_resume_filename}
                         </span>
-                        <span className="text-[10px] text-emerald-600 font-bold uppercase">Ready</span>
+                        <span className="text-[10px] text-success font-bold uppercase">Ready</span>
                       </div>
                     ) : null}
                     <label className="flex cursor-pointer items-center justify-center rounded-lg bg-bruin-800 px-3 py-2 text-xs font-semibold text-white shadow-xs hover:bg-bruin-900 transition">
@@ -990,7 +988,7 @@ export default function ApplicationForm() {
                     {form.headshot_filename ? (
                       <div className="rounded-lg bg-white border border-slate-200 p-2.5 text-xs flex items-center justify-between">
                         <span className="font-medium text-slate-800 truncate max-w-[140px]">{form.headshot_filename}</span>
-                        <span className="text-[10px] text-emerald-600 font-bold uppercase">Ready</span>
+                        <span className="text-[10px] text-success font-bold uppercase">Ready</span>
                       </div>
                     ) : null}
                     <label className="flex cursor-pointer items-center justify-center rounded-lg bg-bruin-800 px-3 py-2 text-xs font-semibold text-white shadow-xs hover:bg-bruin-900 transition">
@@ -1016,10 +1014,8 @@ export default function ApplicationForm() {
           {currentStep === 4 && (
             <div className="space-y-6">
               <div className="border-b border-slate-100 pb-3">
-                <h3 className="text-base font-semibold text-slate-900">Step 4: Final Review & Submission</h3>
-                <p className="text-xs text-slate-500">
-                  Carefully review your answers, academic info, and uploaded documents below before submitting.
-                </p>
+                <h3 className="text-base font-semibold text-slate-900">Step 4: Review and submit</h3>
+                <p className="text-xs text-slate-500">Check everything below before you submit.</p>
               </div>
 
               {/* Review Section 1: Academic & Contact Profile */}
@@ -1150,7 +1146,7 @@ export default function ApplicationForm() {
                         {form.resume_filename || 'Missing'}
                       </p>
                     </div>
-                    <span className="mt-2 inline-flex items-center text-[10px] font-bold text-emerald-600 uppercase">
+                    <span className="mt-2 inline-flex items-center text-[10px] font-bold text-success uppercase">
                       ✓ Attached
                     </span>
                   </div>
@@ -1164,7 +1160,7 @@ export default function ApplicationForm() {
                         {form.name_blocked_resume_filename || 'Missing'}
                       </p>
                     </div>
-                    <span className="mt-2 inline-flex items-center text-[10px] font-bold text-emerald-600 uppercase">
+                    <span className="mt-2 inline-flex items-center text-[10px] font-bold text-success uppercase">
                       ✓ Attached
                     </span>
                   </div>
@@ -1178,7 +1174,7 @@ export default function ApplicationForm() {
                         {form.headshot_filename || 'Missing'}
                       </p>
                     </div>
-                    <span className="mt-2 inline-flex items-center text-[10px] font-bold text-emerald-600 uppercase">
+                    <span className="mt-2 inline-flex items-center text-[10px] font-bold text-success uppercase">
                       ✓ Attached
                     </span>
                   </div>
@@ -1189,10 +1185,10 @@ export default function ApplicationForm() {
               <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-5 space-y-4">
                 <div>
                   <h4 className="text-sm font-semibold text-slate-900">
-                    Demographic Information <span className="font-normal text-slate-400">(Optional)</span>
+                    Demographics <span className="font-normal text-slate-400">(optional)</span>
                   </h4>
                   <p className="text-xs text-slate-500 mt-0.5">
-                    Self-reported and strictly isolated from reviewers. Used solely for aggregate diversity reporting.
+                    Reviewers never see this. It is used only for aggregate reporting.
                   </p>
                 </div>
 
@@ -1312,7 +1308,7 @@ export default function ApplicationForm() {
             </div>
           )}
 
-          {error && <p className="text-sm font-medium text-rose-600">{error}</p>}
+          {error && <p className="text-sm font-medium text-danger">{error}</p>}
 
           {/* Stepper Navigation Controls */}
           <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-4">
@@ -1371,7 +1367,7 @@ export default function ApplicationForm() {
                   key="btn-final-submit"
                   type="submit"
                   disabled={submitting || !allStepsValid || !reviewConfirmed}
-                  className="rounded-lg bg-emerald-600 px-6 py-2.5 text-xs font-bold text-white shadow-xs hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-40 transition"
+                  className="rounded-lg bg-success px-6 py-2.5 text-xs font-bold text-white shadow-xs hover:bg-success-fg disabled:cursor-not-allowed disabled:opacity-40 transition"
                 >
                   {submitting
                     ? 'Submitting Application…'

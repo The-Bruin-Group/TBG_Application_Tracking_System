@@ -33,7 +33,7 @@ export function QueueRowButton({
       }`}
     >
       <span
-        className={`h-2 w-2 shrink-0 rounded-full ${done ? 'bg-emerald-500' : 'bg-amber-400'}`}
+        className={`h-2 w-2 shrink-0 rounded-full ${done ? 'bg-success' : 'bg-warning'}`}
         title={done ? 'Evaluated' : 'Pending evaluation'}
         aria-hidden
       />
@@ -42,7 +42,7 @@ export function QueueRowButton({
         <span className="flex items-center justify-between gap-1">
           <span className="truncate text-sm font-medium text-slate-900">{app.full_name}</span>
           {done && score !== null && (
-            <span className="shrink-0 tabular text-xs font-semibold text-emerald-700">
+            <span className="shrink-0 tabular text-xs font-semibold text-success-fg">
               ★ {score.toFixed(1)}
             </span>
           )}

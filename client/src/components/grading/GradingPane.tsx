@@ -64,7 +64,7 @@ export function NoteFieldsCard({
 
   return (
     <Card className="space-y-4 px-5 py-4">
-      {!single && <h3 className="text-sm font-semibold text-slate-900">Interview Notes</h3>}
+      {!single && <h3 className="text-sm font-semibold text-slate-900">Notes</h3>}
       {fields.map((field) => (
         <div key={field.id}>
           <label
@@ -304,7 +304,7 @@ export function GradingPane({
                 <button
                   type="button"
                   onClick={resetScores}
-                  className="text-xs font-medium text-slate-500 hover:text-rose-600 cursor-pointer"
+                  className="text-xs font-medium text-slate-500 hover:text-danger cursor-pointer"
                 >
                   Reset
                 </button>
