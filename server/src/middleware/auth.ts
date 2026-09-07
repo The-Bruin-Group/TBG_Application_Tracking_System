@@ -153,9 +153,12 @@ async function verifyAndDecodeJwt(token: string, env: AppContext['Bindings']): P
     throw new Error('Invalid signature')
   }
 
+  const appMetadata = typeof payload.app_metadata === 'object' && payload.app_metadata !== null ? (payload.app_metadata as Record<string, unknown>) : {}
+  const userRole = typeof appMetadata.user_role === 'string' ? appMetadata.user_role : undefined
+
   return {
     id: payload.sub,
-    role: typeof payload.role === 'string' ? payload.role : undefined,
+    role: userRole || (typeof payload.role === 'string' ? payload.role : undefined),
     email: typeof payload.email === 'string' ? payload.email : undefined,
     aud: typeof payload.aud === 'string' ? payload.aud : 'authenticated',
     exp: typeof payload.exp === 'number' ? payload.exp : undefined,
@@ -192,23 +195,22 @@ export const authMiddleware: MiddlewareHandler<AppContext> = async (c, next) => 
 }
 
 /**
- * Helper to check user role directly in the database.
+ * Helper to check user role directly from the decoded JWT.
  */
 export async function getDbUserRole(c: { env: AppContext['Bindings']; get: (key: 'token' | 'user') => any }): Promise<string | null> {
   const user = c.get('user') as User
-  const token = c.get('token') as string
-  const supabase = getSupabaseClient(c.env, token)
-
-  const { data, error } = await supabase
-    .from('users')
-    .select('role')
-    .eq('id', user.id)
-    .maybeSingle()
-
-  if (error || !data) {
-    return null
+  
+  // With the Custom Access Token Hook, the role is embedded securely in the JWT's app_metadata.
+  // We no longer need to perform an N+1 database lookup here.
+  if (user && user.role) {
+    // Note: If the token was minted before the hook was added, or if it's the raw Postgres role ('authenticated'),
+    // we fallback to 'applicant' or rely on the middleware protection.
+    if (user.role === 'authenticated' || user.role === 'anon') {
+      return 'applicant'
+    }
+    return user.role
   }
-  return data.role
+  return null
 }
 
 /**

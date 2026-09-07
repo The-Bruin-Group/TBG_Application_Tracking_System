@@ -20,7 +20,9 @@ import type { Application, Referral, Stage } from '../types'
 import { COHORT_STAGES, STAGE_LABELS } from '../types'
 import ApplicationDrawer from '../components/ApplicationDrawer'
 import ReferralCell from '../components/ReferralCell'
-import { useAsync } from '../components/useAsync'
+import { useQuery } from '@tanstack/react-query'
+import { useVirtualizer } from '@tanstack/react-virtual'
+import { useRef } from 'react'
 import {
   Avatar,
   Card,
@@ -51,25 +53,32 @@ const reviewersVisibleFor = (stage: Stage) => REVIEWER_STAGES.includes(stage)
 export default function Applicants() {
   const { cycle } = useCycle()
   const { role, user } = useSession()
-  const { data: apps, loading, refetch } = useAsync<Application[]>(
-    () => (cycle ? listApplications(cycle.id) : Promise.resolve([])),
-    [cycle?.id],
-  )
-  const { data: users } = useAsync(listUsers, [])
+  const { data: apps, isLoading: loading, refetch } = useQuery<Application[]>({
+    queryKey: ['applications', cycle?.id],
+    queryFn: () => (cycle ? listApplications(cycle.id) : Promise.resolve([])),
+    enabled: !!cycle,
+  })
+  const { data: users } = useQuery<any[]>({
+    queryKey: ['users'],
+    queryFn: listUsers,
+  })
   const isAdmin = role === 'admin'
-  const { data: scores } = useAsync<ApplicationScore[]>(
-    () => (cycle ? getApplicationScores(cycle.id) : Promise.resolve([])),
-    [cycle?.id],
-  )
+  const { data: scores } = useQuery<ApplicationScore[]>({
+    queryKey: ['scores', cycle?.id],
+    queryFn: () => (cycle ? getApplicationScores(cycle.id) : Promise.resolve([])),
+    enabled: !!cycle,
+  })
   // Bradley-Terry strength for the application round (both pools).
-  const { data: rankings } = useAsync<RankingRow[]>(
-    () => (cycle ? getApplicationRankings(cycle.id) : Promise.resolve([])),
-    [cycle?.id],
-  )
+  const { data: rankings } = useQuery<RankingRow[]>({
+    queryKey: ['rankings', cycle?.id],
+    queryFn: () => (cycle ? getApplicationRankings(cycle.id) : Promise.resolve([])),
+    enabled: !!cycle,
+  })
   // Bias-adjusted scores for the review rounds — admin-only, since only admins
   // see the raw/adjusted split in the roster's Score column.
-  const { data: adjustedRows } = useAsync<(AdjustedScore & { stage: Stage })[]>(
-    () =>
+  const { data: adjustedRows } = useQuery<(AdjustedScore & { stage: Stage })[]>({
+    queryKey: ['adjusted-scores', cycle?.id],
+    queryFn: () =>
       cycle && isAdmin
         ? Promise.all(
             REVIEW_ROUNDS.map((s) =>
@@ -79,24 +88,39 @@ export default function Applicants() {
             ),
           ).then((all) => all.flat())
         : Promise.resolve([]),
-    [cycle?.id, isAdmin],
-  )
-  const { data: referrals, refetch: refetchReferrals } = useAsync<Referral[]>(
-    () => (cycle ? listReferrals(cycle.id) : Promise.resolve([])),
-    [cycle?.id],
-  )
+    enabled: !!cycle && isAdmin,
+  })
+  const { data: referrals, refetch: refetchReferrals } = useQuery<Referral[]>({
+    queryKey: ['referrals', cycle?.id],
+    queryFn: () => (cycle ? listReferrals(cycle.id) : Promise.resolve([])),
+    enabled: !!cycle,
+  })
 
   // A `?stage=` param (e.g. from the dashboard's Stage Breakdown cards) preselects
   // the round filter; anything unrecognized falls back to showing all.
-  const [searchParams] = useSearchParams()
+  const [searchParams, setSearchParams] = useSearchParams()
   const [query, setQuery] = useState('')
-  const [stageFilter, setStageFilter] = useState<StageFilter>(() => {
+  
+  const stageFilter: StageFilter = (() => {
     const param = searchParams.get('stage')
     return param && (COHORT_STAGES as readonly string[]).includes(param)
       ? (param as Stage)
       : 'all'
-  })
+  })()
+
+  const setStageFilter = (stage: StageFilter) => {
+    setSearchParams(prev => {
+      if (stage === 'all') {
+        prev.delete('stage')
+      } else {
+        prev.set('stage', stage)
+      }
+      return prev
+    })
+  }
   const [selectedId, setSelectedId] = useState<string | null>(null)
+
+  const parentRef = useRef<HTMLDivElement>(null)
 
   /** id → user, so reviewer avatars resolve without rescanning the roster per cell. */
   const userById = useMemo(() => new Map((users ?? []).map((u) => [u.id, u])), [users])
@@ -182,6 +206,13 @@ export default function Applicants() {
     !(isAdmin && stageFilter === 'all') && visible.some((a) => a.stage === 'application')
 
   const showScore = !(isAdmin && stageFilter === 'all')
+
+  const rowVirtualizer = useVirtualizer({
+    count: visible.length,
+    getScrollElement: () => parentRef.current,
+    estimateSize: () => 61,
+    overscan: 5,
+  })
 
   async function handleAdvance(id: string) {
     await advanceStage(id)
@@ -283,10 +314,10 @@ export default function Applicants() {
             }
           />
         ) : (
-          <div className="overflow-x-auto">
+          <div className="overflow-x-auto overflow-y-auto max-h-[800px]" ref={parentRef}>
             <div className="hidden md:block">
               <table className="w-full text-left text-sm">
-                <thead className="border-b border-slate-100 bg-slate-50/80 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                <thead className="sticky top-0 z-10 border-b border-slate-100 bg-slate-50/80 text-[11px] font-bold uppercase tracking-wider text-slate-500">
                   <tr>
                     <th className="px-5 py-3.5">Applicant</th>
                     <th className="px-5 py-3.5">Year / Major</th>
@@ -298,10 +329,18 @@ export default function Applicants() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {visible.map((app) => {
+                  {rowVirtualizer.getVirtualItems().length > 0 && (
+                    <tr>
+                      <td style={{ height: `${rowVirtualizer.getVirtualItems()[0].start}px` }} colSpan={7} />
+                    </tr>
+                  )}
+                  {rowVirtualizer.getVirtualItems().map((virtualRow) => {
+                    const app = visible[virtualRow.index]
                     return (
                       <tr
                         key={app.id}
+                        data-index={virtualRow.index}
+                        ref={rowVirtualizer.measureElement}
                         onClick={() => setSelectedId(app.id)}
                         className="cursor-pointer transition-colors hover:bg-slate-50/80"
                       >
@@ -361,6 +400,11 @@ export default function Applicants() {
                       </tr>
                     )
                   })}
+                  {rowVirtualizer.getVirtualItems().length > 0 && (
+                    <tr>
+                      <td style={{ height: `${rowVirtualizer.getTotalSize() - rowVirtualizer.getVirtualItems()[rowVirtualizer.getVirtualItems().length - 1].end}px` }} colSpan={7} />
+                    </tr>
+                  )}
                 </tbody>
               </table>
             </div>

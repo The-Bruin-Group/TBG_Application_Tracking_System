@@ -10,6 +10,7 @@ import {
 import { authMiddleware, requireAdminMiddleware } from '../middleware/auth'
 import { getSupabaseClient } from '../lib/supabase'
 import { readBody } from '../lib/http'
+import { interpolate, sendEmailBatch, sendEmail } from '../lib/email'
 
 const router = new Hono<AppContext>()
 
@@ -163,8 +164,6 @@ router.post('/notify', async (c) => {
     templateMap.set(t.template_type, t)
   }
 
-  const { interpolate, sendEmailBatch, sendEmail } = await import('../lib/email.js')
-
   let successCount = 0
   let skipCount = 0
   let errCount = 0
@@ -230,60 +229,71 @@ router.post('/notify', async (c) => {
   const user = c.get('user')
   const actorId = user?.id || null
 
+  const chunkPromises = []
   for (let i = 0; i < prepared.length; i += BATCH_SIZE) {
     const chunk = prepared.slice(i, i + BATCH_SIZE)
-    const emailPayloads = chunk.map((item) => item.emailPayload)
-    const chunkAppIds = chunk.map((item) => item.appId)
+    chunkPromises.push((async () => {
+      const emailPayloads = chunk.map((item) => item.emailPayload)
+      const chunkAppIds = chunk.map((item) => item.appId)
 
-    const batchResult = await sendEmailBatch(resendApiKey, emailPayloads)
+      const batchResult = await sendEmailBatch(resendApiKey, emailPayloads)
 
-    if (batchResult.success) {
-      successCount += chunk.length
-      const now = new Date().toISOString()
-      const { error: updateErr } = await supabase
-        .from('applications')
-        .update({ decision_notified_at: now })
-        .in('id', chunkAppIds)
-      if (updateErr) {
-        console.error('Failed to update decision_notified_at:', updateErr.message)
-      }
-
-      const eventRows = chunk.map((item) => ({
-        application_id: item.appId,
-        actor_id: actorId,
-        note: `Decision email sent for stage ${item.stage} via Resend`,
-      }))
-      const { error: eventErr } = await supabase.from('application_events').insert(eventRows)
-      if (eventErr) {
-        console.error('Failed to insert audit events:', eventErr.message)
-      }
-    } else {
-      console.error(`Batch send failed: ${batchResult.error}. Falling back to individual sends.`)
-      // Graceful individual fallback if batch endpoint is rejected or rate-limited
-      for (const item of chunk) {
-        const singleResult = await sendEmail(resendApiKey, item.emailPayload)
-        if (singleResult.success) {
-          successCount++
-          const now = new Date().toISOString()
-          await supabase
-            .from('applications')
-            .update({ decision_notified_at: now })
-            .eq('id', item.appId)
-
-          const { error: eventErr } = await supabase.from('application_events').insert({
-            application_id: item.appId,
-            actor_id: actorId,
-            note: `Decision email sent for stage ${item.stage} via Resend`,
-          })
-          if (eventErr) {
-            console.error('Failed to insert audit event:', eventErr.message)
-          }
-        } else {
-          errCount++
-          console.error(`Failed to send email to ${item.emailPayload.to}: ${singleResult.error}`)
+      if (batchResult.success) {
+        const now = new Date().toISOString()
+        const { error: updateErr } = await supabase
+          .from('applications')
+          .update({ decision_notified_at: now })
+          .in('id', chunkAppIds)
+        if (updateErr) {
+          console.error('Failed to update decision_notified_at:', updateErr.message)
         }
+
+        const eventRows = chunk.map((item) => ({
+          application_id: item.appId,
+          actor_id: actorId,
+          note: `Decision email sent for stage ${item.stage} via Resend`,
+        }))
+        const { error: eventErr } = await supabase.from('application_events').insert(eventRows)
+        if (eventErr) {
+          console.error('Failed to insert audit events:', eventErr.message)
+        }
+        return { success: chunk.length, errors: 0 }
+      } else {
+        console.error(`Batch send failed: ${batchResult.error}. Falling back to individual sends.`)
+        let localSuccessCount = 0
+        let localErrCount = 0
+        for (const item of chunk) {
+          const singleResult = await sendEmail(resendApiKey, item.emailPayload)
+          if (singleResult.success) {
+            localSuccessCount++
+            const now = new Date().toISOString()
+            await supabase
+              .from('applications')
+              .update({ decision_notified_at: now })
+              .eq('id', item.appId)
+
+            const { error: eventErr } = await supabase.from('application_events').insert({
+              application_id: item.appId,
+              actor_id: actorId,
+              note: `Decision email sent for stage ${item.stage} via Resend`,
+            })
+            if (eventErr) {
+              console.error('Failed to insert audit event:', eventErr.message)
+            }
+          } else {
+            localErrCount++
+            console.error(`Failed to send email to ${item.emailPayload.to}: ${singleResult.error}`)
+          }
+        }
+        return { success: localSuccessCount, errors: localErrCount }
       }
-    }
+    })())
+  }
+
+  const results = await Promise.all(chunkPromises)
+  for (const r of results) {
+    successCount += r.success
+    errCount += r.errors
   }
 
   return c.json({ success: true, sent: successCount, skipped: skipCount, errors: errCount })
@@ -367,8 +377,6 @@ router.post('/notify-round', async (c) => {
     templateMap.get('rejected') ||
     DEFAULT_EMAIL_TEMPLATES['rejected']
 
-  const { interpolate, sendEmailBatch, sendEmail } = await import('../lib/email.js')
-
   const advancingSet = new Set(advancingIds)
   const rejectedSet = new Set(rejectedIds)
 
@@ -444,59 +452,71 @@ router.post('/notify-round', async (c) => {
   const user = c.get('user')
   const actorId = user?.id || null
 
+  const chunkPromises = []
   for (let i = 0; i < prepared.length; i += BATCH_SIZE) {
     const chunk = prepared.slice(i, i + BATCH_SIZE)
-    const emailPayloads = chunk.map((item) => item.emailPayload)
-    const chunkAppIds = chunk.map((item) => item.appId)
+    chunkPromises.push((async () => {
+      const emailPayloads = chunk.map((item) => item.emailPayload)
+      const chunkAppIds = chunk.map((item) => item.appId)
 
-    const batchResult = await sendEmailBatch(resendApiKey, emailPayloads)
+      const batchResult = await sendEmailBatch(resendApiKey, emailPayloads)
 
-    if (batchResult.success) {
-      successCount += chunk.length
-      const now = new Date().toISOString()
-      const { error: updateErr } = await supabase
-        .from('applications')
-        .update({ decision_notified_at: now })
-        .in('id', chunkAppIds)
-      if (updateErr) {
-        console.error('Failed to update decision_notified_at:', updateErr.message)
-      }
-
-      const eventRows = chunk.map((item) => ({
-        application_id: item.appId,
-        actor_id: actorId,
-        note: `Decision email sent (${item.decisionType}) for round ${payload.stage} via Resend`,
-      }))
-      const { error: eventErr } = await supabase.from('application_events').insert(eventRows)
-      if (eventErr) {
-        console.error('Failed to insert audit events:', eventErr.message)
-      }
-    } else {
-      console.error(`Batch send failed: ${batchResult.error}. Falling back to individual sends.`)
-      for (const item of chunk) {
-        const singleResult = await sendEmail(resendApiKey, item.emailPayload)
-        if (singleResult.success) {
-          successCount++
-          const now = new Date().toISOString()
-          await supabase
-            .from('applications')
-            .update({ decision_notified_at: now })
-            .eq('id', item.appId)
-
-          const { error: eventErr } = await supabase.from('application_events').insert({
-            application_id: item.appId,
-            actor_id: actorId,
-            note: `Decision email sent (${item.decisionType}) for round ${payload.stage} via Resend`,
-          })
-          if (eventErr) {
-            console.error('Failed to insert audit event:', eventErr.message)
-          }
-        } else {
-          errCount++
-          console.error(`Failed to send email to ${item.emailPayload.to}: ${singleResult.error}`)
+      if (batchResult.success) {
+        const now = new Date().toISOString()
+        const { error: updateErr } = await supabase
+          .from('applications')
+          .update({ decision_notified_at: now })
+          .in('id', chunkAppIds)
+        if (updateErr) {
+          console.error('Failed to update decision_notified_at:', updateErr.message)
         }
+
+        const eventRows = chunk.map((item) => ({
+          application_id: item.appId,
+          actor_id: actorId,
+          note: `Decision email sent (${item.decisionType}) for round ${payload.stage} via Resend`,
+        }))
+        const { error: eventErr } = await supabase.from('application_events').insert(eventRows)
+        if (eventErr) {
+          console.error('Failed to insert audit events:', eventErr.message)
+        }
+        return { success: chunk.length, errors: 0 }
+      } else {
+        console.error(`Batch send failed: ${batchResult.error}. Falling back to individual sends.`)
+        let localSuccessCount = 0
+        let localErrCount = 0
+        for (const item of chunk) {
+          const singleResult = await sendEmail(resendApiKey, item.emailPayload)
+          if (singleResult.success) {
+            localSuccessCount++
+            const now = new Date().toISOString()
+            await supabase
+              .from('applications')
+              .update({ decision_notified_at: now })
+              .eq('id', item.appId)
+
+            const { error: eventErr } = await supabase.from('application_events').insert({
+              application_id: item.appId,
+              actor_id: actorId,
+              note: `Decision email sent (${item.decisionType}) for round ${payload.stage} via Resend`,
+            })
+            if (eventErr) {
+              console.error('Failed to insert audit event:', eventErr.message)
+            }
+          } else {
+            localErrCount++
+            console.error(`Failed to send email to ${item.emailPayload.to}: ${singleResult.error}`)
+          }
+        }
+        return { success: localSuccessCount, errors: localErrCount }
       }
-    }
+    })())
+  }
+
+  const results = await Promise.all(chunkPromises)
+  for (const r of results) {
+    successCount += r.success
+    errCount += r.errors
   }
 
   return c.json({ success: true, sent: successCount, skipped: skipCount, errors: errCount })
