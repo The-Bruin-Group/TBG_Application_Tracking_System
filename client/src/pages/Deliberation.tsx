@@ -14,7 +14,7 @@ import {
 } from '../api/deliberation'
 import { getAdjustedScores } from '../api/scoring'
 import { useCycle } from '../context/CycleContext'
-import { COHORT_STAGES, STAGE_LABELS, type GradeCohort, type Stage } from '../types'
+import { COHORT_STAGES, type GradeCohort, type Stage } from '../types'
 import { useAsync } from '../components/useAsync'
 import { extractKeywords, type WordFrequency } from '../lib/wordCloud'
 import { analytics } from '../lib/analytics'

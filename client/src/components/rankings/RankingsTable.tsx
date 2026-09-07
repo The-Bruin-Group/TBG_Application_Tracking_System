@@ -112,7 +112,13 @@ export function CoffeeChatRankingsTable({
   cohortSelect,
   loading,
 }: {
-  coffeeChatRows: { app: Application; score: ApplicationScore | null; mean: number | null }[]
+  coffeeChatRows: {
+    app: Application
+    score: ApplicationScore | null
+    mean: number | null
+    /** Mean with reviewer leniency removed; null until the round has reviews. */
+    adjusted: number | null
+  }[]
   cohortSelect: ReactNode
   loading: boolean
 }) {
@@ -154,13 +160,15 @@ export function CoffeeChatRankingsTable({
                 <th className="px-4 py-2.5">Applicant</th>
                 <th className="px-4 py-2.5">Pool</th>
                 <th className="px-4 py-2.5">Status</th>
-                <th className="px-4 py-2.5 text-right">Consensus</th>
+                <th className="px-4 py-2.5 text-right" title="Mean with each reviewer's leniency removed">
+                  Adjusted
+                </th>
+                <th className="px-4 py-2.5 text-right">Mean Score</th>
                 <th className="px-4 py-2.5 text-right">Reviews</th>
-                <th className="px-4 py-2.5 text-right">Range</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {coffeeChatRows.map(({ app, score, mean }, idx) => (
+              {coffeeChatRows.map(({ app, score, mean, adjusted }, idx) => (
                 <tr key={app.id} className="hover:bg-slate-50">
                   <td className="px-4 py-3">
                     <span className="inline-flex h-7 min-w-7 items-center justify-center rounded-full bg-slate-100 px-2 tabular text-sm font-semibold text-slate-700">
@@ -187,6 +195,15 @@ export function CoffeeChatRankingsTable({
                     <StatusBadge status={app.status} />
                   </td>
                   <td className="px-4 py-3 text-right">
+                    {adjusted !== null ? (
+                      <span className="tabular text-sm font-bold text-slate-900">
+                        {adjusted.toFixed(2)}
+                      </span>
+                    ) : (
+                      <span className="text-xs text-slate-400">—</span>
+                    )}
+                  </td>
+                  <td className="px-4 py-3 text-right">
                     {mean !== null ? (
                       <div>
                         <div className="tabular text-sm font-bold text-success">
@@ -200,11 +217,6 @@ export function CoffeeChatRankingsTable({
                   </td>
                   <td className="px-4 py-3 text-right tabular text-slate-600">
                     {score?.complete_reviews ?? 0}
-                  </td>
-                  <td className="px-4 py-3 text-right tabular text-xs text-slate-500">
-                    {score && score.low_score !== null && score.high_score !== null
-                      ? `${score.low_score.toFixed(1)} – ${score.high_score.toFixed(1)}`
-                      : '—'}
                   </td>
                 </tr>
               ))}

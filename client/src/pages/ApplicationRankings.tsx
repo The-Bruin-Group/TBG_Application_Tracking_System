@@ -18,12 +18,13 @@ import { listApplications } from '../api/applications'
 import {
   getApplicationRankings,
   getApplicationScores,
+  getAdjustedScores,
+  type AdjustedScore,
   type ApplicationScore,
   type RankingRow,
 } from '../api/scoring'
 import { useCycle } from '../context/CycleContext'
 import {
-  STAGE_LABELS,
   type Application,
   type GradeCohort,
   type PairwiseAssignmentSummary,
@@ -78,6 +79,15 @@ export default function ApplicationRankings() {
     refetch: refetchRankings,
   } = useAsync<RankingRow[]>(
     () => (cycle ? getApplicationRankings(cycle.id) : Promise.resolve([])),
+    [cycle?.id],
+  )
+
+  // 2b. Reviewer-bias-adjusted coffee chat scores. The plain mean conflates a
+  // candidate with the leniency of whoever happened to review them; the additive
+  // model in Postgres separates the two. Shown alongside the mean, never instead
+  // of it, so a large gap between the pair is itself visible.
+  const { data: coffeeChatAdjusted } = useAsync<AdjustedScore[]>(
+    () => (cycle ? getAdjustedScores(cycle.id, 'coffee_chat') : Promise.resolve([])),
     [cycle?.id],
   )
 
@@ -195,6 +205,7 @@ export default function ApplicationRankings() {
   const coffeeChatRows = useMemo(() => {
     const stageApps = (apps ?? []).filter((a) => a.stage === 'coffee_chat' || (appScores ?? []).some((s) => s.application_id === a.id && s.stage === 'coffee_chat'))
     const scoresByApp = new Map((appScores ?? []).filter((s) => s.stage === 'coffee_chat').map((s) => [s.application_id, s]))
+    const adjustedByApp = new Map((coffeeChatAdjusted ?? []).map((a) => [a.application_id, a]))
 
     return stageApps
       .filter((app) => {
@@ -208,6 +219,7 @@ export default function ApplicationRankings() {
           app,
           score: score ?? null,
           mean: score?.mean_score ?? null,
+          adjusted: adjustedByApp.get(app.id)?.adjusted_mean ?? null,
         }
       })
       .sort((a, b) => {
