@@ -1,5 +1,5 @@
 import { useState, type ComponentType, type ReactNode } from 'react'
-import { NavLink, Outlet } from 'react-router-dom'
+import { NavLink, Outlet, useLocation } from 'react-router-dom'
 import { useSession } from '../context/SessionContext'
 import { useCycle } from '../context/CycleContext'
 import type { Cycle, Role, Stage } from '../types'
@@ -214,7 +214,7 @@ function Sidebar({ cycle }: { cycle: Cycle | null }) {
         </span>
       </div>
 
-      <nav className="flex-1 space-y-6 overflow-y-auto px-3 py-5">
+      <nav className="force-scrollbar flex-1 space-y-6 overflow-y-auto px-3 py-5">
         {navGroups.map((group) => (
           <div key={group.heading}>
             <div className="px-2.5 pb-2 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
@@ -315,7 +315,22 @@ export default function AppLayout() {
   const { role } = useSession()
   const [actions, setActions] = useState<ReactNode>(null)
   const { cycle } = useCycle()
+  const location = useLocation()
+
   if (!role) return null
+
+  // Data-heavy pages that need to stretch to the edges of wide monitors
+  const isWidePage = [
+    '/applicants',
+    '/rankings',
+    '/deliberation',
+    '/scoreboard',
+    '/check-in',
+    '/demographics',
+    '/groups'
+  ].some((path) => location.pathname.startsWith(path))
+
+  const containerClass = isWidePage ? '' : 'mx-auto w-full max-w-7xl'
 
   return (
     <div className="flex h-screen bg-bruin-50">
@@ -331,10 +346,12 @@ export default function AppLayout() {
           <div className="ml-auto flex items-center gap-3">{actions}</div>
         </header>
 
-        <main className="min-h-0 flex-1 overflow-y-auto px-6 py-6 bg-bruin-50">
-          <TopBarContext.Provider value={setActions}>
-            <Outlet />
-          </TopBarContext.Provider>
+        <main className="force-scrollbar min-h-0 flex-1 overflow-auto px-6 py-6 bg-bruin-50">
+          <div className={containerClass}>
+            <TopBarContext.Provider value={setActions}>
+              <Outlet />
+            </TopBarContext.Provider>
+          </div>
         </main>
       </div>
     </div>
