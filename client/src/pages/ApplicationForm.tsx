@@ -466,7 +466,11 @@ export default function ApplicationForm() {
 
   if (appLoading || cycleLoading || questionsLoading) {
     return (
-      <div className="space-y-6">
+      <div className="space-y-6" aria-busy="true">
+        {/* The skeletons are aria-hidden; keep the announcement Spinner gave. */}
+        <p role="status" className="sr-only">
+          Loading application record
+        </p>
         <Skeleton className="h-10 w-1/3" />
         <Card className="px-6 py-6 space-y-6">
           <Skeleton className="h-6 w-1/4" />

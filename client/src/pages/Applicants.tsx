@@ -206,6 +206,14 @@ export default function Applicants() {
 
   const showScore = !(isAdmin && stageFilter === 'all')
 
+  /**
+   * Applicant / Year+Major / Round always render; the rest are conditional. Rows
+   * that span the whole table (the empty state, and the virtualizer's spacers)
+   * need the real count — a hardcoded span leaves them wider than the header.
+   */
+  const columnCount =
+    3 + [isAdmin, showScore, showReviewers, showReferrals].filter(Boolean).length
+
   const rowVirtualizer = useVirtualizer({
     count: visible.length,
     getScrollElement: () => parentRef.current,
@@ -301,7 +309,20 @@ export default function Applicants() {
           </span>
         </div>
 
-        <div className="overflow-x-auto overflow-y-auto max-h-[800px]" ref={parentRef}>
+        {/* The skeleton placeholders are aria-hidden, so without this the table
+            reads as simply empty while it loads — the announcement the Spinner
+            used to provide through its visible label. */}
+        {loading && (
+          <p role="status" className="sr-only">
+            Loading applicants…
+          </p>
+        )}
+
+        <div
+          className="overflow-x-auto overflow-y-auto max-h-[800px]"
+          ref={parentRef}
+          aria-busy={loading}
+        >
           <div className="hidden md:block">
             <table className="w-full text-left text-sm">
               <thead className="sticky top-0 z-10 border-b border-slate-100 bg-slate-50/80 text-[11px] font-bold uppercase tracking-wider text-slate-500">
@@ -361,7 +382,7 @@ export default function Applicants() {
                   ))
                 ) : visible.length === 0 ? (
                   <tr>
-                    <td colSpan={7} className="p-0 border-b-0">
+                    <td colSpan={columnCount} className="p-0 border-b-0">
                       <EmptyState
                         title="No applicants match"
                         hint={
@@ -377,7 +398,7 @@ export default function Applicants() {
 
                   {rowVirtualizer.getVirtualItems().length > 0 && (
                     <tr>
-                      <td style={{ height: `${rowVirtualizer.getVirtualItems()[0].start}px` }} colSpan={7} />
+                      <td style={{ height: `${rowVirtualizer.getVirtualItems()[0].start}px` }} colSpan={columnCount} />
                     </tr>
                   )}
                   {rowVirtualizer.getVirtualItems().map((virtualRow) => {
@@ -448,7 +469,7 @@ export default function Applicants() {
                   })}
                   {rowVirtualizer.getVirtualItems().length > 0 && (
                     <tr>
-                      <td style={{ height: `${rowVirtualizer.getTotalSize() - rowVirtualizer.getVirtualItems()[rowVirtualizer.getVirtualItems().length - 1].end}px` }} colSpan={7} />
+                      <td style={{ height: `${rowVirtualizer.getTotalSize() - rowVirtualizer.getVirtualItems()[rowVirtualizer.getVirtualItems().length - 1].end}px` }} colSpan={columnCount} />
                     </tr>
                   )}
                   </>
