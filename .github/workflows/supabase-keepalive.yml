@@ -1,5 +1,18 @@
 name: Supabase Keepalive Heartbeat
 
+# Free-tier Supabase projects pause after a stretch of inactivity, which takes
+# the app down until someone restores them by hand. This runs a trivial query
+# every few days to keep the project marked active.
+#
+# It talks to Postgres directly rather than through PostgREST. The REST version
+# of this check broke when migration 058 revoked `select on cycles` from `anon`:
+# PostgREST reports a missing table grant as HTTP 401, which is indistinguishable
+# from a bad key unless you read the response body. A direct query is both a
+# truer liveness signal and immune to the app's grants changing underneath it.
+#
+# Connection: DATABASE_URL must be Supabase's *Session pooler* URI, the same
+# secret db-migrate.yml uses.
+
 on:
   schedule:
     - cron: '0 12 */3 * *' # Runs at 12:00 UTC every 3 days
@@ -7,47 +20,54 @@ on:
 
 jobs:
   keepalive-ping:
-    name: Ping Supabase REST Endpoint
+    name: Ping Supabase Database
     runs-on: ubuntu-latest
 
     steps:
-      - name: Ping Supabase Database
+      - name: Install PostgreSQL Client
+        run: sudo apt-get update && sudo apt-get install -y postgresql-client
+
+      - name: Guard — DATABASE_URL is set
         env:
-          SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
-          SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
         run: |
-          if [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_ANON_KEY" ]; then
-            echo "Skipping ping: VITE_SUPABASE_URL or VITE_SUPABASE_ANON_KEY secret not set in repository settings."
+          if [ -z "$DATABASE_URL" ]; then
+            echo "::error::DATABASE_URL secret is not set. Add the Supabase Session pooler connection string as a repository secret named DATABASE_URL."
             {
               echo "### Supabase Keepalive Heartbeat"
               echo ""
-              echo "- ⏭️ Skipped — VITE_SUPABASE_URL or VITE_SUPABASE_ANON_KEY secret not set."
+              echo "- ❌ DATABASE_URL secret is not set — the project is not being kept alive."
             } >> "$GITHUB_STEP_SUMMARY"
-            exit 0
+            exit 1
           fi
 
+      - name: Query the database
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: |
           echo "Sending keepalive query to Supabase..."
-          RESPONSE_CODE=$(curl -s -o /dev/null -w "%{http_code}" -X GET \
-            "${SUPABASE_URL}/rest/v1/cycles?select=id&limit=1" \
-            -H "apikey: ${SUPABASE_ANON_KEY}" \
-            -H "Authorization: Bearer ${SUPABASE_ANON_KEY}")
 
-          echo "Response HTTP status: $RESPONSE_CODE"
-          if [ "$RESPONSE_CODE" -ge 200 ] && [ "$RESPONSE_CODE" -lt 400 ]; then
+          # Capture stderr so a failure reports the reason rather than just a
+          # non-zero exit — the old REST check discarded its response body and
+          # took three days per attempt to learn anything.
+          if OUTPUT=$(psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -tAc 'select 1;' 2>&1); then
             echo "Database heartbeat successful. Project is active."
             {
               echo "### Supabase Keepalive Heartbeat"
               echo ""
-              echo "- **HTTP status:** $RESPONSE_CODE"
               echo "- ✅ Database heartbeat successful — project is active."
             } >> "$GITHUB_STEP_SUMMARY"
           else
-            echo "Warning: Database returned non-success HTTP status ($RESPONSE_CODE)."
+            echo "Keepalive query failed:"
+            echo "$OUTPUT"
             {
               echo "### Supabase Keepalive Heartbeat"
               echo ""
-              echo "- **HTTP status:** $RESPONSE_CODE"
-              echo "- ❌ Non-success status — check the Supabase project URL/key and that the project is active."
+              echo "- ❌ Keepalive query failed — the project may be paused, or DATABASE_URL may be stale."
+              echo ""
+              echo '```'
+              echo "$OUTPUT"
+              echo '```'
             } >> "$GITHUB_STEP_SUMMARY"
             exit 1
           fi
