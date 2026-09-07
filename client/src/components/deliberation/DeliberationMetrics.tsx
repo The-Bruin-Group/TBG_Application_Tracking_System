@@ -1,5 +1,5 @@
-import type { GradeCohort, Stage } from '../../types'
-import { GRADE_COHORT_LABELS, STAGE_LABELS } from '../../types'
+import type { Stage } from '../../types'
+import { STAGE_LABELS } from '../../types'
 import { Card } from '../ui'
 import { XIcon } from '../icons'
 
@@ -42,25 +42,17 @@ export interface DeliberationMetricsData {
   targetClassSize?: number
 }
 
-export interface CohortStat {
-  cohort: GradeCohort
-  total: number
-  advancing: number
-}
-
 export function DeliberationStatsPanel({
   currentStage,
   metrics,
   isFinalStage,
   nextCohortStage,
-  cohortStats = [],
   onClose,
 }: {
   currentStage: Stage
   metrics: DeliberationMetricsData
   isFinalStage: boolean
   nextCohortStage?: Stage | null
-  cohortStats?: CohortStat[]
   onClose?: () => void
 }) {
   return (
@@ -97,7 +89,7 @@ export function DeliberationStatsPanel({
       {/* Numbers Content */}
       <div className="flex-1 space-y-3.5 overflow-y-auto p-3">
         {/* Core Metric Tiles */}
-        <div className="grid grid-cols-2 gap-2">
+        <div className="flex flex-col gap-2">
           <MetricCard label="In Stage" value={metrics.total} />
           <MetricCard
             label={isFinalStage ? 'Accepted' : 'Advancing'}
@@ -115,36 +107,6 @@ export function DeliberationStatsPanel({
             tone="danger"
           />
         </div>
-
-        {/* Cohort Breakdown */}
-        {cohortStats.length > 0 && (
-          <div className="space-y-1.5 pt-1 border-t border-slate-100">
-            <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
-              Cohort Breakdown
-            </div>
-            <div className="divide-y divide-slate-100 rounded-xl border border-slate-200 bg-white">
-              {cohortStats.map(({ cohort, total, advancing }) => (
-                <div
-                  key={cohort}
-                  className="flex items-center justify-between px-2.5 py-1.5 text-xs"
-                >
-                  <span className="font-medium text-slate-700 text-[11px] truncate">
-                    {GRADE_COHORT_LABELS[cohort]}
-                  </span>
-                  <div className="flex items-center gap-1 shrink-0 text-[11px]">
-                    <span className="tabular font-semibold text-success-fg">
-                      {advancing} adv
-                    </span>
-                    <span className="text-slate-300">/</span>
-                    <span className="tabular text-slate-500">
-                      {total}
-                    </span>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
 
         {/* Meeting Navigation Tips */}
         <div className="rounded-xl border border-bruin-100 bg-bruin-50/60 p-2.5 text-[11px] text-bruin-800 leading-relaxed">

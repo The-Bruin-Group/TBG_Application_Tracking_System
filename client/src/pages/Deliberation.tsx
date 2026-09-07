@@ -26,7 +26,6 @@ import {
   DeliberationRoster,
   DeliberationStatsPanel,
   type CohortFilter,
-  type CohortStat,
   type StatusFilter,
 } from '../components/deliberation'
 
@@ -368,39 +367,7 @@ export default function Deliberation() {
     }
   }, [candidates, currentStage, stageData])
 
-  // Cohort breakdown for the right-hand stats panel
-  const ALL_COHORTS: GradeCohort[] = [
-    'freshman',
-    'sophomore',
-    'junior',
-    'junior_transfer',
-    'senior',
-  ]
 
-  const cohortStats = useMemo<CohortStat[]>(() => {
-    const counts = new Map<GradeCohort, { total: number; advancing: number }>()
-    for (const ch of ALL_COHORTS) {
-      counts.set(ch, { total: 0, advancing: 0 })
-    }
-    for (const c of candidates) {
-      const ch = c.application.cohort as GradeCohort
-      const entry = counts.get(ch)
-      if (entry) {
-        entry.total++
-        const isAdv =
-          c.application.status !== 'rejected' &&
-          (c.application.status === 'accepted' ||
-            c.application.status === 'advanced' ||
-            c.application.stage !== currentStage)
-        if (isAdv) entry.advancing++
-      }
-    }
-    return ALL_COHORTS.map((cohort) => ({
-      cohort,
-      total: counts.get(cohort)?.total ?? 0,
-      advancing: counts.get(cohort)?.advancing ?? 0,
-    }))
-  }, [candidates, currentStage])
 
   // Action handlers
   async function handleAdvanceSingle(appId: string) {
@@ -595,7 +562,6 @@ export default function Deliberation() {
             metrics={metrics}
             isFinalStage={isFinalStage}
             nextCohortStage={nextCohortStage}
-            cohortStats={cohortStats}
             onClose={toggleStats}
           />
         )}
