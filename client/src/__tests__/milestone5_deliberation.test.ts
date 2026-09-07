@@ -1,7 +1,13 @@
 import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 import type { Stage, ApplicationStatus, ApplicantPool } from '../types/index.ts'
 import { COHORT_STAGES, STAGE_LABELS } from '../types/index.ts'
+
+const __filename = fileURLToPath(import.meta.url)
+const __dirname = path.dirname(__filename)
 
 /**
  * Pure stage-to-cohort mapping helper to verify migration 010 & 011 invariants.
@@ -557,6 +563,35 @@ describe('Pipeline Deliberation Mode & Multi-Stage Rankings', () => {
       assert.equal(advancing, 2)
       assert.equal(rejected, 1)
       assert.equal(undecided, 1)
+    })
+  })
+
+  describe('Suite 9: ApplicationRankings Stage Locking & Removal of Round Switching Tabs', () => {
+    it('locks ApplicationRankings currentStage directly to cycle current_stage without URL query param override', () => {
+      const rankingsPath = path.resolve(__dirname, '../pages/ApplicationRankings.tsx')
+      const source = fs.readFileSync(rankingsPath, 'utf8')
+
+      // Must lock currentStage to cycle
+      assert.ok(
+        source.includes("const currentStage: Stage = cycle ? toCohortStage(cycle.current_stage) : 'application'"),
+        'ApplicationRankings must lock currentStage to cycle current_stage',
+      )
+
+      // Must NOT use useSearchParams or searchParams for stage switching
+      assert.ok(!source.includes('useSearchParams'), 'ApplicationRankings must not use useSearchParams')
+      assert.ok(!source.includes('handleTabChange'), 'ApplicationRankings must not have handleTabChange')
+      assert.ok(!source.includes('searchParams'), 'ApplicationRankings must not have searchParams')
+
+      // Must NOT render stage switching navigation tabs
+      assert.ok(!source.includes('1. Application Review ('), 'ApplicationRankings must not render stage tab buttons')
+      assert.ok(!source.includes('2. Coffee Chats ('), 'ApplicationRankings must not render stage tab buttons')
+      assert.ok(!source.includes('3. Showcase & Final Round ('), 'ApplicationRankings must not render stage tab buttons')
+
+      // Must render Round badge in the header
+      assert.ok(
+        source.includes("Round: {currentStage === 'group_showcase' ? 'Showcase & Final Round' : STAGE_LABELS[currentStage]}"),
+        'ApplicationRankings must render Round badge',
+      )
     })
   })
 })

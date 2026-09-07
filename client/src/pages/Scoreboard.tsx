@@ -294,7 +294,7 @@ function PairwiseBoard({
         ) : sorted.length === 0 ? (
           <p className="px-5 py-6 text-sm text-slate-600">
             No comparisons have been assigned yet. Generate them from{' '}
-            <Link to="/rankings?stage=application" className="font-medium text-bruin-600 underline">
+            <Link to="/rankings" className="font-medium text-bruin-600 underline">
               Pairwise generator
             </Link>
             .

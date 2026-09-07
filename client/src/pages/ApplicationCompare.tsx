@@ -228,7 +228,7 @@ export default function ApplicationCompare() {
                 View all reviewer pairs
               </Button>
             )}
-            <Link to="/rankings?stage=application">
+            <Link to="/rankings">
               <Button>Go to pairwise generator <ArrowRightIcon /></Button>
             </Link>
           </div>
@@ -310,7 +310,7 @@ export default function ApplicationCompare() {
             </button>
             {role === 'admin' && (
               <Link
-                to="/rankings?stage=application"
+                to="/rankings"
                 className="inline-flex items-center gap-1.5 rounded-lg bg-bruin-800 px-3 py-1.5 text-xs font-semibold text-white shadow-sm hover:bg-bruin-900"
               >
                 Pairwise generator

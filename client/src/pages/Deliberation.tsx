@@ -18,7 +18,8 @@ import { COHORT_STAGES, STAGE_LABELS, type GradeCohort, type Stage } from '../ty
 import { useAsync } from '../components/useAsync'
 import { extractKeywords, type WordFrequency } from '../lib/wordCloud'
 import { analytics } from '../lib/analytics'
-import { SectionHeading } from '../components/ui'
+import { Button, SectionHeading } from '../components/ui'
+import { ChartIcon } from '../components/icons'
 import {
   CutoffAdvanceModal,
   DeliberationDossier,
@@ -150,6 +151,24 @@ export default function Deliberation() {
   const [busy, setBusy] = useState(false)
   const [cutoffCount, setCutoffCount] = useState<number>(10)
   const [showCutoffModal, setShowCutoffModal] = useState(false)
+  const [showStats, setShowStats] = useState(() => {
+    if (typeof window !== 'undefined') {
+      const saved = localStorage.getItem('tbg_deliberation_show_stats')
+      if (saved !== null) return saved === 'true'
+      return window.innerWidth >= 1280
+    }
+    return true
+  })
+
+  function toggleStats() {
+    setShowStats((prev) => {
+      const next = !prev
+      if (typeof window !== 'undefined') {
+        localStorage.setItem('tbg_deliberation_show_stats', String(next))
+      }
+      return next
+    })
+  }
 
   const candidates = stageData?.candidates ?? []
 
@@ -483,15 +502,33 @@ export default function Deliberation() {
         title="Deliberation"
         subtitle="Live ranking, candidate review calibration, and batch cohort advancement"
         action={
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-bruin-200 bg-bruin-50 px-3 py-1 text-xs font-semibold text-bruin-800 shadow-2xs">
-            <span className="h-1.5 w-1.5 rounded-full bg-bruin-600" />
-            Current Round: {currentStage === 'group_showcase' ? 'Showcase & Final Round' : STAGE_LABELS[currentStage]}
-          </span>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-bruin-200 bg-bruin-50 px-2.5 py-1 text-xs font-semibold text-bruin-800 shadow-2xs">
+              <span className="h-1.5 w-1.5 rounded-full bg-bruin-600" />
+              Round: {currentStage === 'group_showcase' ? 'Showcase & Final Round' : STAGE_LABELS[currentStage]}
+            </span>
+            <Button
+              variant={showStats ? 'secondary' : 'primary'}
+              size="sm"
+              onClick={toggleStats}
+              className="flex items-center gap-1.5 text-xs py-1"
+              title={showStats ? 'Hide numbers panel' : 'Show numbers panel'}
+            >
+              <ChartIcon />
+              <span>{showStats ? 'Hide Numbers' : 'View Numbers'}</span>
+            </Button>
+          </div>
         }
       />
 
-      {/* Main Three-Part Interface */}
-      <div className="grid min-h-0 flex-1 grid-cols-1 gap-4 lg:grid-cols-[380px_1fr_320px] xl:grid-cols-[410px_1fr_340px] 2xl:grid-cols-[440px_1fr_360px]">
+      {/* Main Interface: 3-column when numbers panel is open, 2-column when collapsed */}
+      <div
+        className={`grid min-h-0 flex-1 grid-cols-1 gap-3.5 ${
+          showStats
+            ? 'lg:grid-cols-[280px_1fr_290px] xl:grid-cols-[295px_1fr_310px] 2xl:grid-cols-[320px_1fr_330px]'
+            : 'lg:grid-cols-[280px_1fr] xl:grid-cols-[295px_1fr] 2xl:grid-cols-[320px_1fr]'
+        }`}
+      >
         {/* Leftmost Column: Candidate Roster with Search & Filters */}
         <DeliberationRoster
           filteredCandidates={filteredCandidates}
@@ -537,14 +574,17 @@ export default function Deliberation() {
           busy={busy}
         />
 
-        {/* Right Column: Stage Numbers & Cohort Metrics */}
-        <DeliberationStatsPanel
-          currentStage={currentStage}
-          metrics={metrics}
-          isFinalStage={isFinalStage}
-          nextCohortStage={nextCohortStage}
-          cohortStats={cohortStats}
-        />
+        {/* Right Column: Stage Numbers & Cohort Metrics (Collapsible) */}
+        {showStats && (
+          <DeliberationStatsPanel
+            currentStage={currentStage}
+            metrics={metrics}
+            isFinalStage={isFinalStage}
+            nextCohortStage={nextCohortStage}
+            cohortStats={cohortStats}
+            onClose={toggleStats}
+          />
+        )}
       </div>
 
       <CutoffAdvanceModal

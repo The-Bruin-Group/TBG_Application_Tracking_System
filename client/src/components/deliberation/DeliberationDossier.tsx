@@ -86,7 +86,7 @@ export function DeliberationDossier({
       {activeCandidate ? (
         <div className="flex h-full flex-col overflow-y-auto">
           {/* Dossier Header */}
-          <div className="sticky top-0 z-10 border-b border-slate-200 bg-white px-6 py-4 shadow-xs">
+          <div className="sticky top-0 z-10 border-b border-slate-200 bg-white px-5 py-3.5 shadow-xs">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div className="flex items-start gap-3">
                 <Avatar
@@ -147,7 +147,7 @@ export function DeliberationDossier({
           </div>
 
           {/* Dossier Content Body */}
-          <div className="space-y-6 p-6">
+          <div className="space-y-5 p-5">
             {/* 1. Evaluation & Consensus Summary */}
             <section>
               <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400">
