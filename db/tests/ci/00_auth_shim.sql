@@ -28,6 +28,11 @@ begin
   if not exists (select 1 from pg_roles where rolname = 'service_role') then
     create role service_role nologin noinherit bypassrls;
   end if;
+  -- GoTrue's own role on hosted Supabase. schema.sql grants it execute on the
+  -- custom access token hook, so the role has to exist for the schema to apply.
+  if not exists (select 1 from pg_roles where rolname = 'supabase_auth_admin') then
+    create role supabase_auth_admin nologin noinherit;
+  end if;
 end
 $$;
 

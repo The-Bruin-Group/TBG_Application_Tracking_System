@@ -109,11 +109,14 @@ function installStub(options: { existingApps?: any[]; userRole?: string; cycleFo
       return json(existingApps)
     }
 
-    // Application inserts or updates
+    // Application writes. The import route sends one bulk upsert (POST with
+    // on_conflict=id) covering both new and overwritten rows, so unwrap the
+    // array and record each row individually.
     if (url.includes('/rest/v1/applications')) {
       if (method === 'POST') {
-        captured.applications.push(body)
-        return json({ id: 'app-new-' + (captured.applications.length) })
+        const rows = Array.isArray(body) ? body : [body]
+        for (const row of rows) captured.applications.push(row)
+        return json(rows.map((row: any) => ({ id: row.id })))
       }
       if (method === 'PATCH') {
         captured.applicationsUpdated.push(body)
@@ -290,11 +293,13 @@ describe('POST /api/applications/import', () => {
     assert.equal(blindDoc.source_file_id, '1A2B3C4D_blind')
     assert.equal(blindDoc.sync_status, 'pending')
 
-    // Check queue messages
+    // Check queue messages. The route pre-generates the application id so it
+    // can link children in one bulk write, so the queue carries that id rather
+    // than one echoed back by the insert.
     assert.equal(captured.enqueued.length, 2)
     assert.deepEqual(captured.enqueued, [
-      { application_id: 'app-new-1', kind: 'resume' },
-      { application_id: 'app-new-1', kind: 'name_blocked_resume' },
+      { application_id: appRow.id, kind: 'resume' },
+      { application_id: appRow.id, kind: 'name_blocked_resume' },
     ])
 
     // Check responses upsert
@@ -362,8 +367,12 @@ describe('POST /api/applications/import', () => {
     assert.equal(data.created, 0)
     assert.equal(data.updated, 1)
     assert.equal(data.skipped, 0)
-    assert.equal(captured.applicationsUpdated.length, 1)
-    assert.equal(captured.applicationsUpdated[0].gpa, 4.0)
+    // The overwrite path reuses the existing application's id in the bulk
+    // upsert rather than issuing a PATCH, so assert it updates in place
+    // instead of creating a second row.
+    assert.equal(captured.applications.length, 1)
+    assert.equal(captured.applications[0].id, 'existing-app-1')
+    assert.equal(captured.applications[0].gpa, 4.0)
   })
 
   it('marks non-Drive links as failed with readable error and does not queue them', async () => {
