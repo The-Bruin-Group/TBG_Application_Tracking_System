@@ -453,7 +453,7 @@ export function ImportApplicationsModal({
             <div className="space-y-6">
               <div className="flex items-center justify-between">
                 <div>
-                  <h3 className="text-sm font-bold text-slate-900">Standard Candidate Fields</h3>
+                  <h3 className="text-sm font-bold text-slate-900">Candidate fields</h3>
                   <p className="text-xs text-slate-500">
                     Map spreadsheet columns from <strong>{fileName}</strong> ({parsedCsv.rows.length} rows detected)
                   </p>
@@ -476,7 +476,7 @@ export function ImportApplicationsModal({
                           {field.required && <span className="text-danger">*</span>}
                         </label>
                         {field.required && currentVal && (
-                          <span className="text-[10px] font-medium text-emerald-600 flex items-center gap-0.5">
+                          <span className="text-[10px] font-medium text-success flex items-center gap-0.5">
                             <CheckIcon className="h-3 w-3" /> Mapped
                           </span>
                         )}
@@ -488,7 +488,7 @@ export function ImportApplicationsModal({
                           setColumnMapping((prev) => ({ ...prev, [field.key]: e.target.value }))
                         }
                         className={`w-full rounded-lg border bg-white px-2.5 py-1.5 text-xs text-slate-800 shadow-sm focus:border-bruin-500 focus:ring-1 focus:ring-bruin-500 ${
-                          field.required && !currentVal ? 'border-amber-300 bg-amber-50/30' : 'border-slate-300'
+                          field.required && !currentVal ? 'border-warning/30 bg-warning-bg/30' : 'border-slate-300'
                         }`}
                       >
                         <option value="">-- {field.required ? 'Select column (Required)' : 'Do not import / Skip'} --</option>
@@ -540,7 +540,7 @@ export function ImportApplicationsModal({
 
               {/* Duplicate conflict handling */}
               <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 space-y-2">
-                <h4 className="text-xs font-bold text-slate-900">Duplicate Handling Strategy</h4>
+                <h4 className="text-xs font-bold text-slate-900">Duplicates</h4>
                 <label className="flex items-start gap-3 cursor-pointer">
                   <input
                     type="checkbox"
@@ -568,28 +568,28 @@ export function ImportApplicationsModal({
               <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 text-center">
                 <div className="rounded-xl bg-slate-100 p-3 ring-1 ring-slate-200">
                   <span className="text-lg font-bold text-slate-800">{totalCount}</span>
-                  <p className="text-[11px] font-medium text-slate-500">Total Rows</p>
+                  <p className="text-[11px] font-medium text-slate-500">Rows</p>
                 </div>
-                <div className="rounded-xl bg-emerald-50 p-3 ring-1 ring-emerald-200">
-                  <span className="text-lg font-bold text-emerald-700">{newCount}</span>
-                  <p className="text-[11px] font-medium text-emerald-600">New</p>
+                <div className="rounded-xl bg-success-bg p-3 ring-1 ring-success">
+                  <span className="text-lg font-bold text-success-fg">{newCount}</span>
+                  <p className="text-[11px] font-medium text-success">New</p>
                 </div>
                 <div className="rounded-xl bg-blue-50 p-3 ring-1 ring-blue-200">
                   <span className="text-lg font-bold text-blue-700">{overwriteCount}</span>
-                  <p className="text-[11px] font-medium text-blue-600">Will Overwrite</p>
+                  <p className="text-[11px] font-medium text-blue-600">Overwrite</p>
                 </div>
-                <div className="rounded-xl bg-amber-50 p-3 ring-1 ring-amber-200">
-                  <span className="text-lg font-bold text-amber-700">{skipCount}</span>
-                  <p className="text-[11px] font-medium text-amber-600">Will Skip</p>
+                <div className="rounded-xl bg-warning-bg p-3 ring-1 ring-warning">
+                  <span className="text-lg font-bold text-warning-fg">{skipCount}</span>
+                  <p className="text-[11px] font-medium text-warning">Skip</p>
                 </div>
-                <div className="rounded-xl bg-red-50 p-3 ring-1 ring-red-200 col-span-2 sm:col-span-1">
+                <div className="rounded-xl bg-danger-bg p-3 ring-1 ring-danger col-span-2 sm:col-span-1">
                   <span className="text-lg font-bold text-danger">{invalidCount}</span>
                   <p className="text-[11px] font-medium text-danger">Invalid / Error</p>
                 </div>
               </div>
 
               {invalidCount > 0 && (
-                <div className="rounded-xl border border-red-200 bg-red-50/70 p-3 text-xs text-red-800">
+                <div className="rounded-xl border border-danger/30 bg-danger-bg/70 p-3 text-xs text-danger-fg">
                   <strong>Notice:</strong> {invalidCount} row(s) contain validation errors (e.g. missing resume or invalid UID) and will not be imported.
                 </div>
               )}
@@ -612,11 +612,11 @@ export function ImportApplicationsModal({
                     </thead>
                     <tbody className="divide-y divide-slate-100 text-slate-700">
                       {validatedRows.slice(0, 50).map((row) => (
-                        <tr key={row.rowNumber} className={row.status === 'invalid' ? 'bg-red-50/30' : ''}>
+                        <tr key={row.rowNumber} className={row.status === 'invalid' ? 'bg-danger-bg/30' : ''}>
                           <td className="py-2 px-3 font-mono text-slate-400">{row.rowNumber}</td>
                           <td className="py-2 px-3">
                             {row.status === 'new' && (
-                              <span className="rounded-md bg-emerald-100 px-2 py-0.5 font-semibold text-emerald-800 text-[10px]">
+                              <span className="rounded-md bg-success-bg px-2 py-0.5 font-semibold text-success-fg text-[10px]">
                                 New
                               </span>
                             )}
@@ -626,12 +626,12 @@ export function ImportApplicationsModal({
                               </span>
                             )}
                             {row.status === 'skip' && (
-                              <span className="rounded-md bg-amber-100 px-2 py-0.5 font-semibold text-amber-800 text-[10px]">
+                              <span className="rounded-md bg-warning-bg px-2 py-0.5 font-semibold text-warning-fg text-[10px]">
                                 Skip
                               </span>
                             )}
                             {row.status === 'invalid' && (
-                              <span className="rounded-md bg-red-100 px-2 py-0.5 font-semibold text-danger text-[10px]">
+                              <span className="rounded-md bg-danger-bg px-2 py-0.5 font-semibold text-danger text-[10px]">
                                 Invalid
                               </span>
                             )}
@@ -645,15 +645,15 @@ export function ImportApplicationsModal({
                             {row.majors} ('{String(row.grad_year).slice(-2)})
                           </td>
                           <td className="py-2 px-3 whitespace-nowrap">
-                            <span className={row.resume_url ? 'text-emerald-600 font-medium' : 'text-slate-300'}>
-                              {row.resume_url ? '✓ Resume' : '✗ Resume'}
+                            <span className={row.resume_url ? 'text-success font-medium' : 'text-slate-300'}>
+                              {row.resume_url ? 'Resume' : 'No resume'}
                             </span>
                             <span className="mx-1 text-slate-300">|</span>
-                            <span className={row.name_blocked_resume_url ? 'text-emerald-600 font-medium' : 'text-slate-300'}>
-                              {row.name_blocked_resume_url ? '✓ Blind' : '✗ Blind'}
+                            <span className={row.name_blocked_resume_url ? 'text-success font-medium' : 'text-slate-300'}>
+                              {row.name_blocked_resume_url ? 'Blind' : 'No blind'}
                             </span>
                           </td>
-                          <td className="py-2 px-3 text-red-600 text-[11px]">
+                          <td className="py-2 px-3 text-danger text-[11px]">
                             {row.errors.join(', ')}
                           </td>
                         </tr>
@@ -669,7 +669,7 @@ export function ImportApplicationsModal({
               </div>
 
               {submitError && (
-                <div className="rounded-xl border border-red-200 bg-red-50 p-3 text-xs text-danger font-medium">
+                <div className="rounded-xl border border-danger/30 bg-danger-bg p-3 text-xs text-danger font-medium">
                   {submitError}
                 </div>
               )}
@@ -679,11 +679,11 @@ export function ImportApplicationsModal({
           {/* STEP 4: Results */}
           {step === 4 && importResult && (
             <div className="space-y-6 text-center py-4">
-              <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-emerald-100 text-emerald-600">
+              <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-success-bg text-success">
                 <CheckIcon className="h-8 w-8" />
               </div>
               <div>
-                <h3 className="text-lg font-bold text-slate-900">Import Processed Successfully!</h3>
+                <h3 className="text-lg font-bold text-slate-900">Import complete</h3>
                 <p className="text-xs text-slate-500 mt-1">
                   Candidate applications and Drive documents were ingested into {cycleName}.
                 </p>
@@ -698,20 +698,20 @@ export function ImportApplicationsModal({
                   <span className="text-xl font-bold text-blue-700">{importResult.updated}</span>
                   <p className="text-xs text-blue-600">Updated</p>
                 </div>
-                <div className="rounded-xl bg-amber-50 p-3 ring-1 ring-amber-200">
-                  <span className="text-xl font-bold text-amber-700">{importResult.skipped}</span>
-                  <p className="text-xs text-amber-600">Skipped</p>
+                <div className="rounded-xl bg-warning-bg p-3 ring-1 ring-warning">
+                  <span className="text-xl font-bold text-warning-fg">{importResult.skipped}</span>
+                  <p className="text-xs text-warning">Skipped</p>
                 </div>
-                <div className="rounded-xl bg-emerald-50 p-3 ring-1 ring-emerald-200">
-                  <span className="text-xl font-bold text-emerald-700">{importResult.enqueued_documents}</span>
-                  <p className="text-xs text-emerald-600">Docs Queued</p>
+                <div className="rounded-xl bg-success-bg p-3 ring-1 ring-success">
+                  <span className="text-xl font-bold text-success-fg">{importResult.enqueued_documents}</span>
+                  <p className="text-xs text-success">Docs queued</p>
                 </div>
               </div>
 
               {importResult.errors && importResult.errors.length > 0 && (
-                <div className="text-left rounded-xl border border-red-200 bg-red-50 p-4 space-y-2 max-w-xl mx-auto">
+                <div className="text-left rounded-xl border border-danger/30 bg-danger-bg p-4 space-y-2 max-w-xl mx-auto">
                   <h4 className="text-xs font-bold text-danger">Server Warnings ({importResult.errors.length})</h4>
-                  <ul className="text-xs text-red-700 list-disc pl-5 space-y-1">
+                  <ul className="text-xs text-danger-fg list-disc pl-5 space-y-1">
                     {importResult.errors.map((err, i) => (
                       <li key={i}>
                         Row {err.row}: {err.message} {err.ucla_uid ? `(${err.ucla_uid})` : ''}

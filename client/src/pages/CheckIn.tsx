@@ -144,7 +144,7 @@ export default function CheckIn() {
   if (role !== 'admin') {
     return (
       <Card className="p-8 text-center">
-        <p className="font-display text-lg font-semibold text-slate-800">Access Restricted</p>
+        <p className="font-display text-lg font-semibold text-slate-800">Admins only</p>
         <p className="mt-2 text-sm text-slate-500">Check-in is restricted to club administrators.</p>
       </Card>
     )
@@ -153,7 +153,7 @@ export default function CheckIn() {
   if (!cycle || !stage || !active) {
     return (
       <div className="space-y-6">
-        <SectionHeading title="Check-In" subtitle="Confirm candidates as they arrive for the round" />
+        <SectionHeading title="Check-in" />
         <EmptyState
           title="Check-in runs during Coffee Chat and Group Showcase"
           hint={
@@ -170,11 +170,11 @@ export default function CheckIn() {
     <div className="space-y-6">
       <SectionHeading
         title="Check-In"
-        subtitle={`Confirm each candidate has arrived for ${STAGE_LABELS[stage]}`}
+        subtitle={STAGE_LABELS[stage]}
       />
 
       {error && (
-        <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+        <div className="rounded-xl border border-danger/30 bg-danger-bg px-4 py-3 text-sm text-danger-fg">
           {error}
         </div>
       )}
@@ -261,7 +261,7 @@ export default function CheckIn() {
                         <div className="flex items-center justify-end gap-2">
                           {isPresent ? (
                             <>
-                              <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-700 ring-1 ring-inset ring-emerald-200">
+                              <span className="inline-flex items-center gap-1.5 rounded-full bg-success-bg px-2.5 py-1 text-[11px] font-semibold text-success-fg ring-1 ring-inset ring-success">
                                 <CheckIcon className="h-3.5 w-3.5" />
                                 Checked in
                               </span>

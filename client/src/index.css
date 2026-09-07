@@ -120,6 +120,17 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
+/* Force visible scrollbars for macOS users so they know they can scroll */
+.force-scrollbar::-webkit-scrollbar {
+  -webkit-appearance: none;
+  width: 6px;
+  height: 6px;
+}
+.force-scrollbar::-webkit-scrollbar-thumb {
+  border-radius: 4px;
+  background-color: rgba(0, 0, 0, 0.2);
+}
+
 @media (prefers-reduced-motion: reduce) {
   * {
     animation: none !important;

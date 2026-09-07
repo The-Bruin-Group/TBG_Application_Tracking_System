@@ -24,20 +24,11 @@ export function ApplicationRankingsTable({
       <div className="border-b border-slate-200 px-6 py-4 flex items-center justify-between">
         <div>
           <h2 className="text-sm font-semibold text-slate-900">
-            Ranked Application Pool
+            Ranked applications
           </h2>
-          <p className="text-xs text-slate-500">
-            Bradley-Terry continuous strength estimate calculated server-side in Postgres.
-          </p>
         </div>
         <div className="flex items-center gap-3">
           {cohortSelect}
-          <Link
-            to="/deliberation?stage=application"
-            className="text-xs font-semibold text-bruin-600 hover:text-bruin-800 underline"
-          >
-            Open in Deliberation Room &rarr;
-          </Link>
         </div>
       </div>
 
@@ -121,7 +112,13 @@ export function CoffeeChatRankingsTable({
   cohortSelect,
   loading,
 }: {
-  coffeeChatRows: { app: Application; score: ApplicationScore | null; mean: number | null }[]
+  coffeeChatRows: {
+    app: Application
+    score: ApplicationScore | null
+    mean: number | null
+    /** Mean with reviewer leniency removed; null until the round has reviews. */
+    adjusted: number | null
+  }[]
   cohortSelect: ReactNode
   loading: boolean
 }) {
@@ -130,7 +127,7 @@ export function CoffeeChatRankingsTable({
       <div className="border-b border-slate-200 px-6 py-4 flex items-center justify-between">
         <div>
           <h2 className="text-sm font-semibold text-slate-900">
-            Coffee Chat Candidate Consensus
+            Coffee chat consensus
           </h2>
           <p className="text-xs text-slate-500">
             Ranked by overall mean rubric score submitted by club interviewers.
@@ -139,10 +136,10 @@ export function CoffeeChatRankingsTable({
         <div className="flex items-center gap-3">
           {cohortSelect}
           <Link
-            to="/deliberation?stage=coffee_chat"
+            to="/deliberation"
             className="text-xs font-semibold text-bruin-600 hover:text-bruin-800 underline"
           >
-            Open in Deliberation Room &rarr;
+            Open in Deliberation &rarr;
           </Link>
         </div>
       </div>
@@ -163,13 +160,15 @@ export function CoffeeChatRankingsTable({
                 <th className="px-4 py-2.5">Applicant</th>
                 <th className="px-4 py-2.5">Pool</th>
                 <th className="px-4 py-2.5">Status</th>
-                <th className="px-4 py-2.5 text-right">Consensus Score</th>
+                <th className="px-4 py-2.5 text-right" title="Mean with each reviewer's leniency removed">
+                  Adjusted
+                </th>
+                <th className="px-4 py-2.5 text-right">Mean Score</th>
                 <th className="px-4 py-2.5 text-right">Reviews</th>
-                <th className="px-4 py-2.5 text-right">Score Range</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {coffeeChatRows.map(({ app, score, mean }, idx) => (
+              {coffeeChatRows.map(({ app, score, mean, adjusted }, idx) => (
                 <tr key={app.id} className="hover:bg-slate-50">
                   <td className="px-4 py-3">
                     <span className="inline-flex h-7 min-w-7 items-center justify-center rounded-full bg-slate-100 px-2 tabular text-sm font-semibold text-slate-700">
@@ -196,9 +195,18 @@ export function CoffeeChatRankingsTable({
                     <StatusBadge status={app.status} />
                   </td>
                   <td className="px-4 py-3 text-right">
+                    {adjusted !== null ? (
+                      <span className="tabular text-sm font-bold text-slate-900">
+                        {adjusted.toFixed(2)}
+                      </span>
+                    ) : (
+                      <span className="text-xs text-slate-400">—</span>
+                    )}
+                  </td>
+                  <td className="px-4 py-3 text-right">
                     {mean !== null ? (
                       <div>
-                        <div className="tabular text-sm font-bold text-emerald-600">
+                        <div className="tabular text-sm font-bold text-success">
                           {mean.toFixed(2)}
                         </div>
                         <RatingStars value={mean} />
@@ -209,11 +217,6 @@ export function CoffeeChatRankingsTable({
                   </td>
                   <td className="px-4 py-3 text-right tabular text-slate-600">
                     {score?.complete_reviews ?? 0}
-                  </td>
-                  <td className="px-4 py-3 text-right tabular text-xs text-slate-500">
-                    {score && score.low_score !== null && score.high_score !== null
-                      ? `${score.low_score.toFixed(1)} – ${score.high_score.toFixed(1)}`
-                      : '—'}
                   </td>
                 </tr>
               ))}
@@ -241,19 +244,17 @@ export function FinalRoundRankingsTable({
       <div className="border-b border-slate-200 px-6 py-4 flex items-center justify-between">
         <div>
           <h2 className="text-sm font-semibold text-slate-900">
-            Combined Final Round & Showcase Leaderboard
+            Final round and showcase
           </h2>
-          <p className="text-xs text-slate-500">
-            Aggregated average across Group Showcase case interviews and Final Round evaluations.
-          </p>
+          <p className="text-xs text-slate-500">Average across both rounds.</p>
         </div>
         <div className="flex items-center gap-3">
           {cohortSelect}
           <Link
-            to="/deliberation?stage=group_showcase"
+            to="/deliberation"
             className="text-xs font-semibold text-bruin-600 hover:text-bruin-800 underline"
           >
-            Open in Deliberation Room &rarr;
+            Open in Deliberation &rarr;
           </Link>
         </div>
       </div>
@@ -274,9 +275,9 @@ export function FinalRoundRankingsTable({
                 <th className="px-4 py-2.5">Applicant</th>
                 <th className="px-4 py-2.5">Pool</th>
                 <th className="px-4 py-2.5">Decision</th>
-                <th className="px-4 py-2.5 text-right">Combined Mean</th>
-                <th className="px-4 py-2.5 text-right">Total Reviews</th>
-                <th className="px-4 py-2.5 text-right">Class Cutoff</th>
+                <th className="px-4 py-2.5 text-right">Mean</th>
+                <th className="px-4 py-2.5 text-right">Reviews</th>
+                <th className="px-4 py-2.5 text-right">Cutoff</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -311,7 +312,7 @@ export function FinalRoundRankingsTable({
                     <td className="px-4 py-3 text-right">
                       {mean !== null ? (
                         <div>
-                          <div className="tabular text-sm font-bold text-emerald-600">
+                          <div className="tabular text-sm font-bold text-success">
                             {mean.toFixed(2)}
                           </div>
                           <RatingStars value={mean} />

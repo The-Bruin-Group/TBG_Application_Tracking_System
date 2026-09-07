@@ -63,7 +63,7 @@ export function PdfPreview({
         onClick={() => setOpen(true)}
         className="rounded-lg bg-bruin-600 px-3.5 py-2 text-sm font-medium text-white hover:bg-bruin-700"
       >
-        Preview Resume
+        Preview resume
       </button>
 
       {open && (
@@ -71,7 +71,7 @@ export function PdfPreview({
           <div className="relative w-full max-w-6xl overflow-hidden rounded-3xl bg-white shadow-2xl">
             <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4">
               <div>
-                <h3 className="text-base font-semibold text-slate-900">Resume Preview</h3>
+                <h3 className="text-base font-semibold text-slate-900">Resume</h3>
                 <p className="text-xs text-slate-500">{label}</p>
               </div>
               <button
@@ -95,14 +95,14 @@ export function ResumeDocument({ app, isMember }: { app: Application; isMember: 
 
   if (isMember) {
     return (
-      <Card className="overflow-hidden">
+      <Card className="overflow-hidden max-h-[60vh] overflow-y-auto md:max-h-none">
         <PdfFrame previewUrl={previewUrl} className="h-[80vh]" syncStatus={syncStatus} />
       </Card>
     )
   }
 
   return (
-    <Card className="min-h-128">
+    <Card className="min-h-128 max-h-[60vh] overflow-y-auto md:max-h-none">
       <div className="flex items-center justify-between border-b border-slate-200 px-6 py-3">
         <div>
           <h3 className="text-sm font-semibold text-slate-900">Resume</h3>
@@ -113,7 +113,7 @@ export function ResumeDocument({ app, isMember }: { app: Application; isMember: 
 
       <div className="space-y-6 px-8 py-7">
         <div className="rounded-xl border border-slate-200 bg-slate-50 p-5 text-sm text-slate-700">
-          Click &quot;Preview Resume&quot; above to view the applicant&apos;s full resume.
+          Click &quot;Preview resume&quot; above to view the applicant&apos;s full resume.
         </div>
       </div>
     </Card>
@@ -125,7 +125,7 @@ export function InterviewContext({ app, isMember }: { app: Application; isMember
   const [showResponses, setShowResponses] = useState(false)
 
   return (
-    <Card>
+    <Card className="max-h-[60vh] overflow-y-auto md:max-h-none">
       <div className="flex items-center justify-between border-b border-slate-200 px-6 py-3">
         <div>
           <h3 className="text-sm font-semibold text-slate-900">

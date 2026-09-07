@@ -73,7 +73,7 @@ export function ActiveReviewerModal({
       <div className="w-full max-w-md max-h-[85vh] flex flex-col rounded-2xl border border-slate-200 bg-white p-6 shadow-xl animate-in fade-in zoom-in-95 duration-150 overflow-hidden">
         <div className="flex items-start justify-between border-b border-slate-100 pb-3">
           <div>
-            <h3 className="text-base font-bold text-slate-900">Active Reviewers</h3>
+            <h3 className="text-base font-bold text-slate-900">Active reviewers</h3>
             <p className="mt-0.5 text-xs text-slate-500">
               Select which active team members should receive new pairwise assignments.
             </p>
@@ -141,7 +141,7 @@ export function ActiveReviewerModal({
             size="sm"
             onClick={handleResetToAll}
           >
-            Reset to All
+            Reset
           </Button>
           <Button
             variant="secondary"

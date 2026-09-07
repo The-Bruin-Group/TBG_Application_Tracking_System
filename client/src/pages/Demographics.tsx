@@ -160,10 +160,8 @@ export default function Demographics() {
   if (role !== "admin") {
     return (
       <Card className="p-8 text-center">
-        <p className="font-display text-lg font-semibold text-slate-800">Access Restricted</p>
-        <p className="mt-2 text-sm text-slate-500">
-          Demographic analytics are confidential and restricted exclusively to club administrators.
-        </p>
+        <p className="font-display text-lg font-semibold text-slate-800">Admins only</p>
+        <p className="mt-2 text-sm text-slate-500">Demographics are restricted to club admins.</p>
       </Card>
     )
   }
@@ -201,7 +199,7 @@ export default function Demographics() {
         <div>
           <div className="flex items-center gap-3">
             <h1 className="font-display text-2xl font-bold tracking-tight text-bruin-900">
-              Demographics & Funnel Analytics
+              Demographics
             </h1>
             {cycle && <StageBadge stage={cycle.current_stage} />}
           </div>
@@ -248,14 +246,14 @@ export default function Demographics() {
           <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-slate-100 text-slate-400">
             <ChartIcon className="h-6 w-6" />
           </div>
-          <p className="mt-4 font-display text-base font-semibold text-slate-800">No Demographic Records</p>
+          <p className="mt-4 font-display text-base font-semibold text-slate-800">No demographics yet</p>
           <p className="mt-1 text-sm text-slate-500">
             No applications or self-reported demographics have been submitted for this cycle yet.
           </p>
           <div className="mt-6">
             <Link to="/applicants">
               <Button variant="secondary" size="sm">
-                View Applicants List <ArrowRightIcon />
+                View applicants <ArrowRightIcon />
               </Button>
             </Link>
           </div>
@@ -265,7 +263,7 @@ export default function Demographics() {
           {/* Top KPI Metrics */}
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             <Card className="p-5">
-              <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">Total Applicants</p>
+              <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">Applicants</p>
               <p className="mt-2 tabular text-3xl font-bold tracking-tight text-bruin-900">
                 {data.totalApplicants}
               </p>
@@ -275,7 +273,7 @@ export default function Demographics() {
             </Card>
 
             <Card className="p-5">
-              <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">Funnel Retention</p>
+              <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">Retention</p>
               <p className="mt-2 tabular text-3xl font-bold tracking-tight text-emerald-600">
                 {data.retentionRates.decision.toFixed(1)}%
               </p>
@@ -299,7 +297,7 @@ export default function Demographics() {
             </Card>
 
             <Card className="p-5">
-              <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">Current Stage</p>
+              <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">Round</p>
               <div className="mt-2">
                 <span className="font-display text-2xl font-bold text-slate-800">
                   {cycle ? STAGE_LABELS[cycle.current_stage] : "Application"}
@@ -311,11 +309,11 @@ export default function Demographics() {
             </Card>
           </div>
 
-          {/* Recruitment Funnel Retention Progression Strip */}
+          {/* Retention strip */}
           <Card className="overflow-hidden">
             <div className="border-b border-slate-200 bg-slate-50/75 px-5 py-3.5">
               <h2 className="text-sm font-semibold text-slate-800">
-                Recruitment Funnel Stage Progression & Retention
+                Retention by round
               </h2>
             </div>
             <div className="grid divide-y divide-slate-200 sm:grid-cols-4 sm:divide-x sm:divide-y-0">
@@ -453,7 +451,7 @@ export default function Demographics() {
                     : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
                 }`}
               >
-                All Dimensions
+                All dimensions
               </button>
             </div>
 
@@ -468,7 +466,7 @@ export default function Demographics() {
                       : "text-slate-500 hover:text-slate-800"
                   }`}
                 >
-                  Visual Breakdown
+                  Charts
                 </button>
                 <button
                   type="button"
@@ -479,7 +477,7 @@ export default function Demographics() {
                       : "text-slate-500 hover:text-slate-800"
                   }`}
                 >
-                  Retention Matrix
+                  Table
                 </button>
               </div>
             )}
@@ -538,11 +536,9 @@ function VisualDimensionView({
         <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <h3 className="text-base font-semibold text-slate-900">
-              {breakdown.dimension} Distribution Across Funnel Stages
+              {breakdown.dimension} by round
             </h3>
-            <p className="text-xs text-slate-500">
-              Stacked proportions of each demographic group as candidates progress from Application to Decision.
-            </p>
+            <p className="text-xs text-slate-500">Share of each group at every round.</p>
           </div>
           {isRace && (
             <span className="inline-flex items-center rounded-full bg-amber-50 px-2.5 py-0.5 text-xs font-medium text-amber-800 border border-amber-200">
@@ -633,11 +629,11 @@ function VisualDimensionView({
 
                 <div className="mt-4 grid grid-cols-2 gap-2 text-xs border-y border-slate-100 py-3">
                   <div>
-                    <span className="text-slate-400 text-[11px] uppercase">Initial Applicants</span>
+                    <span className="text-slate-400 text-[11px] uppercase">Applicants</span>
                     <p className="tabular text-base font-bold text-slate-800 mt-0.5">{appCount}</p>
                   </div>
                   <div>
-                    <span className="text-slate-400 text-[11px] uppercase">Final Retention</span>
+                    <span className="text-slate-400 text-[11px] uppercase">Retained</span>
                     <p className="tabular text-base font-bold text-emerald-600 mt-0.5">
                       {retentionRate.toFixed(1)}%
                     </p>
@@ -646,7 +642,7 @@ function VisualDimensionView({
 
                 <div className="mt-3 space-y-1.5">
                   <span className="text-[11px] font-medium text-slate-500 uppercase tracking-wide">
-                    Stage Breakdown
+                    By round
                   </span>
                   <div className="grid grid-cols-4 gap-1 text-center text-[11px]">
                     {COHORT_STAGES.map((stage) => {
@@ -696,11 +692,9 @@ function RetentionMatrixView({
       <div className="border-b border-slate-200 bg-slate-50/75 px-5 py-4 flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h3 className="text-sm font-semibold text-slate-900">
-            {breakdown.dimension} Retention & Conversion Matrix
+            {breakdown.dimension} retention
           </h3>
-          <p className="text-xs text-slate-500">
-            Candidate counts and progression rates at each stage of the recruitment process.
-          </p>
+          <p className="text-xs text-slate-500">Counts and pass-through rates by round.</p>
         </div>
       </div>
 
@@ -715,7 +709,7 @@ function RetentionMatrixView({
               <th className="px-3 py-3 text-right">Final Round</th>
               <th className="px-3 py-3 text-right">Decision</th>
               <th className="px-3 py-3 text-right">Retention (%)</th>
-              <th className="py-3 pl-3 pr-5 text-center">Parity Status</th>
+              <th className="py-3 pl-3 pr-5 text-center">Parity</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">

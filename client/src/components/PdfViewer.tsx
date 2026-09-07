@@ -168,13 +168,13 @@ export default function PdfViewer({
     return (
       <div
         className={`flex flex-col items-center justify-center gap-3 rounded-lg border border-dashed ${
-          failed ? 'border-red-200 bg-red-50/60' : 'border-slate-200 bg-slate-50'
+          failed ? 'border-danger/30 bg-danger-bg/60' : 'border-slate-200 bg-slate-50'
         } p-8 text-center text-sm ${minHeight} ${className}`}
         aria-label={`${title} ${failed ? 'could not be imported' : 'still importing'}`}
       >
         <div
           className={`flex h-12 w-12 items-center justify-center rounded-full ${
-            failed ? 'bg-red-100 text-red-600' : 'bg-bruin-50 text-bruin-600'
+            failed ? 'bg-danger-bg text-danger' : 'bg-bruin-50 text-bruin-600'
           }`}
         >
           <svg className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">

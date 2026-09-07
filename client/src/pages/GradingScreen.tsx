@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { listGradingQueue, listReviewsForReviewer } from '../api/reviews'
+import { listPnmGroups, type PnmGroup } from '../api/groups'
+import { buildQueueGroups, groupWindow, orderQueueByGroups } from '../lib/gradingQueue'
 import { getRoundCategories, getRubricBands, type RoundCategory, type RubricBand as ScoringRubricBand } from '../api/scoring'
 import { useAuthedSession } from '../context/SessionContext'
 import { useCycle } from '../context/CycleContext'
@@ -10,7 +12,14 @@ import { useAsync } from '../components/useAsync'
 import { useTopBarActions } from '../components/topbar'
 import { Button, Card, EmptyState, Spinner } from '../components/ui'
 import { ArrowRightIcon, UsersIcon } from '../components/icons'
-import { GROUP_SIZE, GradingPane, QueuePanel, isLiveRound, type GradeCategory, type NoteField } from '../components/grading'
+import {
+  GradingPane,
+  QueuePanel,
+  isLiveRound,
+  type GradeCategory,
+  type NoteField,
+  type QueueGroup,
+} from '../components/grading'
 
 export type { GradeCategory, NoteField }
 
@@ -51,6 +60,15 @@ export default function GradingScreen() {
     [cycle?.id, stage],
   )
 
+  // The real groups drawn on the server. Coffee Chat and Group Showcase are the
+  // only rounds that have them; their size is chosen by an admin, so it must be
+  // read rather than assumed.
+  const isGroupStage = stage === 'coffee_chat' || stage === 'group_showcase'
+  const { data: pnmGroups } = useAsync<PnmGroup[]>(
+    () => (cycle && stage && isGroupStage ? listPnmGroups(cycle.id, stage) : Promise.resolve([])),
+    [cycle?.id, stage, isGroupStage],
+  )
+
   const categories: GradeCategory[] = useMemo(() => {
     return (rawCategories ?? []).map((c) => ({ id: c.key, label: c.label }))
   }, [rawCategories])
@@ -78,7 +96,7 @@ export default function GradingScreen() {
     return map
   }, [myReviews, stage])
 
-  const queue = useMemo(() => {
+  const unorderedQueue = useMemo(() => {
     if (!stage) return []
     return (apps ?? [])
       .filter((app) =>
@@ -94,6 +112,16 @@ export default function GradingScreen() {
         return { app, review, done }
       })
   }, [apps, reviewFor, stage, categoryIds])
+
+  const queueGroups: QueueGroup[] | null = useMemo(
+    () => buildQueueGroups(isGroupStage ? pnmGroups : null, unorderedQueue),
+    [isGroupStage, pnmGroups, unorderedQueue],
+  )
+
+  const queue = useMemo(
+    () => orderQueueByGroups(queueGroups, unorderedQueue),
+    [queueGroups, unorderedQueue],
+  )
 
   const doneCount = queue.filter((q) => q.done).length
 
@@ -113,7 +141,7 @@ export default function GradingScreen() {
             className="flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition shadow-sm"
           >
             <UsersIcon className="h-4 w-4 text-slate-500" />
-            <span>All Groups</span>
+            <span>All groups</span>
           </Link>
         )}
         {queue.length > 0 && (
@@ -160,7 +188,7 @@ export default function GradingScreen() {
         />
         <div className="mt-4 flex justify-center">
           <Link to="/applicants">
-            <Button>Go to Applicants List <ArrowRightIcon /></Button>
+            <Button>Go to applicants <ArrowRightIcon /></Button>
           </Link>
         </div>
       </Card>
@@ -176,7 +204,7 @@ export default function GradingScreen() {
         />
         <div className="mt-4 flex justify-center">
           <Link to="/compare">
-            <Button>Go to Application Compare <ArrowRightIcon /></Button>
+            <Button>Go to comparisons <ArrowRightIcon /></Button>
           </Link>
         </div>
       </Card>
@@ -214,11 +242,16 @@ export default function GradingScreen() {
   const selected = queue.find((q) => q.app.id === selectedId) ?? queue[0]
   const selectedIndex = queue.findIndex((q) => q.app.id === selected.app.id)
 
-  const grouped = stage === 'coffee_chat' || stage === 'group_showcase'
-  const groupStart = grouped ? Math.floor(selectedIndex / GROUP_SIZE) * GROUP_SIZE : 0
-  const groupEnd = grouped ? Math.min(groupStart + GROUP_SIZE, queue.length) : queue.length
-  const groupNumber = Math.floor(selectedIndex / GROUP_SIZE) + 1
-  const groupCount = Math.ceil(queue.length / GROUP_SIZE)
+  // Prev/next stay within the selected candidate's real group. With no groups
+  // (or a candidate outside them) the whole queue is the window.
+  const {
+    index: activeGroupIndex,
+    start: groupStart,
+    end: groupEnd,
+    group: activeGroup,
+  } = groupWindow(queueGroups, queue, selected.app.id)
+  const groupNumber = activeGroupIndex + 1
+  const groupCount = queueGroups?.length ?? 0
 
   function goNext(fromId: string) {
     const index = queue.findIndex((q) => q.app.id === fromId)
@@ -238,26 +271,26 @@ export default function GradingScreen() {
   return (
     <>
       {doneCount === queue.length && queue.length > 0 && (stage === 'coffee_chat' || stage === 'group_showcase') && (
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-200 bg-emerald-50 px-5 py-3 text-xs text-emerald-800 shadow-sm">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-success/30 bg-success-bg px-5 py-3 text-xs text-success-fg shadow-sm">
           <div className="flex items-center gap-2">
-            <span className="flex h-5 w-5 items-center justify-center rounded-full bg-emerald-600 text-white font-bold text-[10px]">
+            <span className="flex h-5 w-5 items-center justify-center rounded-full bg-success text-white font-bold text-[10px]">
               ✓
             </span>
-            <span className="font-semibold text-emerald-950">
+            <span className="font-semibold text-success-fg">
               All {queue.length} applicants in this group have been evaluated!
             </span>
           </div>
           <Link
             to="/groups"
-            className="inline-flex items-center gap-1 font-semibold text-emerald-900 hover:text-emerald-950 underline underline-offset-2"
+            className="inline-flex items-center gap-1 font-semibold text-success-fg hover:text-success underline underline-offset-2"
           >
             Choose another group <ArrowRightIcon className="h-3 w-3" />
           </Link>
         </div>
       )}
       {cycle && cycle.current_phase !== 'grading' && (
-        <div className="mb-4 flex items-center gap-2 rounded-xl border border-amber-200 bg-amber-50 px-5 py-3 text-sm font-medium text-amber-900 shadow-sm">
-          <span>⚠️ Grading is currently locked for this round (Phase: {cycle.current_phase}).</span>
+        <div className="mb-4 flex items-center gap-2 rounded-xl border border-warning/30 bg-warning-bg px-5 py-3 text-sm font-medium text-warning-fg shadow-sm">
+          <span>Grading is locked for this round (phase: {cycle.current_phase}).</span>
         </div>
       )}
 
@@ -280,6 +313,7 @@ export default function GradingScreen() {
         queueLength={queue.length}
         groupNumber={groupNumber}
         groupCount={groupCount}
+        groupLabel={activeGroup?.label ?? null}
         onSaved={() => {
           refetchReviews()
           refetchApps()
@@ -292,7 +326,7 @@ export default function GradingScreen() {
         <QueuePanel
           queue={queue}
           stage={stage}
-          grouped={grouped}
+          groups={queueGroups}
           selectedId={selected.app.id}
           onSelect={(id) => {
             setSelectedId(id)

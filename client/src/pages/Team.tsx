@@ -70,7 +70,7 @@ export default function Team() {
     <div className="space-y-6">
       <SectionHeading
         title="Team & Access"
-        subtitle="Who can grade, who can run the cycle, and who is allowed to join"
+        subtitle="Roles and access"
       />
 
       {(error || actionError) && (

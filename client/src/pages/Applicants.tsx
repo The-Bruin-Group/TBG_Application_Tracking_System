@@ -238,10 +238,7 @@ export default function Applicants() {
 
   return (
     <div className="space-y-6">
-      <SectionHeading
-        title="Applicants"
-        subtitle="Open anyone to see their scores, reviews, and move them through the funnel"
-      />
+      <SectionHeading title="Applicants" />
 
       <Card className="overflow-hidden">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 bg-white px-5 py-4">
@@ -250,7 +247,7 @@ export default function Applicants() {
               type="search"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search name, email, or major..."
+              placeholder="Search name, email, or major"
               className="w-72 max-w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs outline-none placeholder:text-slate-400 focus:border-bruin-800 focus:ring-1 focus:ring-bruin-800 transition"
             />
             {/* Filtering by round is admin-only; members only see the current cycle round. */}
@@ -275,7 +272,7 @@ export default function Applicants() {
         </div>
 
         {loading ? (
-          <Spinner label="Loading applicants..." />
+          <Spinner label="Loading applicants…" />
         ) : visible.length === 0 ? (
           <EmptyState
             title="No applicants match"
@@ -287,84 +284,110 @@ export default function Applicants() {
           />
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm">
-              <thead className="border-b border-slate-100 bg-slate-50/80 text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                <tr>
-                  <th className="px-5 py-3.5">Applicant</th>
-                  <th className="px-5 py-3.5">Year / Major</th>
-                  <th className="px-5 py-3.5">Round</th>
-                  {isAdmin && <th className="px-5 py-3.5">Status</th>}
-                  {showScore && <th className="px-5 py-3.5">Score</th>}
-                  {showReviewers && <th className="px-5 py-3.5">Reviewers</th>}
-                  {showReferrals && <th className="px-5 py-3.5">Referrals</th>}
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {visible.map((app) => {
-                  return (
-                    <tr
-                      key={app.id}
-                      onClick={() => setSelectedId(app.id)}
-                      className="cursor-pointer transition-colors hover:bg-slate-50/80"
-                    >
-                      <td className="px-5 py-3.5">
-                        <div className="flex items-center gap-3">
-                          <Avatar name={app.full_name} size="sm" headshotUrl={app.headshot_url} />
-                          <div>
-                            <div className="text-xs font-semibold text-slate-900">
-                              {app.full_name}
+            <div className="hidden md:block">
+              <table className="w-full text-left text-sm">
+                <thead className="border-b border-slate-100 bg-slate-50/80 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                  <tr>
+                    <th className="px-5 py-3.5">Applicant</th>
+                    <th className="px-5 py-3.5">Year / Major</th>
+                    <th className="px-5 py-3.5">Round</th>
+                    {isAdmin && <th className="px-5 py-3.5">Status</th>}
+                    {showScore && <th className="px-5 py-3.5">Score</th>}
+                    {showReviewers && <th className="px-5 py-3.5">Reviewers</th>}
+                    {showReferrals && <th className="px-5 py-3.5">Referrals</th>}
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {visible.map((app) => {
+                    return (
+                      <tr
+                        key={app.id}
+                        onClick={() => setSelectedId(app.id)}
+                        className="cursor-pointer transition-colors hover:bg-slate-50/80"
+                      >
+                        <td className="px-5 py-3.5">
+                          <div className="flex items-center gap-3">
+                            <Avatar name={app.full_name} size="sm" headshotUrl={app.headshot_url} />
+                            <div>
+                              <div className="text-xs font-semibold text-slate-900">
+                                {app.full_name}
+                              </div>
+                              <div className="text-[11px] text-slate-400">{app.email}</div>
                             </div>
-                            <div className="text-[11px] text-slate-400">{app.email}</div>
                           </div>
-                        </div>
-                      </td>
-                      <td className="px-5 py-3.5 text-xs text-slate-600">
+                        </td>
+                        <td className="px-5 py-3.5 text-xs text-slate-600">
+                          &rsquo;{String(app.grad_year).slice(2)} · {app.major}
+                        </td>
+                        <td className="px-5 py-3.5">
+                          <StagePill stage={app.stage} />
+                        </td>
+                        {isAdmin && (
+                          <td className="px-5 py-3.5">
+                            <StatusBadge status={app.status} />
+                          </td>
+                        )}
+                        {showScore && <td className="px-5 py-3.5">{renderScore(app)}</td>}
+                        {showReviewers && (
+                          <td className="px-5 py-3.5">
+                            {reviewersVisibleFor(app.stage) && (
+                              <div className="flex gap-1.5">
+                                {app.assigned_reviewer_ids.map((id) => {
+                                  const name = userById.get(id)?.full_name
+                                  return (
+                                    <span key={id} title={name}>
+                                      <Avatar name={name ?? '?'} size="sm" />
+                                    </span>
+                                  )
+                                })}
+                              </div>
+                            )}
+                          </td>
+                        )}
+                        {showReferrals && (
+                          <td className="px-5 py-3.5">
+                            {app.stage === 'application' && cycle && user && (
+                              <ReferralCell
+                                app={app}
+                                cycleId={cycle.id}
+                                currentUserId={user.id}
+                                referrals={referrals ?? []}
+                                forApp={referralsByApp.get(app.id) ?? []}
+                                onChanged={refetchReferrals}
+                              />
+                            )}
+                          </td>
+                        )}
+                      </tr>
+                    )
+                  })}
+                </tbody>
+              </table>
+            </div>
+            <ul className="block md:hidden divide-y divide-slate-100">
+              {visible.map((app) => (
+                <li
+                  key={app.id}
+                  onClick={() => setSelectedId(app.id)}
+                  className="cursor-pointer bg-white px-5 py-4 transition-colors hover:bg-slate-50"
+                >
+                  <div className="flex items-center gap-3">
+                    <Avatar name={app.full_name} size="md" headshotUrl={app.headshot_url} />
+                    <div className="min-w-0 flex-1">
+                      <div className="truncate text-sm font-semibold text-slate-900">
+                        {app.full_name}
+                      </div>
+                      <div className="mt-0.5 truncate text-xs text-slate-500">
                         &rsquo;{String(app.grad_year).slice(2)} · {app.major}
-                      </td>
-                      <td className="px-5 py-3.5">
+                      </div>
+                      <div className="mt-1.5 flex items-center gap-2">
                         <StagePill stage={app.stage} />
-                      </td>
-                      {isAdmin && (
-                        <td className="px-5 py-3.5">
-                          <StatusBadge status={app.status} />
-                        </td>
-                      )}
-                      {showScore && <td className="px-5 py-3.5">{renderScore(app)}</td>}
-                      {showReviewers && (
-                        <td className="px-5 py-3.5">
-                          {reviewersVisibleFor(app.stage) && (
-                            <div className="flex gap-1.5">
-                              {app.assigned_reviewer_ids.map((id) => {
-                                const name = userById.get(id)?.full_name
-                                return (
-                                  <span key={id} title={name}>
-                                    <Avatar name={name ?? '?'} size="sm" />
-                                  </span>
-                                )
-                              })}
-                            </div>
-                          )}
-                        </td>
-                      )}
-                      {showReferrals && (
-                        <td className="px-5 py-3.5">
-                          {app.stage === 'application' && cycle && user && (
-                            <ReferralCell
-                              app={app}
-                              cycleId={cycle.id}
-                              currentUserId={user.id}
-                              referrals={referrals ?? []}
-                              forApp={referralsByApp.get(app.id) ?? []}
-                              onChanged={refetchReferrals}
-                            />
-                          )}
-                        </td>
-                      )}
-                    </tr>
-                  )
-                })}
-              </tbody>
-            </table>
+                      </div>
+                    </div>
+                  </div>
+                </li>
+              ))}
+            </ul>
           </div>
         )}
       </Card>

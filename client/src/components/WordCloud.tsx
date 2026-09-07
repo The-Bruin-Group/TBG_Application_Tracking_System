@@ -46,7 +46,7 @@ export function WordCloud({
     <div className={`space-y-2.5 ${className}`}>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-          Member Notes Keyword Cloud
+          Keywords from member notes
         </div>
         <div className="flex items-center gap-3">
           {hasTone && (
@@ -141,7 +141,7 @@ export function WordCloud({
         </p>
       ) : (
         <p className="text-[11px] text-slate-400 text-center">
-          Keywords weighted by frequency across submitted member feedback. Click any word to filter quotes below.
+          Sized by how often members used the word. Click one to filter quotes below.
         </p>
       )}
     </div>

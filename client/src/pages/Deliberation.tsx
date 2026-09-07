@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
 import {
   advanceCandidate,
   batchAdvanceStage,
@@ -19,12 +18,15 @@ import { COHORT_STAGES, type GradeCohort, type Stage } from '../types'
 import { useAsync } from '../components/useAsync'
 import { extractKeywords, type WordFrequency } from '../lib/wordCloud'
 import { analytics } from '../lib/analytics'
+import { Button, SectionHeading } from '../components/ui'
+import { ChartIcon } from '../components/icons'
 import {
   CutoffAdvanceModal,
   DeliberationDossier,
-  DeliberationHeader,
   DeliberationRoster,
+  DeliberationStatsPanel,
   type CohortFilter,
+  type CohortStat,
   type StatusFilter,
 } from '../components/deliberation'
 
@@ -63,11 +65,7 @@ function noteTextsFrom(reviews: DeliberationReview[]): string[] {
 
 export default function Deliberation() {
   const { cycle } = useCycle()
-  const [searchParams, setSearchParams] = useSearchParams()
-
-  const activeStageParam = searchParams.get('stage') as Stage | null
-  const defaultStage = cycle ? toCohortStage(cycle.current_stage) : 'application'
-  const currentStage: Stage = toCohortStage(activeStageParam || defaultStage)
+  const currentStage: Stage = cycle ? toCohortStage(cycle.current_stage) : 'application'
 
   const { data: stageData, loading, refetch } = useAsync(
     () => (cycle ? getStageDeliberationData(cycle.id, currentStage) : Promise.resolve(null)),
@@ -78,13 +76,15 @@ export default function Deliberation() {
   const { data: adjustedRows } = useAsync(
     () => {
       if (!cycle) return Promise.resolve([])
-      if (currentStage === 'group_showcase') {
-        return Promise.all([
-          getAdjustedScores(cycle.id, 'group_showcase'),
-          getAdjustedScores(cycle.id, 'final_round'),
-        ]).then(([a, b]) => [...a, ...b])
-      }
       return getAdjustedScores(cycle.id, currentStage)
+    },
+    [cycle?.id, currentStage],
+  )
+
+  const { data: finalRoundAdjustedRows } = useAsync(
+    () => {
+      if (!cycle || currentStage !== 'group_showcase') return Promise.resolve([])
+      return getAdjustedScores(cycle.id, 'final_round')
     },
     [cycle?.id, currentStage],
   )
@@ -103,6 +103,21 @@ export default function Deliberation() {
     }
     return map
   }, [adjustedRows])
+
+  const adjustedFinalRoundByApp = useMemo(() => {
+    const map = new Map<string, { raw_mean: number | null; adjusted_mean: number | null; n_reviews: number }>()
+    for (const r of finalRoundAdjustedRows ?? []) {
+      const existing = map.get(r.application_id)
+      if (!existing || (r.raw_mean !== null && (existing.raw_mean === null || r.n_reviews > existing.n_reviews))) {
+        map.set(r.application_id, {
+          raw_mean: r.raw_mean,
+          adjusted_mean: r.adjusted_mean,
+          n_reviews: r.n_reviews,
+        })
+      }
+    }
+    return map
+  }, [finalRoundAdjustedRows])
 
   // Fetch deliberation voting bias-adjusted scores
   const { data: delibAdjustedRows } = useAsync(
@@ -153,6 +168,24 @@ export default function Deliberation() {
   const [busy, setBusy] = useState(false)
   const [cutoffCount, setCutoffCount] = useState<number>(10)
   const [showCutoffModal, setShowCutoffModal] = useState(false)
+  const [showStats, setShowStats] = useState(() => {
+    if (typeof window !== 'undefined') {
+      const saved = localStorage.getItem('tbg_deliberation_show_stats')
+      if (saved !== null) return saved === 'true'
+      return window.innerWidth >= 1280
+    }
+    return true
+  })
+
+  function toggleStats() {
+    setShowStats((prev) => {
+      const next = !prev
+      if (typeof window !== 'undefined') {
+        localStorage.setItem('tbg_deliberation_show_stats', String(next))
+      }
+      return next
+    })
+  }
 
   const candidates = stageData?.candidates ?? []
 
@@ -335,11 +368,39 @@ export default function Deliberation() {
     }
   }, [candidates, currentStage, stageData])
 
-  function handleStageChange(newStage: Stage) {
-    setSearchParams({ stage: newStage })
-    setSelectedAppIds(new Set())
-    setSelectedId(null)
-  }
+  // Cohort breakdown for the right-hand stats panel
+  const ALL_COHORTS: GradeCohort[] = [
+    'freshman',
+    'sophomore',
+    'junior',
+    'junior_transfer',
+    'senior',
+  ]
+
+  const cohortStats = useMemo<CohortStat[]>(() => {
+    const counts = new Map<GradeCohort, { total: number; advancing: number }>()
+    for (const ch of ALL_COHORTS) {
+      counts.set(ch, { total: 0, advancing: 0 })
+    }
+    for (const c of candidates) {
+      const ch = c.application.cohort as GradeCohort
+      const entry = counts.get(ch)
+      if (entry) {
+        entry.total++
+        const isAdv =
+          c.application.status !== 'rejected' &&
+          (c.application.status === 'accepted' ||
+            c.application.status === 'advanced' ||
+            c.application.stage !== currentStage)
+        if (isAdv) entry.advancing++
+      }
+    }
+    return ALL_COHORTS.map((cohort) => ({
+      cohort,
+      total: counts.get(cohort)?.total ?? 0,
+      advancing: counts.get(cohort)?.advancing ?? 0,
+    }))
+  }, [candidates, currentStage])
 
   // Action handlers
   async function handleAdvanceSingle(appId: string) {
@@ -454,16 +515,34 @@ export default function Deliberation() {
 
   return (
     <div className="flex h-[calc(100vh-7.5rem)] flex-col space-y-4">
-      <DeliberationHeader
-        currentStage={currentStage}
-        onStageChange={handleStageChange}
-        metrics={metrics}
-        isFinalStage={isFinalStage}
-        nextCohortStage={nextCohortStage}
+      <SectionHeading
+        title="Deliberation"
+        subtitle="Live ranking, candidate review calibration, and batch cohort advancement"
+        action={
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              variant={showStats ? 'secondary' : 'primary'}
+              size="sm"
+              onClick={toggleStats}
+              className="flex items-center gap-1.5 text-xs py-1"
+              title={showStats ? 'Hide numbers panel' : 'Show numbers panel'}
+            >
+              <ChartIcon />
+              <span>{showStats ? 'Hide Numbers' : 'View Numbers'}</span>
+            </Button>
+          </div>
+        }
       />
 
-      {/* Main Split Interface */}
-      <div className="grid min-h-0 flex-1 grid-cols-1 gap-4 lg:grid-cols-[420px_1fr]">
+      {/* Main Interface: 3-column when numbers panel is open, 2-column when collapsed */}
+      <div
+        className={`grid min-h-0 flex-1 grid-cols-1 gap-3.5 ${
+          showStats
+            ? 'lg:grid-cols-[280px_1fr_290px] xl:grid-cols-[295px_1fr_310px] 2xl:grid-cols-[320px_1fr_330px]'
+            : 'lg:grid-cols-[280px_1fr] xl:grid-cols-[295px_1fr] 2xl:grid-cols-[320px_1fr]'
+        }`}
+      >
+        {/* Leftmost Column: Candidate Roster with Search & Filters */}
         <DeliberationRoster
           filteredCandidates={filteredCandidates}
           selectedId={selectedId}
@@ -487,6 +566,7 @@ export default function Deliberation() {
           busy={busy}
         />
 
+        {/* Middle Column: Rendered Candidate Dossier */}
         <DeliberationDossier
           activeCandidate={activeCandidate}
           currentStage={currentStage}
@@ -494,6 +574,7 @@ export default function Deliberation() {
           isFinalStage={isFinalStage}
           delibByApp={delibByApp}
           adjustedByApp={adjustedByApp}
+          adjustedFinalRoundByApp={adjustedFinalRoundByApp}
           activeDetail={activeDetail}
           detailLoading={detailLoading}
           candidateKeywords={candidateKeywords}
@@ -506,6 +587,18 @@ export default function Deliberation() {
           onResetSingle={handleResetSingle}
           busy={busy}
         />
+
+        {/* Right Column: Stage Numbers & Cohort Metrics (Collapsible) */}
+        {showStats && (
+          <DeliberationStatsPanel
+            currentStage={currentStage}
+            metrics={metrics}
+            isFinalStage={isFinalStage}
+            nextCohortStage={nextCohortStage}
+            cohortStats={cohortStats}
+            onClose={toggleStats}
+          />
+        )}
       </div>
 
       <CutoffAdvanceModal

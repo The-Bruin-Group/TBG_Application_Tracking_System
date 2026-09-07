@@ -1,6 +1,7 @@
-import type { Stage } from '../../types'
-import { STAGE_LABELS } from '../../types'
+import type { GradeCohort, Stage } from '../../types'
+import { GRADE_COHORT_LABELS, STAGE_LABELS } from '../../types'
 import { Card } from '../ui'
+import { XIcon } from '../icons'
 
 export function MetricCard({
   label,
@@ -21,114 +22,139 @@ export function MetricCard({
   }
 
   return (
-    <Card className="px-4 py-3">
-      <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+    <div className="rounded-xl border border-slate-200/80 bg-white p-2.5 shadow-2xs">
+      <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500 truncate">
         {label}
       </div>
-      <div className={`mt-1 tabular text-2xl font-bold ${toneClasses[tone]}`}>
+      <div className={`mt-0.5 tabular text-xl font-bold ${toneClasses[tone]}`}>
         {value}
       </div>
-      {subtext && <div className="mt-0.5 text-[11px] text-slate-400">{subtext}</div>}
+      {subtext && <div className="mt-0.5 text-[10px] text-slate-400 truncate">{subtext}</div>}
+    </div>
+  )
+}
+
+export interface DeliberationMetricsData {
+  total: number
+  advancing: number
+  rejected: number
+  undecided: number
+  targetClassSize?: number
+}
+
+export interface CohortStat {
+  cohort: GradeCohort
+  total: number
+  advancing: number
+}
+
+export function DeliberationStatsPanel({
+  currentStage,
+  metrics,
+  isFinalStage,
+  nextCohortStage,
+  cohortStats = [],
+  onClose,
+}: {
+  currentStage: Stage
+  metrics: DeliberationMetricsData
+  isFinalStage: boolean
+  nextCohortStage?: Stage | null
+  cohortStats?: CohortStat[]
+  onClose?: () => void
+}) {
+  return (
+    <Card className="flex h-full flex-col overflow-hidden">
+      {/* Panel Header */}
+      <div className="border-b border-slate-200 bg-slate-50/70 p-3.5">
+        <div className="flex items-center justify-between">
+          <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+            Deliberation Numbers
+          </div>
+          {onClose && (
+            <button
+              onClick={onClose}
+              className="rounded-md p-1 text-slate-400 hover:bg-slate-200/60 hover:text-slate-700 cursor-pointer transition -mr-1"
+              title="Close numbers panel"
+              aria-label="Close numbers panel"
+            >
+              <XIcon className="h-3.5 w-3.5" />
+            </button>
+          )}
+        </div>
+        <div className="mt-1 flex items-center justify-between gap-1">
+          <span className="text-xs font-semibold text-slate-800 truncate">
+            {currentStage === 'group_showcase' ? 'Showcase & Final' : STAGE_LABELS[currentStage]}
+          </span>
+          {nextCohortStage && !isFinalStage && (
+            <span className="rounded-full bg-slate-200/70 px-1.5 py-0.5 text-[9px] font-medium text-slate-600 shrink-0">
+              Next: {STAGE_LABELS[nextCohortStage]}
+            </span>
+          )}
+        </div>
+      </div>
+
+      {/* Numbers Content */}
+      <div className="flex-1 space-y-3.5 overflow-y-auto p-3">
+        {/* Core Metric Tiles */}
+        <div className="grid grid-cols-2 gap-2">
+          <MetricCard label="In Stage" value={metrics.total} />
+          <MetricCard
+            label={isFinalStage ? 'Accepted' : 'Advancing'}
+            value={metrics.advancing}
+            tone="success"
+          />
+          <MetricCard
+            label="Undecided"
+            value={metrics.undecided}
+            tone="warn"
+          />
+          <MetricCard
+            label="Not Selected"
+            value={metrics.rejected}
+            tone="danger"
+          />
+        </div>
+
+        {/* Cohort Breakdown */}
+        {cohortStats.length > 0 && (
+          <div className="space-y-1.5 pt-1 border-t border-slate-100">
+            <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+              Cohort Breakdown
+            </div>
+            <div className="divide-y divide-slate-100 rounded-xl border border-slate-200 bg-white">
+              {cohortStats.map(({ cohort, total, advancing }) => (
+                <div
+                  key={cohort}
+                  className="flex items-center justify-between px-2.5 py-1.5 text-xs"
+                >
+                  <span className="font-medium text-slate-700 text-[11px] truncate">
+                    {GRADE_COHORT_LABELS[cohort]}
+                  </span>
+                  <div className="flex items-center gap-1 shrink-0 text-[11px]">
+                    <span className="tabular font-semibold text-success-fg">
+                      {advancing} adv
+                    </span>
+                    <span className="text-slate-300">/</span>
+                    <span className="tabular text-slate-500">
+                      {total}
+                    </span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* Meeting Navigation Tips */}
+        <div className="rounded-xl border border-bruin-100 bg-bruin-50/60 p-2.5 text-[11px] text-bruin-800 leading-relaxed">
+          <div className="font-semibold text-bruin-900 text-[11px]">Shortcuts</div>
+          <p className="mt-1 text-bruin-700 text-[10px]">
+            Use <kbd className="rounded border border-slate-300 bg-white px-1 py-0.5 font-mono text-[9px] text-slate-800 shadow-2xs">↓</kbd> / <kbd className="rounded border border-slate-300 bg-white px-1 py-0.5 font-mono text-[9px] text-slate-800 shadow-2xs">↑</kbd> or <kbd className="rounded border border-slate-300 bg-white px-1 py-0.5 font-mono text-[9px] text-slate-800 shadow-2xs">j</kbd> / <kbd className="rounded border border-slate-300 bg-white px-1 py-0.5 font-mono text-[9px] text-slate-800 shadow-2xs">k</kbd> to cycle candidates.
+          </p>
+        </div>
+      </div>
     </Card>
   )
 }
 
-export function DeliberationHeader({
-  currentStage,
-  onStageChange,
-  metrics,
-  isFinalStage,
-  nextCohortStage,
-}: {
-  currentStage: Stage
-  onStageChange: (stage: Stage) => void
-  metrics: {
-    total: number
-    advancing: number
-    rejected: number
-    undecided: number
-    targetClassSize?: number
-  }
-  isFinalStage: boolean
-  nextCohortStage?: Stage | null
-}) {
-  return (
-    <>
-      <div className="flex shrink-0 flex-wrap items-center justify-between gap-4 border border-slate-200/80 bg-white px-6 py-4 rounded-2xl shadow-sm">
-        <div className="flex flex-wrap items-center gap-4">
-          <div>
-            <div className="flex items-center gap-2">
-              <h1 className="font-display text-xl font-bold tracking-tight text-slate-900">
-                Deliberation Room
-              </h1>
-            </div>
-            <p className="text-xs text-slate-500">
-              Live ranking, candidate review calibration, and batch cohort advancement
-            </p>
-          </div>
-        </div>
-
-        {/* Stage Selector Tabs */}
-        <div className="flex items-center rounded-xl bg-slate-100 p-1 border border-slate-200/60">
-          <button
-            onClick={() => onStageChange('application')}
-            className={`rounded-lg px-3.5 py-1.5 text-xs font-semibold transition cursor-pointer ${
-              currentStage === 'application'
-                ? 'bg-bruin-800 text-white shadow-sm'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            1. Application Review
-          </button>
-          <button
-            onClick={() => onStageChange('coffee_chat')}
-            className={`rounded-lg px-3.5 py-1.5 text-xs font-semibold transition cursor-pointer ${
-              currentStage === 'coffee_chat'
-                ? 'bg-bruin-800 text-white shadow-sm'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            2. Coffee Chats
-          </button>
-          <button
-            onClick={() => onStageChange('group_showcase')}
-            className={`rounded-lg px-3.5 py-1.5 text-xs font-semibold transition cursor-pointer ${
-              currentStage === 'group_showcase'
-                ? 'bg-bruin-800 text-white shadow-sm'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            3. Showcase & Final Round
-          </button>
-        </div>
-      </div>
-
-      {/* Metrics Bar */}
-      <div className="grid shrink-0 grid-cols-2 gap-3 sm:grid-cols-4">
-        <MetricCard label="Total In Stage" value={metrics.total} />
-        <MetricCard
-          label={isFinalStage ? 'Accepted / Selected' : 'Advancing'}
-          value={metrics.advancing}
-          subtext={
-            isFinalStage
-              ? `Target class: ${metrics.targetClassSize}`
-              : nextCohortStage
-              ? `Moving to ${STAGE_LABELS[nextCohortStage]}`
-              : undefined
-          }
-          tone="success"
-        />
-        <MetricCard
-          label="Not Selected"
-          value={metrics.rejected}
-          tone="danger"
-        />
-        <MetricCard
-          label="Undecided / Remaining"
-          value={metrics.undecided}
-          tone="warn"
-        />
-      </div>
-    </>
-  )
-}

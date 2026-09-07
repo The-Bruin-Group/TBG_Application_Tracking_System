@@ -99,6 +99,7 @@ export function LiveRoundBanner({
   hasNext,
   groupNumber,
   groupCount,
+  groupLabel,
   queuePosition,
   queueLength,
 }: {
@@ -111,6 +112,8 @@ export function LiveRoundBanner({
   hasNext: boolean
   groupNumber: number
   groupCount: number
+  /** The real group's name. Falls back to its position when absent. */
+  groupLabel?: string | null
   queuePosition: number
   queueLength: number
 }) {
@@ -144,7 +147,7 @@ export function LiveRoundBanner({
             onClick={onOpenQueue}
             className="rounded-lg border border-white/25 px-3 py-1.5 text-sm font-medium text-white transition-colors hover:bg-white/10"
           >
-            Group {groupNumber}
+            {groupLabel ?? `Group ${groupNumber}`}
             <span className="ml-1.5 text-bruin-200">/ {groupCount}</span>
           </button>
         ) : null}

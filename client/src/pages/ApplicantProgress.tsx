@@ -86,7 +86,7 @@ export default function ApplicantProgress() {
               setDeleteError(null)
               setDeleteModalOpen(true)
             }}
-            className="text-xs text-slate-400 hover:text-rose-600 transition underline underline-offset-2"
+            className="text-xs text-slate-400 hover:text-danger transition underline underline-offset-2"
           >
             Delete Account
           </button>
@@ -144,18 +144,18 @@ export default function ApplicantProgress() {
   function renderDeleteModal() {
     return (
       <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4">
-        <div className="w-full max-w-md rounded-2xl border border-rose-200 bg-white p-6 shadow-2xl space-y-4">
+        <div className="w-full max-w-md rounded-2xl border border-danger/30 bg-white p-6 shadow-2xl space-y-4">
           <div className="space-y-1">
-            <h3 className="text-base font-bold text-rose-950">Permanently Delete Account & Data</h3>
+            <h3 className="text-base font-bold text-danger-fg">Delete account</h3>
             <p className="text-xs leading-relaxed text-slate-600">
-              This action is permanent and cannot be undone. It will immediately delete your account credentials,
-              all submitted applications, essay responses, and uploaded documents from our servers.
+              This deletes your login, applications, responses, and uploaded documents. It cannot
+              be undone.
             </p>
           </div>
 
-          <div className="rounded-lg border border-rose-100 bg-rose-50/50 p-3 text-xs text-rose-900 space-y-1">
-            <p className="font-semibold text-rose-950">What will be permanently erased:</p>
-            <ul className="list-disc list-inside space-y-0.5 text-[11px] text-rose-800">
+          <div className="rounded-lg border border-danger/30 bg-danger-bg/50 p-3 text-xs text-danger-fg space-y-1">
+            <p className="font-semibold text-danger-fg">What will be permanently erased:</p>
+            <ul className="list-disc list-inside space-y-0.5 text-[11px] text-danger-fg">
               <li>Your user profile and login credentials</li>
               <li>Your application history and written essays</li>
               <li>All uploaded resumes and headshots in storage</li>
@@ -165,18 +165,18 @@ export default function ApplicantProgress() {
 
           <label className="block space-y-1 text-xs font-medium text-slate-700 pt-1">
             <span>
-              To confirm, please type <strong className="font-mono text-rose-600">DELETE</strong> below:
+              To confirm, please type <strong className="font-mono text-danger">DELETE</strong> below:
             </span>
             <input
               type="text"
               value={deleteConfirmText}
               onChange={(e) => setDeleteConfirmText(e.target.value)}
               placeholder="DELETE"
-              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs font-mono outline-none focus:ring-1 focus:ring-rose-500"
+              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs font-mono outline-none focus:ring-1 focus:ring-danger"
             />
           </label>
 
-          {deleteError && <p className="text-xs text-rose-600 font-medium">{deleteError}</p>}
+          {deleteError && <p className="text-xs text-danger font-medium">{deleteError}</p>}
 
           <div className="flex items-center justify-end gap-3 pt-2">
             <Button
@@ -191,7 +191,7 @@ export default function ApplicantProgress() {
               type="button"
               onClick={handleDeleteAccount}
               disabled={deleteConfirmText.trim() !== 'DELETE' || deletingAccount}
-              className="rounded-lg bg-rose-600 px-4 py-2 text-xs font-bold text-white shadow-xs hover:bg-rose-700 disabled:cursor-not-allowed disabled:opacity-40 transition"
+              className="rounded-lg bg-danger px-4 py-2 text-xs font-bold text-white shadow-xs hover:bg-danger-fg disabled:cursor-not-allowed disabled:opacity-40 transition"
             >
               {deletingAccount ? 'Deleting Account…' : 'Permanently Delete'}
             </button>
@@ -207,13 +207,13 @@ export default function ApplicantProgress() {
   return (
     <div className="space-y-6">
       <SectionHeading
-        title={`Hi ${app.first_name || app.full_name.split(' ')[0]} — here's where you stand`}
+        title={`Hi ${app.first_name || app.full_name.split(' ')[0]}`}
         subtitle={cycle?.name}
       />
 
       {/* Main Status & Header Card */}
       <Card className="overflow-hidden">
-        <div className="border-b border-slate-200 bg-gradient-to-r from-bruin-900 via-bruin-800 to-bruin-700 px-6 py-5 text-white">
+        <div className="border-b border-slate-200 bg-bruin-800 px-6 py-5 text-white">
           <div className="text-xs font-medium uppercase tracking-wider text-bruin-200">
             Current stage
           </div>
@@ -223,7 +223,7 @@ export default function ApplicantProgress() {
           </div>
           {cycle?.decisions_release_at && !isDecided && (
             <p className="mt-2 text-xs text-bruin-200">
-              Final decisions release {formatDate(cycle.decisions_release_at)}.
+              Decisions release {formatDate(cycle.decisions_release_at)}.
             </p>
           )}
         </div>
@@ -231,42 +231,40 @@ export default function ApplicantProgress() {
         {/* Informative Decision Cards */}
         {app.status === 'rejected' && (
           <div className="border-b border-slate-200 bg-slate-50 px-6 py-5">
-            <h3 className="text-sm font-semibold text-slate-900">Application Update</h3>
+            <h3 className="text-sm font-semibold text-slate-900">Application update</h3>
             <p className="mt-1.5 text-xs leading-relaxed text-slate-600">
-              Thank you for taking the time to apply to The Bruin Group and for sharing your experiences with us this
-              cycle. Due to our limited cohort size and the competitiveness of the applicant pool, we are unable to
-              extend an invitation at this time. We strongly encourage you to re-apply in future recruitment cycles.
+              Thank you for applying to The Bruin Group. We had more strong applications than places
+              this cycle and can't extend an invitation. We'd welcome you to apply again.
             </p>
           </div>
         )}
 
         {app.status === 'accepted' && (
-          <div className="border-b border-emerald-200 bg-emerald-50/70 px-6 py-5">
-            <h3 className="text-sm font-semibold text-emerald-950">Congratulations!</h3>
-            <p className="mt-1.5 text-xs leading-relaxed text-emerald-800">
-              We are thrilled to offer you admission to The Bruin Group cohort! The executive board will be in touch
-              shortly with welcome materials and onboarding information.
+          <div className="border-b border-success/30 bg-success-bg/70 px-6 py-5">
+            <h3 className="text-sm font-semibold text-success-fg">Congratulations!</h3>
+            <p className="mt-1.5 text-xs leading-relaxed text-success-fg">
+              You're in. The board will be in touch shortly with onboarding details.
             </p>
           </div>
         )}
 
         {app.status === 'withdrawn' && (
           <div className="border-b border-slate-200 bg-slate-100/70 px-6 py-5">
-            <h3 className="text-sm font-semibold text-slate-800">Application Withdrawn</h3>
+            <h3 className="text-sm font-semibold text-slate-800">Application withdrawn</h3>
             <p className="mt-1.5 text-xs leading-relaxed text-slate-600">
-              Your application has been withdrawn at your request. Thank you for your interest in The Bruin Group.
+              You withdrew this application. Thank you for your interest in The Bruin Group.
             </p>
           </div>
         )}
 
         {isPendingDecision && (
           <div className="border-b border-gold-200 bg-gold-50/70 px-6 py-5">
-            <h3 className="text-sm font-semibold text-slate-900">Final Review in Progress</h3>
+            <h3 className="text-sm font-semibold text-slate-900">Decisions pending</h3>
             <p className="mt-1.5 text-xs leading-relaxed text-slate-600">
-              The executive board is finalizing decisions for this recruitment cycle.
+              The board is finalizing decisions.
               {cycle?.decisions_release_at
-                ? ` Decisions are scheduled for release on ${formatDate(cycle.decisions_release_at)}. Please check back then.`
-                : ' Please check back soon for status updates.'}
+                ? ` Results are released ${formatDate(cycle.decisions_release_at)}.`
+                : ' Check back soon.'}
             </p>
           </div>
         )}
@@ -274,17 +272,9 @@ export default function ApplicantProgress() {
         <Timeline applicationId={app.id} cycleId={cycle?.id} />
       </Card>
 
-      {/* Up Next Commitment Card */}
-
-      {/* Candidate Self-Service Actions */}
       <Card className="px-6 py-5">
         <div className="flex flex-wrap items-center justify-between gap-4">
-          <div>
-            <h4 className="text-xs font-semibold uppercase tracking-wider text-slate-500">Application Options</h4>
-            <p className="mt-0.5 text-xs text-slate-600">
-              Manage your active candidacy or account settings.
-            </p>
-          </div>
+          <h4 className="text-xs font-semibold uppercase tracking-wider text-slate-500">Options</h4>
           <div className="flex flex-wrap items-center gap-3">
             {!isDecided && (
               <>
@@ -298,7 +288,7 @@ export default function ApplicantProgress() {
                   }}
                   className="rounded-lg border border-slate-300 bg-white px-3.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition"
                 >
-                  Update Contact Info
+                  Update contact info
                 </button>
                 <button
                   type="button"
@@ -307,9 +297,9 @@ export default function ApplicantProgress() {
                     setWithdrawError(null)
                     setWithdrawModalOpen(true)
                   }}
-                  className="rounded-lg border border-rose-200 bg-rose-50/50 px-3.5 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-100/70 transition"
+                  className="rounded-lg border border-danger/30 bg-danger-bg px-3.5 py-1.5 text-xs font-semibold text-danger-fg hover:bg-danger/20 transition"
                 >
-                  Withdraw Application
+                  Withdraw application
                 </button>
               </>
             )}
@@ -320,9 +310,9 @@ export default function ApplicantProgress() {
                 setDeleteError(null)
                 setDeleteModalOpen(true)
               }}
-              className="rounded-lg border border-slate-200 bg-white px-3.5 py-1.5 text-xs font-medium text-slate-500 hover:border-rose-300 hover:text-rose-600 transition"
+              className="rounded-lg border border-slate-200 bg-white px-3.5 py-1.5 text-xs font-medium text-slate-500 hover:border-danger/30 hover:text-danger transition"
             >
-              Delete Account
+              Delete account
             </button>
           </div>
         </div>
@@ -332,10 +322,10 @@ export default function ApplicantProgress() {
       {withdrawModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 backdrop-blur-xs p-4">
           <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-xl space-y-4">
-            <h3 className="text-base font-bold text-slate-900">Withdraw Application</h3>
+            <h3 className="text-base font-bold text-slate-900">Withdraw application</h3>
             <p className="text-xs text-slate-600">
-              Are you sure you want to withdraw your application for <strong>{cycle?.name}</strong>? This action will
-              notify the recruitment team and conclude your consideration for this cycle.
+              Withdraw your application for <strong>{cycle?.name}</strong>? This ends your
+              consideration for the cycle and notifies the team.
             </p>
 
             <label className="block space-y-1 text-xs font-medium text-slate-700">
@@ -349,7 +339,7 @@ export default function ApplicantProgress() {
               />
             </label>
 
-            {withdrawError && <p className="text-xs text-rose-600 font-medium">{withdrawError}</p>}
+            {withdrawError && <p className="text-xs text-danger font-medium">{withdrawError}</p>}
 
             <div className="flex items-center justify-end gap-3 pt-2">
               <Button
@@ -364,7 +354,7 @@ export default function ApplicantProgress() {
                 type="button"
                 onClick={handleWithdraw}
                 disabled={withdrawing}
-                className="bg-rose-600 hover:bg-rose-700 text-white"
+                className="bg-danger hover:bg-danger-fg text-white"
               >
                 {withdrawing ? 'Withdrawing…' : 'Confirm Withdrawal'}
               </Button>
@@ -380,10 +370,8 @@ export default function ApplicantProgress() {
             onSubmit={handleSaveContact}
             className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-xl space-y-4"
           >
-            <h3 className="text-base font-bold text-slate-900">Update Contact Details</h3>
-            <p className="text-xs text-slate-600">
-              Ensure your email and phone number are accurate so interviewers and committee members can reach you.
-            </p>
+            <h3 className="text-base font-bold text-slate-900">Update contact details</h3>
+            <p className="text-xs text-slate-600">Keep these current so we can reach you.</p>
 
             <div className="space-y-3">
               <label className="block space-y-1 text-xs font-medium text-slate-700">
@@ -408,7 +396,7 @@ export default function ApplicantProgress() {
               </label>
             </div>
 
-            {contactError && <p className="text-xs text-rose-600 font-medium">{contactError}</p>}
+            {contactError && <p className="text-xs text-danger font-medium">{contactError}</p>}
 
             <div className="flex items-center justify-end gap-3 pt-2">
               <Button

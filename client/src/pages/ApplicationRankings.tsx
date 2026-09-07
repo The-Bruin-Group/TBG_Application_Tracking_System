@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Link, useSearchParams } from 'react-router-dom'
+import { Link } from 'react-router-dom'
 import {
   generatePairwiseAssignments,
   getAssignedComparisonCounts,
@@ -18,15 +18,17 @@ import { listApplications } from '../api/applications'
 import {
   getApplicationRankings,
   getApplicationScores,
+  getAdjustedScores,
+  type AdjustedScore,
   type ApplicationScore,
   type RankingRow,
 } from '../api/scoring'
 import { useCycle } from '../context/CycleContext'
-import type {
-  Application,
-  GradeCohort,
-  PairwiseAssignmentSummary,
-  Stage,
+import {
+  type Application,
+  type GradeCohort,
+  type PairwiseAssignmentSummary,
+  type Stage,
 } from '../types'
 import { toCohortStage } from '../api/deliberation'
 import { useAsync } from '../components/useAsync'
@@ -43,7 +45,7 @@ type CohortFilter = GradeCohort | 'all'
 /**
  * Admin ranking view across all recruitment stages.
  *
- * Provides stage-specific evaluation views:
+ * Evaluation view is locked to the active cycle recruitment round:
  * - Application Review: Bradley-Terry strength scores & pairwise assignment generator.
  * - Coffee Chats: Consensus rubric scores & reviewer completion metrics.
  * - Showcase & Final Round: Combined interview scores & class size target alignment.
@@ -52,11 +54,8 @@ type CohortFilter = GradeCohort | 'all'
  */
 export default function ApplicationRankings() {
   const { cycle } = useCycle()
-  const [searchParams, setSearchParams] = useSearchParams()
 
-  const activeStageParam = searchParams.get('stage') as Stage | null
-  const defaultStage = cycle ? toCohortStage(cycle.current_stage) : 'application'
-  const currentStage: Stage = toCohortStage(activeStageParam || defaultStage)
+  const currentStage: Stage = cycle ? toCohortStage(cycle.current_stage) : 'application'
   const isApplicationReview = currentStage === 'application'
 
   const { data: apps, loading: appsLoading } = useAsync<Application[]>(
@@ -80,6 +79,15 @@ export default function ApplicationRankings() {
     refetch: refetchRankings,
   } = useAsync<RankingRow[]>(
     () => (cycle ? getApplicationRankings(cycle.id) : Promise.resolve([])),
+    [cycle?.id],
+  )
+
+  // 2b. Reviewer-bias-adjusted coffee chat scores. The plain mean conflates a
+  // candidate with the leniency of whoever happened to review them; the additive
+  // model in Postgres separates the two. Shown alongside the mean, never instead
+  // of it, so a large gap between the pair is itself visible.
+  const { data: coffeeChatAdjusted } = useAsync<AdjustedScore[]>(
+    () => (cycle ? getAdjustedScores(cycle.id, 'coffee_chat') : Promise.resolve([])),
     [cycle?.id],
   )
 
@@ -197,6 +205,7 @@ export default function ApplicationRankings() {
   const coffeeChatRows = useMemo(() => {
     const stageApps = (apps ?? []).filter((a) => a.stage === 'coffee_chat' || (appScores ?? []).some((s) => s.application_id === a.id && s.stage === 'coffee_chat'))
     const scoresByApp = new Map((appScores ?? []).filter((s) => s.stage === 'coffee_chat').map((s) => [s.application_id, s]))
+    const adjustedByApp = new Map((coffeeChatAdjusted ?? []).map((a) => [a.application_id, a]))
 
     return stageApps
       .filter((app) => {
@@ -210,6 +219,7 @@ export default function ApplicationRankings() {
           app,
           score: score ?? null,
           mean: score?.mean_score ?? null,
+          adjusted: adjustedByApp.get(app.id)?.adjusted_mean ?? null,
         }
       })
       .sort((a, b) => {
@@ -255,10 +265,6 @@ export default function ApplicationRankings() {
   }, [apps, appScores, cohortFilter])
 
   const loading = appsLoading || rankingsLoading || scoresLoading
-
-  function handleTabChange(stage: Stage) {
-    setSearchParams({ stage })
-  }
 
   async function handleGenerateAssignments() {
     if (!cycle) return
@@ -420,12 +426,14 @@ export default function ApplicationRankings() {
 
   return (
     <div className="space-y-6">
-      {/* Header & Stage Tabs */}
+      {/* Header */}
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <h1 className="font-display text-2xl font-bold tracking-tight text-bruin-900">
-            {isApplicationReview ? 'Pairwise Generator' : 'Applicant Rankings'}
-          </h1>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <h1 className="font-display text-2xl font-bold tracking-tight text-bruin-900">
+              {isApplicationReview ? 'Pairwise Generator' : 'Applicant Rankings'}
+            </h1>
+          </div>
           <p className="mt-1 text-sm text-slate-500">
             {isApplicationReview
               ? cycle
@@ -440,47 +448,11 @@ export default function ApplicationRankings() {
         <div className="flex flex-wrap items-center gap-3">
           {/* Primary Deliberation Mode Entry Button */}
           <Link
-            to={`/deliberation?stage=${currentStage}`}
+            to="/deliberation"
             className="inline-flex items-center gap-2 rounded-lg bg-gold-400 px-4 py-2 text-sm font-bold text-bruin-900 shadow-sm transition hover:bg-gold-500"
           >
-            ⚖️ Enter Deliberation Mode
+            Begin Deliberation Here
           </Link>
-        </div>
-      </div>
-
-      {/* Stage Navigation Tabs */}
-      <div className="flex border border-slate-200/80 bg-white px-5 py-3 rounded-2xl shadow-sm">
-        <div className="flex flex-wrap items-center gap-2 rounded-xl bg-slate-100 p-1 border border-slate-200/60">
-          <button
-            onClick={() => handleTabChange('application')}
-            className={`rounded-lg px-4 py-2 text-xs font-semibold transition cursor-pointer ${
-              currentStage === 'application'
-                ? 'bg-bruin-800 text-white shadow-sm'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            1. Application Review ({rankedRows.length})
-          </button>
-          <button
-            onClick={() => handleTabChange('coffee_chat')}
-            className={`rounded-lg px-4 py-2 text-xs font-semibold transition cursor-pointer ${
-              currentStage === 'coffee_chat'
-                ? 'bg-bruin-800 text-white shadow-sm'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            2. Coffee Chats ({coffeeChatRows.length})
-          </button>
-          <button
-            onClick={() => handleTabChange('group_showcase')}
-            className={`rounded-lg px-4 py-2 text-xs font-semibold transition cursor-pointer ${
-              currentStage === 'group_showcase'
-                ? 'bg-bruin-800 text-white shadow-sm'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            3. Showcase & Final Round ({finalRoundRows.length})
-          </button>
         </div>
       </div>
 
@@ -489,21 +461,6 @@ export default function ApplicationRankings() {
       {/* ========================================================================= */}
       {currentStage === 'application' && (
         <div className="space-y-6">
-          <div className="grid gap-4 sm:grid-cols-3">
-            <Metric label="Ranked Applicants" value={rankedRows.length} />
-            <Metric
-              label="Comparisons Submitted"
-              value={rankedRows.reduce((sum, row) => sum + row.ranking.comparison_count, 0) / 2}
-            />
-            <Metric
-              label="Needs Coverage"
-              value={
-                rankedRows.filter(
-                  (row) => (assignedCounts?.get(row.ranking.application_id) ?? 0) < targetCoverage,
-                ).length
-              }
-            />
-          </div>
 
           {/* Assignment Generator Panel */}
           <PairwiseOperationsPanel

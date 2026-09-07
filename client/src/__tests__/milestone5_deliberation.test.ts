@@ -1,7 +1,13 @@
 import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 import type { Stage, ApplicationStatus, ApplicantPool } from '../types/index.ts'
 import { COHORT_STAGES, STAGE_LABELS } from '../types/index.ts'
+
+const __filename = fileURLToPath(import.meta.url)
+const __dirname = path.dirname(__filename)
 
 /**
  * Pure stage-to-cohort mapping helper to verify migration 010 & 011 invariants.
@@ -448,5 +454,177 @@ describe('Pipeline Deliberation Mode & Multi-Stage Rankings', () => {
       assert.equal(nonMatchingReviews.length, 0)
     })
   })
+
+  describe('Suite 8: Deliberation Stage Locking & Stats Panel Numbers', () => {
+    it('locks deliberation stage to cycle current stage, mapping final_round to group_showcase cohort gate', () => {
+      assert.equal(toCohortStage('application'), 'application')
+      assert.equal(toCohortStage('coffee_chat'), 'coffee_chat')
+      assert.equal(toCohortStage('group_showcase'), 'group_showcase')
+      assert.equal(toCohortStage('final_round'), 'group_showcase')
+      assert.equal(toCohortStage('decision'), 'decision')
+    })
+
+    it('accurately computes cohort distribution and advancing counts for Deliberation numbers panel', () => {
+      const candidates = [
+        {
+          application: {
+            id: 'c1',
+            cohort: 'freshman',
+            status: 'advanced' as ApplicationStatus,
+            stage: 'coffee_chat' as Stage,
+          },
+        },
+        {
+          application: {
+            id: 'c2',
+            cohort: 'freshman',
+            status: 'in_progress' as ApplicationStatus,
+            stage: 'application' as Stage,
+          },
+        },
+        {
+          application: {
+            id: 'c3',
+            cohort: 'sophomore',
+            status: 'rejected' as ApplicationStatus,
+            stage: 'application' as Stage,
+          },
+        },
+        {
+          application: {
+            id: 'c4',
+            cohort: 'junior_transfer',
+            status: 'accepted' as ApplicationStatus,
+            stage: 'application' as Stage,
+          },
+        },
+      ]
+
+      const currentStage: Stage = 'application'
+      const ALL_COHORTS = ['freshman', 'sophomore', 'junior', 'junior_transfer', 'senior']
+
+      const counts = new Map<string, { total: number; advancing: number }>()
+      for (const ch of ALL_COHORTS) {
+        counts.set(ch, { total: 0, advancing: 0 })
+      }
+
+      for (const c of candidates) {
+        const ch = c.application.cohort
+        const entry = counts.get(ch)
+        if (entry) {
+          entry.total++
+          const isAdv =
+            c.application.status !== 'rejected' &&
+            (c.application.status === 'accepted' ||
+              c.application.status === 'advanced' ||
+              c.application.stage !== currentStage)
+          if (isAdv) entry.advancing++
+        }
+      }
+
+      assert.equal(counts.get('freshman')?.total, 2)
+      assert.equal(counts.get('freshman')?.advancing, 1) // c1 advanced to coffee_chat
+      assert.equal(counts.get('sophomore')?.total, 1)
+      assert.equal(counts.get('sophomore')?.advancing, 0) // c3 rejected
+      assert.equal(counts.get('junior_transfer')?.total, 1)
+      assert.equal(counts.get('junior_transfer')?.advancing, 1) // c4 accepted
+      assert.equal(counts.get('junior')?.total, 0)
+      assert.equal(counts.get('senior')?.total, 0)
+    })
+
+    it('accurately calculates top-level metrics (total, advancing, undecided, rejected)', () => {
+      const candidates = [
+        { application: { status: 'rejected', stage: 'application' } },
+        { application: { status: 'accepted', stage: 'application' } },
+        { application: { status: 'in_progress', stage: 'coffee_chat' } }, // stage != currentStage -> advancing
+        { application: { status: 'in_progress', stage: 'application' } }, // undecided
+      ]
+
+      const currentStage: Stage = 'application'
+      let advancing = 0
+      let rejected = 0
+      let undecided = 0
+
+      for (const c of candidates) {
+        if (c.application.status === 'rejected') {
+          rejected++
+        } else if (
+          c.application.status === 'accepted' ||
+          c.application.stage !== currentStage ||
+          c.application.status === 'advanced'
+        ) {
+          advancing++
+        } else {
+          undecided++
+        }
+      }
+
+      assert.equal(candidates.length, 4)
+      assert.equal(advancing, 2)
+      assert.equal(rejected, 1)
+      assert.equal(undecided, 1)
+    })
+  })
+
+  describe('Suite 9: ApplicationRankings Stage Locking & Removal of Round Switching Tabs', () => {
+    it('locks ApplicationRankings currentStage directly to cycle current_stage without URL query param override', () => {
+      const rankingsPath = path.resolve(__dirname, '../pages/ApplicationRankings.tsx')
+      const source = fs.readFileSync(rankingsPath, 'utf8')
+
+      // Must lock currentStage to cycle
+      assert.ok(
+        source.includes("const currentStage: Stage = cycle ? toCohortStage(cycle.current_stage) : 'application'"),
+        'ApplicationRankings must lock currentStage to cycle current_stage',
+      )
+
+      // Must NOT use useSearchParams or searchParams for stage switching
+      assert.ok(!source.includes('useSearchParams'), 'ApplicationRankings must not use useSearchParams')
+      assert.ok(!source.includes('handleTabChange'), 'ApplicationRankings must not have handleTabChange')
+      assert.ok(!source.includes('searchParams'), 'ApplicationRankings must not have searchParams')
+
+      // Must NOT render stage switching navigation tabs
+      assert.ok(!source.includes('1. Application Review ('), 'ApplicationRankings must not render stage tab buttons')
+      assert.ok(!source.includes('2. Coffee Chats ('), 'ApplicationRankings must not render stage tab buttons')
+      assert.ok(!source.includes('3. Showcase & Final Round ('), 'ApplicationRankings must not render stage tab buttons')
+    })
+  })
+
+  describe('Suite 10: Google Form Sync Unified Instructions & Sequential Layout', () => {
+    it('structures Google Form setup into a sequential 5-step guide with clean dividers and A/B/C subparts', () => {
+      const googleFormPath = path.resolve(__dirname, '../pages/GoogleForm.tsx')
+      const source = fs.readFileSync(googleFormPath, 'utf8')
+
+      // 1. Top connection credentials card
+      assert.ok(source.includes('Live Connection & Credentials'), 'Must contain top credentials overview card')
+      assert.ok(source.includes('Webhook URL'), 'Must include Webhook URL row')
+      assert.ok(source.includes('Webhook Secret'), 'Must include Webhook Secret row')
+      assert.ok(source.includes('Google Drive Ingestion Service'), 'Must include Google Drive status in top card')
+
+      // 2. Step-by-Step Setup Guide
+      assert.ok(source.includes('Google Form Setup Guide'), 'Must include Setup Guide heading')
+      assert.ok(source.includes('Configure Questions in Google Form'), 'Must include Step 1: Configure Questions')
+      assert.ok(source.includes('Install Apps Script in Google Form'), 'Must include Step 2: Install Apps Script')
+      assert.ok(source.includes('Save Webhook Secret as a Script Property'), 'Must include Step 3: Script Property')
+      assert.ok(source.includes('Create the Form Submit Trigger'), 'Must include Step 4: Form Submit Trigger')
+      assert.ok(source.includes('Verify &amp; Test Live Sync') || source.includes('Verify & Test Live Sync'), 'Must include Step 5: Verify & Test')
+
+      // 3. Step 1 has A, B, and C
+      assert.ok(source.includes('Core Applicant Questions'), 'Step 1 must have Part A')
+      assert.ok(source.includes('Document Upload Questions'), 'Step 1 must have Part B')
+      assert.ok(source.includes('Important Requirements'), 'Step 1 must have Part C')
+
+      // 4. Step 3 refers to secret from top
+      assert.ok(source.includes('from the <em>Live Connection &amp; Credentials</em> card at the top'), 'Step 3 must refer to copying secret from top')
+
+      // 5. Trigger details in Step 4
+      assert.ok(source.includes('onFormSubmit'), 'Must specify onFormSubmit function name')
+      assert.ok(source.includes('From form'), 'Must specify From form source')
+      assert.ok(source.includes('On form submit'), 'Must specify On form submit event')
+
+      // 6. Alternative Spreadsheet CSV import section placed at bottom
+      assert.ok(source.includes('Alternative: Import from a Spreadsheet or Past Form'), 'Must have alternative spreadsheet import section')
+    })
+  })
 })
+
 

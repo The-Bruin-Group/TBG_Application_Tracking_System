@@ -5,13 +5,12 @@ import { Avatar } from '../ui'
 
 export type QueueRow = { app: Application; review: Review | null; done: boolean }
 
-export const GROUP_SIZE = 5
-
-function chunk<T>(items: T[], size: number): T[][] {
-  const out: T[][] = []
-  for (let i = 0; i < items.length; i += size) out.push(items.slice(i, i + size))
-  return out
-}
+/**
+ * A real PNM group and the queue rows belonging to it. Groups are drawn on the
+ * server at an admin-chosen size, so the panel is told what they are — it must
+ * never infer them by slicing the queue into fixed-size chunks.
+ */
+export type QueueGroup = { id: string; label: string; rows: QueueRow[] }
 
 export function QueueRowButton({
   row,
@@ -33,7 +32,7 @@ export function QueueRowButton({
       }`}
     >
       <span
-        className={`h-2 w-2 shrink-0 rounded-full ${done ? 'bg-emerald-500' : 'bg-amber-400'}`}
+        className={`h-2 w-2 shrink-0 rounded-full ${done ? 'bg-success' : 'bg-warning'}`}
         title={done ? 'Evaluated' : 'Pending evaluation'}
         aria-hidden
       />
@@ -42,7 +41,7 @@ export function QueueRowButton({
         <span className="flex items-center justify-between gap-1">
           <span className="truncate text-sm font-medium text-slate-900">{app.full_name}</span>
           {done && score !== null && (
-            <span className="shrink-0 tabular text-xs font-semibold text-emerald-700">
+            <span className="shrink-0 tabular text-xs font-semibold text-success-fg">
               ★ {score.toFixed(1)}
             </span>
           )}
@@ -61,17 +60,18 @@ export function QueuePanel({
   onSelect,
   onClose,
   stage,
-  grouped = false,
+  groups = null,
 }: {
   queue: QueueRow[]
   selectedId: string
   onSelect: (id: string) => void
   onClose: () => void
   stage?: Stage | null
-  grouped?: boolean
+  /** Real PNM groups covering the queue, or null to list it flat. */
+  groups?: QueueGroup[] | null
 }) {
   const [query, setQuery] = useState('')
-  const groups = grouped ? chunk(queue, GROUP_SIZE) : null
+  const grouped = groups !== null && groups.length > 0
   const doneCount = queue.filter((q) => q.done).length
   const isFinal = stage === 'final_round'
 
@@ -124,14 +124,16 @@ export function QueuePanel({
           </div>
         )}
 
-        {groups ? (
+        {grouped ? (
           <div className="flex-1 overflow-y-auto">
-            {groups.map((members, i) => {
+            {groups!.map((group) => {
+              const members = group.rows
               const groupDone = members.filter((m) => m.done).length
               const isCurrent = members.some((m) => m.app.id === selectedId)
               const entry = members.find((m) => !m.done) ?? members[0]
+              if (!entry) return null
               return (
-                <div key={i}>
+                <div key={group.id}>
                   <button
                     type="button"
                     onClick={() => onSelect(entry.app.id)}
@@ -142,7 +144,7 @@ export function QueuePanel({
                     }`}
                   >
                     <span className="flex items-center gap-2">
-                      Group {i + 1}
+                      {group.label}
                       {isCurrent && (
                         <span className="rounded bg-bruin-600 px-1.5 py-0.5 text-[9px] font-bold text-white">
                           Current

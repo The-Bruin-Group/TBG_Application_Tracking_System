@@ -65,12 +65,25 @@ export default function ApplicationDrawer({
   // Aggregate note text across the round powers the word cloud (target = this
   // candidate, corpus = everyone else). Staff-only security-definer RPC.
   const { data: roundNotes } = useAsync(
-    () => (isReviewRound && cycle ? getRoundReviewNotes(cycle.id, scorecardStage) : Promise.resolve([])),
+    () => {
+      if (!isReviewRound || !cycle) return Promise.resolve([])
+      if (scorecardStage === 'group_showcase') {
+        return Promise.all([
+          getRoundReviewNotes(cycle.id, 'group_showcase'),
+          getRoundReviewNotes(cycle.id, 'final_round')
+        ]).then(([a, b]) => [...a, ...b])
+      }
+      return getRoundReviewNotes(cycle.id, scorecardStage)
+    },
     [isReviewRound, cycle?.id, scorecardStage],
   )
   const { data: adjusted } = useAsync(
     () => (isReviewRound && cycle ? getAdjustedScores(cycle.id, scorecardStage) : Promise.resolve([])),
     [isReviewRound, cycle?.id, scorecardStage],
+  )
+  const { data: adjustedFinalRound } = useAsync(
+    () => (scorecardStage === 'group_showcase' && cycle ? getAdjustedScores(cycle.id, 'final_round') : Promise.resolve([])),
+    [scorecardStage, cycle?.id],
   )
 
   const [selectedTerm, setSelectedTerm] = useState<WordFrequency | null>(null)
@@ -88,7 +101,7 @@ export default function ApplicationDrawer({
 
   // Only the signed-in reviewer's own notes for this round — never colleagues'.
   const myReviews = useMemo(
-    () => (reviews ?? []).filter((r) => r.reviewer_id === user?.id && r.stage === scorecardStage),
+    () => (reviews ?? []).filter((r) => r.reviewer_id === user?.id && (scorecardStage === 'group_showcase' ? r.stage === 'group_showcase' || r.stage === 'final_round' : r.stage === scorecardStage)),
     [reviews, user?.id, scorecardStage],
   )
   const appReferrals = useMemo(
@@ -98,6 +111,10 @@ export default function ApplicationDrawer({
   const myScore = useMemo(
     () => (adjusted ?? []).find((a) => a.application_id === app.id) ?? null,
     [adjusted, app.id],
+  )
+  const myScoreFinalRound = useMemo(
+    () => (adjustedFinalRound ?? []).find((a) => a.application_id === app.id) ?? null,
+    [adjustedFinalRound, app.id],
   )
   const keywords = useMemo(() => {
     if (!isReviewRound) return []
@@ -203,15 +220,13 @@ export default function ApplicationDrawer({
         <div className="flex-1 space-y-7 px-6 py-6">
           {/* Deliberation phase voting for members and admins */}
           {cycle?.current_phase === 'deliberation' && (
-            <section className="rounded-2xl border border-bruin-200 bg-gradient-to-br from-bruin-50/70 to-slate-50 p-4 shadow-xs">
+            <section className="rounded-2xl border border-bruin-200 bg-bruin-50/60 p-4 shadow-xs">
               <div className="flex items-center justify-between gap-2">
                 <div>
                   <h3 className="text-xs font-bold uppercase tracking-wider text-bruin-900">
-                    Deliberation Vote
+                    Deliberation vote
                   </h3>
-                  <p className="text-xs text-slate-500">
-                    Cast your deliberation score for this candidate ({STAGE_LABELS[scorecardStage]})
-                  </p>
+                  <p className="text-xs text-slate-500">{STAGE_LABELS[scorecardStage]}</p>
                 </div>
                 {existingVote ? (
                   <span className="rounded-full bg-bruin-800 px-2.5 py-0.5 text-xs font-semibold text-white">
@@ -321,6 +336,11 @@ export default function ApplicationDrawer({
           {/* Review rounds: personal notes, the aggregate word cloud, and scores. */}
           {isReviewRound && (
             <>
+              {scorecardStage === 'group_showcase' && (
+                <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500 mb-2">
+                  Group Showcase Grading
+                </h3>
+              )}
               <section className="grid grid-cols-2 gap-3">
                 <ScoreTile
                   label="Round average"
@@ -337,6 +357,30 @@ export default function ApplicationDrawer({
                   hint={adjustmentHint(myScore?.adjustment ?? null)}
                 />
               </section>
+
+              {scorecardStage === 'group_showcase' && (
+                <>
+                  <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500 mt-6 mb-2">
+                    Final Round Grading
+                  </h3>
+                  <section className="grid grid-cols-2 gap-3">
+                    <ScoreTile
+                      label="Round average"
+                      value={myScoreFinalRound?.raw_mean ?? null}
+                      hint={
+                        myScoreFinalRound?.n_reviews
+                          ? `${myScoreFinalRound.n_reviews} review${myScoreFinalRound.n_reviews === 1 ? '' : 's'}`
+                          : 'No complete reviews'
+                      }
+                    />
+                    <ScoreTile
+                      label="Bias-adjusted"
+                      value={myScoreFinalRound?.adjusted_mean ?? null}
+                      hint={adjustmentHint(myScoreFinalRound?.adjustment ?? null)}
+                    />
+                  </section>
+                </>
+              )}
 
               {keywords.length > 0 && (
                 <section>
@@ -356,6 +400,11 @@ export default function ApplicationDrawer({
                   <div className="mt-2 space-y-4">
                     {myReviews.map((review) => (
                       <div key={review.id}>
+                        {scorecardStage === 'group_showcase' && (
+                          <div className="mb-2 text-xs font-bold text-bruin-900">
+                            {STAGE_LABELS[review.stage]}
+                          </div>
+                        )}
                         <div className="flex flex-wrap gap-1.5">
                           {ROUND_CONFIG[review.stage].categories.map((category) => (
                             <ScoreChip

@@ -262,7 +262,7 @@ export default function EmailManagement() {
         }
         return [...prev, updated]
       })
-      setNotification({ type: 'success', message: 'Template saved successfully!' })
+      setNotification({ type: 'success', message: 'Template saved.' })
     } catch (err: any) {
       setNotification({ type: 'error', message: `Error saving template: ${err.message}` })
     } finally {
@@ -333,13 +333,13 @@ export default function EmailManagement() {
       <div className="flex flex-wrap items-center justify-between gap-4 px-6 pt-4">
         <div>
           <SectionHeading
-            title="Email Management"
+            title="Email"
             subtitle={
               cycle
-                ? `${cycle.name} • Round: ${STAGE_LABELS[cycle.current_stage]} (Phase: ${
+                ? `${cycle.name} · ${STAGE_LABELS[cycle.current_stage]} · ${
                     ROUND_PHASE_LABELS[cycle.current_phase]
-                  })`
-                : 'Configure recruitment email templates and review candidate decision rosters.'
+                  }`
+                : undefined
             }
           />
         </div>
@@ -367,8 +367,8 @@ export default function EmailManagement() {
         <div
           className={`rounded-xl border p-3 text-xs flex items-start gap-2.5 ${
             currentStage === 'application' && candidates.length > 100
-              ? 'border-red-200 bg-red-50 text-red-900'
-              : 'border-amber-200 bg-amber-50/80 text-amber-900'
+              ? 'border-danger/30 bg-danger-bg text-danger-fg'
+              : 'border-warning/30 bg-warning-bg/80 text-warning-fg'
           }`}
         >
           <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />
@@ -378,7 +378,7 @@ export default function EmailManagement() {
             for <strong>Coffee Chats and beyond</strong>, where candidate cohorts fit within the
             quota.
             {currentStage === 'application' && candidates.length > 100 && (
-              <span className="block mt-1 font-semibold text-rose-700">
+              <span className="block mt-1 font-semibold text-danger-fg">
                 Warning: Current round is Application with {candidates.length} candidates. Sending
                 all decisions here will exceed your daily quota! Use with caution or upgrade your
                 Resend plan.
@@ -398,8 +398,8 @@ export default function EmailManagement() {
               <div
                 className={`rounded-xl p-3.5 text-xs font-medium flex items-center justify-between ${
                   notification.type === 'success'
-                    ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
-                    : 'bg-red-50 text-red-800 border border-red-200'
+                    ? 'bg-success-bg text-success-fg border border-success/30'
+                    : 'bg-danger-bg text-danger-fg border border-danger/30'
                 }`}
               >
                 <span>{notification.message}</span>
@@ -416,7 +416,7 @@ export default function EmailManagement() {
             {/* Template Editor Card */}
             <Card className="p-5 shadow-sm space-y-4">
               <div className="flex items-center justify-between">
-                <h2 className="text-base font-semibold text-slate-900">Email Template Editor</h2>
+                <h2 className="text-base font-semibold text-slate-900">Template</h2>
                 <span className="text-xs font-medium text-slate-500">
                   {selectedType === 'team_invite' ? 'Global Template' : `${cycle?.name || 'Cycle'} Template`}
                 </span>
@@ -425,7 +425,7 @@ export default function EmailManagement() {
               {/* Template Pill Selector */}
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                  Select Template
+                  Template
                 </label>
                 <div className="flex flex-wrap gap-2">
                   {TEMPLATE_TYPES.map((type) => {
@@ -454,7 +454,7 @@ export default function EmailManagement() {
               <form onSubmit={handleSave} className="space-y-4">
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Subject Line
+                    Subject
                   </label>
                   <input
                     type="text"
@@ -468,7 +468,7 @@ export default function EmailManagement() {
 
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Email Body
+                    Body
                   </label>
                   <RichTextEditor
                     key={selectedType}
@@ -496,11 +496,11 @@ export default function EmailManagement() {
             {/* Variables Cheat Sheet (Underneath Template Editor) */}
             <Card className="p-4 shadow-sm bg-slate-50/70 border-slate-200">
               <h3 className="text-xs font-bold text-slate-900 mb-1 flex items-center gap-1.5">
-                <span>Variables Cheat Sheet</span>
+                <span>Variables</span>
               </h3>
               <p className="text-[11px] text-slate-500 mb-3">
-                Include these placeholders anywhere in your subject line or email body. They will be
-                automatically replaced with candidate data when emails are dispatched.
+                Use these anywhere in the subject or body. Each is replaced with the candidate's
+                own details when the email is sent.
               </p>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -546,7 +546,7 @@ export default function EmailManagement() {
                   }}
                   className={`py-1.5 rounded-md text-center transition cursor-pointer ${
                     candidateFilter === 'advancing'
-                      ? 'bg-white text-emerald-800 shadow-xs font-bold'
+                      ? 'bg-white text-success-fg shadow-xs font-bold'
                       : 'text-slate-600 hover:text-slate-900'
                   }`}
                 >
@@ -560,7 +560,7 @@ export default function EmailManagement() {
                   }}
                   className={`py-1.5 rounded-md text-center transition cursor-pointer ${
                     candidateFilter === 'rejected'
-                      ? 'bg-white text-rose-800 shadow-xs font-bold'
+                      ? 'bg-white text-danger-fg shadow-xs font-bold'
                       : 'text-slate-600 hover:text-slate-900'
                   }`}
                 >
@@ -570,14 +570,14 @@ export default function EmailManagement() {
 
               {/* Undecided Warning if any */}
               {undecidedCandidates.length > 0 && (
-                <div className="rounded-md bg-amber-50 border border-amber-200 p-2 text-[11px] text-amber-900 flex items-center justify-between">
+                <div className="rounded-md bg-warning-bg border border-warning/30 p-2 text-[11px] text-warning-fg flex items-center justify-between">
                   <span>
-                    ⚠️ {undecidedCandidates.length} candidate(s) still undecided in this round.
+                    {undecidedCandidates.length} candidate(s) still undecided in this round.
                   </span>
                   <button
                     type="button"
                     onClick={() => setCandidateFilter('undecided')}
-                    className="font-bold underline cursor-pointer text-amber-950"
+                    className="font-bold underline cursor-pointer text-warning-fg"
                   >
                     View
                   </button>
@@ -614,7 +614,7 @@ export default function EmailManagement() {
                       onClick={handleSelectAllInView}
                       className="hover:text-bruin-700 underline cursor-pointer"
                     >
-                      Select All
+                      Select all
                     </button>
                     <span>•</span>
                     <button
@@ -622,7 +622,7 @@ export default function EmailManagement() {
                       onClick={handleDeselectAllInView}
                       className="hover:text-bruin-700 underline cursor-pointer"
                     >
-                      Deselect All
+                      Deselect all
                     </button>
                   </div>
                 </div>
@@ -664,8 +664,8 @@ export default function EmailManagement() {
                               {c.application.full_name}
                             </span>
                             {isNotified ? (
-                              <span className="shrink-0 inline-flex items-center gap-1 rounded-full bg-blue-50 px-2 py-0.2 text-[10px] font-semibold text-blue-700">
-                                ✉️ Notified
+                              <span className="shrink-0 inline-flex items-center gap-1 rounded-full bg-info-bg px-2 py-0.2 text-[10px] font-semibold text-info-fg">
+                                Notified
                               </span>
                             ) : (
                               <span className="shrink-0 inline-flex items-center rounded-full bg-slate-100 px-1.5 py-0.2 text-[10px] font-medium text-slate-600">
@@ -709,7 +709,7 @@ export default function EmailManagement() {
             <div className="flex items-start justify-between border-b border-slate-100 pb-3">
               <div>
                 <h3 className="font-display text-lg font-bold text-slate-900">
-                  Confirm Decision Email Dispatch
+                  Send decision emails
                 </h3>
                 <p className="text-xs text-slate-500">
                   Review email templates and recipient lists before dispatching via Resend.
@@ -728,9 +728,9 @@ export default function EmailManagement() {
             {/* Results Alert if send finished */}
             {sendResult ? (
               <div className="space-y-4 py-4">
-                <div className="rounded-xl bg-emerald-50 border border-emerald-200 p-4 text-emerald-900 text-sm">
+                <div className="rounded-xl bg-success-bg border border-success/30 p-4 text-success-fg text-sm">
                   <div className="flex items-center gap-2 font-bold mb-1">
-                    <CheckCircle2 className="h-5 w-5 text-emerald-600" />
+                    <CheckCircle2 className="h-5 w-5 text-success" />
                     Emails Dispatched Successfully!
                   </div>
                   <ul className="text-xs space-y-1 ml-7">
@@ -755,8 +755,8 @@ export default function EmailManagement() {
                 <div className="flex-1 overflow-y-auto space-y-4 text-xs pr-1">
                   {/* Resend Limit Check */}
                   {totalToSend > 100 && (
-                    <div className="rounded-lg bg-amber-50 border border-amber-300 p-3 text-amber-900 flex items-start gap-2">
-                      <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5 text-amber-600" />
+                    <div className="rounded-lg bg-warning-bg border border-warning/30 p-3 text-warning-fg flex items-start gap-2">
+                      <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5 text-warning" />
                       <div>
                         <strong>Warning: Exceeds 100/day Free Tier Cap.</strong> You have selected{' '}
                         <strong>{totalToSend}</strong> candidates. Resend free tier allows 100 emails/day.
@@ -773,7 +773,7 @@ export default function EmailManagement() {
                     
                     {advancingToSend.length > 0 && (
                       <div className="bg-white rounded-lg p-2.5 border border-slate-200">
-                        <div className="flex items-center justify-between text-[11px] text-emerald-800 font-semibold mb-1">
+                        <div className="flex items-center justify-between text-[11px] text-success-fg font-semibold mb-1">
                           <span>Advancing Template ({advancingTemplateLabel})</span>
                           <span>Recipient Count: {advancingToSend.length}</span>
                         </div>
@@ -785,8 +785,8 @@ export default function EmailManagement() {
 
                     {rejectedToSend.length > 0 && (
                       <div className="bg-white rounded-lg p-2.5 border border-slate-200">
-                        <div className="flex items-center justify-between text-[11px] text-rose-800 font-semibold mb-1">
-                          <span>Rejection Template</span>
+                        <div className="flex items-center justify-between text-[11px] text-danger-fg font-semibold mb-1">
+                          <span>Rejection template</span>
                           <span>Recipient Count: {rejectedToSend.length}</span>
                         </div>
                         <div className="text-slate-700 font-medium truncate">
@@ -805,7 +805,7 @@ export default function EmailManagement() {
                     {/* Advancing list */}
                     {advancingToSend.length > 0 && (
                       <div>
-                        <div className="text-[11px] font-bold text-emerald-800 mb-1 flex items-center justify-between">
+                        <div className="text-[11px] font-bold text-success-fg mb-1 flex items-center justify-between">
                           <span>Advancing / Accepted ({advancingToSend.length}):</span>
                           <span className="text-[10px] text-slate-500 font-normal">
                             Will receive {advancingTemplateLabel}
@@ -825,10 +825,10 @@ export default function EmailManagement() {
                     {/* Rejected list */}
                     {rejectedToSend.length > 0 && (
                       <div>
-                        <div className="text-[11px] font-bold text-rose-800 mb-1 flex items-center justify-between">
+                        <div className="text-[11px] font-bold text-danger-fg mb-1 flex items-center justify-between">
                           <span>Rejected / Not Selected ({rejectedToSend.length}):</span>
                           <span className="text-[10px] text-slate-500 font-normal">
-                            Will receive Rejection Template
+                            Will receive Rejection template
                           </span>
                         </div>
                         <div className="max-h-28 overflow-y-auto rounded-md border border-slate-200 bg-white divide-y divide-slate-100 text-[11px]">

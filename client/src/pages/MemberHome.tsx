@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { listPairwiseQueue } from '../api/pairwise'
 import { listGradingQueue, listReviewsForReviewer } from '../api/reviews'
@@ -9,13 +10,15 @@ import { STAGE_LABELS, reviewRouteForStage } from '../types'
 import { summarizeMemberQueue, type MemberQueueStats } from '../lib/memberQueue'
 import { useAsync } from '../components/useAsync'
 import RoundTimeline from '../components/RoundTimeline'
-import RoundPhaseIndicator from '../components/RoundPhaseIndicator'
-import { ArrowRightIcon } from '../components/icons'
-import { Button, Card, EmptyState, ProgressBar, Spinner } from '../components/ui'
+import { Button, Spinner } from '../components/ui'
 
 /**
- * Club member landing screen: recruitment cycle status, personal evaluation queue,
- * and quick access to grading or pairwise comparison surfaces.
+ * Club member landing screen. A welcome box with the round's single starting
+ * action, and below it where the cycle stands. Where the button goes is the
+ * round's own answer — comparisons during the application round, the group
+ * picker for the interview rounds, the queue for the final round. The queue is
+ * fetched only to tell a finished reviewer apart from a starting one, which is
+ * the difference between "Get started" and "Review your comparisons".
  */
 export default function MemberHome() {
   const { user, role } = useAuthedSession()
@@ -23,7 +26,6 @@ export default function MemberHome() {
 
   // Members always operate on the active live cycle
   const cycle = activeCycle ?? viewedCycle
-
   const stage = cycle?.current_stage ?? null
 
   const { data: stats, loading: statsLoading, error, refetch } = useAsync<MemberQueueStats>(
@@ -42,227 +44,136 @@ export default function MemberHome() {
     [cycle?.id, stage, user.id, role],
   )
 
+  const name = user.full_name ? user.full_name.split(' ')[0] : 'Member'
+
   if (cycleLoading || (statsLoading && !stats)) {
     return (
-      <Card className="p-8">
-        <Spinner label="Loading your member dashboard..." />
-      </Card>
+      <Centered name={name}>
+        <WelcomeBox>
+          <Spinner label="Loading…" />
+        </WelcomeBox>
+      </Centered>
     )
   }
 
-  if (!cycle) {
+  if (!cycle || !stage) {
     return (
-      <Card className="p-8">
-        <EmptyState
-          title="No Active Recruitment Cycle"
-          hint="There is currently no active recruitment cycle running for The Bruin Group."
-        />
-      </Card>
+      <Centered name={name}>
+        <WelcomeBox>
+          <p className="text-lg font-semibold text-slate-900">No active cycle</p>
+          <p className="mt-1 text-sm text-slate-500">Nothing is open for review right now.</p>
+        </WelcomeBox>
+      </Centered>
     )
   }
 
   if (error) {
     return (
-      <Card className="p-8">
-        <div className="text-center">
-          <div className="inline-flex h-10 w-10 items-center justify-center rounded-full bg-red-100 text-red-600 mb-3">
-            <span className="text-lg font-bold">!</span>
-          </div>
-          <h3 className="text-base font-semibold text-slate-900">Failed to load member queue</h3>
+      <Centered name={name}>
+        <WelcomeBox>
+          <p className="text-lg font-semibold text-slate-900">Couldn't load your queue</p>
           <p className="mt-1 text-sm text-slate-500">{error}</p>
-          <div className="mt-4">
-            <Button variant="secondary" size="sm" onClick={refetch}>
+          <div className="mt-5">
+            <Button variant="secondary" onClick={refetch}>
               Retry
             </Button>
           </div>
-        </div>
-      </Card>
+        </WelcomeBox>
+      </Centered>
     )
   }
 
-  const firstName = user.full_name ? user.full_name.split(' ')[0] : 'Member'
-  const isPairwise = stats?.mode === 'pairwise'
-  const isDecision = stats?.mode === 'decision'
-  const usesGroups = stage === 'coffee_chat' || stage === 'group_showcase'
-  const gradeRoute = stage ? reviewRouteForStage(stage, role) : '/grade'
-  const assigned = stats?.assigned ?? 0
-  const done = stats?.done ?? 0
-  const remaining = stats?.remaining ?? 0
-  const percentComplete = assigned > 0 ? Math.round((done / assigned) * 100) : 0
+  const caughtUp = (stats?.remaining ?? 0) === 0
+  const { headline, hint, cta } = roundBrief(stage, caughtUp)
 
   return (
-    <div className="space-y-7">
-      {/* Welcome Banner */}
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h1 className="font-display text-2xl font-bold tracking-tight text-slate-900">
-            Welcome back, {firstName}
-          </h1>
-          <p className="mt-0.5 text-xs text-slate-500">
-            Here's where {cycle.name} stands and what's on your plate for{' '}
-            <span className="font-semibold text-slate-700">{STAGE_LABELS[cycle.current_stage]}</span>.
-          </p>
-        </div>
-        {isPairwise ? (
+    <Centered name={name}>
+      <WelcomeBox>
+        <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+          {cycle.name}
+        </p>
+
+        <h1 className="mt-2 font-display text-2xl font-bold tracking-tight text-slate-900">
+          {headline}
+        </h1>
+
+        {hint && <p className="mx-auto mt-2 max-w-sm text-sm text-slate-500">{hint}</p>}
+
+        {cta && (
           <Link
-            to="/compare"
-            className="inline-flex items-center gap-1.5 rounded-lg bg-bruin-800 px-4 py-2 text-xs font-semibold text-white shadow-sm hover:bg-bruin-900 transition"
+            to={reviewRouteForStage(stage, role)}
+            className="mt-6 inline-flex items-center justify-center rounded-xl bg-bruin-800 px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-bruin-900"
           >
-            {remaining > 0 ? 'Resume Comparisons' : 'View Comparisons'}
-            <ArrowRightIcon />
+            {cta}
           </Link>
-        ) : !isDecision ? (
-          <Link
-            to={gradeRoute}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-bruin-800 px-4 py-2 text-xs font-semibold text-white shadow-sm hover:bg-bruin-900 transition"
-          >
-            {usesGroups
-              ? 'Choose a group'
-              : remaining > 0
-              ? `Grade ${STAGE_LABELS[cycle.current_stage].toLowerCase()}`
-              : 'Review submissions'}
-            <ArrowRightIcon />
-          </Link>
-        ) : null}
+        )}
+      </WelcomeBox>
+
+      <div className="mx-auto w-full max-w-4xl">
+        <RoundTimeline cycle={cycle} showPhase />
       </div>
+    </Centered>
+  )
+}
 
-      {/* Hero Queue Summary Card */}
-      {!isDecision && (
-        <div className="flex flex-col justify-between gap-6 rounded-2xl border border-slate-200/80 bg-white p-6 shadow-sm md:flex-row md:items-center">
-          <div className="max-w-xl space-y-1.5">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-bruin-800">
-              Your Review Queue
-            </span>
-            <h2 className="font-display text-2xl font-bold tracking-tight text-slate-900">
-              {remaining > 0 ? `${remaining} evaluations remaining` : 'All assigned reviews submitted'}
-            </h2>
-            <p className="text-xs text-slate-500">
-              {isPairwise
-                ? 'Name-blind pairwise comparisons calibrate candidates across standardized essay and resume dimensions.'
-                : `1–5 rubric evaluations calibrate candidate competency for ${STAGE_LABELS[cycle.current_stage]}.`}
-            </p>
-          </div>
-
-          <div className="flex flex-col items-start gap-3 border-t border-slate-100 pt-4 md:items-end md:border-t-0 md:pt-0">
-            <div className="text-left md:text-right">
-              <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                Queue Progress
-              </div>
-              <div className="font-display text-3xl font-extrabold text-bruin-800">
-                {percentComplete}%
-              </div>
-              <div className="text-xs text-slate-500">
-                {done} of {assigned} completed
-              </div>
-            </div>
-            {isPairwise ? (
-              <Link
-                to="/compare"
-                className="inline-flex items-center gap-1.5 rounded-lg bg-bruin-800 px-4 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-bruin-900"
-              >
-                {remaining > 0 ? 'Start Evaluating' : 'Review Queue'}
-                <ArrowRightIcon />
-              </Link>
-            ) : (
-              <Link
-                to={gradeRoute}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-bruin-800 px-4 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-bruin-900"
-              >
-                {remaining > 0 ? 'Start Evaluating' : 'Review Queue'}
-                <ArrowRightIcon />
-              </Link>
-            )}
-          </div>
-        </div>
-      )}
-
-      {/* Member Assignment Queue Details */}
-      <section>
-        <SectionLabel>Assignment Breakdown</SectionLabel>
-        <Card className="p-6">
-          {isDecision ? (
-            <div className="py-2">
-              <div className="flex items-center gap-2">
-                <span className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-blue-100 text-xs font-bold text-bruin-800">
-                  ℹ
-                </span>
-                <p className="text-sm font-semibold text-slate-900">
-                  Deliberation Round — No Active Grading
-                </p>
-              </div>
-              <p className="mt-1 text-xs text-slate-500 pl-8">
-                The club is currently reviewing consensus scores and finalizing cohort decisions.
-                Sit tight — interview or application assignments will show up when the next cycle or round opens.
-              </p>
-            </div>
-          ) : assigned === 0 ? (
-            <div className="py-2">
-              <p className="text-sm font-semibold text-slate-900">
-                Nothing assigned to you yet in {STAGE_LABELS[cycle.current_stage]}
-              </p>
-              <p className="mt-1 text-xs text-slate-500">
-                {isPairwise
-                  ? 'Pairwise comparison pairs will appear here once assignments are distributed by club leadership.'
-                  : `Candidates for ${STAGE_LABELS[cycle.current_stage]} will appear here once interview slots or review assignments are allocated.`}
-              </p>
-            </div>
-          ) : (
-            <div className="space-y-6">
-              <div className="flex flex-wrap items-center justify-between gap-6">
-                <div className="flex items-center gap-8">
-                  <BigStat
-                    value={remaining}
-                    label={isPairwise ? 'comparisons left' : 'left to grade'}
-                    accent={remaining > 0 ? 'amber' : 'emerald'}
-                  />
-                  <BigStat
-                    value={done}
-                    label="submitted"
-                    muted
-                  />
-                  <BigStat
-                    value={assigned}
-                    label={isPairwise ? 'pairs assigned' : 'assigned candidates'}
-                    muted
-                  />
-                </div>
-              </div>
-
-              {/* Progress Bar */}
-              <div className="space-y-1.5">
-                <ProgressBar
-                  total={assigned}
-                  segments={[
-                    {
-                      value: done,
-                      className: 'bg-emerald-500',
-                      label: 'Submitted',
-                    },
-                    {
-                      value: remaining,
-                      className: 'bg-amber-400',
-                      label: 'Remaining',
-                    },
-                  ]}
-                />
-                <div className="flex justify-between text-[11px] text-slate-400 tabular">
-                  <span>{done} completed</span>
-                  <span>{remaining} remaining</span>
-                </div>
-              </div>
-            </div>
-          )}
-        </Card>
-      </section>
-
-      {/* Cycle Round Timeline */}
-      <section>
-        <SectionLabel>Recruitment Timeline</SectionLabel>
-        <RoundPhaseIndicator phase={cycle.current_phase} />
-        <RoundTimeline cycle={cycle} />
-      </section>
+/** Greeting, welcome card and cycle box, stacked and centred in the blue field. */
+function Centered({ name, children }: { name: string; children: ReactNode }) {
+  return (
+    <div className="flex min-h-full flex-col justify-center gap-6">
+      <p className="text-center font-display text-lg font-bold tracking-tight text-slate-900">
+        <span aria-hidden>Hi </span> {name} 👋 
+      </p>
+      {children}
     </div>
   )
+}
+
+function WelcomeBox({ children }: { children: ReactNode }) {
+  return (
+    <div className="mx-auto w-full max-w-lg rounded-2xl border border-slate-200/80 bg-white px-8 py-10 text-center shadow-sm">
+      {children}
+    </div>
+  )
+}
+
+/** What this round asks of a member, and the words for it. */
+function roundBrief(stage: Stage, caughtUp: boolean) {
+  switch (stage) {
+    case 'application':
+      return {
+        headline: 'Welcome to Resume Review',
+        hint: caughtUp
+          ? 'You have finished every comparison assigned to you.'
+          : 'Start your comparisons below.',
+        cta: caughtUp ? 'Review your comparisons' : 'Get started',
+      }
+
+    case 'coffee_chat':
+    case 'group_showcase':
+      return {
+        headline: `Welcome to ${STAGE_LABELS[stage]}`,
+        hint: caughtUp
+          ? 'You have reviewed everyone assigned to you.'
+          : 'Pick your group first, then start your review.',
+        cta: caughtUp ? 'View your groups' : 'Pick your group',
+      }
+
+    case 'final_round':
+      return {
+        headline: `Welcome to ${STAGE_LABELS[stage]}`,
+        hint: caughtUp
+          ? 'You have reviewed everyone assigned to you.'
+          : 'Pick the candidate you are interviewing from the queue, then get started.',
+        cta: caughtUp ? 'Review your submissions' : 'Open the queue',
+      }
+
+    case 'decision':
+      return {
+        headline: 'Deliberation round',
+        hint: 'There is nothing to review right now.',
+        cta: null,
+      }
+  }
 }
 
 /**
@@ -298,41 +209,4 @@ async function fetchMemberQueue(
   }
 
   return summarizeMemberQueue(stage, {})
-}
-
-function SectionLabel({ children }: { children: React.ReactNode }) {
-  return (
-    <h2 className="mb-3 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-      {children}
-    </h2>
-  )
-}
-
-function BigStat({
-  value,
-  label,
-  muted = false,
-  accent,
-}: {
-  value: number
-  label: string
-  muted?: boolean
-  accent?: 'emerald' | 'amber' | 'bruin'
-}) {
-  const colorClass = accent
-    ? accent === 'emerald'
-      ? 'text-emerald-600'
-      : accent === 'amber'
-      ? 'text-amber-600'
-      : 'text-bruin-600'
-    : muted
-    ? 'text-slate-400'
-    : 'text-slate-900'
-
-  return (
-    <div>
-      <div className={`text-3xl font-bold ${colorClass}`}>{value}</div>
-      <div className="text-xs text-slate-500 mt-0.5">{label}</div>
-    </div>
-  )
 }

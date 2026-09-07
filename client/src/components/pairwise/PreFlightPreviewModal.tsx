@@ -31,9 +31,9 @@ export function PreFlightPreviewModal({
       <div className="w-full max-w-2xl max-h-[90vh] flex flex-col rounded-2xl border border-slate-200 bg-white p-6 shadow-xl animate-in fade-in zoom-in-95 duration-150 overflow-hidden">
         <div className="flex items-start justify-between border-b border-slate-100 pb-4">
           <div>
-            <h3 className="text-lg font-bold text-slate-900">Pre-Flight Pairwise Plan Preview</h3>
+            <h3 className="text-lg font-bold text-slate-900">Preview pairwise plan</h3>
             <p className="mt-0.5 text-xs text-slate-500">
-              Review projected assignments, connectivity guarantees, and reviewer distribution before committing.
+              Check the assignments and reviewer spread before generating.
             </p>
           </div>
           <button
@@ -49,19 +49,19 @@ export function PreFlightPreviewModal({
           {/* High-level stats */}
           <div className="grid grid-cols-3 gap-3">
             <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-center">
-              <div className="text-[11px] font-semibold uppercase text-slate-500">New Pairs</div>
+              <div className="text-[11px] font-semibold uppercase text-slate-500">New pairs</div>
               <div className="mt-1 text-2xl font-bold text-bruin-900">
                 {previewResult.newPairs.length}
               </div>
             </div>
             <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-center">
-              <div className="text-[11px] font-semibold uppercase text-slate-500">Target Coverage</div>
+              <div className="text-[11px] font-semibold uppercase text-slate-500">Target coverage</div>
               <div className="mt-1 text-2xl font-bold text-bruin-900">
                 {targetCoverage}
               </div>
             </div>
             <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-center">
-              <div className="text-[11px] font-semibold uppercase text-slate-500">Plan Mode</div>
+              <div className="text-[11px] font-semibold uppercase text-slate-500">Mode</div>
               <div className="mt-1 text-xs font-bold text-bruin-900 pt-2 capitalize">
                 {mode === 'full' ? 'Full Pool Plan' : 'Top-Up Low Coverage'}
               </div>
@@ -71,13 +71,13 @@ export function PreFlightPreviewModal({
           {/* Connectivity & Coverage Guarantees */}
           <div className="rounded-xl border border-slate-200 p-4 space-y-3">
             <h4 className="text-xs font-semibold uppercase tracking-wider text-slate-700">
-              Projected Connectivity & Coverage
+              Coverage
             </h4>
             <div className="grid sm:grid-cols-2 gap-3">
               <div className="rounded-lg bg-slate-50 p-3 border border-slate-100">
                 <div className="flex items-center justify-between text-xs font-semibold text-slate-800 mb-1">
-                  <span>Connected Groups</span>
-                  <span className={previewResult.summary.connectedComponents <= 1 ? 'text-success-fg font-bold' : 'text-amber-600'}>
+                  <span>Connected groups</span>
+                  <span className={previewResult.summary.connectedComponents <= 1 ? 'text-success-fg font-bold' : 'text-warning'}>
                     {previewResult.summary.connectedComponents <= 1 ? 'Fully Connected (1 Group)' : `${previewResult.summary.connectedComponents} Groups`}
                   </span>
                 </div>
@@ -89,7 +89,7 @@ export function PreFlightPreviewModal({
               <div className="rounded-lg bg-slate-50 p-3 border border-slate-100">
                 <div className="flex items-center justify-between text-xs font-semibold text-slate-800 mb-1">
                   <span>Low-Coverage Candidates</span>
-                  <span className={previewResult.summary.lowCoverageCandidates.length === 0 ? 'text-success-fg font-bold' : 'text-amber-600'}>
+                  <span className={previewResult.summary.lowCoverageCandidates.length === 0 ? 'text-success-fg font-bold' : 'text-warning'}>
                     {previewResult.summary.lowCoverageCandidates.length === 0 ? '0 Remaining' : `${previewResult.summary.lowCoverageCandidates.length} Candidates`}
                   </span>
                 </div>
@@ -103,7 +103,7 @@ export function PreFlightPreviewModal({
           {/* Reviewer Load Allocation */}
           <div className="space-y-2">
             <h4 className="text-xs font-semibold uppercase tracking-wider text-slate-700">
-              Projected Reviewer Load Distribution
+              Reviewer load
             </h4>
             <div className="max-h-48 overflow-y-auto divide-y divide-slate-100 rounded-lg border border-slate-200 bg-white">
               {previewResult.reviewerLoad.length === 0 ? (

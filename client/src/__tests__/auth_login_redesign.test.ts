@@ -139,25 +139,55 @@ describe('Sign In Page & Auth Redesign Tests', () => {
     const adminHomeFilePath = path.resolve(__dirname, '../pages/AdminHome.tsx')
     const adminHomeSource = fs.readFileSync(adminHomeFilePath, 'utf-8')
 
-    it('renders the priority hero blocker card with round progress and review action', () => {
-      assert.ok(
-        adminHomeSource.includes('Round Progress'),
-        'Must contain Round Progress metric label',
-      )
+    it('offers the round review action alongside the blockers', () => {
       assert.ok(
         adminHomeSource.includes('Review now'),
         'Must contain "Review now" primary action button',
       )
+      assert.ok(
+        adminHomeSource.includes('to={reviewRoute}'),
+        'Review action must point at the current round\u2019s review route',
+      )
     })
 
-    it('renders the Needs Attention section with grouped blockers', () => {
-      assert.ok(
-        adminHomeSource.includes('Needs Attention'),
-        'Must contain Needs Attention section heading',
+    it('renders exactly one Needs attention section with grouped blockers', () => {
+      assert.equal(
+        adminHomeSource.split('Needs attention').length - 1,
+        1,
+        'Needs attention must appear exactly once \u2014 no duplicate hero copy of it',
       )
       assert.ok(
         adminHomeSource.includes('View all'),
         'Must contain quick link to view all attention items',
+      )
+      assert.ok(
+        adminHomeSource.includes('<AttentionRow'),
+        'Blocker rows must render through the shared AttentionRow component',
+      )
+    })
+
+    it('shows review progress only in the Pipeline card, and only once', () => {
+      assert.equal(
+        adminHomeSource.split('overview.reviewed}').length - 1,
+        1,
+        'Reviewed count must be rendered in one place only',
+      )
+      assert.equal(
+        adminHomeSource.split('reviewedPercent').length - 1,
+        2,
+        'Percentage must only be computed and used for the bar width, not restated as text',
+      )
+    })
+
+    it('drives the decisions bar and its legend from one list', () => {
+      assert.ok(
+        adminHomeSource.includes('const decisionRows'),
+        'Decision outcomes must come from a single source list',
+      )
+      assert.equal(
+        adminHomeSource.split('advancedPct}%').length - 1,
+        0,
+        'Per-outcome percentages must not be hand-written into the markup',
       )
     })
 
@@ -167,8 +197,8 @@ describe('Sign In Page & Auth Redesign Tests', () => {
         'Must contain Pipeline section',
       )
       assert.ok(
-        adminHomeSource.includes('Decision Outcomes'),
-        'Must contain Decision Outcomes breakdown',
+        adminHomeSource.includes('Decisions'),
+        'Must contain decisions breakdown',
       )
       assert.ok(
         adminHomeSource.includes('Advanced') && adminHomeSource.includes('Hold') && adminHomeSource.includes('Rejected'),
@@ -176,18 +206,23 @@ describe('Sign In Page & Auth Redesign Tests', () => {
       )
     })
 
-    it('renders the Team Health card with active grader counts and velocity', () => {
+    it('renders the graders card with per-grader progress and one summary line', () => {
       assert.ok(
-        adminHomeSource.includes('Team Health'),
-        'Must contain Team Health section',
+        adminHomeSource.includes('Graders'),
+        'Must contain graders section',
       )
       assert.ok(
-        adminHomeSource.includes('Grader Progress & Velocity'),
-        'Must contain Grader Progress & Velocity breakdown',
+        adminHomeSource.includes('reviewers.slice(0, 4)'),
+        'Must render per-grader progress rows',
       )
       assert.ok(
-        adminHomeSource.includes('Open full graders dashboard') || adminHomeSource.includes('Open full reviewer scoreboard'),
-        'Must contain link to full graders dashboard',
+        adminHomeSource.includes('Open graders'),
+        'Must contain link to the graders scoreboard',
+      )
+      assert.equal(
+        adminHomeSource.split('overview.graders_total').length - 1,
+        1,
+        'Cohort totals must be summarised once, not restated beside the rows',
       )
     })
 
@@ -217,10 +252,18 @@ describe('Sign In Page & Auth Redesign Tests', () => {
       )
     })
 
-    it('styles the selected stage breakdown card with dark blue and white text', () => {
+    it('renders every stage card uniformly, with no current-stage highlight', () => {
       assert.ok(
-        adminHomeSource.includes('border-bruin-800 bg-bruin-800 text-white'),
-        'Selected stage breakdown box must use dark blue (bg-bruin-800) and white text',
+        !adminHomeSource.includes('border-bruin-800 bg-bruin-800 text-white'),
+        'Stage cards must not single out the current stage with a filled box',
+      )
+      assert.ok(
+        !adminHomeSource.includes('isCurrent'),
+        'Stage cards must not branch on the current stage \u2014 the cycle box shows that',
+      )
+      assert.ok(
+        adminHomeSource.includes('/applicants?stage=$'.concat('{stage}')),
+        'Each stage card must still link into the filtered applicants list',
       )
     })
   })
@@ -324,10 +367,10 @@ describe('Sign In Page & Auth Redesign Tests', () => {
 
     it('renders Close Cycle button with confirmation on Cycles page when decision reached', () => {
       assert.ok(
-        cyclesSource.includes('Close Cycle') &&
-        cyclesSource.includes('Confirm Close Cycle') &&
+        cyclesSource.includes('Close cycle') &&
+        cyclesSource.includes('Confirm close') &&
         cyclesSource.includes('closeCycle(cycle.id)'),
-        'Cycles page must render Close Cycle button when cycle is in decision stage and live',
+        'Cycles page must render a close-cycle button when cycle is in decision stage and live',
       )
     })
   })

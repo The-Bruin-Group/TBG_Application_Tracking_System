@@ -1,9 +1,9 @@
 import { useState } from 'react'
 import type { Application, Review, RubricBand, Stage } from '../../types'
-import { STAGE_LABELS, VOTE_LEVELS } from '../../types'
+import { STAGE_LABELS } from '../../types'
 import { saveReview } from '../../api/reviews'
 import { analytics } from '../../lib/analytics'
-import { Card, formatDate, getVoteButtonClasses } from '../ui'
+import { Card, formatDate } from '../ui'
 import { CandidateIdentity, LiveRoundBanner, NavArrows, isLiveRound } from './GradingNav'
 import { InterviewContext, ResumeDocument } from './GradingDocuments'
 
@@ -18,35 +18,6 @@ export interface NoteField {
   placeholder?: string
 }
 
-
-export function RubricCard({ title, bands }: { title: string; bands: RubricBand[] }) {
-  return (
-    <Card>
-      <div className="border-b border-slate-200 px-5 py-3">
-        <h3 className="text-sm font-semibold text-slate-900">{title}</h3>
-      </div>
-      <ul className="divide-y divide-slate-100">
-        {bands.map((band) => (
-          <li key={band.score} className="flex gap-3 px-5 py-2.5">
-            <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-slate-100 text-xs font-bold text-slate-600">
-              {band.score}
-            </span>
-            <span className="min-w-0">
-              <span className={`block text-xs font-semibold text-slate-800 ${!band.detail && 'pt-0.5'}`}>
-                {band.title}
-              </span>
-              {band.detail && (
-                <span className="block text-xs leading-relaxed text-slate-500">
-                  {band.detail}
-                </span>
-              )}
-            </span>
-          </li>
-        ))}
-      </ul>
-    </Card>
-  )
-}
 
 export function NoteFieldsCard({
   fields,
@@ -64,7 +35,7 @@ export function NoteFieldsCard({
 
   return (
     <Card className="space-y-4 px-5 py-4">
-      {!single && <h3 className="text-sm font-semibold text-slate-900">Interview Notes</h3>}
+      {!single && <h3 className="text-sm font-semibold text-slate-900">Notes</h3>}
       {fields.map((field) => (
         <div key={field.id}>
           <label
@@ -110,6 +81,7 @@ export function GradingPane({
   queueLength,
   groupNumber,
   groupCount,
+  groupLabel,
   disabled,
 }: {
   app: Application
@@ -131,6 +103,7 @@ export function GradingPane({
   queueLength: number
   groupNumber: number
   groupCount: number
+  groupLabel?: string | null
   disabled?: boolean
 }) {
   const [scores, setScores] = useState<Record<string, number | null>>(() => ({
@@ -175,10 +148,6 @@ export function GradingPane({
 
   function setScore(id: string, n: number) {
     setScores((prev) => ({ ...prev, [id]: n }))
-  }
-
-  function resetScores() {
-    setScores({})
   }
 
   async function persist(submit: boolean) {
@@ -241,6 +210,7 @@ export function GradingPane({
           hasNext={hasNext}
           groupNumber={groupNumber}
           groupCount={groupCount}
+          groupLabel={groupLabel}
           queuePosition={queuePosition}
           queueLength={queueLength}
         />
@@ -295,64 +265,88 @@ export function GradingPane({
         <div className="space-y-5">{leftColumn}</div>
 
         <div className="space-y-4 xl:sticky xl:top-0">
-          <RubricCard title={rubric.title} bands={rubric.bands} />
+          {shown.map((category) => {
+            const value = scores[category.id] ?? null
+            return (
+              <Card key={category.id}>
+                <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3">
+                  <h3 className="text-sm font-semibold text-slate-900">
+                    {shown.length > 1 ? `${rubric.title} - ${category.label}` : rubric.title}
+                  </h3>
+                  {value !== null && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setScores((prev) => {
+                          const next = { ...prev }
+                          delete next[category.id]
+                          return next
+                        })
+                      }}
+                      className="text-xs font-medium text-slate-500 hover:text-danger cursor-pointer"
+                    >
+                      Reset
+                    </button>
+                  )}
+                </div>
+                <div className="divide-y divide-slate-200">
+                  {rubric.bands.map((band) => {
+                    const isSelected = value === band.score
+                    
+                    let rowColor = 'bg-white text-slate-800 hover:bg-slate-50'
+                    if (isSelected) {
+                      switch (band.score) {
+                        case 5: rowColor = 'bg-emerald-600 text-white'; break;
+                        case 4: rowColor = 'bg-lime-600 text-white'; break;
+                        case 3: rowColor = 'bg-amber-500 text-white'; break;
+                        case 2: rowColor = 'bg-orange-500 text-white'; break;
+                        case 1: rowColor = 'bg-rose-600 text-white'; break;
+                        default: rowColor = 'bg-bruin-800 text-white'; break;
+                      }
+                    }
 
-          <Card>
-            <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3">
-              <h3 className="text-sm font-semibold text-slate-900">Scoring</h3>
-              {scoredCount > 0 && (
-                <button
-                  type="button"
-                  onClick={resetScores}
-                  className="text-xs font-medium text-slate-500 hover:text-rose-600 cursor-pointer"
-                >
-                  Reset
-                </button>
-              )}
-            </div>
-            <div className="divide-y divide-slate-100">
-              {shown.map((category) => {
-                const value = scores[category.id] ?? null
-                return (
-                  <div key={category.id} className="px-5 py-4">
-                    <div className="mb-3 flex items-center justify-between">
-                      <span className="text-sm font-semibold text-slate-900">{category.label}</span>
-                      {value ? (
-                        <span className="rounded-full bg-bruin-800 px-2.5 py-0.5 text-xs font-semibold text-white">
-                          Voted: {VOTE_LEVELS.find((v) => v.score === value)?.label}
+                    return (
+                      <button
+                        key={band.score}
+                        type="button"
+                        disabled={disabled}
+                        onClick={() => setScore(category.id, band.score)}
+                        className={`flex w-full text-left items-start gap-4 px-5 py-5 transition-all cursor-pointer disabled:cursor-not-allowed ${rowColor}`}
+                      >
+                        <span
+                          className={`mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-xs font-bold transition-colors ${
+                            isSelected
+                              ? 'bg-white/25 text-white'
+                              : 'bg-slate-100 text-slate-500'
+                          }`}
+                        >
+                          {band.score}
                         </span>
-                      ) : (
-                        <span className="rounded-full bg-slate-100 border border-slate-200 px-2.5 py-0.5 text-xs font-medium text-slate-400">
-                          Vote: N/A
-                        </span>
-                      )}
-                    </div>
-                    <div className="grid grid-cols-5 gap-2">
-                      {VOTE_LEVELS.map((level) => {
-                        const isSelected = value === level.score
-                        return (
-                          <button
-                            key={level.score}
-                            type="button"
-                            disabled={disabled}
-                            onClick={() => setScore(category.id, level.score)}
-                            className={`flex flex-col items-center justify-center rounded-xl border p-2 text-center transition-all cursor-pointer ${getVoteButtonClasses(level.score, isSelected)}`}
+                        <span className="min-w-0 flex-1">
+                          <span
+                            className={`block text-sm font-bold ${
+                              isSelected ? 'text-white' : 'text-slate-900'
+                            } ${!band.detail && 'pt-0.5'}`}
                           >
-                            <span className="text-base font-bold">
-                              {level.score}
+                            {band.title}
+                          </span>
+                          {band.detail && (
+                            <span
+                              className={`block text-xs leading-relaxed mt-1 ${
+                                isSelected ? 'text-white/90' : 'text-slate-500'
+                              }`}
+                            >
+                              {band.detail}
                             </span>
-                            <span className="mt-0.5 text-[10px] font-semibold tracking-wide opacity-90 text-balance leading-tight">
-                              {level.label}
-                            </span>
-                          </button>
-                        )
-                      })}
-                    </div>
-                  </div>
-                )
-              })}
-            </div>
-          </Card>
+                          )}
+                        </span>
+                      </button>
+                    )
+                  })}
+                </div>
+              </Card>
+            )
+          })}
 
 
           <Card className="px-5 py-4">
