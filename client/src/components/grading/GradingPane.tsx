@@ -150,10 +150,6 @@ export function GradingPane({
     setScores((prev) => ({ ...prev, [id]: n }))
   }
 
-  function resetScores() {
-    setScores({})
-  }
-
   async function persist(submit: boolean) {
     setSaving(submit ? 'submit' : 'draft')
     const saved = await saveReview({
