@@ -204,7 +204,7 @@ function Sidebar({ cycle }: { cycle: Cycle | null }) {
   const navGroups = getNavGroups(role, currentStage)
 
   return (
-    <aside className="flex w-60 shrink-0 flex-col border-r border-slate-200 bg-white">
+    <aside className="hidden md:flex w-60 shrink-0 flex-col border-r border-slate-200 bg-white">
       <div className="flex h-16 items-center gap-2.5 border-b border-slate-200 px-5">
         <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-bruin-800">
           <img src="/tbg-bear.png" alt="The Bruin Group" width="24" height="24" className="h-6 w-6 object-contain" />
@@ -319,6 +319,8 @@ export default function AppLayout() {
 
   if (!role) return null
 
+  const navGroups = getNavGroups(role, cycle?.current_stage)
+
   // Data-heavy pages that need to stretch to the edges of wide monitors
   const isWidePage = [
     '/applicants',
@@ -336,7 +338,7 @@ export default function AppLayout() {
     <div className="flex h-screen bg-bruin-50">
       <Sidebar cycle={cycle} />
 
-      <div className="flex min-w-0 flex-1 flex-col bg-bruin-50">
+      <div className="flex min-w-0 flex-1 flex-col bg-bruin-50 relative">
         <header className="flex h-16 shrink-0 items-center gap-3 border-b border-slate-200 bg-white px-6">
           <CyclePicker cycle={cycle} />
           <span className="inline-flex items-center gap-1.5 rounded-full bg-slate-100 px-3 py-1 text-xs font-medium text-slate-600">
@@ -346,13 +348,30 @@ export default function AppLayout() {
           <div className="ml-auto flex items-center gap-3">{actions}</div>
         </header>
 
-        <main className="force-scrollbar min-h-0 flex-1 overflow-auto px-6 py-6 bg-bruin-50">
+        <main className="force-scrollbar min-h-0 flex-1 overflow-auto px-6 py-6 pb-20 md:pb-6 bg-bruin-50">
           <div className={containerClass}>
             <TopBarContext.Provider value={setActions}>
               <Outlet />
             </TopBarContext.Provider>
           </div>
         </main>
+        
+        <nav className="fixed bottom-0 inset-x-0 flex md:hidden bg-white border-t border-slate-200 z-50 justify-around pb-safe">
+          {navGroups.flatMap((g) => g.items).map((item) => (
+            <NavLink
+              key={item.to}
+              to={item.to}
+              className={({ isActive }) =>
+                `flex flex-1 flex-col items-center justify-center gap-1 py-2 text-[10px] font-medium transition-colors ${
+                  isActive ? 'text-bruin-800' : 'text-slate-500 hover:text-slate-900'
+                }`
+              }
+            >
+              <item.icon className="h-5 w-5" />
+              <span className="truncate px-1 text-center w-full">{item.label as string}</span>
+            </NavLink>
+          ))}
+        </nav>
       </div>
     </div>
   )

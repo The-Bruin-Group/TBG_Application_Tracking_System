@@ -95,14 +95,14 @@ export function ResumeDocument({ app, isMember }: { app: Application; isMember: 
 
   if (isMember) {
     return (
-      <Card className="overflow-hidden">
+      <Card className="overflow-hidden max-h-[60vh] overflow-y-auto md:max-h-none">
         <PdfFrame previewUrl={previewUrl} className="h-[80vh]" syncStatus={syncStatus} />
       </Card>
     )
   }
 
   return (
-    <Card className="min-h-128">
+    <Card className="min-h-128 max-h-[60vh] overflow-y-auto md:max-h-none">
       <div className="flex items-center justify-between border-b border-slate-200 px-6 py-3">
         <div>
           <h3 className="text-sm font-semibold text-slate-900">Resume</h3>
@@ -125,7 +125,7 @@ export function InterviewContext({ app, isMember }: { app: Application; isMember
   const [showResponses, setShowResponses] = useState(false)
 
   return (
-    <Card>
+    <Card className="max-h-[60vh] overflow-y-auto md:max-h-none">
       <div className="flex items-center justify-between border-b border-slate-200 px-6 py-3">
         <div>
           <h3 className="text-sm font-semibold text-slate-900">

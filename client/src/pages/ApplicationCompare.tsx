@@ -402,6 +402,7 @@ function ComparisonPane({
   )
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [activeTab, setActiveTab] = useState<'a' | 'b'>('a')
 
   // Reset winner state if active comparison item changes
   useEffect(() => {
@@ -492,24 +493,44 @@ function ComparisonPane({
         )}
       </div>
 
+      {/* Mobile Tab Bar */}
+      <div className="flex md:hidden sticky top-0 z-20 bg-white border-b border-slate-200 shadow-sm">
+        <button
+          className={`flex-1 py-3 text-sm font-bold text-center border-b-2 ${activeTab === 'a' ? 'border-bruin-600 text-bruin-800' : 'border-transparent text-slate-500'}`}
+          onClick={() => setActiveTab('a')}
+        >
+          Candidate 1
+        </button>
+        <button
+          className={`flex-1 py-3 text-sm font-bold text-center border-b-2 ${activeTab === 'b' ? 'border-bruin-600 text-bruin-800' : 'border-transparent text-slate-500'}`}
+          onClick={() => setActiveTab('b')}
+        >
+          Candidate 2
+        </button>
+      </div>
+
       {/* Side-by-side Candidate Cards */}
-      <div className="grid gap-0 lg:grid-cols-2 lg:divide-x lg:divide-slate-200">
-        <CandidateCard
-          candidate={item.application_a}
-          label="Candidate 1"
-          selected={winnerId === item.application_a.id}
-          onSelect={() => setWinnerId(item.application_a.id)}
-          isMine={isMine}
-          disabled={cycle?.current_phase !== 'grading'}
-        />
-        <CandidateCard
-          candidate={item.application_b}
-          label="Candidate 2"
-          selected={winnerId === item.application_b.id}
-          onSelect={() => setWinnerId(item.application_b.id)}
-          isMine={isMine}
-          disabled={cycle?.current_phase !== 'grading'}
-        />
+      <div className="grid gap-0 md:grid-cols-2 md:divide-x md:divide-slate-200 pb-24 md:pb-0">
+        <div className={activeTab === 'a' ? 'block' : 'hidden md:block'}>
+          <CandidateCard
+            candidate={item.application_a}
+            label="Candidate 1"
+            selected={winnerId === item.application_a.id}
+            onSelect={() => setWinnerId(item.application_a.id)}
+            isMine={isMine}
+            disabled={cycle?.current_phase !== 'grading'}
+          />
+        </div>
+        <div className={activeTab === 'b' ? 'block' : 'hidden md:block'}>
+          <CandidateCard
+            candidate={item.application_b}
+            label="Candidate 2"
+            selected={winnerId === item.application_b.id}
+            onSelect={() => setWinnerId(item.application_b.id)}
+            isMine={isMine}
+            disabled={cycle?.current_phase !== 'grading'}
+          />
+        </div>
       </div>
 
       {/* Submission Action Bar */}
@@ -641,7 +662,7 @@ function CandidateCard({
       </div>
       
       {/* Sticky footer for the button */}
-      <div className={`sticky bottom-0 mt-auto border-t border-slate-200 p-4 backdrop-blur-sm z-10 flex justify-center shadow-[0_-4px_6px_-1px_rgba(0,0,0,0.05)] ${selected ? 'bg-bruin-100/95' : 'bg-bruin-50/95'}`}>
+      <div className={`fixed bottom-6 left-4 right-4 rounded-xl md:sticky md:bottom-0 md:left-auto md:right-auto md:rounded-none md:mt-auto border-t border-slate-200 p-4 backdrop-blur-sm z-10 flex justify-center shadow-[0_-4px_6px_-1px_rgba(0,0,0,0.05)] ${selected ? 'bg-bruin-100/95' : 'bg-bruin-50/95'}`}>
         <Button
           variant={selected ? 'primary' : 'secondary'}
           onClick={onSelect}
