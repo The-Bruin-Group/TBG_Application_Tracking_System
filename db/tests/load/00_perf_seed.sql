@@ -70,6 +70,8 @@ begin
     now() - interval '1 day', now() + interval '30 days', 50, true
   ) returning id into v_cycle;
 
+  update cycles set current_phase = 'grading' where id = v_cycle;
+
   insert into applications (
     id, cycle_id, applicant_id, first_name, last_name, email,
     grad_year, standing, pool, majors, gpa, gpa_type, stage, status, submitted_at

@@ -10,8 +10,47 @@ import {
 import { authMiddleware, requireAdminMiddleware } from '../middleware/auth'
 import { getSupabaseClient } from '../lib/supabase'
 import { readBody } from '../lib/http'
+import { interpolate, sendEmailBatch, sendEmail } from '../lib/email'
 
 const router = new Hono<AppContext>()
+
+/**
+ * Maximum email chunks in flight at once.
+ *
+ * Sending every chunk concurrently trips Resend's per-second rate limit and
+ * eats into the Worker's outbound subrequest budget — and because a rejected
+ * batch falls back to one request per recipient, a rate-limit failure
+ * amplifies itself. A small window keeps most of the parallel speedup without
+ * that cliff.
+ */
+const EMAIL_CHUNK_CONCURRENCY = 4
+
+/**
+ * Run `task` over `items` with at most `limit` running concurrently, in order.
+ * A task that throws is captured rather than aborting the run, so emails that
+ * already went out still get counted and recorded.
+ */
+async function mapWithConcurrency<T, R>(
+  items: T[],
+  limit: number,
+  task: (item: T) => Promise<R>,
+): Promise<PromiseSettledResult<R>[]> {
+  const results = new Array<PromiseSettledResult<R>>(items.length)
+  let next = 0
+
+  const workers = Array.from({ length: Math.min(limit, items.length) }, async () => {
+    for (let i = next++; i < items.length; i = next++) {
+      try {
+        results[i] = { status: 'fulfilled', value: await task(items[i]) }
+      } catch (reason) {
+        results[i] = { status: 'rejected', reason }
+      }
+    }
+  })
+
+  await Promise.all(workers)
+  return results
+}
 
 router.use('*', authMiddleware)
 router.use('*', requireAdminMiddleware)
@@ -163,8 +202,6 @@ router.post('/notify', async (c) => {
     templateMap.set(t.template_type, t)
   }
 
-  const { interpolate, sendEmailBatch, sendEmail } = await import('../lib/email.js')
-
   let successCount = 0
   let skipCount = 0
   let errCount = 0
@@ -230,15 +267,18 @@ router.post('/notify', async (c) => {
   const user = c.get('user')
   const actorId = user?.id || null
 
+  const chunks: (typeof prepared)[] = []
   for (let i = 0; i < prepared.length; i += BATCH_SIZE) {
-    const chunk = prepared.slice(i, i + BATCH_SIZE)
+    chunks.push(prepared.slice(i, i + BATCH_SIZE))
+  }
+
+  const results = await mapWithConcurrency(chunks, EMAIL_CHUNK_CONCURRENCY, async (chunk) => {
     const emailPayloads = chunk.map((item) => item.emailPayload)
     const chunkAppIds = chunk.map((item) => item.appId)
 
     const batchResult = await sendEmailBatch(resendApiKey, emailPayloads)
 
     if (batchResult.success) {
-      successCount += chunk.length
       const now = new Date().toISOString()
       const { error: updateErr } = await supabase
         .from('applications')
@@ -257,13 +297,15 @@ router.post('/notify', async (c) => {
       if (eventErr) {
         console.error('Failed to insert audit events:', eventErr.message)
       }
+      return { success: chunk.length, errors: 0 }
     } else {
       console.error(`Batch send failed: ${batchResult.error}. Falling back to individual sends.`)
-      // Graceful individual fallback if batch endpoint is rejected or rate-limited
+      let localSuccessCount = 0
+      let localErrCount = 0
       for (const item of chunk) {
         const singleResult = await sendEmail(resendApiKey, item.emailPayload)
         if (singleResult.success) {
-          successCount++
+          localSuccessCount++
           const now = new Date().toISOString()
           await supabase
             .from('applications')
@@ -279,12 +321,25 @@ router.post('/notify', async (c) => {
             console.error('Failed to insert audit event:', eventErr.message)
           }
         } else {
-          errCount++
+          localErrCount++
           console.error(`Failed to send email to ${item.emailPayload.to}: ${singleResult.error}`)
         }
       }
+      return { success: localSuccessCount, errors: localErrCount }
     }
-  }
+  })
+
+  results.forEach((r, i) => {
+    if (r.status === 'fulfilled') {
+      successCount += r.value.success
+      errCount += r.value.errors
+    } else {
+      // The chunk threw outside the per-send error handling, so nothing in it
+      // can be assumed delivered.
+      errCount += chunks[i].length
+      console.error('Email chunk failed:', r.reason instanceof Error ? r.reason.message : r.reason)
+    }
+  })
 
   return c.json({ success: true, sent: successCount, skipped: skipCount, errors: errCount })
 })
@@ -367,8 +422,6 @@ router.post('/notify-round', async (c) => {
     templateMap.get('rejected') ||
     DEFAULT_EMAIL_TEMPLATES['rejected']
 
-  const { interpolate, sendEmailBatch, sendEmail } = await import('../lib/email.js')
-
   const advancingSet = new Set(advancingIds)
   const rejectedSet = new Set(rejectedIds)
 
@@ -444,15 +497,18 @@ router.post('/notify-round', async (c) => {
   const user = c.get('user')
   const actorId = user?.id || null
 
+  const chunks: (typeof prepared)[] = []
   for (let i = 0; i < prepared.length; i += BATCH_SIZE) {
-    const chunk = prepared.slice(i, i + BATCH_SIZE)
+    chunks.push(prepared.slice(i, i + BATCH_SIZE))
+  }
+
+  const results = await mapWithConcurrency(chunks, EMAIL_CHUNK_CONCURRENCY, async (chunk) => {
     const emailPayloads = chunk.map((item) => item.emailPayload)
     const chunkAppIds = chunk.map((item) => item.appId)
 
     const batchResult = await sendEmailBatch(resendApiKey, emailPayloads)
 
     if (batchResult.success) {
-      successCount += chunk.length
       const now = new Date().toISOString()
       const { error: updateErr } = await supabase
         .from('applications')
@@ -471,12 +527,15 @@ router.post('/notify-round', async (c) => {
       if (eventErr) {
         console.error('Failed to insert audit events:', eventErr.message)
       }
+      return { success: chunk.length, errors: 0 }
     } else {
       console.error(`Batch send failed: ${batchResult.error}. Falling back to individual sends.`)
+      let localSuccessCount = 0
+      let localErrCount = 0
       for (const item of chunk) {
         const singleResult = await sendEmail(resendApiKey, item.emailPayload)
         if (singleResult.success) {
-          successCount++
+          localSuccessCount++
           const now = new Date().toISOString()
           await supabase
             .from('applications')
@@ -492,12 +551,25 @@ router.post('/notify-round', async (c) => {
             console.error('Failed to insert audit event:', eventErr.message)
           }
         } else {
-          errCount++
+          localErrCount++
           console.error(`Failed to send email to ${item.emailPayload.to}: ${singleResult.error}`)
         }
       }
+      return { success: localSuccessCount, errors: localErrCount }
     }
-  }
+  })
+
+  results.forEach((r, i) => {
+    if (r.status === 'fulfilled') {
+      successCount += r.value.success
+      errCount += r.value.errors
+    } else {
+      // The chunk threw outside the per-send error handling, so nothing in it
+      // can be assumed delivered.
+      errCount += chunks[i].length
+      console.error('Email chunk failed:', r.reason instanceof Error ? r.reason.message : r.reason)
+    }
+  })
 
   return c.json({ success: true, sent: successCount, skipped: skipCount, errors: errCount })
 })

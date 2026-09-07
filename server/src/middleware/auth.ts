@@ -153,9 +153,18 @@ async function verifyAndDecodeJwt(token: string, env: AppContext['Bindings']): P
     throw new Error('Invalid signature')
   }
 
+  // The custom access token hook mints the application role into
+  // app_metadata.user_role. Keep it distinct from the Postgres `role` claim:
+  // conflating them makes 'authenticated' look like an app role.
+  const appMetadata =
+    typeof payload.app_metadata === 'object' && payload.app_metadata !== null
+      ? (payload.app_metadata as Record<string, unknown>)
+      : {}
+
   return {
     id: payload.sub,
     role: typeof payload.role === 'string' ? payload.role : undefined,
+    appRole: typeof appMetadata.user_role === 'string' ? appMetadata.user_role : undefined,
     email: typeof payload.email === 'string' ? payload.email : undefined,
     aud: typeof payload.aud === 'string' ? payload.aud : 'authenticated',
     exp: typeof payload.exp === 'number' ? payload.exp : undefined,
@@ -192,10 +201,25 @@ export const authMiddleware: MiddlewareHandler<AppContext> = async (c, next) => 
 }
 
 /**
- * Helper to check user role directly in the database.
+ * Resolve the caller's application role.
+ *
+ * The custom access token hook embeds the role in the JWT, which lets the
+ * common case skip a per-request lookup. Tokens minted before the hook shipped
+ * carry no such claim, so those fall back to reading public.users — otherwise
+ * every unexpired session would be treated as an applicant until it rotated.
+ * Drop the fallback once all pre-hook tokens have aged out.
  */
 export async function getDbUserRole(c: { env: AppContext['Bindings']; get: (key: 'token' | 'user') => any }): Promise<string | null> {
   const user = c.get('user') as User
+
+  if (user?.appRole) {
+    return user.appRole
+  }
+
+  if (!user?.id) {
+    return null
+  }
+
   const token = c.get('token') as string
   const supabase = getSupabaseClient(c.env, token)
 

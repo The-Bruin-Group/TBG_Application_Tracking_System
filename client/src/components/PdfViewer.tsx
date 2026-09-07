@@ -1,11 +1,10 @@
 import { useState, useRef, useEffect } from 'react'
-import * as pdfjsLib from 'pdfjs-dist'
-import pdfWorker from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
 import { resolveDocumentUrl } from '../lib/documents'
 import { ChevronLeftIcon, ChevronRightIcon, ExternalLinkIcon } from './icons'
 
-// Configure worker for Vite bundling
-pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorker
+// We will dynamically import pdfjs-dist to avoid bundling it in the main chunk
+type PDFDocumentProxy = import('pdfjs-dist').PDFDocumentProxy;
+type RenderTask = import('pdfjs-dist').RenderTask;
 
 export interface PdfViewerProps {
   url?: string | null
@@ -40,8 +39,8 @@ export default function PdfViewer({
 
   const containerRef = useRef<HTMLDivElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
-  const pdfDocRef = useRef<pdfjsLib.PDFDocumentProxy | null>(null)
-  const renderTaskRef = useRef<pdfjsLib.RenderTask | null>(null)
+  const pdfDocRef = useRef<PDFDocumentProxy | null>(null)
+  const renderTaskRef = useRef<RenderTask | null>(null)
 
   const resolvedUrl = resolveDocumentUrl(url)
   // Bytes are not there yet (or never will be); there is nothing for pdf.js to
@@ -59,30 +58,42 @@ export default function PdfViewer({
     }
 
     let isMounted = true
+    let loadingTask: any = null
     setLoading(true)
     setLoadError(null)
     setPageNumber(1)
 
-    const loadingTask = pdfjsLib.getDocument({ url: resolvedUrl })
+    async function loadPdf() {
+      try {
+        const [pdfjsLib, { default: pdfWorker }] = await Promise.all([
+          import('pdfjs-dist'),
+          import('pdfjs-dist/build/pdf.worker.min.mjs?url')
+        ])
 
-    loadingTask.promise
-      .then((pdf) => {
+        if (!isMounted) return
+        pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorker
+
+        loadingTask = pdfjsLib.getDocument({ url: resolvedUrl! })
+        const pdf = await loadingTask.promise
+
         if (!isMounted) return
         pdfDocRef.current = pdf
         setNumPages(pdf.numPages)
         setLoading(false)
         onLoadSuccess?.(pdf.numPages)
-      })
-      .catch((err) => {
+      } catch (err: any) {
         if (!isMounted) return
         console.error('Failed to load PDF document:', err)
         setLoadError(err.message || 'Unable to load PDF document.')
         setLoading(false)
-      })
+      }
+    }
+
+    loadPdf()
 
     return () => {
       isMounted = false
-      loadingTask.destroy()
+      if (loadingTask) loadingTask.destroy()
       pdfDocRef.current = null
     }
   }, [resolvedUrl, unavailable, onLoadSuccess])

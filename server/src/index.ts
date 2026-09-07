@@ -47,6 +47,9 @@ app.onError((err, c) => {
   return c.json({ detail: 'Internal Server Error' }, 500)
 })
 
+let jwksHealthCache = { reachable: false, checkedAt: 0 }
+const JWKS_HEALTH_TTL = 60 * 1000 // 1 minute
+
 // Health + config readiness. Reports which required runtime config is present
 // (booleans only — never the values) and whether the Supabase JWKS the auth
 // middleware depends on is reachable, so a single `curl /health` diagnoses a
@@ -62,11 +65,18 @@ app.get('/health', async (c) => {
     jwks_reachable: false,
   }
   if (url) {
-    try {
-      const resp = await fetch(`${url}/auth/v1/.well-known/jwks.json`)
-      config.jwks_reachable = resp.ok
-    } catch {
-      config.jwks_reachable = false
+    const now = Date.now()
+    if (now - jwksHealthCache.checkedAt < JWKS_HEALTH_TTL) {
+      config.jwks_reachable = jwksHealthCache.reachable
+    } else {
+      try {
+        const resp = await fetch(`${url}/auth/v1/.well-known/jwks.json`)
+        config.jwks_reachable = resp.ok
+        jwksHealthCache = { reachable: resp.ok, checkedAt: now }
+      } catch {
+        config.jwks_reachable = false
+        jwksHealthCache = { reachable: false, checkedAt: now }
+      }
     }
   }
   const ready = config.supabase_url && config.supabase_anon_key && config.jwks_reachable

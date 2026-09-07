@@ -30,24 +30,41 @@ function cleanStoragePath(raw: string | null | undefined, fallback: string): str
 }
 
 async function loadApplication(supabase: SupabaseClient, appId: string) {
-  const { data: app, error: appError } = await supabase
-    .from('applications')
-    .select(`
-      id, applicant_id, full_name, first_name, middle_name, last_name,
-      email, phone, grad_year, standing, cohort, pool, majors, minor, gpa, gpa_type,
-      hear_about, stage, status, submitted_at
-    `)
-    .eq('id', appId)
-    .maybeSingle()
+  const [
+    { data: app, error: appError },
+    { data: responses, error: responsesError },
+    { data: docs, error: docsError }
+  ] = await Promise.all([
+    supabase
+      .from('applications')
+      .select(`
+        id, applicant_id, full_name, first_name, middle_name, last_name,
+        email, phone, grad_year, standing, cohort, pool, majors, minor, gpa, gpa_type,
+        hear_about, stage, status, submitted_at
+      `)
+      .eq('id', appId)
+      .maybeSingle(),
+    supabase
+      .from('application_responses')
+      .select('answer, question_id, questions(id, prompt, position)')
+      .eq('application_id', appId),
+    supabase
+      .from('documents')
+      .select('kind, storage_path, filename')
+      .eq('application_id', appId)
+  ])
 
   if (appError || !app) {
     throw new Error('Application not found')
   }
 
-  const { data: responses } = await supabase
-    .from('application_responses')
-    .select('answer, question_id, questions(id, prompt, position)')
-    .eq('application_id', appId)
+  if (responsesError) {
+    throw new Error('Failed to load application responses')
+  }
+
+  if (docsError) {
+    throw new Error('Failed to load application documents')
+  }
 
   const formattedResponses = (responses || [])
     .map((r: any) => ({
@@ -58,11 +75,6 @@ async function loadApplication(supabase: SupabaseClient, appId: string) {
     }))
     .sort((a: any, b: any) => a.position - b.position)
     .map(({ position, ...rest }: any) => rest)
-
-  const { data: docs } = await supabase
-    .from('documents')
-    .select('kind, storage_path, filename')
-    .eq('application_id', appId)
 
   const byKind: Record<string, any> = {}
   for (const d of docs || []) {
@@ -495,12 +507,46 @@ router.post('/import', requireAdminMiddleware, async (c) => {
     if (app.email) existingByEmail.set(app.email.toLowerCase(), app.id)
   }
 
+  // 3. Pre-fetch matching users to link applicant_ids where they exist
+  const allUids = rows.map(r => r.ucla_uid).filter(Boolean)
+  const allEmails = rows.map(r => r.email.toLowerCase()).filter(Boolean)
+
+  let matchedUsers: { id: string, ucla_uid: string, email: string }[] = []
+  if (allUids.length > 0 || allEmails.length > 0) {
+    // We do two queries because .or with IN is not directly supported cleanly with arrays without building a large string.
+    // Instead we query by uids and emails separately or build a combined string.
+    const uidQuery = allUids.length > 0 ? `ucla_uid.in.(${allUids.join(',')})` : ''
+    const emailQuery = allEmails.length > 0 ? `email.in.(${allEmails.map(e => `"${e}"`).join(',')})` : ''
+    
+    const orCondition = [uidQuery, emailQuery].filter(Boolean).join(',')
+    const { data: usersData } = await supabaseAdmin
+      .from('users')
+      .select('id, ucla_uid, email')
+      .or(orCondition)
+
+    if (usersData) {
+      matchedUsers = usersData
+    }
+  }
+
+  const userByUid = new Map<string, string>()
+  const userByEmail = new Map<string, string>()
+  for (const u of matchedUsers) {
+    if (u.ucla_uid) userByUid.set(u.ucla_uid, u.id)
+    if (u.email) userByEmail.set(u.email.toLowerCase(), u.id)
+  }
+
   let created = 0
   let updated = 0
   let skipped = 0
   let enqueuedDocuments = 0
   const errors: { row: number; ucla_uid?: string; email?: string; message: string }[] = []
   const toEnqueue: DocSyncMessage[] = []
+
+  const applicationsToUpsert: any[] = []
+  const docsToUpsert: any[] = []
+  const responsesToUpsert: any[] = []
+  const eventsToInsert: any[] = []
 
   const seenInBatchUid = new Set<string>()
   const seenInBatchEmail = new Set<string>()
@@ -527,6 +573,7 @@ router.post('/import', requireAdminMiddleware, async (c) => {
     const existingId = existingByUid.get(row.ucla_uid) || existingByEmail.get(normalizedEmail)
     const isExisting = Boolean(existingId)
 
+    // Preservation of resubmission logic: skip if existing and overwrite is false
     if (isExisting && !overwrite) {
       skipped++
       continue
@@ -548,19 +595,12 @@ router.post('/import', requireAdminMiddleware, async (c) => {
       const isFall = cycle.term?.toLowerCase().includes('fall')
       const gpaType = row.gpa_type || ((standing === 'freshman' && isFall) ? 'high_school' : 'college')
 
-      // Look up existing applicant user by UCLA UID or email
-      let applicantId: string | null = null
-      const { data: matchedUser } = await supabaseAdmin
-        .from('users')
-        .select('id')
-        .or(`ucla_uid.eq.${row.ucla_uid},email.eq.${normalizedEmail}`)
-        .maybeSingle()
+      // Pre-generate UUID for new applications so we can link children
+      const appId = isExisting ? existingId! : crypto.randomUUID()
+      const applicantId = userByUid.get(row.ucla_uid) || userByEmail.get(normalizedEmail) || null
 
-      if (matchedUser?.id) {
-        applicantId = matchedUser.id
-      }
-
-      const applicationPayload: Record<string, any> = {
+      applicationsToUpsert.push({
+        id: appId,
         cycle_id,
         applicant_id: applicantId,
         first_name: row.first_name,
@@ -578,45 +618,15 @@ router.post('/import', requireAdminMiddleware, async (c) => {
         stage: 'application',
         status: 'in_progress',
         submitted_at: new Date().toISOString(),
-      }
+      })
 
-      let appId: string
-      if (isExisting && existingId) {
-        const { data: updatedApp, error: updateErr } = await supabaseAdmin
-          .from('applications')
-          .update(applicationPayload)
-          .eq('id', existingId)
-          .select('id')
-          .single()
+      if (isExisting) updated++
+      else created++
 
-        if (updateErr || !updatedApp) {
-          throw new Error(updateErr?.message || 'Failed to update existing application')
-        }
-        appId = updatedApp.id
-        updated++
-      } else {
-        const { data: newApp, error: insertErr } = await supabaseAdmin
-          .from('applications')
-          .insert(applicationPayload)
-          .select('id')
-          .single()
-
-        if (insertErr || !newApp) {
-          throw new Error(insertErr?.message || 'Failed to insert application')
-        }
-        appId = newApp.id
-        created++
-        existingByUid.set(row.ucla_uid, appId)
-        existingByEmail.set(normalizedEmail, appId)
-      }
-
-      // Upsert documents & extract Google Drive file IDs
-      const docsToUpsert: any[] = []
-      const docConfigs = [
-        { kind: 'resume' as const, url: row.resume_url, ext: 'pdf', contentType: 'application/pdf' },
-        { kind: 'name_blocked_resume' as const, url: row.name_blocked_resume_url, ext: 'pdf', contentType: 'application/pdf' },
-        ...(row.headshot_url ? [{ kind: 'headshot' as const, url: row.headshot_url, ext: 'jpg', contentType: 'image/jpeg' }] : []),
-      ]
+      const docConfigs = []
+      if (row.resume_url) docConfigs.push({ kind: 'resume' as const, url: row.resume_url, ext: 'pdf', contentType: 'application/pdf' })
+      if (row.name_blocked_resume_url) docConfigs.push({ kind: 'name_blocked_resume' as const, url: row.name_blocked_resume_url, ext: 'pdf', contentType: 'application/pdf' })
+      if (row.headshot_url) docConfigs.push({ kind: 'headshot' as const, url: row.headshot_url, ext: 'jpg', contentType: 'image/jpeg' })
 
       for (const { kind, url, ext, contentType } of docConfigs) {
         const fileId = driveFileIdFromUrl(url)
@@ -639,39 +649,21 @@ router.post('/import', requireAdminMiddleware, async (c) => {
         }
       }
 
-      if (docsToUpsert.length > 0) {
-        const { error: docErr } = await supabaseAdmin
-          .from('documents')
-          .upsert(docsToUpsert, { onConflict: 'application_id,kind' })
-
-        if (docErr) {
-          console.error(`Failed to upsert documents for app ${appId}:`, docErr)
-        }
-      }
-
-      // Upsert essay/question responses if provided
+      // Queue Responses
       if (row.responses && Object.keys(row.responses).length > 0) {
-        const responsesToUpsert = Object.entries(row.responses)
+        Object.entries(row.responses)
           .filter(([_, ans]) => ans && typeof ans === 'string' && ans.trim().length > 0)
-          .map(([questionId, ans]) => ({
-            application_id: appId,
-            question_id: questionId,
-            answer: ans.trim(),
-          }))
-
-        if (responsesToUpsert.length > 0) {
-          const { error: respErr } = await supabaseAdmin
-            .from('application_responses')
-            .upsert(responsesToUpsert, { onConflict: 'application_id,question_id' })
-
-          if (respErr) {
-            console.error(`Failed to upsert responses for app ${appId}:`, respErr)
-          }
-        }
+          .forEach(([questionId, ans]) => {
+            responsesToUpsert.push({
+              application_id: appId,
+              question_id: questionId,
+              answer: ans.trim(),
+            })
+          })
       }
 
-      // Insert audit event
-      await supabaseAdmin.from('application_events').insert({
+      // Queue Audit Event
+      eventsToInsert.push({
         application_id: appId,
         actor_id: user.id,
         to_stage: 'application',
@@ -686,6 +678,27 @@ router.post('/import', requireAdminMiddleware, async (c) => {
         message: err?.message || 'Error processing row',
       })
     }
+  }
+
+  // Execute Bulk Operations
+  if (applicationsToUpsert.length > 0) {
+    const { error: appErr } = await supabaseAdmin.from('applications').upsert(applicationsToUpsert, { onConflict: 'id' })
+    if (appErr) return c.json({ ok: false, error: `Bulk applications upsert failed: ${appErr.message}` }, 500)
+  }
+
+  if (docsToUpsert.length > 0) {
+    const { error: docErr } = await supabaseAdmin.from('documents').upsert(docsToUpsert, { onConflict: 'application_id,kind' })
+    if (docErr) console.error(`Bulk documents upsert failed:`, docErr)
+  }
+
+  if (responsesToUpsert.length > 0) {
+    const { error: respErr } = await supabaseAdmin.from('application_responses').upsert(responsesToUpsert, { onConflict: 'application_id,question_id' })
+    if (respErr) console.error(`Bulk responses upsert failed:`, respErr)
+  }
+
+  if (eventsToInsert.length > 0) {
+    const { error: evtErr } = await supabaseAdmin.from('application_events').insert(eventsToInsert)
+    if (evtErr) console.error(`Bulk events insert failed:`, evtErr)
   }
 
   // Enqueue documents to Cloudflare Queue DOC_SYNC in batches of 100

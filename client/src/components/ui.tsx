@@ -245,11 +245,23 @@ export function ProgressBar({
   )
 }
 
-export function EmptyState({ title, hint }: { title: string; hint?: string }) {
+export function EmptyState({ 
+  title, 
+  hint,
+  icon,
+  cta
+}: { 
+  title: string; 
+  hint?: string;
+  icon?: React.ReactNode;
+  cta?: React.ReactNode;
+}) {
   return (
-    <div className="flex flex-col items-center justify-center gap-1 px-6 py-16 text-center">
+    <div className="flex flex-col items-center justify-center gap-2 px-6 py-16 text-center">
+      {icon && <div className="text-slate-400 mb-2">{icon}</div>}
       <p className="text-sm font-medium text-slate-700">{title}</p>
-      {hint && <p className="text-sm text-slate-500">{hint}</p>}
+      {hint && <p className="text-sm text-slate-500 max-w-md">{hint}</p>}
+      {cta && <div className="mt-4">{cta}</div>}
     </div>
   )
 }
@@ -260,6 +272,15 @@ export function Spinner({ label = 'Loading' }: { label?: string }) {
       <span className="h-4 w-4 animate-spin rounded-full border-2 border-slate-200 border-t-bruin-500" />
       {label}
     </div>
+  )
+}
+
+export function Skeleton({ className }: { className?: string }) {
+  return (
+    <div
+      className={`animate-pulse rounded bg-slate-200/60 ${className}`}
+      aria-hidden="true"
+    />
   )
 }
 

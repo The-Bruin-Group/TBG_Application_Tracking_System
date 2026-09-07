@@ -13,7 +13,7 @@ import {
 import { uploadApplicationDocument } from '../lib/documents'
 import { UCLA_MAJORS, UCLA_MINORS } from '../lib/uclaData'
 import { useAsync } from '../components/useAsync'
-import { Card, EmptyState, SectionHeading, Spinner } from '../components/ui'
+import { Card, EmptyState, SectionHeading, Skeleton } from '../components/ui'
 import { CheckIcon } from '../components/icons'
 import {
   FIRST_GEN_LABELS,
@@ -258,6 +258,22 @@ export default function ApplicationForm() {
     }
   }, [form, responses, currentStep, draftKey, editing, isPastDeadline])
 
+  // Prevent accidental navigation if the form is in progress but not submitted
+  useEffect(() => {
+    if (submitting || isPastDeadline || editing) return
+    const hasFormChanges = JSON.stringify(form) !== JSON.stringify(initialFormState)
+    const isDirty = currentStep > 1 || hasFormChanges || Object.values(responses).some(r => r.length > 0)
+    
+    if (!isDirty) return
+
+    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault()
+      e.returnValue = 'You have an unsubmitted application draft. Are you sure you want to leave?'
+    }
+    window.addEventListener('beforeunload', handleBeforeUnload)
+    return () => window.removeEventListener('beforeunload', handleBeforeUnload)
+  }, [submitting, isPastDeadline, editing, currentStep, responses, form])
+
   const isHsGpa = cycle?.season === 'fall' && form.standing === 'freshman'
 
   function updateField<K extends keyof FormState>(key: K, value: FormState[K]) {
@@ -450,9 +466,22 @@ export default function ApplicationForm() {
 
   if (appLoading || cycleLoading || questionsLoading) {
     return (
-      <Card>
-        <Spinner label="Loading application record" />
-      </Card>
+      <div className="space-y-6" aria-busy="true">
+        {/* The skeletons are aria-hidden; keep the announcement Spinner gave. */}
+        <p role="status" className="sr-only">
+          Loading application record
+        </p>
+        <Skeleton className="h-10 w-1/3" />
+        <Card className="px-6 py-6 space-y-6">
+          <Skeleton className="h-6 w-1/4" />
+          <Skeleton className="h-10 w-full" />
+          <Skeleton className="h-10 w-full" />
+          <div className="grid grid-cols-2 gap-4">
+            <Skeleton className="h-10 w-full" />
+            <Skeleton className="h-10 w-full" />
+          </div>
+        </Card>
+      </div>
     )
   }
 
@@ -643,6 +672,7 @@ export default function ApplicationForm() {
       <Card className="px-6 py-6">
         <form
           onSubmit={handleSubmit}
+          aria-busy={submitting}
           onKeyDown={(e) => {
             if (e.key === 'Enter' && (e.target as HTMLElement).tagName === 'INPUT') {
               e.preventDefault()
@@ -1308,7 +1338,7 @@ export default function ApplicationForm() {
             </div>
           )}
 
-          {error && <p className="text-sm font-medium text-danger">{error}</p>}
+          {error && <p className="text-sm font-medium text-danger" role="alert">{error}</p>}
 
           {/* Stepper Navigation Controls */}
           <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-4">
