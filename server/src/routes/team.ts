@@ -29,6 +29,8 @@ router.post('/invite', async (c) => {
         email: payload.email.toLowerCase(),
         role: payload.role,
         full_name: payload.full_name,
+        first_name: payload.first_name,
+        last_name: payload.last_name,
         invited_by: user.id,
         invited_at: new Date().toISOString(),
       },
@@ -64,15 +66,18 @@ router.post('/invite', async (c) => {
     }
     const signupUrl = baseOrigin ? `${baseOrigin}/login?mode=signup` : '/login?mode=signup'
 
-    const fullName = payload.full_name?.trim() || 'there'
-    const nameParts = fullName.split(' ')
-    const firstName = nameParts[0] || fullName
-    const lastName = nameParts.length > 1 ? nameParts.slice(1).join(' ') : ''
+    // Both halves arrive parsed (see TeamInviteSchema) — nothing is guessed here.
+    // With no name on the invite the greeting has to stay generic, since
+    // "Welcome ," reads worse than "Welcome there".
+    const firstName = payload.first_name
+    const lastName = payload.last_name
+    const fullName = payload.full_name || ''
+    const greeting = firstName || fullName || 'there'
 
     const context: Record<string, string> = {
-      name: fullName,
-      full_name: fullName,
-      first_name: firstName,
+      name: greeting,
+      full_name: fullName || greeting,
+      first_name: greeting,
       last_name: lastName,
       signup_url: signupUrl,
     }

@@ -400,16 +400,46 @@ export const ReferralSaveSchema = z.object({
 })
 export type ReferralSavePayload = z.infer<typeof ReferralSaveSchema>
 
+// The invite collects first and last name separately. A single `full_name` used
+// to be split apart at signup, which mangled mononyms ('Cher' became
+// 'Cher Cher') — so the two halves now travel independently and are never
+// inferred. fullName/full_name stay accepted for older clients and are split
+// only as a fallback.
 export const TeamInviteSchema = z.object({
   email: z.string().email().transform((v) => v.trim().toLowerCase()),
   role: StaffRoleEnum,
-  fullName: z.string().max(100).optional(),
-  full_name: z.string().max(100).optional(),
-}).transform((data) => ({
-  email: data.email,
-  role: data.role,
-  full_name: data.full_name || data.fullName || null,
-}))
+  firstName: z.string().max(100).optional(),
+  first_name: z.string().max(100).optional(),
+  lastName: z.string().max(100).optional(),
+  last_name: z.string().max(100).optional(),
+  fullName: z.string().max(200).optional(),
+  full_name: z.string().max(200).optional(),
+}).transform((data) => {
+  const first = (data.first_name ?? data.firstName ?? '').trim()
+  const last = (data.last_name ?? data.lastName ?? '').trim()
+  const legacy = (data.full_name ?? data.fullName ?? '').trim().replace(/\s+/g, ' ')
+
+  if (first || last) {
+    return {
+      email: data.email,
+      role: data.role,
+      first_name: first,
+      last_name: last,
+      full_name: [first, last].filter(Boolean).join(' ') || null,
+    }
+  }
+
+  // Legacy single field: everything before the first space is the given name,
+  // the rest is the surname, and a lone word has NO surname.
+  const gap = legacy.indexOf(' ')
+  return {
+    email: data.email,
+    role: data.role,
+    first_name: gap === -1 ? legacy : legacy.slice(0, gap),
+    last_name: gap === -1 ? '' : legacy.slice(gap + 1),
+    full_name: legacy || null,
+  }
+})
 export type TeamInvitePayload = z.infer<typeof TeamInviteSchema>
 
 export const TeamSetRoleSchema = z.object({

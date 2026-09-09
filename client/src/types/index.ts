@@ -91,10 +91,15 @@ export type ApplicationStatus =
 
 export interface User {
   id: string
+  /** Generated in Postgres from first + last; read-only here. */
   full_name: string
+  first_name?: string
+  last_name?: string
   email: string
   role: Role
   ucla_uid?: string
+  /** Object name in the private `avatars` bucket; sign it before display. */
+  avatar_path?: string | null
 }
 
 /**
