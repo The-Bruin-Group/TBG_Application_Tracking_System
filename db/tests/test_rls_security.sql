@@ -682,7 +682,7 @@ begin
       raise exception 'Expected "Cher" with no trailing space or duplicate, got "%"', v_text_val;
     end if;
     v_pass_count := v_pass_count + 1;
-    raise notice '  [PASS] Test 9.2: Mononym stored as "%s" without a duplicated surname', v_text_val;
+    raise notice '  [PASS] Test 9.2: Mononym stored as "%" without a duplicated surname', v_text_val;
   exception when others then
     perform _test_reset_auth_context();
     raise exception '  [FAIL] Test 9.2: Mononym handling failed: %', sqlerrm;
