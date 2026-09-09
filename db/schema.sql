@@ -3459,11 +3459,13 @@ declare
   v_target_class  smallint;
   v_result        jsonb;
 begin
+  -- Security Gate: Admin Only
   if not current_role_is('admin') then
     raise exception 'only administrators can access stage deliberation data'
       using errcode = '42501';
   end if;
 
+  -- Collapse final_round into group_showcase cohort gate
   v_cohort_stage := case when p_stage = 'final_round' then 'group_showcase'::stage else p_stage end;
 
   select target_class_size into v_target_class
@@ -3538,141 +3540,73 @@ begin
     where s.cycle_id = p_cycle
     group by s.application_id
   ),
-  app_reviews as (
-    select
-      r.application_id,
-      jsonb_agg(
-        jsonb_build_object(
-          'id', r.id,
-          'application_id', r.application_id,
-          'reviewer_id', r.reviewer_id,
-          'reviewer_name', u.full_name,
-          'stage', r.stage,
-          'scores', r.scores,
-          'note_fields', r.note_fields,
-          'submitted_at', r.submitted_at
-        ) order by r.submitted_at desc nulls last
-      ) as reviews
-    from reviews r
-    join users u on u.id = r.reviewer_id
-    where r.application_id in (select id from app_list)
-    group by r.application_id
-  ),
-  app_responses as (
-    select
-      ar.application_id,
-      jsonb_agg(
-        jsonb_build_object(
-          'prompt_id', q.id,
-          'prompt', q.prompt,
-          'answer', ar.answer
-        ) order by q.position
-      ) as responses
-    from application_responses ar
-    join questions q on q.id = ar.question_id
-    where ar.application_id in (select id from app_list)
-    group by ar.application_id
-  ),
-  app_docs as (
-    select
-      d.application_id,
-      max(case when d.kind = 'resume' then d.storage_path end) as resume_url,
-      max(case when d.kind = 'name_blocked_resume' then d.storage_path end) as name_blocked_resume_url
-    from documents d
-    where d.application_id in (select id from app_list)
-    group by d.application_id
-  ),
-  app_assignments as (
-    select
-      ra.application_id,
-      jsonb_agg(ra.reviewer_id) as assigned_reviewer_ids
-    from review_assignments ra
-    where ra.application_id in (select id from app_list)
-    group by ra.application_id
-  ),
   app_rankings as (
     select
-      rk.application_id,
-      rk.pool,
-      rk.rank,
-      rk.score,
-      rk.wins,
-      rk.losses,
-      rk.comparison_count,
-      rk.uncertainty
-    from application_rankings(p_cycle) rk
+      ar.application_id,
+      jsonb_build_object(
+        'application_id', ar.application_id,
+        'full_name', ar.full_name,
+        'standing', ar.standing,
+        'pool', ar.pool,
+        'score', ar.score,
+        'variance', ar.variance,
+        'comparison_count', ar.comparison_count,
+        'wins', ar.wins,
+        'losses', ar.losses
+      ) as ranking
+    from application_rankings(p_cycle) ar
+    where ar.application_id in (select id from app_list)
   )
   select jsonb_build_object(
     'stage', v_cohort_stage,
     'cycleId', p_cycle,
     'targetClassSize', v_target_class,
     'candidates', coalesce(
-      jsonb_agg(
-        jsonb_build_object(
-          'application', jsonb_build_object(
-            'id', a.id,
-            'applicant_id', a.applicant_id,
-            'full_name', a.full_name,
-            'first_name', a.first_name,
-            'middle_name', a.middle_name,
-            'last_name', a.last_name,
-            'email', a.email,
-            'phone', a.phone,
-            'grad_year', a.grad_year,
-            'standing', a.standing,
-            'pool', a.pool,
-            'major', a.major,
-            'majors', a.majors,
-            'minor', a.minor,
-            'gpa', a.gpa,
-            'gpa_type', a.gpa_type,
-            'hear_about', a.hear_about,
-            'submitted_at', a.submitted_at,
-            'decision_notified_at', a.decision_notified_at,
-            'stage', a.stage,
-            'status', a.status,
-            'resume_url', coalesce(d.resume_url, ''),
-            'name_blocked_resume_url', d.name_blocked_resume_url,
-            'responses', coalesce(resp.responses, '[]'::jsonb),
-            'assigned_reviewer_ids', coalesce(asg.assigned_reviewer_ids, '[]'::jsonb)
-          ),
-          'ranking', case
-            when rk.application_id is not null then jsonb_build_object(
-              'application_id', rk.application_id,
-              'pool', rk.pool,
-              'rank', rk.rank,
-              'score', rk.score,
-              'wins', rk.wins,
-              'losses', rk.losses,
-              'comparison_count', rk.comparison_count,
-              'uncertainty', rk.uncertainty
-            )
-            else null
-          end,
-          'meanScore', sc.mean_score,
-          'lowScore', sc.low_score,
-          'highScore', sc.high_score,
-          'reviewsCount', coalesce(sc.complete_reviews, 0),
-          'reviews', coalesce(rev.reviews, '[]'::jsonb),
-          'responses', coalesce(resp.responses, '[]'::jsonb),
-          'resumeUrl', d.resume_url,
-          'nameBlockedResumeUrl', d.name_blocked_resume_url
+      (
+        select jsonb_agg(
+          jsonb_build_object(
+            'application', jsonb_build_object(
+              'id', a.id,
+              'applicant_id', a.applicant_id,
+              'full_name', a.full_name,
+              'first_name', a.first_name,
+              'middle_name', a.middle_name,
+              'last_name', a.last_name,
+              'email', a.email,
+              'phone', a.phone,
+              'grad_year', a.grad_year,
+              'standing', a.standing,
+              'pool', a.pool,
+              'major', a.major,
+              'majors', a.majors,
+              'minor', a.minor,
+              'gpa', a.gpa,
+              'gpa_type', a.gpa_type,
+              'hear_about', a.hear_about,
+              'stage', a.stage,
+              'status', a.status,
+              'submitted_at', a.submitted_at,
+              'decision_notified_at', a.decision_notified_at
+            ),
+            'ranking', rnk.ranking,
+            'meanScore', sco.mean_score,
+            'lowScore', sco.low_score,
+            'highScore', sco.high_score,
+            'reviewsCount', coalesce(sco.complete_reviews, 0)
+          ) order by
+            case
+              when v_cohort_stage = 'application' then (rnk.ranking->>'score')::numeric
+              else sco.mean_score
+            end desc nulls last,
+            a.full_name asc
         )
-        order by
-          case when v_cohort_stage = 'application' then coalesce(rk.score, -1) end desc nulls last,
-          case when v_cohort_stage <> 'application' then coalesce(sc.mean_score, -1) end desc nulls last,
-          a.full_name asc
+        from app_list a
+        left join app_scores_agg sco on sco.application_id = a.id
+        left join app_rankings rnk   on rnk.application_id = a.id
       ),
       '[]'::jsonb
     )
-  ) into v_result
-  from app_list a
-  left join app_scores_agg sc on sc.application_id = a.id
-  left join app_reviews rev on rev.application_id = a.id
-  left join app_responses resp on resp.application_id = a.id
-  left join app_docs d on d.application_id = a.id
-  left join app_assignments asg on asg.application_id = a.id
-  left join app_rankings rk on rk.application_id = a.id;
+  ) into v_result;
 
   return v_result;
 end;
