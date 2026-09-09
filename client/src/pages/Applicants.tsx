@@ -1,5 +1,7 @@
-import { useMemo, useState } from 'react'
+import { Suspense, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
+import { useSuspenseQueries } from '@tanstack/react-query'
+import { useVirtualizer } from '@tanstack/react-virtual'
 import {
   advanceStage,
   listApplications,
@@ -10,19 +12,16 @@ import {
   getApplicationRankings,
   getApplicationScores,
   type AdjustedScore,
-  type ApplicationScore,
-  type RankingRow,
 } from '../api/scoring'
 import { listReferrals } from '../api/referrals'
 import { useCycle } from '../context/CycleContext'
 import { useSession } from '../context/SessionContext'
-import type { Application, Referral, Stage } from '../types'
+import type { Application, Cycle, Referral, Stage } from '../types'
 import { COHORT_STAGES, STAGE_LABELS } from '../types'
 import ApplicationDrawer from '../components/ApplicationDrawer'
 import ReferralCell from '../components/ReferralCell'
-import { useQuery } from '@tanstack/react-query'
-import { useVirtualizer } from '@tanstack/react-virtual'
-import { useRef } from 'react'
+import { ErrorBoundary } from '../components/ErrorBoundary'
+import { MOBILE_QUERY, useMediaQuery } from '../lib/useMediaQuery'
 import {
   Avatar,
   Card,
@@ -45,62 +44,65 @@ const REVIEW_ROUNDS: Stage[] = ['coffee_chat', 'group_showcase', 'final_round']
 const REVIEWER_STAGES: Stage[] = ['group_showcase', 'final_round', 'decision']
 const reviewersVisibleFor = (stage: Stage) => REVIEWER_STAGES.includes(stage)
 
+interface Columns {
+  /** Reviewers are assigned in the interview rounds, so the assignment column is
+   * meaningless during the application and coffee-chat rounds — it shows only for
+   * candidates at or past the group showcase. Admin-facing; members never see it. */
+  showReviewers: boolean
+  /** Referrals belong to the application round: a candidate keeps a referral only
+   * while they're in it. The column shows while any visible candidate is still in
+   * the application stage, and each cell renders only for those candidates. */
+  showReferrals: boolean
+  showScore: boolean
+  /** Applicant / Year+Major / Round always render; the rest are conditional. Rows
+   * that span the whole table (the empty state, and the virtualizer's spacers)
+   * need the real count — a hardcoded span leaves them wider than the header. */
+  count: number
+}
+
+/**
+ * Which columns this viewer gets. Derived from role, filter and cycle round
+ * only — never from the row data — so the loading skeleton can lay out the same
+ * table the real one will, instead of guessing a width and reflowing.
+ */
+function columnsFor(
+  isAdmin: boolean,
+  stageFilter: StageFilter,
+  cycleStage: Stage,
+): Columns {
+  const showReviewers =
+    isAdmin && stageFilter !== 'all' && reviewersVisibleFor(stageFilter as Stage)
+  const showReferrals = isAdmin
+    ? stageFilter === 'application'
+    : cycleStage === 'application'
+  const showScore = !(isAdmin && stageFilter === 'all')
+  return {
+    showReviewers,
+    showReferrals,
+    showScore,
+    count: 3 + [isAdmin, showScore, showReviewers, showReferrals].filter(Boolean).length,
+  }
+}
+
 /**
  * The full applicant table — search, filter, and the per-applicant drawer where
  * advance/accept/reject happen. Cycle-level state lives on /cycles; this screen
  * is about individuals.
+ *
+ * This outer half owns everything that can be decided without a network round
+ * trip: which cycle is selected, and which columns that implies. The roster
+ * itself suspends, so `Roster` below is only ever rendered with a real cycle and
+ * fully-loaded data — no `enabled: !!cycle` guards, and no query pretending the
+ * cycle is absent while it is merely still loading.
  */
 export default function Applicants() {
-  const { cycle } = useCycle()
-  const { role, user } = useSession()
-  const { data: apps, isLoading: loading, refetch } = useQuery<Application[]>({
-    queryKey: ['applications', cycle?.id],
-    queryFn: () => (cycle ? listApplications(cycle.id) : Promise.resolve([])),
-    enabled: !!cycle,
-  })
-  const { data: users } = useQuery<any[]>({
-    queryKey: ['users'],
-    queryFn: listUsers,
-  })
+  const { cycle, loading: cycleLoading } = useCycle()
+  const { role } = useSession()
   const isAdmin = role === 'admin'
-  const { data: scores } = useQuery<ApplicationScore[]>({
-    queryKey: ['scores', cycle?.id],
-    queryFn: () => (cycle ? getApplicationScores(cycle.id) : Promise.resolve([])),
-    enabled: !!cycle,
-  })
-  // Bradley-Terry strength for the application round (both pools).
-  const { data: rankings } = useQuery<RankingRow[]>({
-    queryKey: ['rankings', cycle?.id],
-    queryFn: () => (cycle ? getApplicationRankings(cycle.id) : Promise.resolve([])),
-    enabled: !!cycle,
-  })
-  // Bias-adjusted scores for the review rounds — admin-only, since only admins
-  // see the raw/adjusted split in the roster's Score column.
-  const { data: adjustedRows } = useQuery<(AdjustedScore & { stage: Stage })[]>({
-    queryKey: ['adjusted-scores', cycle?.id],
-    queryFn: () =>
-      cycle && isAdmin
-        ? Promise.all(
-            REVIEW_ROUNDS.map((s) =>
-              getAdjustedScores(cycle.id, s).then((rows) =>
-                rows.map((r) => ({ ...r, stage: s })),
-              ),
-            ),
-          ).then((all) => all.flat())
-        : Promise.resolve([]),
-    enabled: !!cycle && isAdmin,
-  })
-  const { data: referrals, refetch: refetchReferrals } = useQuery<Referral[]>({
-    queryKey: ['referrals', cycle?.id],
-    queryFn: () => (cycle ? listReferrals(cycle.id) : Promise.resolve([])),
-    enabled: !!cycle,
-  })
 
   // A `?stage=` param (e.g. from the dashboard's Stage Breakdown cards) preselects
   // the round filter; anything unrecognized falls back to showing all.
   const [searchParams, setSearchParams] = useSearchParams()
-  const [query, setQuery] = useState('')
-  
   const stageFilter: StageFilter = (() => {
     const param = searchParams.get('stage')
     return param && (COHORT_STAGES as readonly string[]).includes(param)
@@ -109,7 +111,7 @@ export default function Applicants() {
   })()
 
   const setStageFilter = (stage: StageFilter) => {
-    setSearchParams(prev => {
+    setSearchParams((prev) => {
       if (stage === 'all') {
         prev.delete('stage')
       } else {
@@ -118,12 +120,132 @@ export default function Applicants() {
       return prev
     })
   }
+
+  const columns = columnsFor(isAdmin, stageFilter, cycle?.current_stage ?? 'application')
+
+  if (cycleLoading || !cycle) {
+    return (
+      <div className="space-y-6">
+        <SectionHeading title="Applicants" />
+        {cycleLoading ? (
+          <RosterSkeleton isAdmin={isAdmin} columns={columns} />
+        ) : (
+          // Loading finished and there is still no cycle: a genuinely empty
+          // install, not a slow one.
+          <Card>
+            <EmptyState
+              title="No cycle yet"
+              hint="Create a recruitment cycle on the Cycles screen to start taking applications."
+            />
+          </Card>
+        )}
+      </div>
+    )
+  }
+
+  return (
+    <div className="space-y-6">
+      <SectionHeading title="Applicants" />
+      <ErrorBoundary>
+        <Suspense fallback={<RosterSkeleton isAdmin={isAdmin} columns={columns} />}>
+          <Roster
+            cycle={cycle}
+            isAdmin={isAdmin}
+            stageFilter={stageFilter}
+            onStageFilterChange={setStageFilter}
+            columns={columns}
+          />
+        </Suspense>
+      </ErrorBoundary>
+    </div>
+  )
+}
+
+function Roster({
+  cycle,
+  isAdmin,
+  stageFilter,
+  onStageFilterChange,
+  columns,
+}: {
+  cycle: Cycle
+  isAdmin: boolean
+  stageFilter: StageFilter
+  onStageFilterChange: (stage: StageFilter) => void
+  columns: Columns
+}) {
+  const { user } = useSession()
+  const { showReviewers, showReferrals, showScore, count: columnCount } = columns
+
+  /**
+   * One `useSuspenseQueries` rather than six `useSuspenseQuery` calls: a
+   * component suspends on the first one it hits, so separate hooks would never
+   * reach the later ones on the first render and the six requests would run as a
+   * waterfall. As one array they still go out in parallel, and every `data` below
+   * is non-nullable by the time this body runs.
+   */
+  const [
+    { data: apps, refetch },
+    { data: users },
+    { data: scores },
+    { data: rankings },
+    { data: adjustedRows },
+    { data: referrals, refetch: refetchReferrals },
+  ] = useSuspenseQueries({
+    queries: [
+      {
+        queryKey: ['applications', cycle.id],
+        queryFn: () => listApplications(cycle.id),
+      },
+      {
+        queryKey: ['users'],
+        queryFn: listUsers,
+      },
+      {
+        queryKey: ['scores', cycle.id],
+        queryFn: () => getApplicationScores(cycle.id),
+      },
+      // Bradley-Terry strength for the application round (both pools).
+      {
+        queryKey: ['rankings', cycle.id],
+        queryFn: () => getApplicationRankings(cycle.id),
+      },
+      // Bias-adjusted scores for the review rounds — admin-only, since only
+      // admins see the raw/adjusted split in the roster's Score column. The role
+      // is part of the key so a member's empty result is never served to an
+      // admin from cache.
+      {
+        queryKey: ['adjusted-scores', cycle.id, isAdmin],
+        queryFn: (): Promise<(AdjustedScore & { stage: Stage })[]> =>
+          isAdmin
+            ? Promise.all(
+                REVIEW_ROUNDS.map((s) =>
+                  getAdjustedScores(cycle.id, s).then((rows) =>
+                    rows.map((r) => ({ ...r, stage: s })),
+                  ),
+                ),
+              ).then((all) => all.flat())
+            : Promise.resolve([]),
+      },
+      {
+        queryKey: ['referrals', cycle.id],
+        queryFn: (): Promise<Referral[]> => listReferrals(cycle.id),
+      },
+    ],
+  })
+
+  const [query, setQuery] = useState('')
   const [selectedId, setSelectedId] = useState<string | null>(null)
 
   const parentRef = useRef<HTMLDivElement>(null)
 
+  /** Below Tailwind's `md`, the card list replaces the table outright. Rendering
+   * both and hiding one costs a full second pass over the roster, which is
+   * exactly what the virtualizer below exists to avoid. */
+  const isMobile = useMediaQuery(MOBILE_QUERY)
+
   /** id → user, so reviewer avatars resolve without rescanning the roster per cell. */
-  const userById = useMemo(() => new Map((users ?? []).map((u) => [u.id, u])), [users])
+  const userById = useMemo(() => new Map(users.map((u) => [u.id, u])), [users])
 
   /**
    * Every number below comes from Postgres (the `application_scores` view,
@@ -133,7 +255,7 @@ export default function Applicants() {
   // (application_id + stage) → mean / complete count.
   const meanByStage = useMemo(() => {
     const map = new Map<string, { mean: number; count: number }>()
-    for (const row of scores ?? []) {
+    for (const row of scores) {
       if (row.mean_score !== null && row.complete_reviews > 0) {
         map.set(`${row.application_id}:${row.stage}`, {
           mean: row.mean_score,
@@ -145,22 +267,22 @@ export default function Applicants() {
   }, [scores])
   // application_id → Bradley-Terry strength + rank.
   const btByApp = useMemo(
-    () => new Map((rankings ?? []).map((r) => [r.application_id, r])),
+    () => new Map(rankings.map((r) => [r.application_id, r])),
     [rankings],
   )
   // (application_id + stage) → bias-adjusted score.
   const adjustedByStage = useMemo(
-    () => new Map((adjustedRows ?? []).map((r) => [`${r.application_id}:${r.stage}`, r])),
+    () => new Map(adjustedRows.map((r) => [`${r.application_id}:${r.stage}`, r])),
     [adjustedRows],
   )
 
   const visible = useMemo(() => {
     const q = query.trim().toLowerCase()
-    return (apps ?? []).filter((app) => {
+    return apps.filter((app) => {
       // Filtering by round is an admin-only control.
       if (isAdmin && stageFilter !== 'all' && app.stage !== stageFilter) return false
       // Club members only see applicants in the current round of the active cycle.
-      if (!isAdmin && cycle && app.stage !== cycle.current_stage) return false
+      if (!isAdmin && app.stage !== cycle.current_stage) return false
       if (!q) return true
       return (
         app.full_name.toLowerCase().includes(q) ||
@@ -171,15 +293,14 @@ export default function Applicants() {
   }, [apps, query, stageFilter, isAdmin, cycle])
 
   const totalInScope = useMemo(() => {
-    if (isAdmin) return apps?.length ?? 0
-    if (!cycle) return 0
-    return (apps ?? []).filter((a) => a.stage === cycle.current_stage).length
+    if (isAdmin) return apps.length
+    return apps.filter((a) => a.stage === cycle.current_stage).length
   }, [apps, isAdmin, cycle])
 
   /** Precompute referrals grouped by application and current user's referral for O(1) lookup. */
   const referralsByApp = useMemo(() => {
     const map = new Map<string, Referral[]>()
-    for (const r of referrals ?? []) {
+    for (const r of referrals) {
       const list = map.get(r.application_id) ?? []
       list.push(r)
       map.set(r.application_id, list)
@@ -187,35 +308,10 @@ export default function Applicants() {
     return map
   }, [referrals])
 
-  const selected = (apps ?? []).find((a) => a.id === selectedId) ?? null
-
-  /**
-   * Reviewers are assigned in the interview rounds, so the assignment column is
-   * meaningless during the application and coffee-chat rounds — it shows only for
-   * candidates at or past the group showcase. Admin-facing; members never see it.
-   */
-  const showReviewers =
-    role === 'admin' && stageFilter !== 'all' && reviewersVisibleFor(stageFilter as Stage)
-
-  /**
-   * Referrals belong to the application round: a candidate keeps a referral only
-   * while they're in it. The column shows while any visible candidate is still in
-   * the application stage, and each cell renders only for those candidates.
-   */
-  const showReferrals = !isAdmin ? cycle?.current_stage === 'application' : stageFilter === 'application'
-
-  const showScore = !(isAdmin && stageFilter === 'all')
-
-  /**
-   * Applicant / Year+Major / Round always render; the rest are conditional. Rows
-   * that span the whole table (the empty state, and the virtualizer's spacers)
-   * need the real count — a hardcoded span leaves them wider than the header.
-   */
-  const columnCount =
-    3 + [isAdmin, showScore, showReviewers, showReferrals].filter(Boolean).length
+  const selected = apps.find((a) => a.id === selectedId) ?? null
 
   const rowVirtualizer = useVirtualizer({
-    count: visible.length,
+    count: isMobile ? 0 : visible.length,
     getScrollElement: () => parentRef.current,
     estimateSize: () => 61,
     overscan: 5,
@@ -275,9 +371,7 @@ export default function Applicants() {
   }
 
   return (
-    <div className="space-y-6">
-      <SectionHeading title="Applicants" />
-
+    <>
       <Card className="overflow-hidden">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 bg-white px-5 py-4">
           <div className="flex flex-wrap items-center gap-3">
@@ -292,7 +386,7 @@ export default function Applicants() {
             {isAdmin && (
               <select
                 value={stageFilter}
-                onChange={(e) => setStageFilter(e.target.value as StageFilter)}
+                onChange={(e) => onStageFilterChange(e.target.value as StageFilter)}
                 className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs outline-none focus:border-bruin-800 focus:ring-1 focus:ring-bruin-800 transition cursor-pointer font-medium text-slate-700"
               >
                 <option value="all">All rounds</option>
@@ -309,21 +403,46 @@ export default function Applicants() {
           </span>
         </div>
 
-        {/* The skeleton placeholders are aria-hidden, so without this the table
-            reads as simply empty while it loads — the announcement the Spinner
-            used to provide through its visible label. */}
-        {loading && (
-          <p role="status" className="sr-only">
-            Loading applicants…
-          </p>
-        )}
-
-        <div
-          className="overflow-x-auto overflow-y-auto max-h-[800px]"
-          ref={parentRef}
-          aria-busy={loading}
-        >
-          <div className="hidden md:block">
+        <div className="overflow-x-auto overflow-y-auto max-h-[800px]" ref={parentRef}>
+          {isMobile ? (
+            <ul className="divide-y divide-slate-100">
+              {visible.length === 0 ? (
+                <li>
+                  <EmptyState
+                    title="No applicants match"
+                    hint={
+                      isAdmin
+                        ? 'Try clearing the search or round filter.'
+                        : 'Try clearing your search query.'
+                    }
+                  />
+                </li>
+              ) : (
+                visible.map((app) => (
+                  <li key={app.id} className="bg-white">
+                    <button
+                      type="button"
+                      onClick={() => setSelectedId(app.id)}
+                      className="flex w-full items-center gap-3 px-5 py-4 text-left transition-colors hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-bruin-800"
+                    >
+                      <Avatar name={app.full_name} size="md" headshotUrl={app.headshot_url} />
+                      <div className="min-w-0 flex-1">
+                        <div className="truncate text-sm font-semibold text-slate-900">
+                          {app.full_name}
+                        </div>
+                        <div className="mt-0.5 truncate text-xs text-slate-500">
+                          &rsquo;{String(app.grad_year).slice(2)} · {app.major}
+                        </div>
+                        <div className="mt-1.5 flex items-center gap-2">
+                          <StagePill stage={app.stage} />
+                        </div>
+                      </div>
+                    </button>
+                  </li>
+                ))
+              )}
+            </ul>
+          ) : (
             <table className="w-full text-left text-sm">
               <thead className="sticky top-0 z-10 border-b border-slate-100 bg-slate-50/80 text-[11px] font-bold uppercase tracking-wider text-slate-500">
                 <tr>
@@ -337,50 +456,7 @@ export default function Applicants() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {loading ? (
-                  Array.from({ length: 15 }).map((_, i) => (
-                    <tr key={i}>
-                      <td className="px-5 py-3.5">
-                        <div className="flex items-center gap-3">
-                          <Skeleton className="h-8 w-8 rounded-full shrink-0" />
-                          <div className="space-y-1.5 flex-1">
-                            <Skeleton className="h-4 w-32" />
-                            <Skeleton className="h-3 w-24" />
-                          </div>
-                        </div>
-                      </td>
-                      <td className="px-5 py-3.5">
-                        <Skeleton className="h-4 w-24" />
-                      </td>
-                      <td className="px-5 py-3.5">
-                        <Skeleton className="h-5 w-16 rounded-full" />
-                      </td>
-                      {isAdmin && (
-                        <td className="px-5 py-3.5">
-                          <Skeleton className="h-5 w-20 rounded-full" />
-                        </td>
-                      )}
-                      {showScore && (
-                        <td className="px-5 py-3.5">
-                          <Skeleton className="h-4 w-16" />
-                        </td>
-                      )}
-                      {showReviewers && (
-                        <td className="px-5 py-3.5">
-                          <div className="flex -space-x-1.5">
-                            <Skeleton className="h-6 w-6 rounded-full" />
-                            <Skeleton className="h-6 w-6 rounded-full" />
-                          </div>
-                        </td>
-                      )}
-                      {showReferrals && (
-                        <td className="px-5 py-3.5">
-                          <Skeleton className="h-4 w-12" />
-                        </td>
-                      )}
-                    </tr>
-                  ))
-                ) : visible.length === 0 ? (
+                {visible.length === 0 ? (
                   <tr>
                     <td colSpan={columnCount} className="p-0 border-b-0">
                       <EmptyState
@@ -395,137 +471,190 @@ export default function Applicants() {
                   </tr>
                 ) : (
                   <>
-
-                  {rowVirtualizer.getVirtualItems().length > 0 && (
-                    <tr>
-                      <td style={{ height: `${rowVirtualizer.getVirtualItems()[0].start}px` }} colSpan={columnCount} />
-                    </tr>
-                  )}
-                  {rowVirtualizer.getVirtualItems().map((virtualRow) => {
-                    const app = visible[virtualRow.index]
-                    return (
-                      <tr
-                        key={app.id}
-                        data-index={virtualRow.index}
-                        ref={rowVirtualizer.measureElement}
-                        onClick={() => setSelectedId(app.id)}
-                        className="cursor-pointer transition-colors hover:bg-slate-50/80"
-                      >
-                        <td className="px-5 py-3.5">
-                          <div className="flex items-center gap-3">
-                            <Avatar name={app.full_name} size="sm" headshotUrl={app.headshot_url} />
-                            <div>
-                              <div className="text-xs font-semibold text-slate-900">
-                                {app.full_name}
-                              </div>
-                              <div className="text-[11px] text-slate-400">{app.email}</div>
-                            </div>
-                          </div>
-                        </td>
-                        <td className="px-5 py-3.5 text-xs text-slate-600">
-                          &rsquo;{String(app.grad_year).slice(2)} · {app.major}
-                        </td>
-                        <td className="px-5 py-3.5">
-                          <StagePill stage={app.stage} />
-                        </td>
-                        {isAdmin && (
-                          <td className="px-5 py-3.5">
-                            <StatusBadge status={app.status} />
-                          </td>
-                        )}
-                        {showScore && <td className="px-5 py-3.5">{renderScore(app)}</td>}
-                        {showReviewers && (
-                          <td className="px-5 py-3.5">
-                            {reviewersVisibleFor(app.stage) && (
-                              <div className="flex gap-1.5">
-                                {app.assigned_reviewer_ids.map((id) => {
-                                  const name = userById.get(id)?.full_name
-                                  return (
-                                    <span key={id} title={name}>
-                                      <Avatar name={name ?? '?'} size="sm" />
-                                    </span>
-                                  )
-                                })}
-                              </div>
-                            )}
-                          </td>
-                        )}
-                        {showReferrals && (
-                          <td className="px-5 py-3.5">
-                            {app.stage === 'application' && cycle && user && (
-                              <ReferralCell
-                                app={app}
-                                cycleId={cycle.id}
-                                currentUserId={user.id}
-                                referrals={referrals ?? []}
-                                forApp={referralsByApp.get(app.id) ?? []}
-                                onChanged={refetchReferrals}
-                              />
-                            )}
-                          </td>
-                        )}
+                    {rowVirtualizer.getVirtualItems().length > 0 && (
+                      <tr>
+                        <td
+                          style={{ height: `${rowVirtualizer.getVirtualItems()[0].start}px` }}
+                          colSpan={columnCount}
+                        />
                       </tr>
-                    )
-                  })}
-                  {rowVirtualizer.getVirtualItems().length > 0 && (
-                    <tr>
-                      <td style={{ height: `${rowVirtualizer.getTotalSize() - rowVirtualizer.getVirtualItems()[rowVirtualizer.getVirtualItems().length - 1].end}px` }} colSpan={columnCount} />
-                    </tr>
-                  )}
+                    )}
+                    {rowVirtualizer.getVirtualItems().map((virtualRow) => {
+                      const app = visible[virtualRow.index]
+                      return (
+                        <tr
+                          key={app.id}
+                          data-index={virtualRow.index}
+                          ref={rowVirtualizer.measureElement}
+                          onClick={() => setSelectedId(app.id)}
+                          className="cursor-pointer transition-colors hover:bg-slate-50/80 focus-within:bg-slate-50/80"
+                        >
+                          <td className="px-5 py-3.5">
+                            <div className="flex items-center gap-3">
+                              <Avatar name={app.full_name} size="sm" headshotUrl={app.headshot_url} />
+                              <div>
+                                {/* The row's onClick is the mouse affordance; this
+                                    button is the keyboard and screen-reader one.
+                                    A focusable <tr> would have to claim
+                                    role="button", which costs the cell semantics
+                                    of every column beside it. */}
+                                <button
+                                  type="button"
+                                  onClick={() => setSelectedId(app.id)}
+                                  className="rounded text-left text-xs font-semibold text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bruin-800"
+                                >
+                                  {app.full_name}
+                                </button>
+                                <div className="text-[11px] text-slate-400">{app.email}</div>
+                              </div>
+                            </div>
+                          </td>
+                          <td className="px-5 py-3.5 text-xs text-slate-600">
+                            &rsquo;{String(app.grad_year).slice(2)} · {app.major}
+                          </td>
+                          <td className="px-5 py-3.5">
+                            <StagePill stage={app.stage} />
+                          </td>
+                          {isAdmin && (
+                            <td className="px-5 py-3.5">
+                              <StatusBadge status={app.status} />
+                            </td>
+                          )}
+                          {showScore && <td className="px-5 py-3.5">{renderScore(app)}</td>}
+                          {showReviewers && (
+                            <td className="px-5 py-3.5">
+                              {reviewersVisibleFor(app.stage) && (
+                                <div className="flex gap-1.5">
+                                  {app.assigned_reviewer_ids.map((id) => {
+                                    const name = userById.get(id)?.full_name
+                                    return (
+                                      <span key={id} title={name}>
+                                        <Avatar name={name ?? '?'} size="sm" />
+                                      </span>
+                                    )
+                                  })}
+                                </div>
+                              )}
+                            </td>
+                          )}
+                          {showReferrals && (
+                            <td className="px-5 py-3.5">
+                              {app.stage === 'application' && user && (
+                                <ReferralCell
+                                  app={app}
+                                  cycleId={cycle.id}
+                                  currentUserId={user.id}
+                                  referrals={referrals}
+                                  forApp={referralsByApp.get(app.id) ?? []}
+                                  onChanged={refetchReferrals}
+                                />
+                              )}
+                            </td>
+                          )}
+                        </tr>
+                      )
+                    })}
+                    {rowVirtualizer.getVirtualItems().length > 0 && (
+                      <tr>
+                        <td
+                          style={{
+                            height: `${
+                              rowVirtualizer.getTotalSize() -
+                              rowVirtualizer.getVirtualItems()[
+                                rowVirtualizer.getVirtualItems().length - 1
+                              ].end
+                            }px`,
+                          }}
+                          colSpan={columnCount}
+                        />
+                      </tr>
+                    )}
                   </>
                 )}
-                </tbody>
-              </table>
-            </div>
-            <ul className="block md:hidden divide-y divide-slate-100">
-              {loading ? (
-                Array.from({ length: 8 }).map((_, i) => (
-                  <li key={i} className="bg-white px-5 py-4">
-                    <div className="flex items-center gap-3">
-                      <Skeleton className="h-10 w-10 rounded-full shrink-0" />
-                      <div className="min-w-0 flex-1 space-y-2">
-                        <Skeleton className="h-4 w-32" />
-                        <Skeleton className="h-3 w-40" />
-                        <Skeleton className="h-5 w-24 rounded-full" />
-                      </div>
-                    </div>
-                  </li>
-                ))
-              ) : visible.map((app) => (
-                <li
-                  key={app.id}
-                  onClick={() => setSelectedId(app.id)}
-                  className="cursor-pointer bg-white px-5 py-4 transition-colors hover:bg-slate-50"
-                >
-                  <div className="flex items-center gap-3">
-                    <Avatar name={app.full_name} size="md" headshotUrl={app.headshot_url} />
-                    <div className="min-w-0 flex-1">
-                      <div className="truncate text-sm font-semibold text-slate-900">
-                        {app.full_name}
-                      </div>
-                      <div className="mt-0.5 truncate text-xs text-slate-500">
-                        &rsquo;{String(app.grad_year).slice(2)} · {app.major}
-                      </div>
-                      <div className="mt-1.5 flex items-center gap-2">
-                        <StagePill stage={app.stage} />
-                      </div>
-                    </div>
-                  </div>
-                </li>
-              ))}
-            </ul>
-          </div>
+              </tbody>
+            </table>
+          )}
+        </div>
       </Card>
 
-      {selected && users && (
+      {selected && (
         <ApplicationDrawer
           application={selected}
           users={users}
           onClose={() => setSelectedId(null)}
-          onAdvance={role === 'admin' ? handleAdvance : undefined}
+          onAdvance={isAdmin ? handleAdvance : undefined}
         />
       )}
-    </div>
+    </>
+  )
+}
+
+/**
+ * Stand-in while the roster's queries are in flight. Laid out from the same
+ * `Columns` the real table will use, so the header does not shift when the data
+ * lands. The placeholders are aria-hidden, so without the live region this reads
+ * as an empty table — the announcement the Spinner used to make with its label.
+ */
+function RosterSkeleton({ isAdmin, columns }: { isAdmin: boolean; columns: Columns }) {
+  const { showScore, showReviewers, showReferrals } = columns
+  return (
+    <Card className="overflow-hidden">
+      <p role="status" className="sr-only">
+        Loading applicants…
+      </p>
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 bg-white px-5 py-4">
+        <Skeleton className="h-8 w-72 max-w-full rounded-xl" />
+        <Skeleton className="h-4 w-24" />
+      </div>
+      <div className="overflow-hidden" aria-busy>
+        <table className="w-full text-left text-sm">
+          <tbody className="divide-y divide-slate-100">
+            {Array.from({ length: 15 }).map((_, i) => (
+              <tr key={i}>
+                <td className="px-5 py-3.5">
+                  <div className="flex items-center gap-3">
+                    <Skeleton className="h-8 w-8 rounded-full shrink-0" />
+                    <div className="space-y-1.5 flex-1">
+                      <Skeleton className="h-4 w-32" />
+                      <Skeleton className="h-3 w-24" />
+                    </div>
+                  </div>
+                </td>
+                <td className="px-5 py-3.5">
+                  <Skeleton className="h-4 w-24" />
+                </td>
+                <td className="px-5 py-3.5">
+                  <Skeleton className="h-5 w-16 rounded-full" />
+                </td>
+                {isAdmin && (
+                  <td className="px-5 py-3.5">
+                    <Skeleton className="h-5 w-20 rounded-full" />
+                  </td>
+                )}
+                {showScore && (
+                  <td className="px-5 py-3.5">
+                    <Skeleton className="h-4 w-16" />
+                  </td>
+                )}
+                {showReviewers && (
+                  <td className="px-5 py-3.5">
+                    <div className="flex -space-x-1.5">
+                      <Skeleton className="h-6 w-6 rounded-full" />
+                      <Skeleton className="h-6 w-6 rounded-full" />
+                    </div>
+                  </td>
+                )}
+                {showReferrals && (
+                  <td className="px-5 py-3.5">
+                    <Skeleton className="h-4 w-12" />
+                  </td>
+                )}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </Card>
   )
 }
 
