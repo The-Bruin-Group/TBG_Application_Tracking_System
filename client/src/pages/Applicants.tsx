@@ -403,7 +403,14 @@ function Roster({
           </span>
         </div>
 
-        <div className="overflow-x-auto overflow-y-auto max-h-[800px]" ref={parentRef}>
+        {/* The cap and the scroll belong to the virtualized table: it needs a
+            bounded scroll element to measure against. The card list is not
+            virtualized and has no such need, and an 800px scroller inside a
+            ~650px phone viewport just traps the page's own scrolling. */}
+        <div
+          className={isMobile ? '' : 'overflow-x-auto overflow-y-auto max-h-[800px]'}
+          ref={parentRef}
+        >
           {isMobile ? (
             <ul className="divide-y divide-slate-100">
               {visible.length === 0 ? (

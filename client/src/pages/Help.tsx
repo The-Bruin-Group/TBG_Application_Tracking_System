@@ -10,6 +10,7 @@ import ryanImg from '../assets/ryan.jpeg'
 import reidHaydenImg from '../assets/reid_hayden.jpeg'
 import vivienneImg from '../assets/vivienne.jpeg'
 import nitaImg from '../assets/nita.jpeg'
+import surpriseImg from '../assets/surprise.png'
 
 const FAQS = [
   {
@@ -210,7 +211,7 @@ export default function Help() {
       {/* Easter Egg Trigger */}
       <button 
         onClick={() => setShowEasterEgg(true)}
-        className="fixed bottom-4 right-4 w-8 h-10 hover:scale-110 hover:-rotate-12 transition-all cursor-pointer z-40 focus:outline-none"
+        className="fixed bottom-[calc(1rem+env(safe-area-inset-bottom))] right-4 w-8 h-10 hover:scale-110 hover:-rotate-12 transition-all cursor-pointer z-40 focus:outline-none"
         title="Surprise!"
         aria-label="Secret button"
       >
@@ -248,7 +249,7 @@ export default function Help() {
               Welp i guess you can see this... 👉👈 🥺
             </p>
             <img 
-              src="src/assets/surprise.png" 
+              src={surpriseImg} 
               alt="Easter egg" 
               className="w-full h-auto rounded-lg shadow-sm border border-slate-200"
             />

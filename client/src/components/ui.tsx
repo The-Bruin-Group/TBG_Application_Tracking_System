@@ -40,7 +40,12 @@ export function SectionHeading({
         </h2>
         {subtitle && <p className="mt-1 text-xs text-slate-500">{subtitle}</p>}
       </div>
-      {action && <div className="shrink-0">{action}</div>}
+      {/* Below `sm` the action may be a cluster of controls wider than the
+          viewport (the compare screen's queue toggle and counter). It wraps to
+          its own line there, and `shrink-0` would then hold it at full width
+          and push it off the edge — so it may shrink on a phone and holds its
+          size only once there is room beside the title. */}
+      {action && <div className="sm:shrink-0">{action}</div>}
     </div>
   )
 }

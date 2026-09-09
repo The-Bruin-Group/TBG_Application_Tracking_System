@@ -555,7 +555,7 @@ function ComparisonPane({
       )}
 
       {/* Side-by-side Candidate Cards */}
-      <div className="grid gap-0 md:grid-cols-2 md:divide-x md:divide-slate-200 pb-24 md:pb-0">
+      <div className="grid gap-0 md:grid-cols-2 md:divide-x md:divide-slate-200">
         {paneRendered('a') && (
           <div
             id="candidate-pane-a"
@@ -717,7 +717,12 @@ function CandidateCard({
       </div>
       
       {/* Sticky footer for the button */}
-      <div className={`fixed bottom-6 left-4 right-4 rounded-xl md:sticky md:bottom-0 md:left-auto md:right-auto md:rounded-none md:mt-auto border-t border-slate-200 p-4 backdrop-blur-sm z-10 flex justify-center shadow-[0_-4px_6px_-1px_rgba(0,0,0,0.05)] ${selected ? 'bg-bruin-100/95' : 'bg-bruin-50/95'}`}>
+      {/* Sticky rather than fixed on mobile too. `fixed` took this out of the
+          document, so it floated over whatever happened to be beneath it and
+          needed a matching `pb-24` on the grid to reserve room — a spacer that
+          had to be kept in sync by hand. Sticky keeps it pinned to the bottom of
+          the pane while it still occupies its own space in the flow. */}
+      <div className={`sticky bottom-0 z-10 mt-auto flex justify-center border-t border-slate-200 p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] backdrop-blur-sm shadow-[0_-4px_6px_-1px_rgba(0,0,0,0.05)] md:pb-4 ${selected ? 'bg-bruin-100/95' : 'bg-bruin-50/95'}`}>
         <Button
           variant={selected ? 'primary' : 'secondary'}
           onClick={onSelect}
@@ -955,9 +960,6 @@ function ComparisonQueueDrawer({
           )}
         </div>
 
-        {/* Footer */}
-        <div className="border-t border-slate-200 bg-slate-50 px-6 py-3 text-right">
-        </div>
     </Drawer>
   )
 }
