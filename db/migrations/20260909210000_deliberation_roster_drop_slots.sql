@@ -118,16 +118,19 @@ begin
   app_rankings as (
     select
       ar.application_id,
+      -- Mirrors application_rankings()'s actual return columns, which are also
+      -- exactly the client's RankingRow. It has no full_name/standing (those
+      -- come from the application object beside this one) and its spread column
+      -- is `uncertainty`, not `variance`.
       jsonb_build_object(
         'application_id', ar.application_id,
-        'full_name', ar.full_name,
-        'standing', ar.standing,
         'pool', ar.pool,
+        'rank', ar.rank,
         'score', ar.score,
-        'variance', ar.variance,
-        'comparison_count', ar.comparison_count,
         'wins', ar.wins,
-        'losses', ar.losses
+        'losses', ar.losses,
+        'comparison_count', ar.comparison_count,
+        'uncertainty', ar.uncertainty
       ) as ranking
     from application_rankings(p_cycle) ar
     where ar.application_id in (select id from app_list)
