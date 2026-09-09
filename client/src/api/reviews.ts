@@ -47,10 +47,27 @@ export async function listGradingQueue(
     // If a specific group is selected, scope the queue to that group's candidates for both admins and members
     const { data, error } = await supabase
       .from('pnm_group_members')
-      .select('application_id, pnm_groups!inner(cycle_id)')
+      .select('application_id, pnm_groups!inner(cycle_id), applications!inner(status)')
       .eq('group_id', groupId)
       .eq('stage', stage)
       .eq('pnm_groups.cycle_id', cycleId)
+      .neq('applications.status', 'withdrawn')
+      .neq('applications.status', 'rejected')
+    if (error) throw new Error(error.message)
+    appIds = (data ?? []).map((r) => r.application_id)
+  } else if (role === 'admin' && (stage === 'coffee_chat' || stage === 'group_showcase')) {
+    // No single group selected, so the queue is every group drawn for this
+    // round. Sourced from the draw rather than from `applications.stage`:
+    // membership is the record of who actually sat in the round, and it does
+    // not change when someone is advanced out of the stage mid-round. Keying
+    // off the stage instead made a five-person group render as two.
+    const { data, error } = await supabase
+      .from('pnm_group_members')
+      .select('application_id, pnm_groups!inner(cycle_id), applications!inner(status)')
+      .eq('stage', stage)
+      .eq('pnm_groups.cycle_id', cycleId)
+      .neq('applications.status', 'withdrawn')
+      .neq('applications.status', 'rejected')
     if (error) throw new Error(error.message)
     appIds = (data ?? []).map((r) => r.application_id)
   } else if (role === 'admin') {
@@ -60,6 +77,7 @@ export async function listGradingQueue(
       .eq('cycle_id', cycleId)
       .eq('stage', stage)
       .neq('status', 'withdrawn')
+      .neq('status', 'rejected')
     if (error) throw new Error(error.message)
     appIds = (data ?? []).map((r) => r.id)
   } else {
@@ -71,6 +89,7 @@ export async function listGradingQueue(
       .eq('stage', stage)
       .eq('applications.cycle_id', cycleId)
       .neq('applications.status', 'withdrawn')
+      .neq('applications.status', 'rejected')
     if (error) throw new Error(error.message)
     appIds = (data ?? []).map((r: any) => r.application_id)
   }

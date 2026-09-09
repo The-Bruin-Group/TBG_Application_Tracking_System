@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { listPairwiseQueue, submitPairwiseComparison } from '../api/pairwise'
 import { listUsers } from '../api/applications'
@@ -769,6 +769,16 @@ function ComparisonQueueDrawer({
   const [statusFilter, setStatusFilter] = useState<'all' | 'open' | 'submitted'>('all')
   const [searchQuery, setSearchQuery] = useState('')
 
+  /**
+   * Open the drawer on the pair being reviewed. A full queue here runs to a few
+   * hundred rows, so opening pinned to the top meant scrolling most of the list
+   * to find the one you are standing on. Mount only — picking a row closes it.
+   */
+  const selectedRef = useRef<HTMLButtonElement>(null)
+  useEffect(() => {
+    selectedRef.current?.scrollIntoView({ block: 'center' })
+  }, [])
+
   const completed = queue.filter((item) => item.comparison.submitted_at !== null).length
   const percent = queue.length > 0 ? Math.round((completed / queue.length) * 100) : 0
 
@@ -917,6 +927,7 @@ function ComparisonQueueDrawer({
               return (
                 <button
                   key={item.comparison.id}
+                  ref={active ? selectedRef : undefined}
                   type="button"
                   onClick={() => onSelect(item.comparison.id)}
                   className={`flex w-full items-center justify-between gap-3 px-6 py-3.5 text-left transition-colors ${

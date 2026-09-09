@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Application, Review, Stage } from '../../types'
 import { STAGE_LABELS, overallScore } from '../../types'
 import { Avatar, Drawer } from '../ui'
@@ -72,6 +72,20 @@ export function QueuePanel({
 }) {
   const [query, setQuery] = useState('')
   const grouped = groups !== null && groups.length > 0
+
+  /**
+   * Open the panel where the reviewer already is. The list runs to several
+   * screens once a round has more than a couple of groups, and it used to open
+   * pinned to the top — so the further through the round you were, the further
+   * you had to scroll to find the row you were standing on.
+   *
+   * Mount only: choosing a row closes the panel, so there is no later selection
+   * change to follow.
+   */
+  const selectedRef = useRef<HTMLLIElement>(null)
+  useEffect(() => {
+    selectedRef.current?.scrollIntoView({ block: 'center' })
+  }, [])
   const doneCount = queue.filter((q) => q.done).length
   const isFinal = stage === 'final_round'
 
@@ -135,7 +149,11 @@ export function QueuePanel({
                   <button
                     type="button"
                     onClick={() => onSelect(entry.app.id)}
-                    className={`sticky top-0 flex w-full items-center justify-between border-b border-slate-200 px-5 py-2 text-[11px] font-semibold uppercase tracking-wider transition-colors ${
+                    // z-10 because Avatar is `relative`: both it and this
+                    // sticky header would otherwise sit at z-index auto, and
+                    // the rows come later in the DOM — so headshots scrolled
+                    // over the top of the group bar instead of under it.
+                    className={`sticky top-0 z-10 flex w-full items-center justify-between border-b border-slate-200 px-5 py-2 text-[11px] font-semibold uppercase tracking-wider transition-colors ${
                       isCurrent
                         ? 'bg-bruin-50 text-bruin-700'
                         : 'bg-slate-50 text-slate-500 hover:bg-slate-100'
@@ -155,7 +173,10 @@ export function QueuePanel({
                   </button>
                   <ul className="divide-y divide-slate-100">
                     {members.map((row) => (
-                      <li key={row.app.id}>
+                      <li
+                        key={row.app.id}
+                        ref={row.app.id === selectedId ? selectedRef : undefined}
+                      >
                         <QueueRowButton row={row} selectedId={selectedId} onSelect={onSelect} />
                       </li>
                     ))}
@@ -172,7 +193,10 @@ export function QueuePanel({
               </li>
             ) : (
               filteredQueue.map((row) => (
-                <li key={row.app.id}>
+                <li
+                  key={row.app.id}
+                  ref={row.app.id === selectedId ? selectedRef : undefined}
+                >
                   <QueueRowButton row={row} selectedId={selectedId} onSelect={onSelect} />
                 </li>
               ))

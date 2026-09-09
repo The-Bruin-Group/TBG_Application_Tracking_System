@@ -130,7 +130,12 @@ export default function App() {
               </RequireRole>
             }
           />
-          {/* Grading is the one screen both admins and members use. */}
+          {/* The two review surfaces, and which one is live depends on the
+              round: head-to-head comparison during the application round,
+              scored grading in every round after it. Both are shared with
+              members, as are /applicants, /groups, /settings and /help — the
+              staff half of the app is mostly common ground, and only the
+              cycle-level screens above are admin-only. */}
           <Route
             path="/compare"
             element={
