@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useAuthedSession } from '../context/SessionContext'
 import { useCycle } from '../context/CycleContext'
 import type { Role } from '../types'
@@ -8,11 +8,13 @@ import {
   listAllowlist,
   listTeam,
   revokeInvite,
+  setUserName,
   setUserRole,
   type AllowlistRow,
   type TeamRow,
 } from '../api/team'
 import { Avatar, Button, Card, SectionHeading, Spinner, formatDate } from '../components/ui'
+import { getSignedAvatarUrls } from '../lib/avatars'
 
 const ASSIGNABLE: { value: Role; label: string; blurb: string }[] = [
   { value: 'admin', label: 'Admin', blurb: 'Runs the cycle, sees demographics, grades anyone' },
@@ -53,7 +55,38 @@ export default function Team() {
   const [saving, setSaving] = useState<string | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
 
+  // Admin name repair. Invites made before the form collected first/last could
+  // land a mangled name, and the owner may not have signed in to fix it.
+  const [editing, setEditing] = useState<string | null>(null)
+  const [editName, setEditName] = useState({ first: '', last: '' })
+
+  async function saveName(userId: string) {
+    setSaving(userId)
+    setActionError(null)
+    const { error } = await setUserName(userId, editName.first, editName.last)
+    if (error) setActionError(error)
+    else {
+      setEditing(null)
+      await refetch()
+    }
+    setSaving(null)
+  }
+
   const rows = team ?? []
+
+  // One batch signing request for the whole roster rather than one per row.
+  const [avatarUrls, setAvatarUrls] = useState<Map<string, string>>(new Map())
+  const avatarKey = rows.map((r) => r.user.avatar_path ?? '').join(',')
+  useEffect(() => {
+    let active = true
+    getSignedAvatarUrls(rows.map((r) => r.user.avatar_path)).then((map) => {
+      if (active) setAvatarUrls(map)
+    })
+    return () => {
+      active = false
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [avatarKey])
   const invites = allowlist ?? []
   const adminCount = rows.filter((r) => r.user.role === 'admin').length
 
@@ -129,16 +162,64 @@ export default function Team() {
 
               return (
                 <li key={row.user.id} className="flex flex-wrap items-center gap-4 px-5 py-4">
-                  <Avatar name={row.user.full_name} />
+                  <Avatar
+                    name={row.user.full_name}
+                    headshotUrl={
+                      row.user.avatar_path ? avatarUrls.get(row.user.avatar_path) : null
+                    }
+                  />
                   <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-semibold text-slate-800">{row.user.full_name}</span>
-                      {isMe && (
-                        <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600">
-                          You
-                        </span>
-                      )}
-                    </div>
+                    {editing === row.user.id ? (
+                      <div className="flex flex-wrap items-center gap-2">
+                        <input
+                          aria-label="First name"
+                          value={editName.first}
+                          onChange={(e) => setEditName({ ...editName, first: e.target.value })}
+                          className="w-32 rounded-md border border-slate-300 px-2 py-1 text-sm"
+                        />
+                        <input
+                          aria-label="Last name"
+                          value={editName.last}
+                          onChange={(e) => setEditName({ ...editName, last: e.target.value })}
+                          className="w-32 rounded-md border border-slate-300 px-2 py-1 text-sm"
+                        />
+                        <Button
+                          onClick={() => saveName(row.user.id)}
+                          disabled={!editName.first.trim() || saving === row.user.id}
+                        >
+                          {saving === row.user.id ? 'Saving…' : 'Save'}
+                        </Button>
+                        <button
+                          type="button"
+                          onClick={() => setEditing(null)}
+                          className="text-sm text-slate-500 hover:text-slate-800"
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    ) : (
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-semibold text-slate-800">{row.user.full_name}</span>
+                        {isMe && (
+                          <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600">
+                            You
+                          </span>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditing(row.user.id)
+                            setEditName({
+                              first: row.user.first_name ?? '',
+                              last: row.user.last_name ?? '',
+                            })
+                          }}
+                          className="text-xs font-medium text-bruin-700 hover:underline"
+                        >
+                          Rename
+                        </button>
+                      </div>
+                    )}
                     <p className="truncate text-sm text-slate-500">{row.user.email}</p>
                   </div>
 
@@ -254,7 +335,7 @@ export default function Team() {
 }
 
 function InviteForm({ onDone }: { onDone: () => void }) {
-  const [form, setForm] = useState({ email: '', fullName: '', role: 'member' as Role })
+  const [form, setForm] = useState({ email: '', firstName: '', lastName: '', role: 'member' as Role })
   const [error, setError] = useState<string | null>(null)
   const [warning, setWarning] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -271,7 +352,7 @@ function InviteForm({ onDone }: { onDone: () => void }) {
     setBusy(false)
     if (error) setError(error)
     else {
-      setForm({ email: '', fullName: '', role: 'member' })
+      setForm({ email: '', firstName: '', lastName: '', role: 'member' })
       if (warning) setWarning(warning)
       onDone()
     }
@@ -279,7 +360,7 @@ function InviteForm({ onDone }: { onDone: () => void }) {
 
   return (
     <form onSubmit={submit} className="border-b border-slate-200 bg-slate-50/60 px-5 py-4">
-      <div className="grid gap-3 sm:grid-cols-[2fr_1.5fr_1fr_auto] sm:items-end">
+      <div className="grid gap-3 sm:grid-cols-[2fr_1.2fr_1.2fr_1fr_auto] sm:items-end">
         <label className="flex flex-col gap-1.5">
           <span className="text-xs font-medium text-slate-600">Email</span>
           <input
@@ -293,11 +374,21 @@ function InviteForm({ onDone }: { onDone: () => void }) {
         </label>
         <label className="flex flex-col gap-1.5">
           <span className="text-xs font-medium text-slate-600">
-            Name <span className="text-slate-400">(optional)</span>
+            First name <span className="text-slate-400">(optional)</span>
           </span>
           <input
-            value={form.fullName}
-            onChange={(e) => setForm({ ...form, fullName: e.target.value })}
+            value={form.firstName}
+            onChange={(e) => setForm({ ...form, firstName: e.target.value })}
+            className={field}
+          />
+        </label>
+        <label className="flex flex-col gap-1.5">
+          <span className="text-xs font-medium text-slate-600">
+            Last name <span className="text-slate-400">(optional)</span>
+          </span>
+          <input
+            value={form.lastName}
+            onChange={(e) => setForm({ ...form, lastName: e.target.value })}
             className={field}
           />
         </label>

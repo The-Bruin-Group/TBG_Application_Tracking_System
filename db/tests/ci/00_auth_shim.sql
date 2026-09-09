@@ -65,3 +65,15 @@ create table if not exists storage.objects (
   bucket_id text,
   name      text
 );
+
+-- Bucket registry. Migrations that provision a bucket (013 documents, and the
+-- staff avatars one) insert here, so the migration-apply check needs the table
+-- to exist even though nothing in the suites reads it.
+create table if not exists storage.buckets (
+  id                 text primary key,
+  name               text not null,
+  public             boolean not null default false,
+  file_size_limit    bigint,
+  allowed_mime_types text[]
+);
+grant all on storage.objects, storage.buckets to authenticated, service_role;

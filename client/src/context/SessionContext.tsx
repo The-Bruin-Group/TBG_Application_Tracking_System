@@ -18,6 +18,8 @@ interface SessionValue {
   /** True until we know whether someone is signed in. Avoids a login-page flash. */
   loading: boolean
   isPasswordRecovery: boolean
+  /** Re-reads the profile row — call after editing your own name in Settings. */
+  refreshProfile: () => Promise<void>
   signIn: (email: string, password: string) => Promise<{ error: string | null }>
   signUp: (input: {
     email: string
@@ -45,7 +47,7 @@ async function loadProfile(session: Session, attempts = 3): Promise<User | null>
   for (let i = 0; i < attempts; i++) {
     const { data } = await supabase
       .from('users')
-      .select('id, full_name, email, role')
+      .select('id, full_name, first_name, last_name, email, role, avatar_path')
       .eq('id', session.user.id)
       .maybeSingle()
 
@@ -92,6 +94,11 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       role: user?.role ?? null,
       loading,
       isPasswordRecovery,
+
+      refreshProfile: async () => {
+        const { data } = await supabase.auth.getSession()
+        if (data.session) setUser(await loadProfile(data.session))
+      },
 
       signIn: async (email, password) => {
         const { error } = await supabase.auth.signInWithPassword({

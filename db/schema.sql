@@ -78,10 +78,13 @@ create table users (
   id          uuid primary key references auth.users(id) on delete cascade,
   first_name  text not null,
   last_name   text not null,
-  full_name   text generated always as (first_name || ' ' || last_name) stored,
+  -- btrim so a mononym (empty last_name) is "Cher", not "Cher ".
+  full_name   text generated always as (btrim(first_name || ' ' || last_name)) stored,
   email       citext not null unique,
   ucla_uid    varchar(9) unique check (ucla_uid ~ '^[0-9]{9}$'),
   role        role not null default 'applicant',
+  -- Object name in the private `avatars` bucket; see update_own_avatar().
+  avatar_path text,
   is_active   boolean not null default true,
   created_at  timestamptz not null default now(),
   updated_at  timestamptz not null default now()
@@ -1462,6 +1465,83 @@ create policy users_admin_write on users for all
   using (current_role_is('admin'))
   with check (current_role_is('admin'));
 
+-- Staff correcting their own name (Settings screen).
+--
+-- Deliberately NOT an RLS policy. A self-update policy on `users` would also
+-- expose `email` (the allowlist join key) and `ucla_uid` (what ties an account
+-- to its application row) to the same writer. This touches two columns only.
+create or replace function update_own_name(p_first text, p_last text)
+returns void
+language plpgsql security definer set search_path = public, pg_temp as $$
+declare
+  v_first text := btrim(coalesce(p_first, ''));
+  v_last  text := btrim(coalesce(p_last,  ''));
+begin
+  if auth.uid() is null then
+    raise exception 'not signed in' using errcode = '42501';
+  end if;
+
+  -- Settings is a staff screen. Applicant names come from their application and
+  -- are used to match submissions, so they are not self-editable here.
+  if not is_staff() then
+    raise exception 'only club members and admins can edit their name'
+      using errcode = '42501';
+  end if;
+
+  if v_first = '' then
+    raise exception 'first name is required' using errcode = '22023';
+  end if;
+
+  if length(v_first) > 100 or length(v_last) > 100 then
+    raise exception 'name is too long' using errcode = '22001';
+  end if;
+
+  update users
+     set first_name = v_first,
+         last_name  = v_last
+   where id = auth.uid();
+end;
+$$;
+
+revoke all on function update_own_name(text, text) from public, anon;
+grant execute on function update_own_name(text, text) to authenticated;
+
+-- Staff profile photo. Same reasoning as update_own_name — one column, and the
+-- path is validated to name the caller's own object so it cannot be pointed at
+-- a colleague's photo. Bucket + storage policies live in the avatars migration.
+create or replace function update_own_avatar(p_path text)
+returns void
+language plpgsql security definer set search_path = public, pg_temp as $$
+declare
+  v_path text := nullif(btrim(coalesce(p_path, '')), '');
+begin
+  if auth.uid() is null then
+    raise exception 'not signed in' using errcode = '42501';
+  end if;
+
+  if not is_staff() then
+    raise exception 'only club members and admins can set a profile photo'
+      using errcode = '42501';
+  end if;
+
+  if v_path is not null then
+    if v_path !~ '^staff/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\.(png|jpg|jpeg|webp)$' then
+      raise exception 'avatar path must be staff/{your user id}.{png|jpg|jpeg|webp}'
+        using errcode = '22023';
+    end if;
+
+    if split_part(split_part(v_path, '/', 2), '.', 1)::uuid <> auth.uid() then
+      raise exception 'avatar path does not belong to you' using errcode = '42501';
+    end if;
+  end if;
+
+  update users set avatar_path = v_path where id = auth.uid();
+end;
+$$;
+
+revoke all on function update_own_avatar(text) from public, anon;
+grant execute on function update_own_avatar(text) to authenticated;
+
 create policy review_assignments_read on review_assignments for select
   using (is_staff() or reviewer_id = auth.uid());
 
@@ -1590,7 +1670,11 @@ create policy demographics_update_own on demographics for update
 create table if not exists staff_allowlist (
   email      citext primary key,
   role       role not null default 'member',
+  -- full_name is the legacy single field; first/last are what the invite form
+  -- now collects, so signup never has to guess where a name splits.
   full_name  text,
+  first_name text,
+  last_name  text,
   invited_by uuid references users(id) on delete set null,
   invited_at timestamptz not null default now(),
   claimed_at timestamptz,
@@ -2129,12 +2213,33 @@ create trigger staff_allowlist_domain
 -- Downgrading rather than raising matters: raising here would abort the signup
 -- itself, so a stale allowlist row would leave someone unable to create any
 -- account at all.
+-- Best-effort first/last split for legacy single-field names. A name with no
+-- space is all first name and an EMPTY surname: the old inline version used
+-- substr(n, strpos(n,' ') + 1), and strpos returns 0 when there is no space, so
+-- 'Cher' came back as first 'Cher', last 'Cher' and stored as "Cher Cher".
+-- New invites carry both parts separately and must not call this.
+create or replace function split_full_name(p_name text)
+returns table (first_name text, last_name text)
+language sql immutable as $$
+  with cleaned as (
+    select btrim(regexp_replace(coalesce(p_name, ''), '\s+', ' ', 'g')) as n
+  )
+  select
+    case when n = '' then '' else split_part(n, ' ', 1) end,
+    case
+      when n = '' then ''
+      when strpos(n, ' ') = 0 then ''
+      else substr(n, strpos(n, ' ') + 1)
+    end
+  from cleaned;
+$$;
+
 create or replace function handle_new_user() returns trigger
 language plpgsql security definer set search_path = public, pg_temp as $$
 declare
   allowed_role role;
-  first_name   text := coalesce(new.raw_user_meta_data ->> 'first_name', '');
-  last_name    text := coalesce(new.raw_user_meta_data ->> 'last_name', '');
+  first_name   text := btrim(coalesce(new.raw_user_meta_data ->> 'first_name', ''));
+  last_name    text := btrim(coalesce(new.raw_user_meta_data ->> 'last_name', ''));
   new_ucla_uid varchar(9) := new.raw_user_meta_data ->> 'ucla_uid';
 begin
   select a.role into allowed_role
@@ -2147,11 +2252,15 @@ begin
     allowed_role := null;
   end if;
 
+  -- The signup form supplies its own names; only reach for the invite when it
+  -- did not. Explicit allowlist columns win over the legacy single field.
   if first_name = '' and allowed_role is not null then
-    select split_part(coalesce(a.full_name, ''), ' ', 1),
-           nullif(substr(coalesce(a.full_name, ''), strpos(coalesce(a.full_name, ''), ' ') + 1), '')
+    select btrim(coalesce(a.first_name, s.first_name)),
+           btrim(coalesce(a.last_name,  s.last_name))
       into first_name, last_name
-    from staff_allowlist a where a.email = new.email;
+    from staff_allowlist a
+    cross join lateral split_full_name(a.full_name) s
+    where a.email = new.email;
   end if;
 
   perform set_config('ats.bypass_users_protect', '1', true);
@@ -2160,7 +2269,7 @@ begin
   values (
     new.id,
     coalesce(nullif(first_name, ''), split_part(new.email, '@', 1)),
-    coalesce(nullif(last_name, ''), ''),
+    coalesce(last_name, ''),
     new.email,
     coalesce(allowed_role, 'applicant'),
     new_ucla_uid

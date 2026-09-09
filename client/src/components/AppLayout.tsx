@@ -1,10 +1,12 @@
-import { useState, type ComponentType, type ReactNode } from 'react'
+import { useEffect, useState, type ComponentType, type ReactNode } from 'react'
 import { NavLink, Outlet, useLocation } from 'react-router-dom'
 import { useSession } from '../context/SessionContext'
 import { useCycle } from '../context/CycleContext'
 import type { Cycle, Role, Stage } from '../types'
 import { STAGE_LABELS } from '../types'
 import { TopBarContext } from './topbar'
+import { Avatar } from './ui'
+import { getSignedAvatarUrl } from '../lib/avatars'
 import {
   BoardIcon,
   ChartIcon,
@@ -17,6 +19,7 @@ import {
   PersonIcon,
   RankingsIcon,
   UsersIcon,
+  GearIcon,
   HelpIcon,
 } from './icons'
 
@@ -175,15 +178,32 @@ const ROLE_LABELS: Record<Role, string> = {
  */
 function AccountBlock() {
   const { user, role, signOut } = useSession()
+  const [avatarUrl, setAvatarUrl] = useState<string | null>(null)
+
+  // The avatars bucket is private, so the stored path needs signing before it
+  // can render. Until then (or on failure) Avatar falls back to initials.
+  useEffect(() => {
+    let active = true
+    getSignedAvatarUrl(user?.avatar_path).then((url) => {
+      if (active) setAvatarUrl(url)
+    })
+    return () => {
+      active = false
+    }
+  }, [user?.avatar_path])
+
   if (!user || !role) return null
 
   return (
     <div className="flex flex-col gap-2 rounded-lg border border-slate-200 px-2.5 py-2">
-      <div className="min-w-0">
-        <p className="truncate text-sm font-medium text-slate-800">{user.full_name}</p>
-        <p className="truncate text-[11px] uppercase tracking-wide text-slate-400">
-          {ROLE_LABELS[role]}
-        </p>
+      <div className="flex min-w-0 items-center gap-2">
+        <Avatar name={user.full_name} size="sm" headshotUrl={avatarUrl} />
+        <div className="min-w-0">
+          <p className="truncate text-sm font-medium text-slate-800">{user.full_name}</p>
+          <p className="truncate text-[11px] uppercase tracking-wide text-slate-400">
+            {ROLE_LABELS[role]}
+          </p>
+        </div>
       </div>
       <button
         onClick={signOut}
@@ -244,6 +264,21 @@ function Sidebar({ cycle }: { cycle: Cycle | null }) {
       </nav>
 
       <div className="border-t border-slate-200 px-4 py-4 flex flex-col gap-3">
+        {['admin', 'member'].includes(role) && (
+          <NavLink
+            to="/settings"
+            className={({ isActive }) =>
+              `flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm font-medium transition-colors ${
+                isActive
+                  ? 'bg-bruin-700 text-white'
+                  : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+              }`
+            }
+          >
+            <GearIcon />
+            Settings
+          </NavLink>
+        )}
         {['admin', 'member'].includes(role) && (
           <NavLink
             to="/help"
