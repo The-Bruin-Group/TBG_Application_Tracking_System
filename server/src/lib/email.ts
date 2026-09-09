@@ -28,7 +28,7 @@ const TBG_SIGNATURE_HTML = `
 </table>
 `
 
-const FROM_EMAIL = 'The Bruin Group <recruiting@thebruingroup.org>' // Replace when domain is verified
+const FROM_EMAIL = 'The Bruin Group <recruiting@thebruingroup-recruitment.com>' // Must stay on a domain verified in Resend
 
 /**
  * HTML entity escaping for user-provided variables interpolated into email bodies.
