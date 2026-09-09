@@ -3,10 +3,10 @@ import { NavLink, Outlet, useLocation } from 'react-router-dom'
 import { useSession } from '../context/SessionContext'
 import { useCycle } from '../context/CycleContext'
 import type { Cycle, Role, Stage } from '../types'
-import { STAGE_LABELS } from '../types'
 import { TopBarContext } from './topbar'
-import { Avatar } from './ui'
+import { Avatar, Drawer } from './ui'
 import { getSignedAvatarUrl } from '../lib/avatars'
+import { MOBILE_QUERY, useMediaQuery } from '../lib/useMediaQuery'
 import {
   BoardIcon,
   ChartIcon,
@@ -21,6 +21,7 @@ import {
   UsersIcon,
   GearIcon,
   HelpIcon,
+  MenuIcon,
 } from './icons'
 
 export type NavItem = { 
@@ -215,7 +216,16 @@ function AccountBlock() {
   )
 }
 
-function Sidebar({ cycle }: { cycle: Cycle | null }) {
+/**
+ * The navigation itself, independent of what is holding it.
+ *
+ * Rendered twice: inside the fixed sidebar on desktop, and inside the drawer on
+ * mobile. It is one component rather than two because the footer is the only
+ * route to Settings, Help and signing out — when the mobile shell had its own
+ * hand-written nav, those three were simply missing from it, and there was no
+ * way to sign out on a phone at all.
+ */
+function SidebarNav({ cycle }: { cycle: Cycle | null }) {
   const { role } = useSession()
   const currentStage = cycle?.current_stage
   if (!role) return null
@@ -224,8 +234,8 @@ function Sidebar({ cycle }: { cycle: Cycle | null }) {
   const navGroups = getNavGroups(role, currentStage)
 
   return (
-    <aside className="hidden md:flex w-60 shrink-0 flex-col border-r border-slate-200 bg-white">
-      <div className="flex h-16 items-center gap-2.5 border-b border-slate-200 px-5">
+    <>
+      <div className="flex h-16 shrink-0 items-center gap-2.5 border-b border-slate-200 px-5">
         <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-bruin-800">
           <img src="/tbg-bear.png" alt="The Bruin Group" width="24" height="24" className="h-6 w-6 object-contain" />
         </span>
@@ -296,53 +306,15 @@ function Sidebar({ cycle }: { cycle: Cycle | null }) {
         )}
         <AccountBlock />
       </div>
-    </aside>
+    </>
   )
 }
 
-/**
- * Which cycle you are looking at. A dropdown for admins once there is more than
- * one; a plain label for everyone else, since only admins can page back through
- * past cycles.
- *
- * Viewing a cycle that is not live is called out, because every number on screen
- * changes underneath you and that is easy to miss.
- */
-function CyclePicker({ cycle }: { cycle: Cycle | null }) {
-  const { role } = useSession()
-  const { cycles, selectCycle } = useCycle()
-  if (!cycle) return null
-
-  const label = (c: Cycle) => `${c.name} · ${STAGE_LABELS[c.current_stage]}`
-  const canSwitch = role === 'admin' && cycles.length > 1
-
+function Sidebar({ cycle }: { cycle: Cycle | null }) {
   return (
-    <span className="inline-flex items-center gap-2">
-      {canSwitch ? (
-        <select
-          value={cycle.id}
-          onChange={(e) => selectCycle(e.target.value)}
-          aria-label="Recruitment cycle"
-          className="rounded-full bg-bruin-50 px-3 py-1 text-xs font-medium text-bruin-700 ring-1 ring-inset ring-bruin-100 outline-none focus:ring-2 focus:ring-bruin-400"
-        >
-          {cycles.map((c) => (
-            <option key={c.id} value={c.id}>
-              {label(c)}
-            </option>
-          ))}
-        </select>
-      ) : (
-        <span className="inline-flex items-center rounded-full bg-bruin-50 px-3 py-1 text-xs font-medium text-bruin-700 ring-1 ring-inset ring-bruin-100">
-          {label(cycle)}
-        </span>
-      )}
-
-      {!cycle.is_active && (
-        <span className="inline-flex items-center rounded-full bg-warning-bg px-2.5 py-1 text-xs font-medium text-warning-fg">
-          Not the live cycle
-        </span>
-      )}
-    </span>
+    <aside className="hidden md:flex w-60 shrink-0 flex-col border-r border-slate-200 bg-white">
+      <SidebarNav cycle={cycle} />
+    </aside>
   )
 }
 
@@ -351,10 +323,26 @@ export default function AppLayout() {
   const [actions, setActions] = useState<ReactNode>(null)
   const { cycle } = useCycle()
   const location = useLocation()
+  const isMobile = useMediaQuery(MOBILE_QUERY)
+
+  /**
+   * Tapping a destination should both navigate and get out of the way. Scoping
+   * the open state to the path it was opened at closes the drawer on any
+   * navigation — including one nothing here initiated, like the role gate
+   * bouncing you home — and derives it during render, so it costs no second
+   * pass the way an effect that calls setState would.
+   */
+  const [menu, setMenu] = useState({ open: false, path: location.pathname })
+  const menuOpen = menu.open && menu.path === location.pathname
+  const openMenu = () => setMenu({ open: true, path: location.pathname })
+  const closeMenu = () => setMenu((prev) => ({ ...prev, open: false }))
 
   if (!role) return null
 
-  const navGroups = getNavGroups(role, cycle?.current_stage)
+  // The bar exists for the hamburger and for whatever the current screen pushes
+  // into it. On desktop the hamburger is hidden, so a screen that injects
+  // nothing leaves the bar with no reason to occupy any height at all.
+  const showBar = isMobile || actions !== null
 
   // Data-heavy pages that need to stretch to the edges of wide monitors
   const isWidePage = [
@@ -374,40 +362,49 @@ export default function AppLayout() {
       <Sidebar cycle={cycle} />
 
       <div className="flex min-w-0 flex-1 flex-col bg-bruin-50 relative">
-        <header className="flex h-16 shrink-0 items-center gap-3 border-b border-slate-200 bg-white px-6">
-          <CyclePicker cycle={cycle} />
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-slate-100 px-3 py-1 text-xs font-medium text-slate-600">
-            <span className="h-1.5 w-1.5 rounded-full bg-success" aria-hidden />
-            {ROLE_LABELS[role]}
-          </span>
-          <div className="ml-auto flex items-center gap-3">{actions}</div>
-        </header>
+        {/*
+          What used to be a permanent 64px white bar across every screen. It is
+          now transparent, sized by its contents, and rendered only when it has
+          any — which on a desktop viewing a screen that injects nothing is
+          never, so the grading surfaces get the whole height back.
+        */}
+        {showBar && (
+          <div className="flex shrink-0 items-center gap-3 px-4 pt-4 md:px-6">
+            <button
+              type="button"
+              onClick={openMenu}
+              aria-label="Open navigation"
+              aria-expanded={menuOpen}
+              className="-ml-1 flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900 md:hidden"
+            >
+              <MenuIcon className="h-5 w-5" />
+            </button>
+            {actions && <div className="ml-auto flex items-center gap-3">{actions}</div>}
+          </div>
+        )}
 
-        <main className="force-scrollbar min-h-0 flex-1 overflow-auto px-6 py-6 pb-20 md:pb-6 bg-bruin-50">
+        {/* The bottom padding carries the iPhone home indicator's inset, which
+            the deleted bottom bar claimed with a `pb-safe` class that was never
+            defined anywhere and compiled to nothing. */}
+        <main className="force-scrollbar min-h-0 flex-1 overflow-auto bg-bruin-50 px-4 py-6 pb-[calc(1.5rem+env(safe-area-inset-bottom))] md:px-6 md:pb-6">
           <div className={containerClass}>
             <TopBarContext.Provider value={setActions}>
               <Outlet />
             </TopBarContext.Provider>
           </div>
         </main>
-        
-        <nav className="fixed bottom-0 inset-x-0 flex md:hidden bg-white border-t border-slate-200 z-50 justify-around pb-safe">
-          {navGroups.flatMap((g) => g.items).map((item) => (
-            <NavLink
-              key={item.to}
-              to={item.to}
-              className={({ isActive }) =>
-                `flex flex-1 flex-col items-center justify-center gap-1 py-2 text-[10px] font-medium transition-colors ${
-                  isActive ? 'text-bruin-800' : 'text-slate-500 hover:text-slate-900'
-                }`
-              }
-            >
-              <item.icon className="h-5 w-5" />
-              <span className="truncate px-1 text-center w-full">{item.label as string}</span>
-            </NavLink>
-          ))}
-        </nav>
       </div>
+
+      {menuOpen && (
+        <Drawer
+          side="left"
+          label="Navigation"
+          onClose={closeMenu}
+          className="max-w-[17rem]"
+        >
+          <SidebarNav cycle={cycle} />
+        </Drawer>
+      )}
     </div>
   )
 }

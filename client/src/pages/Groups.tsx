@@ -391,7 +391,10 @@ function GroupCard({
           const isCheckedIn = checkedInAppIds.has(member.application_id)
 
           return (
-            <li key={member.application_id} className="flex items-center gap-3 px-5 py-3">
+            <li
+              key={member.application_id}
+              className="flex flex-wrap items-center gap-x-3 gap-y-2 px-5 py-3"
+            >
               <Avatar
                 name={member.full_name}
                 size="sm"
@@ -405,7 +408,11 @@ function GroupCard({
                   {member.majors ?? 'Undeclared'} · Class of {member.grad_year}
                 </p>
               </div>
-              <div className="flex shrink-0 items-center gap-2">
+              {/* Below `sm` this cluster is wider than the row it sits in, so it
+                  wraps to its own line, indented past the avatar to stay read as
+                  part of the same person. It only rides alongside the name once
+                  there is room for it. */}
+              <div className="flex w-full shrink-0 flex-wrap items-center gap-2 pl-11 sm:w-auto sm:pl-0">
                 <span className="rounded-full bg-bruin-50 px-2 py-0.5 text-[11px] font-semibold text-bruin-700">
                   {GRADE_COHORT_LABELS[member.cohort as GradeCohort]}
                 </span>
@@ -484,7 +491,10 @@ function UnassignedCard({
 
       <ul className="divide-y divide-slate-100">
         {applicants.map((applicant) => (
-          <li key={applicant.application_id} className="flex items-center gap-3 px-5 py-3">
+          <li
+            key={applicant.application_id}
+            className="flex flex-wrap items-center gap-x-3 gap-y-2 px-5 py-3"
+          >
             <Avatar
               name={applicant.full_name}
               size="sm"
@@ -496,7 +506,7 @@ function UnassignedCard({
                 {applicant.majors ?? 'Undeclared'} · Class of {applicant.grad_year}
               </p>
             </div>
-            <div className="flex shrink-0 items-center gap-2">
+            <div className="flex w-full shrink-0 flex-wrap items-center gap-2 pl-11 sm:w-auto sm:pl-0">
               <span className="rounded-full bg-bruin-50 px-2 py-0.5 text-[11px] font-semibold text-bruin-700">
                 {GRADE_COHORT_LABELS[applicant.cohort as GradeCohort]}
               </span>

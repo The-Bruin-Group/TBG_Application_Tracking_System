@@ -4,6 +4,7 @@ import { COHORT_STAGES, ROUND_CONFIG, STAGE_LABELS, VOTE_LEVELS } from '../types
 import {
   Avatar,
   Button,
+  Drawer,
   RatingStars,
   StageBadge,
   StatusBadge,
@@ -88,14 +89,6 @@ export default function ApplicationDrawer({
 
   const [selectedTerm, setSelectedTerm] = useState<WordFrequency | null>(null)
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose()
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [onClose])
-
   const nameById = useMemo(() => new Map(users.map((u) => [u.id, u.full_name])), [users])
   const nameFor = (id: string) => nameById.get(id) ?? 'Unknown'
 
@@ -170,19 +163,11 @@ export default function ApplicationDrawer({
   }
 
   return (
-    <div className="fixed inset-0 z-40 flex justify-end">
-      <button
-        className="absolute inset-0 bg-slate-900/25"
-        onClick={onClose}
-        aria-label="Close details"
-      />
-
-      <aside
-        role="dialog"
-        aria-modal="true"
-        aria-label={`${app.full_name} application`}
-        className="relative flex h-full w-full max-w-xl flex-col overflow-y-auto bg-white shadow-xl"
-      >
+    <Drawer
+      label={`${app.full_name} application`}
+      onClose={onClose}
+      className="max-w-xl overflow-y-auto"
+    >
         <div className="sticky top-0 z-10 border-b border-slate-200 bg-white px-6 py-5">
           <div className="flex items-start justify-between gap-4">
             <div className="flex items-start gap-3">
@@ -468,8 +453,7 @@ export default function ApplicationDrawer({
             </Button>
           </div>
         )}
-      </aside>
-    </div>
+    </Drawer>
   )
 }
 

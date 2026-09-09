@@ -138,11 +138,14 @@ export async function getStageDeliberationData(
       : Promise.resolve([] as RankingRow[]),
   ])
 
-  const assignedByApp = new Map<string, string[]>()
+  // A Set, not an array: review_assignments is keyed by (application_id,
+  // reviewer_id, stage), so a reviewer who carries across two rounds is two rows
+  // and would otherwise appear twice. Same reason as listApplications.
+  const assignedByApp = new Map<string, Set<string>>()
   for (const a of assignmentsRes.data ?? []) {
-    const list = assignedByApp.get(a.application_id) ?? []
-    list.push(a.reviewer_id)
-    assignedByApp.set(a.application_id, list)
+    const set = assignedByApp.get(a.application_id) ?? new Set<string>()
+    set.add(a.reviewer_id)
+    assignedByApp.set(a.application_id, set)
   }
 
   const scoresByApp = new Map<string, any[]>()
@@ -220,7 +223,7 @@ export async function getStageDeliberationData(
       // deliberately omits them. See getCandidateDeliberationDetail.
       resume_url: '',
       responses: [],
-      assigned_reviewer_ids: assignedByApp.get(row.id) ?? [],
+      assigned_reviewer_ids: [...(assignedByApp.get(row.id) ?? [])],
     }
 
     return {

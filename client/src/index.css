@@ -131,6 +131,49 @@ body {
   background-color: rgba(0, 0, 0, 0.2);
 }
 
+/*
+ * Mobile form controls (§8 quality floor).
+ *
+ * Safari zooms the viewport when a control whose text is under 16px takes
+ * focus, and does not zoom back out afterwards — one tap on a search box
+ * leaves the whole page scaled and shifted for the rest of the session. Every
+ * control in this app is text-xs or text-sm, so this floor only ever grows
+ * them; nothing is scaled down. The controls do get visibly larger on a phone,
+ * which is the trade for not stranding the viewport.
+ */
+@media (max-width: 767.98px) {
+  input,
+  select,
+  textarea,
+  [contenteditable='true'] {
+    font-size: 16px;
+  }
+}
+
+/*
+ * Touch targets (§8 quality floor).
+ *
+ * Scoped to coarse pointers so the app keeps its compact density under a mouse
+ * — the sizes below are deliberate on a desktop and only fail on a finger.
+ *
+ * `min-height` does not apply to inline boxes, so links inside prose keep their
+ * line height; this reaches the block, flex and inline-flex controls that are
+ * actually tapped.
+ *
+ * The width floor matters as much as the height one: icon-only buttons here are
+ * square (`h-8 w-8`), and raising only the height turns them into tall, narrow
+ * slots that look broken and are no easier to hit with a thumb.
+ */
+@media (pointer: coarse) {
+  a,
+  button,
+  summary,
+  [role='button'] {
+    min-height: 44px;
+    min-width: 44px;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   * {
     animation: none !important;

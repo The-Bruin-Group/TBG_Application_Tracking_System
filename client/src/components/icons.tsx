@@ -221,6 +221,16 @@ export function HelpIcon(props: IconProps) {
   )
 }
 
+export function MenuIcon(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <path d="M4 7h16" />
+      <path d="M4 12h16" />
+      <path d="M4 17h16" />
+    </Svg>
+  )
+}
+
 export function GearIcon(props: IconProps) {
   return (
     <Svg {...props}>

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { listPairwiseQueue, submitPairwiseComparison } from '../api/pairwise'
 import { listUsers } from '../api/applications'
@@ -16,9 +16,10 @@ import type {
 import { GRADE_COHORT_LABELS, type Cycle } from '../types'
 import { useAsync } from '../components/useAsync'
 import { useTopBarActions } from '../components/topbar'
-import { Button, Card, EmptyState, SectionHeading, Spinner, formatDate } from '../components/ui'
+import { Button, Card, Drawer, EmptyState, SectionHeading, Spinner, formatDate } from '../components/ui'
 import { ArrowRightIcon, CheckIcon, ExternalLinkIcon } from '../components/icons'
 import PdfViewer from '../components/PdfViewer'
+import { MOBILE_QUERY, useMediaQuery } from '../lib/useMediaQuery'
 import { analytics } from '../lib/analytics'
 
 function getPairComparisonLabel(item: PairwiseComparisonQueueItem): string {
@@ -404,6 +405,38 @@ function ComparisonPane({
   const [error, setError] = useState<string | null>(null)
   const [activeTab, setActiveTab] = useState<'a' | 'b'>('a')
 
+  /**
+   * Below `md` the two candidates are tabs, not columns — and a tab the reviewer
+   * has not opened is not rendered at all. Each CandidateCard mounts a PdfViewer,
+   * which pulls in pdf.js, fetches the resume and rasterizes a page; hiding the
+   * inactive one with `display: none` paid that twice on every pair, on the
+   * device least able to afford it.
+   *
+   * Once a tab HAS been opened it stays mounted and is hidden with CSS, because
+   * the whole job here is flipping between the two: unmounting would re-fetch and
+   * re-render the PDF, and lose the reviewer's page and zoom, on every flip.
+   * `mounted` is scoped to a comparison id so the next pair starts clean rather
+   * than inheriting the last one's second pane.
+   */
+  const isMobile = useMediaQuery(MOBILE_QUERY)
+  const [mounted, setMounted] = useState<{ id: string; tabs: ('a' | 'b')[] }>(() => ({
+    id: item.comparison.id,
+    tabs: [activeTab],
+  }))
+  const mountedTabs = mounted.id === item.comparison.id ? mounted.tabs : [activeTab]
+  const paneRendered = (tab: 'a' | 'b') => !isMobile || mountedTabs.includes(tab)
+
+  function selectTab(tab: 'a' | 'b') {
+    setActiveTab(tab)
+    setMounted((prev) =>
+      prev.id === item.comparison.id
+        ? prev.tabs.includes(tab)
+          ? prev
+          : { id: prev.id, tabs: [...prev.tabs, tab] }
+        : { id: item.comparison.id, tabs: [tab] },
+    )
+  }
+
   // Reset winner state if active comparison item changes
   useEffect(() => {
     setWinnerId(item.comparison.winner_application_id)
@@ -494,43 +527,65 @@ function ComparisonPane({
       </div>
 
       {/* Mobile Tab Bar */}
-      <div className="flex md:hidden sticky top-0 z-20 bg-white border-b border-slate-200 shadow-sm">
-        <button
-          className={`flex-1 py-3 text-sm font-bold text-center border-b-2 ${activeTab === 'a' ? 'border-bruin-600 text-bruin-800' : 'border-transparent text-slate-500'}`}
-          onClick={() => setActiveTab('a')}
+      {isMobile && (
+        <div
+          role="tablist"
+          aria-label="Candidate"
+          className="flex sticky top-0 z-20 bg-white border-b border-slate-200 shadow-sm"
         >
-          Candidate 1
-        </button>
-        <button
-          className={`flex-1 py-3 text-sm font-bold text-center border-b-2 ${activeTab === 'b' ? 'border-bruin-600 text-bruin-800' : 'border-transparent text-slate-500'}`}
-          onClick={() => setActiveTab('b')}
-        >
-          Candidate 2
-        </button>
-      </div>
+          <button
+            role="tab"
+            aria-selected={activeTab === 'a'}
+            aria-controls="candidate-pane-a"
+            className={`flex-1 py-3 text-sm font-bold text-center border-b-2 ${activeTab === 'a' ? 'border-bruin-600 text-bruin-800' : 'border-transparent text-slate-500'}`}
+            onClick={() => selectTab('a')}
+          >
+            Candidate 1
+          </button>
+          <button
+            role="tab"
+            aria-selected={activeTab === 'b'}
+            aria-controls="candidate-pane-b"
+            className={`flex-1 py-3 text-sm font-bold text-center border-b-2 ${activeTab === 'b' ? 'border-bruin-600 text-bruin-800' : 'border-transparent text-slate-500'}`}
+            onClick={() => selectTab('b')}
+          >
+            Candidate 2
+          </button>
+        </div>
+      )}
 
       {/* Side-by-side Candidate Cards */}
-      <div className="grid gap-0 md:grid-cols-2 md:divide-x md:divide-slate-200 pb-24 md:pb-0">
-        <div className={activeTab === 'a' ? 'block' : 'hidden md:block'}>
-          <CandidateCard
-            candidate={item.application_a}
-            label="Candidate 1"
-            selected={winnerId === item.application_a.id}
-            onSelect={() => setWinnerId(item.application_a.id)}
-            isMine={isMine}
-            disabled={cycle?.current_phase !== 'grading'}
-          />
-        </div>
-        <div className={activeTab === 'b' ? 'block' : 'hidden md:block'}>
-          <CandidateCard
-            candidate={item.application_b}
-            label="Candidate 2"
-            selected={winnerId === item.application_b.id}
-            onSelect={() => setWinnerId(item.application_b.id)}
-            isMine={isMine}
-            disabled={cycle?.current_phase !== 'grading'}
-          />
-        </div>
+      <div className="grid gap-0 md:grid-cols-2 md:divide-x md:divide-slate-200">
+        {paneRendered('a') && (
+          <div
+            id="candidate-pane-a"
+            hidden={isMobile && activeTab !== 'a'}
+          >
+            <CandidateCard
+              candidate={item.application_a}
+              label="Candidate 1"
+              selected={winnerId === item.application_a.id}
+              onSelect={() => setWinnerId(item.application_a.id)}
+              isMine={isMine}
+              disabled={cycle?.current_phase !== 'grading'}
+            />
+          </div>
+        )}
+        {paneRendered('b') && (
+          <div
+            id="candidate-pane-b"
+            hidden={isMobile && activeTab !== 'b'}
+          >
+            <CandidateCard
+              candidate={item.application_b}
+              label="Candidate 2"
+              selected={winnerId === item.application_b.id}
+              onSelect={() => setWinnerId(item.application_b.id)}
+              isMine={isMine}
+              disabled={cycle?.current_phase !== 'grading'}
+            />
+          </div>
+        )}
       </div>
 
       {/* Submission Action Bar */}
@@ -662,7 +717,12 @@ function CandidateCard({
       </div>
       
       {/* Sticky footer for the button */}
-      <div className={`fixed bottom-6 left-4 right-4 rounded-xl md:sticky md:bottom-0 md:left-auto md:right-auto md:rounded-none md:mt-auto border-t border-slate-200 p-4 backdrop-blur-sm z-10 flex justify-center shadow-[0_-4px_6px_-1px_rgba(0,0,0,0.05)] ${selected ? 'bg-bruin-100/95' : 'bg-bruin-50/95'}`}>
+      {/* Sticky rather than fixed on mobile too. `fixed` took this out of the
+          document, so it floated over whatever happened to be beneath it and
+          needed a matching `pb-24` on the grid to reserve room — a spacer that
+          had to be kept in sync by hand. Sticky keeps it pinned to the bottom of
+          the pane while it still occupies its own space in the flow. */}
+      <div className={`sticky bottom-0 z-10 mt-auto flex justify-center border-t border-slate-200 p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] backdrop-blur-sm shadow-[0_-4px_6px_-1px_rgba(0,0,0,0.05)] md:pb-4 ${selected ? 'bg-bruin-100/95' : 'bg-bruin-50/95'}`}>
         <Button
           variant={selected ? 'primary' : 'secondary'}
           onClick={onSelect}
@@ -709,14 +769,15 @@ function ComparisonQueueDrawer({
   const [statusFilter, setStatusFilter] = useState<'all' | 'open' | 'submitted'>('all')
   const [searchQuery, setSearchQuery] = useState('')
 
-  // Close on Escape key
+  /**
+   * Open the drawer on the pair being reviewed. A full queue here runs to a few
+   * hundred rows, so opening pinned to the top meant scrolling most of the list
+   * to find the one you are standing on. Mount only — picking a row closes it.
+   */
+  const selectedRef = useRef<HTMLButtonElement>(null)
   useEffect(() => {
-    function handleKeyDown(e: KeyboardEvent) {
-      if (e.key === 'Escape') onClose()
-    }
-    window.addEventListener('keydown', handleKeyDown)
-    return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [onClose])
+    selectedRef.current?.scrollIntoView({ block: 'center' })
+  }, [])
 
   const completed = queue.filter((item) => item.comparison.submitted_at !== null).length
   const percent = queue.length > 0 ? Math.round((completed / queue.length) * 100) : 0
@@ -744,17 +805,7 @@ function ComparisonQueueDrawer({
   }, [queue, selectedCohort, statusFilter, searchQuery, userById])
 
   return (
-    <div className="fixed inset-0 z-50 flex justify-end">
-      {/* Backdrop */}
-      <button
-        type="button"
-        className="absolute inset-0 bg-slate-900/40 backdrop-blur-xs transition-opacity"
-        onClick={onClose}
-        aria-label="Close comparison queue drawer"
-      />
-
-      {/* Slide-over Container */}
-      <div className="relative flex h-full w-full max-w-md flex-col bg-white shadow-2xl">
+    <Drawer label="Comparison queue" onClose={onClose} className="max-w-md">
         {/* Header */}
         <div className="border-b border-slate-200 px-6 py-4">
           <div className="flex items-center justify-between">
@@ -876,6 +927,7 @@ function ComparisonQueueDrawer({
               return (
                 <button
                   key={item.comparison.id}
+                  ref={active ? selectedRef : undefined}
                   type="button"
                   onClick={() => onSelect(item.comparison.id)}
                   className={`flex w-full items-center justify-between gap-3 px-6 py-3.5 text-left transition-colors ${
@@ -919,10 +971,6 @@ function ComparisonQueueDrawer({
           )}
         </div>
 
-        {/* Footer */}
-        <div className="border-t border-slate-200 bg-slate-50 px-6 py-3 text-right">
-        </div>
-      </div>
-    </div>
+    </Drawer>
   )
 }

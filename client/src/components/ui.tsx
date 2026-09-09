@@ -1,7 +1,8 @@
-import { useState, type ButtonHTMLAttributes, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from 'react'
 import type { ApplicationStatus, Stage } from '../types'
 import { STAGE_LABELS } from '../types'
 import { useCycle } from '../context/CycleContext'
+import { useBodyScrollLock } from '../lib/useBodyScrollLock'
 import { headshotThumbUrl } from '../lib/headshots'
 
 /** Small shared primitives. Kept in one file until any of them earns its own. */
@@ -39,7 +40,12 @@ export function SectionHeading({
         </h2>
         {subtitle && <p className="mt-1 text-xs text-slate-500">{subtitle}</p>}
       </div>
-      {action && <div className="shrink-0">{action}</div>}
+      {/* Below `sm` the action may be a cluster of controls wider than the
+          viewport (the compare screen's queue toggle and counter). It wraps to
+          its own line there, and `shrink-0` would then hold it at full width
+          and push it off the edge — so it may shrink on a phone and holds its
+          size only once there is room beside the title. */}
+      {action && <div className="sm:shrink-0">{action}</div>}
     </div>
   )
 }
@@ -281,6 +287,114 @@ export function Skeleton({ className }: { className?: string }) {
       className={`animate-pulse rounded bg-slate-200/60 ${className}`}
       aria-hidden="true"
     />
+  )
+}
+
+const FOCUSABLE = [
+  'a[href]',
+  'button:not([disabled])',
+  'input:not([disabled])',
+  'select:not([disabled])',
+  'textarea:not([disabled])',
+  '[tabindex]:not([tabindex="-1"])',
+].join(',')
+
+/**
+ * A slide-over panel. Mounting it opens it; unmount to close.
+ *
+ * Every overlay in the app used to hand-roll this — a `fixed inset-0` flex row,
+ * a full-bleed backdrop button, and whatever subset of the modal contract the
+ * author remembered. They disagreed on z-index, only one of them closed on
+ * Escape, none of them trapped focus, and all of them let the page scroll away
+ * underneath on touch.
+ *
+ * `className` sizes the panel (the callers differ: max-w-sm through max-w-xl);
+ * everything else is fixed, because the parts that varied were the parts that
+ * were wrong.
+ */
+export function Drawer({
+  side = 'right',
+  label,
+  onClose,
+  className = 'max-w-md',
+  children,
+}: {
+  side?: 'left' | 'right'
+  /** Accessible name for the dialog. */
+  label: string
+  onClose: () => void
+  className?: string
+  children: ReactNode
+}) {
+  const panelRef = useRef<HTMLDivElement>(null)
+  useBodyScrollLock(true)
+
+  // Send focus into the panel on open and put it back where it came from on
+  // close, so dismissing a drawer returns the keyboard to the control that
+  // opened it rather than the top of the document.
+  useEffect(() => {
+    const previous = document.activeElement as HTMLElement | null
+    const panel = panelRef.current
+    const first = panel?.querySelector<HTMLElement>(FOCUSABLE)
+    ;(first ?? panel)?.focus()
+    return () => previous?.focus?.()
+  }, [])
+
+  useEffect(() => {
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === 'Escape') {
+        onClose()
+        return
+      }
+      if (event.key !== 'Tab') return
+
+      // Tab cycles within the panel. Without this the next stop is the page
+      // behind the drawer, which is inert but still focusable.
+      const panel = panelRef.current
+      if (!panel) return
+      const stops = Array.from(panel.querySelectorAll<HTMLElement>(FOCUSABLE)).filter(
+        (el) => el.offsetParent !== null || el === document.activeElement,
+      )
+      if (stops.length === 0) return
+
+      const first = stops[0]
+      const last = stops[stops.length - 1]
+      const active = document.activeElement
+
+      if (event.shiftKey && (active === first || active === panel)) {
+        event.preventDefault()
+        last.focus()
+      } else if (!event.shiftKey && active === last) {
+        event.preventDefault()
+        first.focus()
+      }
+    }
+
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [onClose])
+
+  return (
+    <div className={`fixed inset-0 z-50 flex ${side === 'left' ? 'justify-start' : 'justify-end'}`}>
+      <button
+        type="button"
+        className="absolute inset-0 bg-slate-900/40 backdrop-blur-xs"
+        onClick={onClose}
+        aria-label={`Close ${label}`}
+        tabIndex={-1}
+      />
+
+      <div
+        ref={panelRef}
+        role="dialog"
+        aria-modal="true"
+        aria-label={label}
+        tabIndex={-1}
+        className={`relative flex h-full w-full flex-col bg-white shadow-2xl outline-none ${className}`}
+      >
+        {children}
+      </div>
+    </div>
   )
 }
 

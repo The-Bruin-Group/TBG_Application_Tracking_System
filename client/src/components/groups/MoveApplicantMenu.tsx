@@ -81,7 +81,7 @@ export function MoveApplicantMenu({
       {open && (
         <div
           role="menu"
-          className="absolute right-0 z-20 mt-1.5 w-64 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-lg"
+          className="absolute right-0 z-20 mt-1.5 w-64 max-w-[calc(100vw-2rem)] overflow-hidden rounded-xl border border-slate-200 bg-white shadow-lg"
         >
           <div className="border-b border-slate-100 px-3 py-2">
             <p className="truncate text-xs font-semibold text-slate-900">{applicantName}</p>

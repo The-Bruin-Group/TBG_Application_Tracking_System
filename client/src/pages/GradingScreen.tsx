@@ -99,11 +99,17 @@ export default function GradingScreen() {
   const unorderedQueue = useMemo(() => {
     if (!stage) return []
     return (apps ?? [])
-      .filter((app) =>
-        stage === 'final_round'
-          ? app.stage === 'group_showcase' || app.stage === 'final_round'
-          : app.stage === stage,
-      )
+      .filter((app) => {
+        if (stage === 'final_round') {
+          return app.stage === 'group_showcase' || app.stage === 'final_round'
+        }
+        // Group rounds are scoped by the draw, which `listGradingQueue` has
+        // already applied — re-filtering on the candidate's current stage here
+        // silently dropped anyone advanced out of the round, so a group of five
+        // rendered as two with nothing to say the other three existed.
+        if (isGroupStage) return true
+        return app.stage === stage
+      })
       .map((app) => {
         const review = reviewFor.get(app.id) ?? null
         const done = review
@@ -111,7 +117,7 @@ export default function GradingScreen() {
           : false
         return { app, review, done }
       })
-  }, [apps, reviewFor, stage, categoryIds])
+  }, [apps, reviewFor, stage, isGroupStage, categoryIds])
 
   const queueGroups: QueueGroup[] | null = useMemo(
     () => buildQueueGroups(isGroupStage ? pnmGroups : null, unorderedQueue),

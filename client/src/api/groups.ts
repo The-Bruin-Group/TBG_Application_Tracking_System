@@ -95,7 +95,16 @@ export async function listPnmGroups(cycleId: string, stage: Stage): Promise<PnmG
     capacity: row.capacity,
     scheduled_at: row.scheduled_at ?? null,
     location: row.location ?? null,
-    members: (row.pnm_group_members ?? []).map((member: any) => {
+    // A group is the record of who was drawn into the round, but a candidate
+    // who has since been rejected or withdrawn is not part of it any more —
+    // and the grading queue already excludes them, so leaving them here made
+    // the two screens disagree about the same group.
+    members: (row.pnm_group_members ?? [])
+      .filter((member: any) => {
+        const status = member.applications?.status
+        return status !== 'rejected' && status !== 'withdrawn'
+      })
+      .map((member: any) => {
       const app = member.applications ?? {}
       const headshot = (app.documents ?? []).find((d: any) => d.kind === 'headshot')
       return {
@@ -221,6 +230,7 @@ export async function listGroupableApplicants(
     .eq('cycle_id', cycleId)
     .eq('stage', stage)
     .neq('status', 'withdrawn')
+    .neq('status', 'rejected')
     .order('full_name', { ascending: true })
 
   if (error) throw new Error(error.message)
