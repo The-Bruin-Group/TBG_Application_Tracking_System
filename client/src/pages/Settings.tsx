@@ -110,13 +110,19 @@ export default function Settings() {
     <div className="mx-auto w-full max-w-2xl space-y-6">
       <SectionHeading
         title="Settings"
-        subtitle="Your account details. Only you and an admin can change your name."
+        subtitle="Your awesomesauce account details!"
       />
 
       <Card>
         <form onSubmit={submit} className="space-y-5 p-5 sm:p-6">
-          <div className="flex items-center gap-4">
-            <span className="relative inline-flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-full bg-bruin-100 text-lg font-semibold text-bruin-700">
+          {/* The picture itself is the upload control. It is a <label> wrapping
+              an offscreen file input rather than a button, so a click anywhere
+              on the image opens the picker while keyboard focus still lands on
+              a real input — focus-within paints the ring and the hint. */}
+          <div className="flex flex-col items-center gap-3 text-center">
+            <label
+              className="group relative inline-flex h-24 w-24 cursor-pointer items-center justify-center overflow-hidden rounded-full bg-bruin-100 text-2xl font-semibold text-bruin-700 ring-1 ring-slate-200 transition focus-within:ring-2 focus-within:ring-bruin-500 hover:ring-bruin-300"
+            >
               {avatarUrl ? (
                 <img src={avatarUrl} alt="" className="h-full w-full object-cover" />
               ) : (
@@ -127,45 +133,52 @@ export default function Settings() {
                   .join('')
                   .toUpperCase()
               )}
-            </span>
 
-            <div className="min-w-0 flex-1">
+              <span
+                className={`absolute inset-0 flex items-center justify-center bg-slate-900/55 text-[11px] font-medium text-white transition-opacity ${
+                  photoBusy
+                    ? 'opacity-100'
+                    : 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100'
+                }`}
+              >
+                {photoBusy ? 'Working…' : avatarUrl ? 'Change' : 'Add photo'}
+              </span>
+
+              <input
+                type="file"
+                accept="image/jpeg,image/png,image/webp"
+                onChange={choosePhoto}
+                disabled={photoBusy}
+                aria-label={avatarUrl ? 'Change your profile photo' : 'Upload a profile photo'}
+                className="sr-only"
+              />
+            </label>
+
+            <div className="min-w-0">
               <p className="truncate font-semibold text-slate-800">
                 {preview || user.full_name}
               </p>
               <p className="truncate text-xs text-slate-500">
                 {user.email} · {ROLE_LABELS[role] ?? role}
               </p>
+            </div>
 
-              <div className="mt-2 flex flex-wrap items-center gap-3">
-                {/* The styled control is the label; the input itself stays
-                    offscreen so keyboard focus still reaches it. */}
-                <label className="cursor-pointer text-sm font-medium text-bruin-700 hover:underline">
-                  {avatarUrl ? 'Change photo' : 'Upload photo'}
-                  <input
-                    type="file"
-                    accept="image/jpeg,image/png,image/webp"
-                    onChange={choosePhoto}
-                    disabled={photoBusy}
-                    className="sr-only"
-                  />
-                </label>
-                {avatarUrl && (
-                  <button
-                    type="button"
-                    onClick={clearPhoto}
-                    disabled={photoBusy}
-                    className="text-sm text-slate-500 hover:text-slate-800 disabled:opacity-50"
-                  >
-                    Remove
-                  </button>
-                )}
-                {photoBusy && <span className="text-xs text-slate-500">Working…</span>}
-              </div>
-
-              <p className="mt-1 text-xs text-slate-400">JPG, PNG, or WEBP · up to 5MB</p>
+            <div className="flex flex-col items-center gap-1">
+              <p className="text-xs text-slate-400">
+                Click the picture to upload · JPG, PNG, or WEBP · up to 5MB
+              </p>
+              {avatarUrl && (
+                <button
+                  type="button"
+                  onClick={clearPhoto}
+                  disabled={photoBusy}
+                  className="text-sm text-slate-500 hover:text-slate-800 disabled:opacity-50"
+                >
+                  Remove photo
+                </button>
+              )}
               {photoError && (
-                <p className="mt-1 text-sm text-danger-fg" role="alert">
+                <p className="text-sm text-danger-fg" role="alert">
                   {photoError}
                 </p>
               )}
@@ -225,9 +238,8 @@ export default function Settings() {
         <div className="space-y-2 p-5 text-sm text-slate-600 sm:p-6">
           <h3 className="font-semibold text-slate-800">Email and UCLA ID</h3>
           <p>
-            These identify your account across the system — your email is how staff
-            access is granted, and your UCLA ID links you to your application. Ask an
-            admin if either needs to change.
+            Your email is how staff access is granted. For applicants your UCLA ID links you to your
+            application. Ask an admin if either needs to change (Lowkey don't that gonna be a pain).
           </p>
         </div>
       </Card>
