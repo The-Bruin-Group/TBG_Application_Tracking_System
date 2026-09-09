@@ -43,15 +43,45 @@ const SessionContext = createContext<SessionValue | null>(null)
  * visible. Returning null there would bounce someone who just signed in
  * straight back to the login screen, which reads as "it didn't work".
  */
-async function loadProfile(session: Session, attempts = 3): Promise<User | null> {
-  for (let i = 0; i < attempts; i++) {
-    const { data } = await supabase
+// `avatar_path` arrives with the staff-settings migration. Until that has been
+// applied, asking for it makes PostgREST fail the whole select with 42703 — and
+// because a null profile is indistinguishable from "not signed in", that logs
+// everyone out rather than just hiding avatars. So the column is requested
+// optimistically and dropped for the rest of the session the first time the
+// database says it does not exist.
+//
+// The two selects are spelled out rather than built from a variable because
+// supabase-js parses the column list at compile time to type the result.
+let avatarColumnAvailable = true
+
+function selectProfile(userId: string, withAvatar: boolean) {
+  if (withAvatar) {
+    return supabase
       .from('users')
       .select('id, full_name, first_name, last_name, email, role, avatar_path')
-      .eq('id', session.user.id)
+      .eq('id', userId)
       .maybeSingle()
+  }
+  return supabase
+    .from('users')
+    .select('id, full_name, first_name, last_name, email, role')
+    .eq('id', userId)
+    .maybeSingle()
+}
 
-    if (data) return data as User
+async function loadProfile(session: Session, attempts = 3): Promise<User | null> {
+  for (let i = 0; i < attempts; i++) {
+    const { data, error } = await selectProfile(session.user.id, avatarColumnAvailable)
+
+    if (data) return data as unknown as User
+
+    // 42703 = undefined_column. Retry immediately without it rather than
+    // burning one of the attempts meant for the signup-trigger race above.
+    if (error?.code === '42703' && avatarColumnAvailable) {
+      avatarColumnAvailable = false
+      continue
+    }
+
     if (i < attempts - 1) await new Promise((r) => setTimeout(r, 250 * (i + 1)))
   }
   return null

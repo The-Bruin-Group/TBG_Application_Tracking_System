@@ -37,11 +37,27 @@ export async function listTeam(
   cycleId: string | null,
   stage?: Stage | null,
 ): Promise<TeamRow[]> {
-  const { data, error } = await supabase
+  // Same reason as loadProfile: `avatar_path` only exists once the staff-settings
+  // migration has run, and asking for it too early fails the whole query with
+  // 42703 — which would empty the roster rather than just hiding photos. Both
+  // column lists are literals because supabase-js types the result from them.
+  const withAvatar = await supabase
     .from('users')
     .select('id, full_name, first_name, last_name, email, role, avatar_path')
     .in('role', ['admin', 'member'])
     .order('full_name')
+
+  const fallback =
+    withAvatar.error?.code === '42703'
+      ? await supabase
+          .from('users')
+          .select('id, full_name, first_name, last_name, email, role')
+          .in('role', ['admin', 'member'])
+          .order('full_name')
+      : null
+
+  const data = (fallback ?? withAvatar).data as User[] | null
+  const error = (fallback ?? withAvatar).error
 
   if (error) throw new Error(error.message)
 
