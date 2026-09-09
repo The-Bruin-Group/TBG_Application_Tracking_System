@@ -94,7 +94,12 @@ export async function listApplications(cycleId: string): Promise<Application[]> 
   const rows = data ?? []
   const ids = rows.map((r) => r.id)
 
-  const assignedByApp = new Map<string, string[]>()
+  // Keyed by application, but deliberately a Set: review_assignments is keyed by
+  // (application_id, reviewer_id, stage), so one reviewer carried across the
+  // group showcase and the final round is two rows and the same person twice.
+  // The roster renders these as React children keyed by reviewer id, which a
+  // duplicate breaks outright.
+  const assignedByApp = new Map<string, Set<string>>()
   const headshotByApp = new Map<string, string>()
   if (ids.length) {
     const [assignmentsRes, headshotsRes] = await Promise.all([
@@ -110,9 +115,9 @@ export async function listApplications(cycleId: string): Promise<Application[]> 
     ])
     if (assignmentsRes.error) throw new Error(assignmentsRes.error.message)
     for (const a of assignmentsRes.data ?? []) {
-      const list = assignedByApp.get(a.application_id) ?? []
-      list.push(a.reviewer_id)
-      assignedByApp.set(a.application_id, list)
+      const set = assignedByApp.get(a.application_id) ?? new Set<string>()
+      set.add(a.reviewer_id)
+      assignedByApp.set(a.application_id, set)
     }
 
     // Headshots are bucket objects, so the Avatar needs a signed URL rather than
@@ -131,7 +136,7 @@ export async function listApplications(cycleId: string): Promise<Application[]> 
   }
 
   return rows.map((r) =>
-    toApplication(r, assignedByApp.get(r.id) ?? [], headshotByApp.get(r.id)),
+    toApplication(r, [...(assignedByApp.get(r.id) ?? [])], headshotByApp.get(r.id)),
   )
 }
 
