@@ -16,7 +16,7 @@ import type {
 import { GRADE_COHORT_LABELS, type Cycle } from '../types'
 import { useAsync } from '../components/useAsync'
 import { useTopBarActions } from '../components/topbar'
-import { Button, Card, EmptyState, SectionHeading, Spinner, formatDate } from '../components/ui'
+import { Button, Card, Drawer, EmptyState, SectionHeading, Spinner, formatDate } from '../components/ui'
 import { ArrowRightIcon, CheckIcon, ExternalLinkIcon } from '../components/icons'
 import PdfViewer from '../components/PdfViewer'
 import { MOBILE_QUERY, useMediaQuery } from '../lib/useMediaQuery'
@@ -764,15 +764,6 @@ function ComparisonQueueDrawer({
   const [statusFilter, setStatusFilter] = useState<'all' | 'open' | 'submitted'>('all')
   const [searchQuery, setSearchQuery] = useState('')
 
-  // Close on Escape key
-  useEffect(() => {
-    function handleKeyDown(e: KeyboardEvent) {
-      if (e.key === 'Escape') onClose()
-    }
-    window.addEventListener('keydown', handleKeyDown)
-    return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [onClose])
-
   const completed = queue.filter((item) => item.comparison.submitted_at !== null).length
   const percent = queue.length > 0 ? Math.round((completed / queue.length) * 100) : 0
 
@@ -799,17 +790,7 @@ function ComparisonQueueDrawer({
   }, [queue, selectedCohort, statusFilter, searchQuery, userById])
 
   return (
-    <div className="fixed inset-0 z-50 flex justify-end">
-      {/* Backdrop */}
-      <button
-        type="button"
-        className="absolute inset-0 bg-slate-900/40 backdrop-blur-xs transition-opacity"
-        onClick={onClose}
-        aria-label="Close comparison queue drawer"
-      />
-
-      {/* Slide-over Container */}
-      <div className="relative flex h-full w-full max-w-md flex-col bg-white shadow-2xl">
+    <Drawer label="Comparison queue" onClose={onClose} className="max-w-md">
         {/* Header */}
         <div className="border-b border-slate-200 px-6 py-4">
           <div className="flex items-center justify-between">
@@ -977,7 +958,6 @@ function ComparisonQueueDrawer({
         {/* Footer */}
         <div className="border-t border-slate-200 bg-slate-50 px-6 py-3 text-right">
         </div>
-      </div>
-    </div>
+    </Drawer>
   )
 }

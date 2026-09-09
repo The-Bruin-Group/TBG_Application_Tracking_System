@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import type { Application, Review, Stage } from '../../types'
 import { STAGE_LABELS, overallScore } from '../../types'
-import { Avatar } from '../ui'
+import { Avatar, Drawer } from '../ui'
 
 export type QueueRow = { app: Application; review: Review | null; done: boolean }
 
@@ -87,13 +87,11 @@ export function QueuePanel({
   }, [queue, query])
 
   return (
-    <div className="fixed inset-0 z-30 flex justify-end">
-      <button
-        className="absolute inset-0 bg-slate-900/20"
-        onClick={onClose}
-        aria-label={grouped ? 'Close groups' : isFinal ? 'Close candidates' : 'Close queue'}
-      />
-      <div className="relative flex h-full w-full max-w-sm flex-col bg-white shadow-xl">
+    <Drawer
+      label={grouped ? 'Groups' : isFinal ? 'Candidates' : 'Your queue'}
+      onClose={onClose}
+      className="max-w-sm"
+    >
         <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4">
           <div>
             <h2 className="text-sm font-semibold text-slate-900">
@@ -181,7 +179,6 @@ export function QueuePanel({
             )}
           </ul>
         )}
-      </div>
-    </div>
+    </Drawer>
   )
 }
