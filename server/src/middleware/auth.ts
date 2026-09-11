@@ -1,6 +1,5 @@
 import { MiddlewareHandler } from 'hono'
 import type { AppContext, User } from '../types'
-import { getSupabaseClient } from '../lib/supabase'
 
 function base64UrlDecode(str: string): Uint8Array {
   let base64 = str.replace(/-/g, '+').replace(/_/g, '/')
@@ -198,61 +197,4 @@ export const authMiddleware: MiddlewareHandler<AppContext> = async (c, next) => 
     console.warn('auth: rejected token —', err instanceof Error ? err.message : 'unknown')
     return c.json({ detail: 'Invalid or missing authentication token' }, 401)
   }
-}
-
-/**
- * Resolve the caller's application role.
- *
- * The custom access token hook embeds the role in the JWT, which lets the
- * common case skip a per-request lookup. Tokens minted before the hook shipped
- * carry no such claim, so those fall back to reading public.users — otherwise
- * every unexpired session would be treated as an applicant until it rotated.
- * Drop the fallback once all pre-hook tokens have aged out.
- */
-export async function getDbUserRole(c: { env: AppContext['Bindings']; get: (key: 'token' | 'user') => any }): Promise<string | null> {
-  const user = c.get('user') as User
-
-  if (user?.appRole) {
-    return user.appRole
-  }
-
-  if (!user?.id) {
-    return null
-  }
-
-  const token = c.get('token') as string
-  const supabase = getSupabaseClient(c.env, token)
-
-  const { data, error } = await supabase
-    .from('users')
-    .select('role')
-    .eq('id', user.id)
-    .maybeSingle()
-
-  if (error || !data) {
-    return null
-  }
-  return data.role
-}
-
-/**
- * Middleware ensuring the authenticated user has the 'admin' role in the DB.
- */
-export const requireAdminMiddleware: MiddlewareHandler<AppContext> = async (c, next) => {
-  const role = await getDbUserRole(c)
-  if (role !== 'admin') {
-    return c.json({ detail: 'admin only' }, 403)
-  }
-  await next()
-}
-
-/**
- * Middleware ensuring the authenticated user has either 'admin' or 'member' role in the DB.
- */
-export const requireStaffMiddleware: MiddlewareHandler<AppContext> = async (c, next) => {
-  const role = await getDbUserRole(c)
-  if (role !== 'admin' && role !== 'member') {
-    return c.json({ detail: 'staff only' }, 403)
-  }
-  await next()
 }

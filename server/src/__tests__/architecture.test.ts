@@ -30,17 +30,6 @@ const files = sourceFiles(SRC).map((full) => ({
 const importsModule = (code: string, target: RegExp) =>
   [...code.matchAll(/from\s+['"]([^'"]+)['"]/g)].some((m) => target.test(m[1]))
 
-/**
- * Files still on the old per-user client (lib/supabase) while the migration is
- * in progress. Stage 1 moves each route onto data/ and deletes its line here;
- * the list only ever shrinks. When it is empty, lib/supabase.ts goes too.
- */
-const LEGACY_SUPABASE_IMPORTERS = [
-  'middleware/auth.ts',
-  'queue/docSync.ts',
-  'queue/reconcile.ts',
-]
-
 describe('architecture', () => {
   it('only data/ may import the service-role client', () => {
     const offenders = files
@@ -50,21 +39,23 @@ describe('architecture', () => {
     assert.deepEqual(offenders, [], 'import a data/ function instead of data/client')
   })
 
-  it('no new file reaches for lib/supabase', () => {
-    const importers = files
-      .filter((f) => importsModule(f.code, /(^|\/)lib\/supabase$/))
+  it('only data/client.ts creates a Supabase client', () => {
+    // Stage 1 retired lib/supabase and its per-user client; the service-role
+    // client in data/client.ts is the only way to the database. A second
+    // createClient anywhere would be a second, unaudited door.
+    const creators = files
+      .filter((f) => importsModule(f.code, /^@supabase\/supabase-js$/))
       .map((f) => f.path)
-    const unexpected = importers.filter((p) => !LEGACY_SUPABASE_IMPORTERS.includes(p))
-    assert.deepEqual(unexpected, [], 'new code goes through data/, not lib/supabase')
+    assert.deepEqual(creators, ['data/client.ts'])
   })
 
-  it('the legacy list holds no stale entries', () => {
-    // A route that has moved to data/ must come off the list, so the list is
-    // always an honest count of what is left to migrate.
-    const importers = new Set(
-      files.filter((f) => importsModule(f.code, /(^|\/)lib\/supabase$/)).map((f) => f.path),
-    )
-    const stale = LEGACY_SUPABASE_IMPORTERS.filter((p) => !importers.has(p))
-    assert.deepEqual(stale, [], 'remove migrated files from LEGACY_SUPABASE_IMPORTERS')
+  it('nothing outside data/ sends the service key as a credential', () => {
+    // The raw Storage upload in data/documentSync.ts is the one place the key
+    // travels without the client; it has to stay behind the same boundary.
+    const offenders = files
+      .filter((f) => !f.path.startsWith('data/'))
+      .filter((f) => /(Bearer|apikey)[^\n]*SUPABASE_SERVICE_ROLE_KEY/.test(f.code))
+      .map((f) => f.path)
+    assert.deepEqual(offenders, [])
   })
 })

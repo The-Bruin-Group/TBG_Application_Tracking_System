@@ -1,7 +1,12 @@
-import type { SupabaseClient } from '@supabase/supabase-js'
 import type { Bindings, DocSyncMessage } from '../types'
-import { getSupabaseServiceClient } from '../lib/supabase'
 import { driveAccessToken, driveDownloadUrl } from '../lib/drive'
+import {
+  findSyncTarget,
+  recordSyncFailure,
+  recordSyncReady,
+  recordSyncRetry,
+  uploadDocumentObject,
+} from '../data/documentSync'
 
 /** Consecutive 404s from Drive, across batches. See the note in handleDocSync. */
 let consecutive404s = 0
@@ -13,34 +18,6 @@ export function resetDocSyncState(): void {
 
 /** How long a run of 404s must get before we stop believing them. */
 const NOT_FOUND_STREAK_LIMIT = 5
-
-/** Records a transient failure and leaves the row 'pending' for another attempt. */
-async function bump(
-  db: SupabaseClient,
-  msg: DocSyncMessage,
-  attempts: number,
-  reason: string,
-): Promise<void> {
-  await db
-    .from('documents')
-    .update({ sync_attempts: attempts + 1, sync_error: reason })
-    .eq('application_id', msg.application_id)
-    .eq('kind', msg.kind)
-}
-
-/** Records a failure that retrying cannot fix. */
-async function fail(
-  db: SupabaseClient,
-  msg: DocSyncMessage,
-  attempts: number,
-  reason: string,
-): Promise<void> {
-  await db
-    .from('documents')
-    .update({ sync_status: 'failed', sync_attempts: attempts + 1, sync_error: reason })
-    .eq('application_id', msg.application_id)
-    .eq('kind', msg.kind)
-}
 
 /**
  * Consumer for the `doc-sync` queue: pulls a Google Form upload out of the
@@ -54,18 +31,11 @@ export async function handleDocSync(
   batch: MessageBatch<DocSyncMessage>,
   env: Bindings,
 ): Promise<void> {
-  const db = getSupabaseServiceClient(env)
-
   for (const message of batch.messages) {
     const body = message.body
 
     try {
-      const { data: row } = await db
-        .from('documents')
-        .select('storage_path, source_file_id, content_type, sync_status, sync_attempts')
-        .eq('application_id', body.application_id)
-        .eq('kind', body.kind)
-        .single()
+      const row = await findSyncTarget(env, body)
 
       // The row is the source of truth. If it is gone, or was never a Drive
       // import, or already holds bytes, there is nothing for this message to do.
@@ -93,11 +63,11 @@ export async function handleDocSync(
             `doc-sync: ${consecutive404s} consecutive 404s from Drive — check the OAuth grant ` +
               'and that the file-responses folder is still shared',
           )
-          await bump(db, body, attempts, 'drive 404 streak — access problem, not a missing file')
+          await recordSyncRetry(env, body, attempts, 'drive 404 streak — access problem, not a missing file')
           message.retry({ delaySeconds: 900 })
           continue
         }
-        await fail(db, body, attempts, 'file not found in Drive')
+        await recordSyncFailure(env, body, attempts, 'file not found in Drive')
         message.ack()
         continue
       }
@@ -107,7 +77,7 @@ export async function handleDocSync(
         // 401/403 are the token going stale mid-batch or a quota rejection —
         // both worth waiting out rather than failing the document.
         const delay = source.status === 401 || source.status === 403 ? 300 : 2 ** message.attempts * 15
-        await bump(db, body, attempts, `drive ${source.status}`)
+        await recordSyncRetry(env, body, attempts, `drive ${source.status}`)
         message.retry({ delaySeconds: Math.min(delay, 3600) })
         continue
       }
@@ -131,20 +101,7 @@ export async function handleDocSync(
       const contentType =
         source.headers.get('content-type')?.split(';')[0].trim() || row.content_type
 
-      const uploaded = await fetch(
-        `${(env.SUPABASE_URL || '').trim().replace(/\/+$/, '')}` +
-          `/storage/v1/object/documents/${row.storage_path}`,
-        {
-          method: 'POST',
-          headers: {
-            Authorization: `Bearer ${(env.SUPABASE_SERVICE_ROLE_KEY || '').trim()}`,
-            'Content-Type': contentType,
-            'x-upsert': 'true',
-            ...(contentLength ? { 'Content-Length': contentLength } : {}),
-          },
-          body: payload,
-        },
-      )
+      const uploaded = await uploadDocumentObject(env, row.storage_path, payload, contentType, contentLength)
 
       if (!uploaded.ok) {
         const detail = (await uploaded.text()).slice(0, 300)
@@ -158,27 +115,16 @@ export async function handleDocSync(
         const transient =
           uploaded.status >= 500 || uploaded.status === 408 || uploaded.status === 429
         if (!transient) {
-          await fail(db, body, attempts, `storage rejected (${uploaded.status}): ${detail}`)
+          await recordSyncFailure(env, body, attempts, `storage rejected (${uploaded.status}): ${detail}`)
           message.ack()
           continue
         }
-        await bump(db, body, attempts, `storage ${uploaded.status}: ${detail}`)
+        await recordSyncRetry(env, body, attempts, `storage ${uploaded.status}: ${detail}`)
         message.retry({ delaySeconds: 60 })
         continue
       }
 
-      await db
-        .from('documents')
-        .update({
-          sync_status: 'ready',
-          byte_size: byteSize,
-          content_type: contentType,
-          sync_attempts: attempts + 1,
-          sync_error: null,
-          synced_at: new Date().toISOString(),
-        })
-        .eq('application_id', body.application_id)
-        .eq('kind', body.kind)
+      await recordSyncReady(env, body, attempts, { byteSize, contentType })
 
       message.ack()
     } catch (err) {
