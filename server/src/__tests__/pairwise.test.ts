@@ -64,6 +64,15 @@ function installStub() {
 
     if (url.includes('/rest/v1/users')) return answerUsers(url, init, USERS)
 
+    if (url.includes('/rest/v1/rpc/prune_pairwise_comparisons')) {
+      captured.rpcs.push({ fn: 'prune', ...JSON.parse(init!.body as string) })
+      return json(7)
+    }
+    if (url.includes('/rest/v1/rpc/reassign_pairwise_reviewer')) {
+      captured.rpcs.push({ fn: 'reassign', ...JSON.parse(init!.body as string) })
+      return json({ moved: 3, total_open: 4 })
+    }
+
     if (url.includes('/rest/v1/rpc/rebalance_pairwise_comparisons')) {
       const body = JSON.parse(init!.body as string)
       captured.rpcs.push(body)
@@ -234,40 +243,28 @@ describe('pairwise', () => {
       assert.deepEqual(captured.rpcs[0], { p_moves: moves })
     })
 
-    it('prune removes only open comparisons whose candidates both have surplus coverage', async () => {
-      // Coverage: A=3, B=2, C=2, D=1. Target 1: A–B (open) can go; C–D can't (D would drop to 0);
-      // the submitted A–C is never touched.
-      const ab = comp(MEMBER.id, A, B)
-      const ab2 = comp(OTHER_MEMBER.id, A, B)
-      const acSubmitted = comp(MEMBER.id, A, C, true)
-      const cd = comp(MEMBER.id, C, D)
-      comps = [ab, ab2, acSubmitted, cd]
-      const res = await call('POST', '/api/pairwise/prune', ADMIN.id, { cycle_id: CYCLE_ID, target_coverage: 1 })
-      assert.deepEqual(await res.json(), { success: true, pruned: 1 })
-      assert.deepEqual(captured.deletes, [[ab.id]])
-      assert.ok(comps.some((r) => r.id === acSubmitted.id))
-      assert.ok(comps.some((r) => r.id === cd.id))
+    it('prune is one call to prune_pairwise_comparisons — no paging through the Worker', async () => {
+      const res = await call('POST', '/api/pairwise/prune', ADMIN.id, { cycle_id: CYCLE_ID, target_coverage: 2 })
+      assert.deepEqual(await res.json(), { success: true, pruned: 7 })
+      assert.deepEqual(captured.rpcs, [{ fn: 'prune', p_cycle: CYCLE_ID, p_target: 2 }])
+      assert.equal(captured.deletes.length, 0)
     })
 
-    it('reassign moves a reviewer\'s open comparisons to targets who don\'t hold the pair', async () => {
-      const open1 = comp(OTHER_MEMBER.id, A, B)
-      const open2 = comp(OTHER_MEMBER.id, C, D)
-      const submitted = comp(OTHER_MEMBER.id, A, C, true)
-      const heldByAdmin = comp(ADMIN.id, A, B) // ADMIN already holds A–B
-      comps = [open1, open2, submitted, heldByAdmin]
+    it('reassign is one call to reassign_pairwise_reviewer, answering in the old shape', async () => {
       const res = await call('POST', '/api/pairwise/reassign-reviewer', ADMIN.id, {
         cycle_id: CYCLE_ID,
         from_reviewer_id: OTHER_MEMBER.id,
         target_reviewer_ids: [ADMIN.id, MEMBER.id],
       })
-      assert.deepEqual(await res.json(), { success: true, moved: 2, totalOpen: 2 })
-      assert.equal(open1.reviewer_id, MEMBER.id) // not ADMIN, who holds A–B
-      assert.equal(submitted.reviewer_id, OTHER_MEMBER.id)
+      assert.deepEqual(await res.json(), { success: true, moved: 3, totalOpen: 4 })
+      assert.deepEqual(captured.rpcs, [{
+        fn: 'reassign', p_cycle: CYCLE_ID, p_from: OTHER_MEMBER.id, p_targets: [ADMIN.id, MEMBER.id],
+      }])
+      assert.equal(captured.updates.length, 0)
     })
 
     it('every database call uses the service key', async () => {
-      comps = [comp(MEMBER.id, A, B)]
-      await call('POST', '/api/pairwise/prune', ADMIN.id, { cycle_id: CYCLE_ID, target_coverage: 0 })
+      await call('POST', '/api/pairwise/prune', ADMIN.id, { cycle_id: CYCLE_ID, target_coverage: 1 })
       for (const h of captured.headers) assert.equal(h.get('apikey'), SERVICE_KEY)
     })
   })
