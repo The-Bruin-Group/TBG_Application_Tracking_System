@@ -305,6 +305,7 @@ export async function getMyApplication(
     name_blocked_resume_filename: nameBlockedDoc?.filename ?? '',
     name_blocked_resume_sync_status: nameBlockedDoc?.sync_status ?? undefined,
     headshot_filename: headshotDoc?.filename ?? '',
+    headshot_url: headshotDoc?.storage_path ?? undefined,
     responses,
     assigned_reviewer_ids: [],
   }
@@ -335,6 +336,7 @@ export interface ApplicationSubmissionPayload {
   name_blocked_resume_url?: string
   name_blocked_resume_byte_size?: number
   headshot_filename?: string
+  headshot_url?: string
   headshot_byte_size?: number
   demographics?: {
     gender?: Gender

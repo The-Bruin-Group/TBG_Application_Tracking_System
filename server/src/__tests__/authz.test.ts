@@ -15,6 +15,7 @@ import {
   canEditApplication,
   namesVisible,
   documentVisibleTo,
+  storagePathBelongsTo,
   type CycleFacts,
 } from '../authz/policies'
 import { pick } from '../data/shape'
@@ -145,6 +146,48 @@ describe('documentVisibleTo', () => {
         assert.equal(documentVisibleTo(OTHER_APPLICANT, doc(kind), APPLICANTS_APP, cycle), false, `other ${kind}/${cycle.current_stage}`)
       }
       assert.equal(documentVisibleTo(APPLICANT, doc(kind), UNLINKED_APP, COFFEE_CHAT), false, `unlinked ${kind}`)
+    }
+  })
+})
+
+describe('storagePathBelongsTo', () => {
+  const APP = { id: 'a1b2c3d4-0000-4000-8000-00000000000a', applicant_id: 'a1b2c3d4-0000-4000-8000-0000000000aa' }
+  const UNLINKED = { id: APP.id, applicant_id: null }
+  const STRANGER = 'a1b2c3d4-0000-4000-8000-0000000000ff'
+
+  it('accepts the application\'s folder and the applicant\'s own folder', () => {
+    assert.equal(storagePathBelongsTo(`${APP.id}/resume.pdf`, 'resume', APP), true)
+    assert.equal(storagePathBelongsTo(`${APP.applicant_id}/resume.pdf`, 'resume', APP), true)
+    assert.equal(storagePathBelongsTo(`${APP.id}/name_blocked_resume.pdf`, 'name_blocked_resume', APP), true)
+    for (const ext of ['png', 'jpg', 'jpeg', 'webp']) {
+      assert.equal(storagePathBelongsTo(`${APP.applicant_id}/headshot.${ext}`, 'headshot', APP), true, ext)
+    }
+  })
+
+  it('refuses anyone else\'s folder', () => {
+    assert.equal(storagePathBelongsTo(`${STRANGER}/resume.pdf`, 'resume', APP), false)
+    // An imported application with no account yet has only its own folder.
+    assert.equal(storagePathBelongsTo(`${APP.applicant_id}/resume.pdf`, 'resume', UNLINKED), false)
+    assert.equal(storagePathBelongsTo(`${APP.id}/resume.pdf`, 'resume', UNLINKED), true)
+  })
+
+  it('refuses a file of another kind, so the blind resume cannot point at the named one', () => {
+    assert.equal(storagePathBelongsTo(`${APP.id}/resume.pdf`, 'name_blocked_resume', APP), false)
+    assert.equal(storagePathBelongsTo(`${APP.id}/headshot.jpg`, 'resume', APP), false)
+  })
+
+  it('refuses anything the bucket would not have accepted', () => {
+    for (const path of [
+      `${APP.id}/../${STRANGER}/resume.pdf`,
+      `${APP.id}/sub/resume.pdf`,
+      `${APP.id}/resume.pdf.png`,
+      `${APP.id}/resume.exe`,
+      `/${APP.id}/resume.pdf`,
+      `${APP.id}/resume.pdf `,
+      `x${APP.id}/resume.pdf`,
+      '',
+    ]) {
+      assert.equal(storagePathBelongsTo(path, 'resume', APP), false, JSON.stringify(path))
     }
   })
 })

@@ -200,7 +200,7 @@ export default function ApplicationForm() {
         name_blocked_resume_preview_url: existingApp.name_blocked_resume_url ?? '',
         name_blocked_resume_byte_size: 0,
         headshot_filename: existingApp.headshot_filename ?? '',
-        headshot_storage_path: '',
+        headshot_storage_path: existingApp.headshot_url ?? '',
         headshot_preview_url: '',
         headshot_byte_size: 0,
         gender: existingApp.demographics?.gender ?? 'undisclosed',
@@ -432,6 +432,7 @@ export default function ApplicationForm() {
         name_blocked_resume_url: form.name_blocked_resume_storage_path || undefined,
         name_blocked_resume_byte_size: form.name_blocked_resume_byte_size || undefined,
         headshot_filename: form.headshot_filename,
+        headshot_url: form.headshot_storage_path || undefined,
         headshot_byte_size: form.headshot_byte_size || undefined,
         demographics: {
           gender: form.gender,

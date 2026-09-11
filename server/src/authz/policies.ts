@@ -27,6 +27,12 @@ export interface DocumentFacts {
   kind: DocumentKind
 }
 
+/** What a storage path has to be checked against: the application it would be recorded on. */
+export interface StoragePathOwner {
+  id: string
+  applicant_id: string | null
+}
+
 // ---------------------------------------------------------------------------
 // Roles
 // ---------------------------------------------------------------------------
@@ -147,4 +153,50 @@ export function documentVisibleTo(
       return false
     }
   }
+}
+
+/**
+ * Whether `path` may be recorded as the storage_path of `owner`'s `kind` document.
+ *
+ * The browser uploads the bytes itself and then tells the Worker where it put
+ * them, so the path in the request is a claim, not a fact. It matters because
+ * documents_bucket_read grants an object to whoever owns a documents row naming
+ * it: an applicant who records someone else's object path on their own row can
+ * then open that object, and members reviewing the blind resume would be served
+ * whatever file the row points at.
+ *
+ * Uploads land in one of two folders (client/src/lib/documents.ts):
+ *   `{application id}/{kind}.{ext}`  editing an application that already exists
+ *   `{applicant id}/{kind}.{ext}`    the first submission, before the row exists
+ * and the bucket's insert policy only accepts pdf, png, jpg, jpeg and webp.
+ */
+export function storagePathBelongsTo(
+  path: string,
+  kind: DocumentKind,
+  owner: StoragePathOwner,
+): boolean {
+  // Exactly `folder/file`: rejects a leading slash, subfolders and `..`.
+  const parts = path.split('/')
+  if (parts.length !== 2) return false
+  const [folder, file] = parts
+
+  // One of this application's two folders, compared whole, never by prefix.
+  const folders = [owner.id, owner.applicant_id].filter((f): f is string => !!f)
+  if (!folders.includes(folder)) return false
+
+  // `{kind}.{ext}` with the kind's own extensions. Both halves must match
+  // exactly, so `resume.pdf.png` fails whichever dot it is split on.
+  const dot = file.lastIndexOf('.')
+  if (dot === -1) return false
+  return file.slice(0, dot) === kind && UPLOAD_EXTENSIONS[kind].includes(file.slice(dot + 1))
+}
+
+/**
+ * What the documents bucket accepts per kind (see its insert policy). A Record
+ * over DocumentKind, so a new kind fails to compile until it is listed here.
+ */
+const UPLOAD_EXTENSIONS: Record<DocumentKind, readonly string[]> = {
+  resume: ['pdf'],
+  name_blocked_resume: ['pdf'],
+  headshot: ['png', 'jpg', 'jpeg', 'webp'],
 }
