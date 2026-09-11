@@ -8,8 +8,10 @@ import { handleReconcile } from './queue/reconcile'
 import accountRouter from './routes/account'
 import applicationsRouter from './routes/applications'
 import attendanceRouter from './routes/attendance'
+import cyclesRouter from './routes/cycles'
 import deliberationRouter from './routes/deliberation'
 import groupsRouter from './routes/groups'
+import meRouter from './routes/me'
 import pairwiseRouter from './routes/pairwise'
 import referralsRouter from './routes/referrals'
 import reviewsRouter from './routes/reviews'
@@ -93,8 +95,10 @@ app.get('/health', async (c) => {
 app.route('/api/account', accountRouter)
 app.route('/api/applications', applicationsRouter)
 app.route('/api/attendance', attendanceRouter)
+app.route('/api/cycles', cyclesRouter)
 app.route('/api/deliberation', deliberationRouter)
 app.route('/api/groups', groupsRouter)
+app.route('/api/me', meRouter)
 app.route('/api/pairwise', pairwiseRouter)
 app.route('/api/referrals', referralsRouter)
 app.route('/api/reviews', reviewsRouter)

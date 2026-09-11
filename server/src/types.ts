@@ -125,6 +125,33 @@ export type ApplicationStatus = z.infer<typeof ApplicationStatusEnum>
 export const RoleEnum = z.enum(['admin', 'member', 'applicant'])
 export type Role = z.infer<typeof RoleEnum>
 
+export const SeasonEnum = z.enum(['fall', 'winter', 'spring'])
+export const RoundPhaseEnum = z.enum(['setup', 'grading', 'deliberation', 'closed'])
+
+export const CycleCreateSchema = z.object({
+  name: z.string().max(200),
+  season: SeasonEnum,
+  year: z.number().int().min(2000).max(2100),
+  applications_open_at: z.string().datetime({ offset: true }),
+  applications_close_at: z.string().datetime({ offset: true }),
+  decisions_release_at: z.string().datetime({ offset: true }).nullable().optional(),
+  target_class_size: z.number().int(),
+  activate: z.boolean().default(false),
+  copy_questions_from: z.string().uuid().nullable().optional(),
+})
+export type CycleCreatePayload = z.infer<typeof CycleCreateSchema>
+
+/** The two round controls an admin changes on a live cycle; nothing else is writable here. */
+export const CycleUpdateSchema = z
+  .object({
+    current_stage: StageEnum.optional(),
+    current_phase: RoundPhaseEnum.optional(),
+  })
+  .refine((v) => v.current_stage !== undefined || v.current_phase !== undefined, {
+    message: 'Nothing to change.',
+  })
+export type CycleUpdatePayload = z.infer<typeof CycleUpdateSchema>
+
 export const StaffRoleEnum = z.enum(['admin', 'member'])
 export type StaffRole = z.infer<typeof StaffRoleEnum>
 

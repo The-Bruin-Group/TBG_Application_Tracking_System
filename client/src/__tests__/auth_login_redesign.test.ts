@@ -360,8 +360,8 @@ describe('Sign In Page & Auth Redesign Tests', () => {
         'CycleContext must declare closeCycle in interface',
       )
       assert.ok(
-        cycleContextSource.includes("supabase.rpc('close_cycle'"),
-        'CycleContext provider must implement closeCycle RPC invocation',
+        cycleContextSource.includes('/close`'),
+        'CycleContext provider must close the cycle through the Worker',
       )
     })
 

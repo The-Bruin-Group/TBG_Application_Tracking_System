@@ -73,23 +73,6 @@ export async function uploadApplicationDocument(
 }
 
 /**
- * Permanently removes document blobs from the Supabase Storage `documents`
- * bucket. Server-side RPCs (e.g. delete_cycle) delete the DB rows and hand back
- * the storage paths; the bytes must be removed here through the Storage API,
- * because Supabase rejects direct SQL deletes on the storage tables. Blank paths
- * are ignored. Returns an error message if the removal failed, else null.
- */
-export async function removeDocuments(
-  paths: (string | null | undefined)[],
-): Promise<{ error: string | null }> {
-  const clean = paths.filter((p): p is string => !!p && p.trim() !== '')
-  if (clean.length === 0) return { error: null }
-
-  const { error } = await supabase.storage.from('documents').remove(clean)
-  return { error: error?.message ?? null }
-}
-
-/**
  * Resolves a batch of document storage paths into signed URLs from Supabase Storage.
  *
  * - If a path is already an external URL (http://, https://, blob:, data:), it is returned as-is.
