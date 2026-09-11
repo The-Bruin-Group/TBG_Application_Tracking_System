@@ -275,3 +275,76 @@ jobs:
               echo "| Apply added migrations | $(res '${{ steps.apply.outcome }}') |"
             fi
           } >> "$GITHUB_STEP_SUMMARY"
+
+  # db/schema.sql must describe the same database the migrations produce (the
+  # dual-schema rule). It has drifted before — 056 restored drifted RPCs, and
+  # referrals kept a pre-038 unique constraint that made a schema.sql-built
+  # database reject the referrals route. This builds one database each way and
+  # compares their structure; see db/tests/ci/check_schema_drift.sh for why the
+  # migrated side starts from schema.sql at 6b6ccc2 rather than an empty database.
+  schema-drift:
+    name: Schema Drift (schema.sql vs migrations)
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:15-alpine
+        env:
+          POSTGRES_DB: tbg_ats_test
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgrespassword
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    env:
+      ADMIN_URL: postgresql://postgres:postgrespassword@localhost:5432/tbg_ats_test
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+        with:
+          # The migrated build starts from schema.sql at commit 6b6ccc2.
+          fetch-depth: 0
+
+      - name: Install PostgreSQL Client
+        run: sudo apt-get update && sudo apt-get install -y postgresql-client
+
+      - name: Compare schema.sql against the migrated schema
+        id: drift
+        run: OUT_DIR=/tmp/drift bash db/tests/ci/check_schema_drift.sh
+
+      - name: Job summary
+        if: always()
+        run: |
+          {
+            echo "### Schema Drift"
+            echo ""
+            if [ -f /tmp/drift/summary.md ]; then
+              cat /tmp/drift/summary.md
+            else
+              echo "The check did not reach the comparison — see the step log (a build failed)."
+            fi
+            if [ -s /tmp/drift/drift.diff ]; then
+              echo ""
+              echo "<details><summary>Structural diff</summary>"
+              echo ""
+              echo '```diff'
+              head -300 /tmp/drift/drift.diff
+              echo '```'
+              echo "</details>"
+            fi
+            if [ -s /tmp/drift/function_bodies.diff ]; then
+              echo ""
+              echo "<details><summary>Function bodies that differ</summary>"
+              echo ""
+              echo '```diff'
+              head -300 /tmp/drift/function_bodies.diff
+              echo '```'
+              echo "</details>"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
