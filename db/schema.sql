@@ -510,9 +510,10 @@ $$;
 create trigger reviews_score_range before insert or update on reviews
   for each row execute function check_review_scores();
 
--- A staff member's written endorsement of one candidate. Each staff member gets
--- exactly one referral per cycle (the unique constraint below); surfaced on the
--- Applicants screen during the application round. See migration 018.
+-- A staff member's written endorsement of one candidate. Each staff member may
+-- refer any number of candidates, one referral per candidate (the unique
+-- constraint below — migration 038 lifted 018's one-per-cycle cap); surfaced on
+-- the Applicants screen during the application round.
 create table referrals (
   id             uuid primary key default gen_random_uuid(),
   cycle_id       uuid not null references cycles(id) on delete cascade,
@@ -521,7 +522,8 @@ create table referrals (
   body           text not null,
   created_at     timestamptz not null default now(),
   updated_at     timestamptz not null default now(),
-  unique (cycle_id, author_id),
+  -- Named to match migration 038, which a migrated database carries.
+  constraint referrals_application_id_author_id_key unique (application_id, author_id),
   check (length(btrim(body)) > 0)
 );
 
@@ -1366,8 +1368,8 @@ create policy reviews_admin_write on reviews for all
   with check (current_role_is('admin'));
 
 -- Referrals. Every staff member reads all of them (the "who referred this
--- candidate" view); each writes/edits/deletes only their own, and the unique
--- (cycle_id, author_id) constraint caps that at one per cycle. Admins moderate.
+-- candidate" view); each writes/edits/deletes only their own, one per candidate
+-- (the unique (application_id, author_id) constraint). Admins moderate.
 create policy referrals_read_staff on referrals for select
   using (is_staff());
 
