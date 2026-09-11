@@ -39,7 +39,6 @@ const LEGACY_SUPABASE_IMPORTERS = [
   'middleware/auth.ts',
   'queue/docSync.ts',
   'queue/reconcile.ts',
-  'routes/account.ts',
   'routes/applications.ts',
   'routes/deliberation.ts',
   'routes/groups.ts',

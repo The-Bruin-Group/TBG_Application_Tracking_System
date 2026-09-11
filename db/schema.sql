@@ -4051,6 +4051,56 @@ $$;
 
 grant execute on function delete_my_account() to authenticated;
 
+-- Account self-deletion for the Worker, which calls it with the service key
+-- after establishing that the signed-in actor is this applicant. Service role
+-- only — by grant and in the body, because it deletes whatever account it is
+-- handed. See migration 20260911140000. Supersedes delete_my_account() above,
+-- which stays until the old Worker is retired.
+create or replace function delete_applicant_account(p_applicant uuid)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, auth
+as $$
+declare
+  v_role  role;
+  v_paths text[];
+begin
+  if coalesce(nullif(current_setting('request.jwt.claims', true), '')::jsonb ->> 'role', '') <> 'service_role' then
+    raise exception 'delete_applicant_account is callable only by the service role' using errcode = '42501';
+  end if;
+
+  select role into v_role from public.users where id = p_applicant;
+  if not found then
+    raise exception 'no such account' using errcode = 'P0002';
+  end if;
+  if v_role is distinct from 'applicant' then
+    raise exception 'staff accounts cannot be self-deleted via applicant portal' using errcode = '42501';
+  end if;
+
+  -- The applicant's document paths, gathered before their rows cascade away;
+  -- the Worker removes the bytes through the Storage API.
+  select coalesce(array_agg(d.storage_path), '{}')
+    into v_paths
+    from documents d
+    join applications a on a.id = d.application_id
+   where a.applicant_id = p_applicant;
+
+  -- Cascades to applications, responses, demographics, documents, ...
+  delete from public.users where id = p_applicant;
+  delete from auth.users where id = p_applicant;
+
+  return jsonb_build_object(
+    'ok', true,
+    'deleted_user_id', p_applicant,
+    'storage_paths', to_jsonb(v_paths)
+  );
+end;
+$$;
+
+revoke all on function delete_applicant_account(uuid) from public, anon, authenticated;
+grant execute on function delete_applicant_account(uuid) to service_role;
+
 -- ---------------------------------------------------------------------------
 -- Backend service role (Slice 1.5 — see db/migrations/034_backend_auth_context.sql)
 -- ---------------------------------------------------------------------------

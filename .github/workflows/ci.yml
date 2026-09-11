@@ -141,6 +141,12 @@ jobs:
           echo "Asserting only the service role is widened to admin, and that it passes the admin paths..."
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f db/tests/test_service_role_shim.sql
 
+      - name: Run Account Deletion Suite
+        id: delete_account
+        run: |
+          echo "Asserting delete_applicant_account deletes applicants only, and only for the service role..."
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f db/tests/test_delete_applicant_account.sql
+
       - name: Run Cascade & Lifecycle Integrity Suite
         id: cascade
         run: |
@@ -162,6 +168,7 @@ jobs:
             echo "| First-cycle round-config bootstrap | $(res '${{ steps.round_config.outcome }}') |"
             echo "| RLS & name-blindness suite | $(res '${{ steps.rls.outcome }}') |"
             echo "| Service-role shim suite | $(res '${{ steps.shim_suite.outcome }}') |"
+            echo "| Account deletion suite | $(res '${{ steps.delete_account.outcome }}') |"
             echo "| Cascade & lifecycle suite | $(res '${{ steps.cascade.outcome }}') |"
           } >> "$GITHUB_STEP_SUMMARY"
 
