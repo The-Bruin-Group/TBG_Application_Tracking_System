@@ -40,7 +40,6 @@ const LEGACY_SUPABASE_IMPORTERS = [
   'queue/docSync.ts',
   'queue/reconcile.ts',
   'routes/applications.ts',
-  'routes/deliberation.ts',
   'routes/webhooks.ts',
 ]
 

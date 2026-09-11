@@ -533,6 +533,8 @@ describe('POST /api/deliberation/notify', () => {
     assert.equal(data.errors, 0)
     assert.equal(captured.events.length, 1)
     assert.equal(captured.events[0].application_id, advAppId)
+    // Attributed to the admin who sent it, from the actor — not left null.
+    assert.equal(captured.events[0].actor_id, ADMIN_USER.id)
   })
 })
 

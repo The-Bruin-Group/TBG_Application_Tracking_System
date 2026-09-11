@@ -7,10 +7,20 @@ import {
   NotifyCandidatesSchema,
   NotifyRoundCandidatesSchema,
 } from '../types'
-import { authMiddleware, requireAdminMiddleware } from '../middleware/auth'
-import { getSupabaseClient } from '../lib/supabase'
+import { authMiddleware } from '../middleware/auth'
+import { actorMiddleware } from '../authz/actor'
+import { requireAdmin } from '../authz/policies'
 import { readBody } from '../lib/http'
 import { interpolate, sendEmailBatch, sendEmail } from '../lib/email'
+import {
+  advanceCandidates,
+  cycleName as loadCycleName,
+  loadNotifyTargets,
+  recordNotified,
+  resetCandidate,
+  setCandidateStatus,
+} from '../data/deliberation'
+import { templatesForCycle } from '../data/templates'
 
 const router = new Hono<AppContext>()
 
@@ -53,26 +63,15 @@ async function mapWithConcurrency<T, R>(
 }
 
 router.use('*', authMiddleware)
-router.use('*', requireAdminMiddleware)
+router.use('*', actorMiddleware)
 
 /**
  * POST /api/deliberation/advance: Batch advance candidates (admin only).
  */
 router.post('/advance', async (c) => {
-  const supabase = getSupabaseClient(c.env, c.get('token'))
-
   const [payload, err] = await readBody(c, DeliberationAdvanceSchema)
   if (err) return err
-
-  const { error: rpcError } = await supabase.rpc('batch_advance_candidates', {
-    p_app_ids: payload.app_ids,
-    p_target_stage: payload.target_stage,
-  })
-
-  if (rpcError) {
-    return c.json({ detail: rpcError.message }, 422)
-  }
-
+  await advanceCandidates(c.env, c.get('actor'), payload)
   return c.json({ success: true })
 })
 
@@ -80,21 +79,9 @@ router.post('/advance', async (c) => {
  * POST /api/deliberation/status: Batch set candidate status (admin only).
  */
 router.post('/status', async (c) => {
-  const supabase = getSupabaseClient(c.env, c.get('token'))
-
   const [payload, err] = await readBody(c, DeliberationStatusSchema)
   if (err) return err
-
-  const { error: rpcError } = await supabase.rpc('batch_set_candidate_status', {
-    p_app_ids: payload.app_ids,
-    p_status: payload.status,
-    p_note: payload.note,
-  })
-
-  if (rpcError) {
-    return c.json({ detail: rpcError.message }, 422)
-  }
-
+  await setCandidateStatus(c.env, c.get('actor'), payload)
   return c.json({ success: true })
 })
 
@@ -102,20 +89,9 @@ router.post('/status', async (c) => {
  * POST /api/deliberation/reset: Reset candidate status (admin only).
  */
 router.post('/reset', async (c) => {
-  const supabase = getSupabaseClient(c.env, c.get('token'))
-
   const [payload, err] = await readBody(c, DeliberationResetSchema)
   if (err) return err
-
-  const { error: rpcError } = await supabase.rpc('reset_candidate_stage_status', {
-    p_app_id: payload.app_id,
-    p_stage: payload.stage,
-  })
-
-  if (rpcError) {
-    return c.json({ detail: rpcError.message }, 422)
-  }
-
+  await resetCandidate(c.env, c.get('actor'), payload)
   return c.json({ success: true })
 })
 
@@ -158,7 +134,8 @@ const STATUS_LABELS: Record<string, string> = {
  * POST /api/deliberation/notify: Send decision emails via Resend (admin only).
  */
 router.post('/notify', async (c) => {
-  const supabase = getSupabaseClient(c.env, c.get('token'))
+  // Admin check first, so a member never learns whether email is configured.
+  const actor = requireAdmin(c.get('actor'))
   const resendApiKey = c.env.RESEND_API_KEY
 
   if (!resendApiKey) {
@@ -168,39 +145,16 @@ router.post('/notify', async (c) => {
   const [payload, err] = await readBody(c, NotifyCandidatesSchema)
   if (err) return err
 
-  const { data: apps, error: fetchError } = await supabase
-    .from('applications')
-    .select('id, cycle_id, email, first_name, last_name, full_name, status, stage, decision_notified_at')
-    .in('id', payload.app_ids)
-
-  if (fetchError || !apps) {
-    return c.json({ detail: 'Failed to load applications for notification.' }, 422)
-  }
+  const apps = await loadNotifyTargets(c.env, actor, payload.app_ids)
 
   // Fetch all templates for this cycle
   // Assuming all candidates in this batch belong to the same cycle (which is standard)
   const cycleId = apps.length > 0 ? apps[0].cycle_id : null
   if (!cycleId) return c.json({ success: true, sent: 0, skipped: 0, errors: 0 })
 
-  const { data: cycleData } = await supabase.from('cycles').select('name').eq('id', cycleId).single()
-  const cycleName = cycleData?.name || 'TBG Recruitment'
+  const cycleName = await loadCycleName(c.env, actor, cycleId)
+  const templateMap = await templatesForCycle(c.env, actor, cycleId)
 
-  const { data: templates, error: tplError } = await supabase
-    .from('email_templates')
-    .select('*')
-    .or(`cycle_id.eq.${cycleId},cycle_id.is.null`)
-
-  if (tplError) {
-    console.warn('Failed to fetch custom templates, falling back to defaults:', tplError.message)
-  }
-
-  const templateMap = new Map<string, any>()
-  for (const t of (templates || []).filter((t: any) => !t.cycle_id)) {
-    templateMap.set(t.template_type, t)
-  }
-  for (const t of (templates || []).filter((t: any) => t.cycle_id === cycleId)) {
-    templateMap.set(t.template_type, t)
-  }
 
   let successCount = 0
   let skipCount = 0
@@ -264,8 +218,6 @@ router.post('/notify', async (c) => {
 
   // Batch send in chunks of up to 100 emails
   const BATCH_SIZE = 100
-  const user = c.get('user')
-  const actorId = user?.id || null
 
   const chunks: (typeof prepared)[] = []
   for (let i = 0; i < prepared.length; i += BATCH_SIZE) {
@@ -274,59 +226,31 @@ router.post('/notify', async (c) => {
 
   const results = await mapWithConcurrency(chunks, EMAIL_CHUNK_CONCURRENCY, async (chunk) => {
     const emailPayloads = chunk.map((item) => item.emailPayload)
-    const chunkAppIds = chunk.map((item) => item.appId)
 
     const batchResult = await sendEmailBatch(resendApiKey, emailPayloads)
 
+    const note = (item: (typeof chunk)[number]) => `Decision email sent for stage ${item.stage} via Resend`
+
     if (batchResult.success) {
-      const now = new Date().toISOString()
-      const { error: updateErr } = await supabase
-        .from('applications')
-        .update({ decision_notified_at: now })
-        .in('id', chunkAppIds)
-      if (updateErr) {
-        console.error('Failed to update decision_notified_at:', updateErr.message)
-      }
-
-      const eventRows = chunk.map((item) => ({
-        application_id: item.appId,
-        actor_id: actorId,
-        note: `Decision email sent for stage ${item.stage} via Resend`,
-      }))
-      const { error: eventErr } = await supabase.from('application_events').insert(eventRows)
-      if (eventErr) {
-        console.error('Failed to insert audit events:', eventErr.message)
-      }
+      await recordNotified(c.env, actor, chunk.map((item) => ({ appId: item.appId, note: note(item) })))
       return { success: chunk.length, errors: 0 }
-    } else {
-      console.error(`Batch send failed: ${batchResult.error}. Falling back to individual sends.`)
-      let localSuccessCount = 0
-      let localErrCount = 0
-      for (const item of chunk) {
-        const singleResult = await sendEmail(resendApiKey, item.emailPayload)
-        if (singleResult.success) {
-          localSuccessCount++
-          const now = new Date().toISOString()
-          await supabase
-            .from('applications')
-            .update({ decision_notified_at: now })
-            .eq('id', item.appId)
-
-          const { error: eventErr } = await supabase.from('application_events').insert({
-            application_id: item.appId,
-            actor_id: actorId,
-            note: `Decision email sent for stage ${item.stage} via Resend`,
-          })
-          if (eventErr) {
-            console.error('Failed to insert audit event:', eventErr.message)
-          }
-        } else {
-          localErrCount++
-          console.error(`Failed to send email to ${item.emailPayload.to}: ${singleResult.error}`)
-        }
-      }
-      return { success: localSuccessCount, errors: localErrCount }
     }
+
+    console.error(`Batch send failed: ${batchResult.error}. Falling back to individual sends.`)
+    const delivered: typeof chunk = []
+    let localErrCount = 0
+    for (const item of chunk) {
+      const singleResult = await sendEmail(resendApiKey, item.emailPayload)
+      if (singleResult.success) {
+        delivered.push(item)
+      } else {
+        localErrCount++
+        console.error(`Failed to send email to ${item.emailPayload.to}: ${singleResult.error}`)
+      }
+    }
+    // One write for the chunk's deliveries rather than one per recipient.
+    await recordNotified(c.env, actor, delivered.map((item) => ({ appId: item.appId, note: note(item) })))
+    return { success: delivered.length, errors: localErrCount }
   })
 
   results.forEach((r, i) => {
@@ -348,7 +272,8 @@ router.post('/notify', async (c) => {
  * POST /api/deliberation/notify-round: Send decision emails for a closed round (admin only).
  */
 router.post('/notify-round', async (c) => {
-  const supabase = getSupabaseClient(c.env, c.get('token'))
+  // Admin check first, so a member never learns whether email is configured.
+  const actor = requireAdmin(c.get('actor'))
   const resendApiKey = c.env.RESEND_API_KEY
 
   if (!resendApiKey) {
@@ -366,14 +291,7 @@ router.post('/notify-round', async (c) => {
     return c.json({ success: true, sent: 0, skipped: 0, errors: 0 })
   }
 
-  const { data: apps, error: fetchError } = await supabase
-    .from('applications')
-    .select('id, cycle_id, email, first_name, last_name, full_name, status, stage, decision_notified_at')
-    .in('id', allIds)
-
-  if (fetchError || !apps) {
-    return c.json({ detail: 'Failed to load applications for round notification.' }, 422)
-  }
+  const apps = await loadNotifyTargets(c.env, actor, allIds)
 
   let skipCount = 0
   let errCount = 0
@@ -384,26 +302,9 @@ router.post('/notify-round', async (c) => {
   const cycleId = payload.cycle_id || (apps.length > 0 ? apps[0].cycle_id : null)
   if (!cycleId) return c.json({ success: true, sent: 0, skipped: skipCount, errors: 0 })
 
-  const { data: cycleData } = await supabase.from('cycles').select('name').eq('id', cycleId).single()
-  const cycleName = cycleData?.name || 'TBG Recruitment'
+  const cycleName = await loadCycleName(c.env, actor, cycleId)
+  const templateMap = await templatesForCycle(c.env, actor, cycleId)
 
-  // Fetch both cycle-specific templates and global templates
-  const { data: templates, error: tplError } = await supabase
-    .from('email_templates')
-    .select('*')
-    .or(`cycle_id.eq.${cycleId},cycle_id.is.null`)
-
-  if (tplError) {
-    console.warn('Failed to fetch custom templates, falling back to defaults:', tplError.message)
-  }
-
-  const templateMap = new Map<string, any>()
-  for (const t of (templates || []).filter((t: any) => !t.cycle_id)) {
-    templateMap.set(t.template_type, t)
-  }
-  for (const t of (templates || []).filter((t: any) => t.cycle_id === cycleId)) {
-    templateMap.set(t.template_type, t)
-  }
 
   let advancingTemplateType = 'coffee_chat'
   if (payload.stage === 'coffee_chat') {
@@ -494,8 +395,6 @@ router.post('/notify-round', async (c) => {
   }
 
   const BATCH_SIZE = 100
-  const user = c.get('user')
-  const actorId = user?.id || null
 
   const chunks: (typeof prepared)[] = []
   for (let i = 0; i < prepared.length; i += BATCH_SIZE) {
@@ -504,59 +403,31 @@ router.post('/notify-round', async (c) => {
 
   const results = await mapWithConcurrency(chunks, EMAIL_CHUNK_CONCURRENCY, async (chunk) => {
     const emailPayloads = chunk.map((item) => item.emailPayload)
-    const chunkAppIds = chunk.map((item) => item.appId)
 
     const batchResult = await sendEmailBatch(resendApiKey, emailPayloads)
 
+    const note = (item: (typeof chunk)[number]) => `Decision email sent (${item.decisionType}) for round ${payload.stage} via Resend`
+
     if (batchResult.success) {
-      const now = new Date().toISOString()
-      const { error: updateErr } = await supabase
-        .from('applications')
-        .update({ decision_notified_at: now })
-        .in('id', chunkAppIds)
-      if (updateErr) {
-        console.error('Failed to update decision_notified_at:', updateErr.message)
-      }
-
-      const eventRows = chunk.map((item) => ({
-        application_id: item.appId,
-        actor_id: actorId,
-        note: `Decision email sent (${item.decisionType}) for round ${payload.stage} via Resend`,
-      }))
-      const { error: eventErr } = await supabase.from('application_events').insert(eventRows)
-      if (eventErr) {
-        console.error('Failed to insert audit events:', eventErr.message)
-      }
+      await recordNotified(c.env, actor, chunk.map((item) => ({ appId: item.appId, note: note(item) })))
       return { success: chunk.length, errors: 0 }
-    } else {
-      console.error(`Batch send failed: ${batchResult.error}. Falling back to individual sends.`)
-      let localSuccessCount = 0
-      let localErrCount = 0
-      for (const item of chunk) {
-        const singleResult = await sendEmail(resendApiKey, item.emailPayload)
-        if (singleResult.success) {
-          localSuccessCount++
-          const now = new Date().toISOString()
-          await supabase
-            .from('applications')
-            .update({ decision_notified_at: now })
-            .eq('id', item.appId)
-
-          const { error: eventErr } = await supabase.from('application_events').insert({
-            application_id: item.appId,
-            actor_id: actorId,
-            note: `Decision email sent (${item.decisionType}) for round ${payload.stage} via Resend`,
-          })
-          if (eventErr) {
-            console.error('Failed to insert audit event:', eventErr.message)
-          }
-        } else {
-          localErrCount++
-          console.error(`Failed to send email to ${item.emailPayload.to}: ${singleResult.error}`)
-        }
-      }
-      return { success: localSuccessCount, errors: localErrCount }
     }
+
+    console.error(`Batch send failed: ${batchResult.error}. Falling back to individual sends.`)
+    const delivered: typeof chunk = []
+    let localErrCount = 0
+    for (const item of chunk) {
+      const singleResult = await sendEmail(resendApiKey, item.emailPayload)
+      if (singleResult.success) {
+        delivered.push(item)
+      } else {
+        localErrCount++
+        console.error(`Failed to send email to ${item.emailPayload.to}: ${singleResult.error}`)
+      }
+    }
+    // One write for the chunk's deliveries rather than one per recipient.
+    await recordNotified(c.env, actor, delivered.map((item) => ({ appId: item.appId, note: note(item) })))
+    return { success: delivered.length, errors: localErrCount }
   })
 
   results.forEach((r, i) => {

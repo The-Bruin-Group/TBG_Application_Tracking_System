@@ -3961,14 +3961,18 @@ revoke all on function get_candidate_deliberation_detail(uuid) from public, anon
 grant execute on function get_candidate_deliberation_detail(uuid) to authenticated;
 
 
--- The three candidate-transition RPCs share one core (migration 055). They were
--- the same function written three times: admin gate, loop over the ids, UPDATE
--- applications, INSERT application_events, differing only in the note string and
--- the target-stage rule.
-
--- Internal. The admin gate lives in the three wrappers, each of which keeps its
--- own error message, so this is revoked from every client role and is reachable
--- only from those SECURITY DEFINER wrappers.
+-- The three candidate-transition RPCs share one core (migration 055), which
+-- also records who made each change in application_events. The actor is a
+-- parameter (migration 20260911180000): under the Worker's service key
+-- auth.uid() is empty, and every advance and decision would lose its actor.
+--
+-- Internal, and revoked from every client role — including the service role —
+-- so it is reachable only through the entry points below:
+--   batch_advance_candidates / batch_set_candidate_status /
+--   reset_candidate_stage_status      the caller (auth.uid()), admin check;
+--                                     kept until the old Worker is retired
+--   *_for_actor                       the Worker, service key only, after
+--                                     checking the actor is an admin
 --
 -- `p_target_stage` null means "leave each row where it is", which is what
 -- batch_set_candidate_status needs: a decided candidate sitting at
@@ -3979,12 +3983,15 @@ create or replace function apply_candidate_transition(
   p_app_ids      uuid[],
   p_target_stage stage,
   p_status       application_status,
-  p_note         text
+  p_note         text,
+  p_actor        uuid
 )
 returns integer
-language plpgsql security definer set search_path = public as $$
+-- INVOKER: reached through the definer entry points it runs as the table owner;
+-- called directly by a client it runs with that client's own rights.
+language plpgsql security invoker set search_path = public as $$
 declare
-  v_actor   uuid    := auth.uid();
+  v_actor   uuid    := p_actor;
   v_target  stage   := cohort_stage(p_target_stage);
   v_decided boolean := p_status in ('accepted', 'rejected');
   v_count   integer;
@@ -4025,11 +4032,11 @@ begin
 end;
 $$;
 
-revoke all on function apply_candidate_transition(uuid[], stage, application_status, text)
-  from public, anon, authenticated;
+revoke all on function apply_candidate_transition(uuid[], stage, application_status, text, uuid)
+  from public, anon, authenticated, service_role;
 
-comment on function apply_candidate_transition(uuid[], stage, application_status, text) is
-  'Internal core shared by batch_advance_candidates, batch_set_candidate_status and reset_candidate_stage_status. Not granted to any client role; the admin gate lives in those wrappers.';
+comment on function apply_candidate_transition(uuid[], stage, application_status, text, uuid) is
+  'Internal core shared by the candidate-transition entry points; records p_actor in application_events. Not granted to any client role.';
 
 
 create or replace function batch_advance_candidates(
@@ -4048,13 +4055,39 @@ begin
     p_app_ids,
     p_target_stage,
     'in_progress',
-    'Deliberation RPC: batch advanced to ' || cohort_stage(p_target_stage)::text
+    'Deliberation RPC: batch advanced to ' || cohort_stage(p_target_stage)::text,
+    auth.uid()
   );
 end;
 $$;
 
 revoke all on function batch_advance_candidates(uuid[], stage) from public, anon;
 grant execute on function batch_advance_candidates(uuid[], stage) to authenticated;
+
+create or replace function batch_advance_candidates_for_actor(
+  p_app_ids      uuid[],
+  p_target_stage stage,
+  p_actor        uuid
+)
+returns integer
+language plpgsql security definer set search_path = public as $$
+begin
+  if coalesce(nullif(current_setting('request.jwt.claims', true), '')::jsonb ->> 'role', '') <> 'service_role' then
+    raise exception 'batch_advance_candidates_for_actor is callable only by the service role' using errcode = '42501';
+  end if;
+
+  return apply_candidate_transition(
+    p_app_ids,
+    p_target_stage,
+    'in_progress',
+    'Deliberation RPC: batch advanced to ' || cohort_stage(p_target_stage)::text,
+    p_actor
+  );
+end;
+$$;
+
+revoke all on function batch_advance_candidates_for_actor(uuid[], stage, uuid) from public, anon, authenticated;
+grant execute on function batch_advance_candidates_for_actor(uuid[], stage, uuid) to service_role;
 
 
 create or replace function batch_set_candidate_status(
@@ -4074,13 +4107,40 @@ begin
     p_app_ids,
     null,
     p_status,
-    coalesce(p_note, 'Deliberation RPC: status set to ' || p_status::text)
+    coalesce(p_note, 'Deliberation RPC: status set to ' || p_status::text),
+    auth.uid()
   );
 end;
 $$;
 
 revoke all on function batch_set_candidate_status(uuid[], application_status, text) from public, anon;
 grant execute on function batch_set_candidate_status(uuid[], application_status, text) to authenticated;
+
+create or replace function batch_set_candidate_status_for_actor(
+  p_app_ids uuid[],
+  p_status  application_status,
+  p_note    text,
+  p_actor   uuid
+)
+returns integer
+language plpgsql security definer set search_path = public as $$
+begin
+  if coalesce(nullif(current_setting('request.jwt.claims', true), '')::jsonb ->> 'role', '') <> 'service_role' then
+    raise exception 'batch_set_candidate_status_for_actor is callable only by the service role' using errcode = '42501';
+  end if;
+
+  return apply_candidate_transition(
+    p_app_ids,
+    null,
+    p_status,
+    coalesce(p_note, 'Deliberation RPC: status set to ' || p_status::text),
+    p_actor
+  );
+end;
+$$;
+
+revoke all on function batch_set_candidate_status_for_actor(uuid[], application_status, text, uuid) from public, anon, authenticated;
+grant execute on function batch_set_candidate_status_for_actor(uuid[], application_status, text, uuid) to service_role;
 
 
 create or replace function reset_candidate_stage_status(
@@ -4100,13 +4160,40 @@ begin
     array[p_app_id],
     p_stage,
     'in_progress',
-    'Deliberation RPC: reset to ' || cohort_stage(p_stage)::text || ' in_progress'
+    'Deliberation RPC: reset to ' || cohort_stage(p_stage)::text || ' in_progress',
+    auth.uid()
   ) > 0;
 end;
 $$;
 
 revoke all on function reset_candidate_stage_status(uuid, stage) from public, anon;
 grant execute on function reset_candidate_stage_status(uuid, stage) to authenticated;
+
+create or replace function reset_candidate_stage_status_for_actor(
+  p_app_id uuid,
+  p_stage  stage,
+  p_actor  uuid
+)
+returns boolean
+language plpgsql security definer set search_path = public as $$
+begin
+  if coalesce(nullif(current_setting('request.jwt.claims', true), '')::jsonb ->> 'role', '') <> 'service_role' then
+    raise exception 'reset_candidate_stage_status_for_actor is callable only by the service role' using errcode = '42501';
+  end if;
+
+  -- False when the id matched no application.
+  return apply_candidate_transition(
+    array[p_app_id],
+    p_stage,
+    'in_progress',
+    'Deliberation RPC: reset to ' || cohort_stage(p_stage)::text || ' in_progress',
+    p_actor
+  ) > 0;
+end;
+$$;
+
+revoke all on function reset_candidate_stage_status_for_actor(uuid, stage, uuid) from public, anon, authenticated;
+grant execute on function reset_candidate_stage_status_for_actor(uuid, stage, uuid) to service_role;
 
 -- Foreign Key B-Tree Indexes (Performance & Integrity)
 create index if not exists idx_pnm_group_hosts_member on pnm_group_hosts(member_id);

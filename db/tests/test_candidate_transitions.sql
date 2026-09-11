@@ -1,0 +1,172 @@
+-- ===========================================================================
+-- The Bruin Group ATS — candidate transition verification
+-- File: db/tests/test_candidate_transitions.sql
+--
+-- apply_candidate_transition records who made each change in
+-- application_events. Under the Worker's service key auth.uid() is empty, so
+-- the actor is now a parameter (migration 20260911180000).
+--   T1. advance_for_actor moves the candidates and records the actor.
+--   T2. status_for_actor records the actor and its note.
+--   T3. reset_for_actor records the actor; an unknown id returns false.
+--   T4. The *_for_actor functions refuse a non-service caller.
+--   T5. A member calling the core directly — with EXECUTE, as CI's
+--       01_grants.sql grants it — changes nothing (SECURITY INVOKER).
+--   T6. The auth.uid() wrappers still record the calling admin.
+-- ===========================================================================
+
+begin;
+
+insert into staff_allowlist (email, role, full_name) values
+  ('tr.admin@bruingroup.org',  'admin',  'TR Admin'),
+  ('tr.member@bruingroup.org', 'member', 'TR Member')
+on conflict (email) do nothing;
+
+insert into auth.users (id, email, raw_user_meta_data) values
+  ('c7000000-0000-4000-8000-000000000001', 'tr.admin@bruingroup.org',  '{"first_name":"TR","last_name":"Admin"}'),
+  ('c7000000-0000-4000-8000-000000000002', 'tr.member@bruingroup.org', '{"first_name":"TR","last_name":"Member"}');
+
+insert into cycles (id, name, season, year, current_stage, current_phase,
+                    applications_open_at, applications_close_at, target_class_size)
+values ('c7000000-0000-4000-8000-0000000000c1', 'Transition Cycle', 'fall', 2036, 'application', 'deliberation',
+        now() - interval '9 days', now() - interval '2 days', 10);
+
+insert into applications (id, cycle_id, first_name, last_name, email, grad_year, standing, cohort, pool, majors, gpa, gpa_type)
+values
+  ('c7000000-0000-4000-8000-0000000000a1', 'c7000000-0000-4000-8000-0000000000c1', 'Tia', 'One', 'tia@tr.test',
+   2039, 'freshman', 'freshman', 'freshman', 'Econ', 3.7, 'high_school'),
+  ('c7000000-0000-4000-8000-0000000000a2', 'c7000000-0000-4000-8000-0000000000c1', 'Tom', 'Two', 'tom@tr.test',
+   2039, 'freshman', 'freshman', 'freshman', 'Econ', 3.7, 'high_school');
+
+create or replace function _test_as(p_role text, p_user uuid default null)
+returns void language plpgsql as $$
+begin
+  perform set_config('request.jwt.claim.sub', coalesce(p_user::text, ''), true);
+  perform set_config('request.jwt.claims',
+    jsonb_strip_nulls(jsonb_build_object('sub', p_user::text, 'role', p_role))::text, true);
+  perform set_config('role', p_role, true);
+end;
+$$;
+
+create or replace function _test_reset()
+returns void language plpgsql as $$
+begin
+  perform set_config('request.jwt.claim.sub', '', true);
+  perform set_config('request.jwt.claims', '', true);
+  perform set_config('role', 'postgres', true);
+end;
+$$;
+
+do $$
+declare
+  v_admin  uuid := 'c7000000-0000-4000-8000-000000000001';
+  v_member uuid := 'c7000000-0000-4000-8000-000000000002';
+  v_a1     uuid := 'c7000000-0000-4000-8000-0000000000a1';
+  v_a2     uuid := 'c7000000-0000-4000-8000-0000000000a2';
+  v_int    integer;
+  v_bool   boolean;
+  v_state  text;
+  v_tests  int := 0;
+  v_passed int := 0;
+begin
+  raise notice '=======================================================';
+  raise notice 'Candidate transitions suite';
+  raise notice '=======================================================';
+
+  -- T1
+  v_tests := v_tests + 1;
+  perform _test_as('service_role');
+  v_int := batch_advance_candidates_for_actor(array[v_a1, v_a2], 'coffee_chat', v_admin);
+  perform _test_reset();
+  if v_int = 2
+     and (select count(*) from applications where id in (v_a1, v_a2) and stage = 'coffee_chat') = 2
+     and (select count(*) from application_events
+           where application_id in (v_a1, v_a2) and actor_id = v_admin and to_stage = 'coffee_chat') = 2 then
+    v_passed := v_passed + 1; raise notice '  [PASS] T1: advance moves both candidates and records the actor';
+  else
+    raise exception '  [FAIL] T1: returned %', v_int;
+  end if;
+
+  -- T2
+  v_tests := v_tests + 1;
+  perform _test_as('service_role');
+  v_int := batch_set_candidate_status_for_actor(array[v_a2], 'rejected', 'Did not advance', v_admin);
+  perform _test_reset();
+  if v_int = 1
+     and (select status from applications where id = v_a2) = 'rejected'
+     and exists (select 1 from application_events
+                  where application_id = v_a2 and actor_id = v_admin and note = 'Did not advance') then
+    v_passed := v_passed + 1; raise notice '  [PASS] T2: status records the actor and the note';
+  else
+    raise exception '  [FAIL] T2: returned %', v_int;
+  end if;
+
+  -- T3
+  v_tests := v_tests + 1;
+  perform _test_as('service_role');
+  v_bool := reset_candidate_stage_status_for_actor(v_a2, 'coffee_chat', v_admin);
+  if v_bool then
+    v_bool := not reset_candidate_stage_status_for_actor('c7000000-0000-4000-8000-0000000000ff', 'coffee_chat', v_admin);
+  end if;
+  perform _test_reset();
+  if v_bool
+     and (select status from applications where id = v_a2) = 'in_progress'
+     and exists (select 1 from application_events
+                  where application_id = v_a2 and actor_id = v_admin and note like 'Deliberation RPC: reset to%') then
+    v_passed := v_passed + 1; raise notice '  [PASS] T3: reset records the actor; an unknown id returns false';
+  else
+    raise exception '  [FAIL] T3';
+  end if;
+
+  -- T4
+  v_tests := v_tests + 1; v_state := null;
+  perform _test_as('authenticated', v_admin);
+  begin
+    perform batch_advance_candidates_for_actor(array[v_a1], 'group_showcase', v_admin);
+  exception when others then v_state := sqlstate;
+  end;
+  perform _test_reset();
+  if v_state = '42501' and (select stage from applications where id = v_a1) = 'coffee_chat' then
+    v_passed := v_passed + 1; raise notice '  [PASS] T4: *_for_actor refuses a non-service caller, even an admin';
+  else
+    raise exception '  [FAIL] T4: sqlstate=%', v_state;
+  end if;
+
+  -- T5
+  v_tests := v_tests + 1; v_state := null;
+  perform _test_as('authenticated', v_member);
+  begin
+    v_int := apply_candidate_transition(array[v_a1], 'decision', 'accepted', 'forged', v_admin);
+  exception when others then v_state := sqlstate;
+  end;
+  perform _test_reset();
+  if (select status from applications where id = v_a1) = 'in_progress'
+     and not exists (select 1 from application_events where note = 'forged') then
+    v_passed := v_passed + 1;
+    raise notice '  [PASS] T5: a member calling the core directly changes nothing (%)', coalesce(v_state, 'no rows');
+  else
+    raise exception '  [FAIL] T5: a member''s direct core call changed an application';
+  end if;
+
+  -- T6
+  v_tests := v_tests + 1;
+  perform _test_as('authenticated', v_admin);
+  v_int := batch_advance_candidates(array[v_a1], 'group_showcase');
+  perform _test_reset();
+  if v_int = 1
+     and exists (select 1 from application_events
+                  where application_id = v_a1 and actor_id = v_admin and to_stage = 'group_showcase') then
+    v_passed := v_passed + 1; raise notice '  [PASS] T6: the auth.uid() wrapper still records the calling admin';
+  else
+    raise exception '  [FAIL] T6: returned %', v_int;
+  end if;
+
+  raise notice '=======================================================';
+  raise notice 'Candidate transitions suite complete: % / % tests PASSED', v_passed, v_tests;
+  raise notice '=======================================================';
+  if v_passed <> v_tests then
+    raise exception 'Candidate transitions suite failed: % tests failed', v_tests - v_passed;
+  end if;
+end;
+$$;
+
+rollback;

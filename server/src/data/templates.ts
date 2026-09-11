@@ -55,6 +55,32 @@ export async function findTemplate(
 }
 
 /**
+ * Every template that applies to a cycle, by type: the cycle's own where it has
+ * one, the global default otherwise. For sending decision emails. Admin only.
+ * A failed read resolves to no templates, so the caller's built-in copy is used.
+ */
+export async function templatesForCycle(
+  env: Bindings,
+  actor: Actor,
+  cycleId: string,
+): Promise<Map<string, EmailTemplate>> {
+  requireAdmin(actor)
+
+  const { data, error } = await serviceClient(env)
+    .from('email_templates')
+    .select(TEMPLATE_COLUMNS)
+    .or(`cycle_id.eq.${cycleId},cycle_id.is.null`)
+
+  if (error) console.warn('Failed to fetch custom templates, falling back to defaults:', error.message)
+
+  const rows = (data ?? []) as EmailTemplate[]
+  const byType = new Map<string, EmailTemplate>()
+  for (const t of rows.filter((t) => !t.cycle_id)) byType.set(t.template_type, t)
+  for (const t of rows.filter((t) => t.cycle_id === cycleId)) byType.set(t.template_type, t)
+  return byType
+}
+
+/**
  * Create or replace one template for a cycle (or the global default).
  *
  * Admin only. The row is built from the URL's cycle and type, the actor, and
