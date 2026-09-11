@@ -299,6 +299,10 @@ $$;
 create or replace function protect_application_stage_status() returns trigger
 language plpgsql security definer set search_path = public as $$
 begin
+  -- handle_new_user links a signup to its imported application (applicant_id)
+  -- inside the signup transaction, under this flag (migration 036).
+  if current_setting('ats.bypass_users_protect', true) = '1' then return new; end if;
+
   if not current_role_is('admin') then
     if (new.stage is distinct from old.stage) then
       raise exception 'only administrators can modify application stage' using errcode = '42501';
@@ -353,6 +357,8 @@ create trigger sync_application_cohort_pool_trg
 create or replace function protect_application_insert() returns trigger
 language plpgsql security definer set search_path = public as $$
 begin
+  if current_setting('ats.bypass_users_protect', true) = '1' then return new; end if;
+
   if not current_role_is('admin') then
     if new.stage is distinct from 'application' then
       new.stage := 'application';
@@ -1218,11 +1224,13 @@ create table application_events (
 
 create index application_events_idx on application_events (application_id, occurred_at);
 
+-- Body kept byte-for-byte as migration 035 wrote it, so the schema-drift check
+-- sees the same function a migrated database has.
 create or replace function prevent_audit_mutation()
 returns trigger as $$
-begin
-    raise exception 'application_events is append-only';
-end;
+BEGIN
+    RAISE EXCEPTION 'application_events is append-only';
+END;
 $$ language plpgsql;
 
 create trigger trg_prevent_audit_mutation
@@ -4075,9 +4083,12 @@ create table if not exists email_templates (
   html_body text not null,
   text_body text,
   updated_at timestamptz not null default now(),
-  updated_by uuid references users(id)
+  updated_by uuid references users(id),
+  -- One template per type per cycle (migration 037). NULLs are distinct, so
+  -- this does not cover global (cycle_id is null) templates; the partial index
+  -- below does (migration 046).
+  constraint email_templates_cycle_id_template_type_key unique (cycle_id, template_type)
 );
-create unique index if not exists email_templates_cycle_type_idx on email_templates (cycle_id, template_type) where cycle_id is not null;
 create unique index if not exists email_templates_global_type_idx on email_templates (template_type) where cycle_id is null;
 
 alter table email_templates enable row level security;
@@ -4126,3 +4137,149 @@ $$;
 grant usage on schema public to supabase_auth_admin;
 grant execute on function public.custom_access_token_hook to supabase_auth_admin;
 revoke execute on function public.custom_access_token_hook from authenticated, anon, public;
+
+-- ---------------------------------------------------------------------------
+-- Storage buckets and their policies
+-- ---------------------------------------------------------------------------
+--
+-- Supabase checks access twice for a stored file: once on the metadata row
+-- (public.documents, above) and again on storage.objects for the bytes. These
+-- are the storage half. Each policy is copied from the migration that last
+-- defined it, so a fresh build carries the same file protection as production:
+--   documents_bucket_delete                  013
+--   documents_bucket_read / insert / update  030
+--   avatars_bucket_*                         20260908140000
+-- Both buckets are private: every read goes through a signed URL.
+
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values (
+  'documents',
+  'documents',
+  false,
+  10485760,
+  array['application/pdf', 'image/png', 'image/jpeg']
+)
+on conflict (id) do nothing;
+
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values (
+  'avatars',
+  'avatars',
+  false,
+  5242880,
+  array['image/png', 'image/jpeg', 'image/webp']
+)
+on conflict (id) do nothing;
+
+-- Documents: path is {application_id or owner uid}/{kind}.{ext}.
+drop policy if exists documents_bucket_read on storage.objects;
+create policy documents_bucket_read on storage.objects for select
+  using (
+    bucket_id = 'documents'
+    and (
+      public.current_role_is('admin')
+      or split_part(name, '/', 1)::uuid = auth.uid()
+      or exists (
+        select 1
+        from public.documents d
+        left join public.applications a on a.id = d.application_id
+        where d.storage_path = storage.objects.name
+          and (
+            (public.current_role_is('member') and d.kind = 'name_blocked_resume')
+            or a.applicant_id = auth.uid()
+          )
+      )
+    )
+  );
+
+drop policy if exists documents_bucket_insert on storage.objects;
+create policy documents_bucket_insert on storage.objects for insert
+  with check (
+    bucket_id = 'documents'
+    and name ~ '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}/(resume|name_blocked_resume|headshot)\.(pdf|png|jpg|jpeg|webp)$'
+    and (
+      public.current_role_is('admin')
+      or split_part(name, '/', 1)::uuid = auth.uid()
+      or exists (
+        select 1 from public.applications a
+        join public.cycles c on c.id = a.cycle_id
+        where a.id = split_part(name, '/', 1)::uuid
+          and a.applicant_id = auth.uid()
+          and (c.applications_close_at is null or now() <= c.applications_close_at)
+      )
+    )
+  );
+
+drop policy if exists documents_bucket_update on storage.objects;
+create policy documents_bucket_update on storage.objects for update
+  using (
+    bucket_id = 'documents'
+    and name ~ '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}/(resume|name_blocked_resume|headshot)\.(pdf|png|jpg|jpeg|webp)$'
+    and (
+      public.current_role_is('admin')
+      or split_part(name, '/', 1)::uuid = auth.uid()
+      or exists (
+        select 1 from public.applications a
+        join public.cycles c on c.id = a.cycle_id
+        where a.id = split_part(name, '/', 1)::uuid
+          and a.applicant_id = auth.uid()
+          and (c.applications_close_at is null or now() <= c.applications_close_at)
+      )
+    )
+  );
+
+drop policy if exists documents_bucket_delete on storage.objects;
+create policy documents_bucket_delete on storage.objects for delete
+  using (
+    bucket_id = 'documents'
+    and name ~ '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}/(resume|name_blocked_resume|headshot)\.(pdf|png|jpg|jpeg)$'
+    and (
+      public.current_role_is('admin')
+      or exists (
+        select 1 from public.applications a
+        where a.id = split_part(name, '/', 1)::uuid
+          and a.applicant_id = auth.uid()
+          and a.submitted_at is null
+      )
+    )
+  );
+
+-- Avatars: any active staff member reads; each writes only staff/{own id}.{ext}.
+-- Split into insert/update/delete rather than `for all`, so the write predicate
+-- is never OR-ed into the read policy.
+drop policy if exists avatars_bucket_read on storage.objects;
+create policy avatars_bucket_read on storage.objects for select
+  using (bucket_id = 'avatars' and public.is_staff());
+
+drop policy if exists avatars_bucket_insert on storage.objects;
+create policy avatars_bucket_insert on storage.objects for insert
+  with check (
+    bucket_id = 'avatars'
+    and name ~ '^staff/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\.(png|jpg|jpeg|webp)$'
+    and public.is_staff()
+    and split_part(split_part(name, '/', 2), '.', 1)::uuid = auth.uid()
+  );
+
+drop policy if exists avatars_bucket_update on storage.objects;
+create policy avatars_bucket_update on storage.objects for update
+  using (
+    bucket_id = 'avatars'
+    and name ~ '^staff/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\.(png|jpg|jpeg|webp)$'
+    and public.is_staff()
+    and split_part(split_part(name, '/', 2), '.', 1)::uuid = auth.uid()
+  )
+  with check (
+    bucket_id = 'avatars'
+    and name ~ '^staff/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\.(png|jpg|jpeg|webp)$'
+    and public.is_staff()
+    and split_part(split_part(name, '/', 2), '.', 1)::uuid = auth.uid()
+  );
+
+drop policy if exists avatars_bucket_delete on storage.objects;
+create policy avatars_bucket_delete on storage.objects for delete
+  using (
+    bucket_id = 'avatars'
+    and name ~ '^staff/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\.(png|jpg|jpeg|webp)$'
+    and public.is_staff()
+    and split_part(split_part(name, '/', 2), '.', 1)::uuid = auth.uid()
+  );
