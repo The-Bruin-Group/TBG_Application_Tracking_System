@@ -31,6 +31,30 @@ export async function listTemplates(env: Bindings, actor: Actor, cycleId: string
 }
 
 /**
+ * One template's subject and body, for sending — a cycle's own or the global
+ * default when `cycleId` is null. Null when none is stored, so the caller falls
+ * back to its built-in copy. Admin only, like every template read.
+ */
+export async function findTemplate(
+  env: Bindings,
+  actor: Actor,
+  cycleId: string | null,
+  templateType: string,
+): Promise<Pick<EmailTemplate, 'subject' | 'html_body'> | null> {
+  requireAdmin(actor)
+
+  let query = serviceClient(env)
+    .from('email_templates')
+    .select('subject, html_body')
+    .eq('template_type', templateType)
+  query = cycleId === null ? query.is('cycle_id', null) : query.eq('cycle_id', cycleId)
+
+  const { data, error } = await query.maybeSingle()
+  if (error) throw new Error(`template lookup failed: ${error.message}`)
+  return data
+}
+
+/**
  * Create or replace one template for a cycle (or the global default).
  *
  * Admin only. The row is built from the URL's cycle and type, the actor, and

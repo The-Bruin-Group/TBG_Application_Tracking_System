@@ -43,7 +43,6 @@ const LEGACY_SUPABASE_IMPORTERS = [
   'routes/deliberation.ts',
   'routes/groups.ts',
   'routes/pairwise.ts',
-  'routes/team.ts',
   'routes/webhooks.ts',
 ]
 
