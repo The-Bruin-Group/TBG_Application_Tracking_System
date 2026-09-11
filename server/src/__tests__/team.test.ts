@@ -189,6 +189,13 @@ describe('team', () => {
       assert.deepEqual(await res.json(), { detail: 'That address is not on an approved club email domain.' })
     })
 
+    it('demoting the last active admin is a 409 with a way forward, not a raw database error', async () => {
+      dbError = { code: '23514', message: 'at least one active admin must remain' }
+      const res = await call('PATCH', `/api/team/roles/${ADMIN.id}`, ADMIN.id, { role: 'member' })
+      assert.equal(res.status, 409)
+      assert.match(((await res.json()) as { detail: string }).detail, /promote someone else to admin first/)
+    })
+
     it('a promotion takes effect on the promoted user\'s very next request, not after the cache expires', async () => {
       // Cache MEMBER as a member: they are refused an admin-only action.
       assert.equal((await call('DELETE', '/api/team/invite/x%40bruingroup.org', MEMBER.id)).status, 403)

@@ -1,7 +1,7 @@
 import type { Bindings, StaffRole, TeamInvitePayload } from '../types'
 import type { Actor } from '../authz/actor'
 import { forgetActor } from '../authz/actor'
-import { HttpError, notFound } from '../authz/errors'
+import { HttpError, conflict, notFound } from '../authz/errors'
 import { requireAdmin } from '../authz/policies'
 import { serviceClient } from './client'
 
@@ -73,8 +73,20 @@ export async function setStaffRole(env: Bindings, actor: Actor, userId: string, 
     .eq('id', userId)
     .select('id')
 
-  if (error) throw domainRefusal(error) ?? new HttpError(422, error.message)
+  if (error) throw lastAdminRefusal(error) ?? domainRefusal(error) ?? new HttpError(422, error.message)
   if (!data || data.length === 0) throw notFound('user not found')
 
   forgetActor(userId)
+}
+
+/**
+ * users_keep_an_active_admin (migration 20260911150000) refuses any change that
+ * would leave no active admin — demoting the last one, including yourself.
+ * 409: the request is fine in principle, just not in the current state.
+ */
+function lastAdminRefusal(error: { code?: string; message?: string }): HttpError | null {
+  if (error.code === '23514' && /active admin must remain/i.test(error.message ?? '')) {
+    return conflict("You can't demote the last active admin — promote someone else to admin first.")
+  }
+  return null
 }

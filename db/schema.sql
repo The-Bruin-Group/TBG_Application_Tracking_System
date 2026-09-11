@@ -130,6 +130,34 @@ $$;
 create trigger users_insert_protection before insert on users
   for each row execute function protect_users_insert();
 
+-- At least one active admin must always remain: demoting, deactivating or
+-- deleting the last one would leave nobody able to promote anyone again. A rule
+-- about the table's state rather than the caller, so it covers every path,
+-- hand-written SQL included. The advisory lock serializes concurrent demotions
+-- of the last two admins. See migration 20260911150000.
+create or replace function ensure_an_active_admin_remains() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  perform pg_advisory_xact_lock(hashtext('users.keep_an_active_admin'));
+
+  if not exists (select 1 from users where role = 'admin' and is_active) then
+    raise exception 'at least one active admin must remain'
+      using errcode = '23514',
+            hint = 'Promote another member to admin first.';
+  end if;
+
+  return null;
+end;
+$$;
+
+drop trigger if exists users_keep_an_active_admin on users;
+create trigger users_keep_an_active_admin
+  after update of role, is_active or delete on users
+  for each row
+  when (old.role = 'admin' and old.is_active)
+  execute function ensure_an_active_admin_remains();
+
+
 
 -- ---------------------------------------------------------------------------
 -- Cycles
