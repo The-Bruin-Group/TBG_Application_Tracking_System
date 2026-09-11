@@ -135,6 +135,12 @@ jobs:
           echo "Running RLS role privilege & name-blindness security suite..."
           npm run db:test
 
+      - name: Run Service-Role Shim Suite
+        id: shim_suite
+        run: |
+          echo "Asserting only the service role is widened to admin, and that it passes the admin paths..."
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f db/tests/test_service_role_shim.sql
+
       - name: Run Cascade & Lifecycle Integrity Suite
         id: cascade
         run: |
@@ -155,6 +161,7 @@ jobs:
             echo "| Base privileges | $(res '${{ steps.grants.outcome }}') |"
             echo "| First-cycle round-config bootstrap | $(res '${{ steps.round_config.outcome }}') |"
             echo "| RLS & name-blindness suite | $(res '${{ steps.rls.outcome }}') |"
+            echo "| Service-role shim suite | $(res '${{ steps.shim_suite.outcome }}') |"
             echo "| Cascade & lifecycle suite | $(res '${{ steps.cascade.outcome }}') |"
           } >> "$GITHUB_STEP_SUMMARY"
 

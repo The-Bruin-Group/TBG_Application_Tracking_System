@@ -275,7 +275,9 @@ create trigger applications_updated_at before update on applications
 -- Ensures non-admins cannot modify application stage, status, pool, or cycle_id.
 -- Fail-closed: a null principal is treated as most-restrictive (non-admin), so the
 -- invariant holds for every RLS-subject writer including the impersonating backend
--- (see db/migrations/034). Admins (auth.uid() -> admin) still pass.
+-- (see db/migrations/034). Admins (auth.uid() -> admin) still pass, and so does a
+-- service-role request (see is_service_role) — so a service-role writer must not
+-- send stage/status unless it means to change them.
 create function derive_grade_cohort(p_standing standing, p_grad_year smallint, p_ref_year smallint)
 returns grade_cohort language sql immutable as $$
   select case p_standing
@@ -1233,20 +1235,38 @@ execute function prevent_audit_mutation();
 -- `users` and therefore bypasses RLS on it. That is deliberate: a policy on
 -- `users` that called a plain function querying `users` would recurse forever.
 -- This is the classic Supabase footgun; don't "fix" these into normal functions.
+--
+-- A PostgREST request made with the service-role key counts as an admin (and as
+-- staff) here. That key already bypasses RLS; this only stops the protection
+-- triggers and function guards from refusing the Worker while authorization
+-- moves into it. Temporary — see migration 20260911120000.
+create or replace function is_service_role() returns boolean
+language sql stable set search_path = public as $$
+  select coalesce(
+    nullif(current_setting('request.jwt.claims', true), '')::jsonb ->> 'role',
+    ''
+  ) = 'service_role';
+$$;
+
+comment on function is_service_role() is
+  'True for a PostgREST request made with the service-role key. Temporary: see the Worker authorization migration.';
+
 create or replace function current_role_is(target role) returns boolean
 language sql stable security definer set search_path = public as $$
-  select exists (
-    select 1 from users
-    where id = auth.uid() and role = target and is_active
-  );
+  select (target = 'admin' and is_service_role())
+      or exists (
+        select 1 from users
+        where id = auth.uid() and role = target and is_active
+      );
 $$;
 
 create or replace function is_staff() returns boolean
 language sql stable security definer set search_path = public as $$
-  select exists (
-    select 1 from users
-    where id = auth.uid() and role in ('admin', 'member') and is_active
-  );
+  select is_service_role()
+      or exists (
+        select 1 from users
+        where id = auth.uid() and role in ('admin', 'member') and is_active
+      );
 $$;
 
 -- The resume round is decided by name-blind pairwise comparison, so reviewers

@@ -138,12 +138,19 @@ webhooksRouter.post('/google-form', async (c) => {
 
   const applicantId = user?.id || null
 
-  // Upsert application
+  // Upsert application.
+  //
+  // A resubmission updates the row in place, so this payload must carry only
+  // what the form owns. stage and status are left to their column defaults on
+  // insert and never sent: under the service key the stage trigger no longer
+  // refuses the write, so sending them would quietly reset an advanced or
+  // rejected candidate to 'application'/'in_progress'. applicant_id is sent only
+  // when a user matched, so a resubmission never unlinks an account.
   const { data: application, error: appErr } = await supabaseAdmin
     .from('applications')
     .upsert({
       cycle_id: cycle.id,
-      applicant_id: applicantId,
+      ...(applicantId ? { applicant_id: applicantId } : {}),
       first_name: firstName,
       middle_name: middleName,
       last_name: lastName,
@@ -156,8 +163,6 @@ webhooksRouter.post('/google-form', async (c) => {
       minor,
       gpa,
       gpa_type: gpaType,
-      stage: 'application',
-      status: 'in_progress',
       submitted_at: new Date().toISOString()
     }, { onConflict: 'cycle_id,ucla_uid' })
     .select('id')

@@ -187,6 +187,19 @@ describe('POST /api/webhooks/google-form', () => {
     assert.equal(appRow.standing, 'junior')
   })
 
+  it('a resubmission cannot reset a candidate or unlink their account', async () => {
+    // The upsert updates an existing row in place. Under the service key the
+    // stage trigger no longer refuses a stage change, so the payload itself must
+    // leave stage/status to the column defaults — and, with no user matched,
+    // must not overwrite a linked applicant_id with null.
+    const res = await post(VALID_PAYLOAD, 'right-secret')
+    assert.equal(res.status, 200)
+    const appRow = captured.applications[0]
+    assert.equal('stage' in appRow, false)
+    assert.equal('status' in appRow, false)
+    assert.equal('applicant_id' in appRow, false)
+  })
+
   it('records File upload answers as pending imports, keeping the two resumes apart', async () => {
     const res = await post(
       {

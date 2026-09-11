@@ -493,7 +493,7 @@ router.post('/import', requireAdminMiddleware, async (c) => {
   // 2. Fetch existing applications for this cycle to detect duplicates
   const { data: existingApps, error: existingErr } = await supabaseAdmin
     .from('applications')
-    .select('id, ucla_uid, email')
+    .select('id, ucla_uid, email, applicant_id')
     .eq('cycle_id', cycle_id)
 
   if (existingErr) {
@@ -502,9 +502,11 @@ router.post('/import', requireAdminMiddleware, async (c) => {
 
   const existingByUid = new Map<string, string>()
   const existingByEmail = new Map<string, string>()
+  const existingApplicant = new Map<string, string | null>()
   for (const app of (existingApps || [])) {
     if (app.ucla_uid) existingByUid.set(app.ucla_uid, app.id)
     if (app.email) existingByEmail.set(app.email.toLowerCase(), app.id)
+    existingApplicant.set(app.id, app.applicant_id ?? null)
   }
 
   // 3. Pre-fetch matching users to link applicant_ids where they exist
@@ -597,8 +599,17 @@ router.post('/import', requireAdminMiddleware, async (c) => {
 
       // Pre-generate UUID for new applications so we can link children
       const appId = isExisting ? existingId! : crypto.randomUUID()
-      const applicantId = userByUid.get(row.ucla_uid) || userByEmail.get(normalizedEmail) || null
+      // A bulk upsert sends the same columns for every row, so an unmatched row
+      // would write applicant_id = null. Fall back to the existing link so an
+      // overwrite never detaches an account from its application.
+      const applicantId =
+        userByUid.get(row.ucla_uid) ||
+        userByEmail.get(normalizedEmail) ||
+        (isExisting ? existingApplicant.get(appId) ?? null : null)
 
+      // stage/status are deliberately absent: new rows take the column defaults
+      // and an overwrite leaves an advanced candidate where they are. The service
+      // key passes the stage trigger, so sending them would reset the candidate.
       applicationsToUpsert.push({
         id: appId,
         cycle_id,
@@ -615,8 +626,6 @@ router.post('/import', requireAdminMiddleware, async (c) => {
         minor: row.minor || null,
         gpa: row.gpa,
         gpa_type: gpaType,
-        stage: 'application',
-        status: 'in_progress',
         submitted_at: new Date().toISOString(),
       })
 
@@ -662,12 +671,13 @@ router.post('/import', requireAdminMiddleware, async (c) => {
           })
       }
 
-      // Queue Audit Event
+      // Queue Audit Event. Only a new row enters a stage; an overwrite changes
+      // the form fields and leaves stage/status untouched, so it records none.
       eventsToInsert.push({
         application_id: appId,
         actor_id: user.id,
-        to_stage: 'application',
-        to_status: 'in_progress',
+        to_stage: isExisting ? null : 'application',
+        to_status: isExisting ? null : 'in_progress',
         note: isExisting ? 'Updated via CSV import' : 'Imported via CSV',
       })
     } catch (err: any) {
