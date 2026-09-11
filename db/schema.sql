@@ -925,10 +925,23 @@ begin
 end;
 $$;
 
-create or replace function claim_pnm_group_reviews(p_group uuid)
+-- Claiming a group: the member becomes one of its hosts for the round and gets a
+-- review assignment for each applicant in it. The logic lives in
+-- claim_pnm_group_core, which takes the member explicitly and no client role may
+-- call. Two entry points:
+--   claim_pnm_group_reviews(p_group)            the caller claims (auth.uid()) —
+--                                               the pre-Worker path, kept until
+--                                               the old Worker is retired
+--   claim_pnm_group_for_actor(p_group, p_actor) the Worker, with the service key,
+--                                               after checking the actor is staff
+create or replace function claim_pnm_group_core(p_group uuid, p_member uuid)
 returns jsonb
 language plpgsql
-security definer
+-- INVOKER, not definer: called through the definer entry points it runs as the
+-- table owner; called directly by a client it runs with that client's own
+-- rights (RLS today, no table grants after lockdown), so a mis-granted EXECUTE
+-- still cannot move applicants or assign hosts.
+security invoker
 set search_path = public
 as $$
 declare
@@ -937,8 +950,12 @@ declare
   v_phase round_phase;
   assigned_n integer;
 begin
-  if not is_staff() then
-    raise exception 'only staff can claim PNM groups';
+  -- Hosts are staff. The member used to be the caller, staff by definition; now
+  -- it is a parameter, so the data rule is checked here.
+  if not exists (
+    select 1 from users where id = p_member and role in ('admin', 'member') and is_active
+  ) then
+    raise exception 'a group host must be an active staff member' using errcode = 'P0001';
   end if;
 
   select stage, cycle_id into group_stage, group_cycle
@@ -957,7 +974,7 @@ begin
 
   -- Move the reviewer's active host presence to the new group for this round
   delete from pnm_group_hosts
-  where member_id = auth.uid()
+  where member_id = p_member
     and group_id in (
       select id from pnm_groups
       where cycle_id = group_cycle
@@ -965,12 +982,12 @@ begin
     );
 
   insert into pnm_group_hosts (group_id, member_id)
-  values (p_group, auth.uid())
+  values (p_group, p_member)
   on conflict do nothing;
 
   -- Ensure review assignments exist for this group's applicants
   insert into review_assignments (application_id, reviewer_id, stage)
-  select application_id, auth.uid(), group_stage
+  select application_id, p_member, group_stage
   from pnm_group_members
   where group_id = p_group
   on conflict do nothing;
@@ -984,6 +1001,39 @@ begin
   );
 end;
 $$;
+
+revoke all on function claim_pnm_group_core(uuid, uuid) from public, anon, authenticated, service_role;
+
+create or replace function claim_pnm_group_reviews(p_group uuid)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if not is_staff() then
+    raise exception 'only staff can claim PNM groups';
+  end if;
+  return claim_pnm_group_core(p_group, auth.uid());
+end;
+$$;
+
+create or replace function claim_pnm_group_for_actor(p_group uuid, p_actor uuid)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if coalesce(nullif(current_setting('request.jwt.claims', true), '')::jsonb ->> 'role', '') <> 'service_role' then
+    raise exception 'claim_pnm_group_for_actor is callable only by the service role' using errcode = '42501';
+  end if;
+  return claim_pnm_group_core(p_group, p_actor);
+end;
+$$;
+
+revoke all on function claim_pnm_group_for_actor(uuid, uuid) from public, anon, authenticated;
+grant execute on function claim_pnm_group_for_actor(uuid, uuid) to service_role;
 
 -- Clear a round's groups so an admin can regenerate from scratch — the way to
 -- pull newly-advanced candidates in, since generate_pnm_groups refuses to run
@@ -1078,10 +1128,19 @@ $$;
 -- grade keeps theirs, since dropping it would strand a real review. The
 -- applicant may currently have no group at all, which makes this the "place an
 -- ungrouped applicant" path too (candidates who advanced after the draw).
-create or replace function move_pnm_group_member(p_application uuid, p_to_group uuid)
+-- Logic in move_pnm_group_member_core, which takes the actor recorded in
+-- application_events explicitly and no client role may call. Entry points, as
+-- for claiming: move_pnm_group_member (caller = auth.uid(), admin check; kept
+-- until the old Worker is retired) and move_pnm_group_member_for_actor (the
+-- Worker, service key, after checking the actor is an admin).
+create or replace function move_pnm_group_member_core(p_application uuid, p_to_group uuid, p_actor uuid)
 returns jsonb
 language plpgsql
-security definer
+-- INVOKER, not definer: called through the definer entry points it runs as the
+-- table owner; called directly by a client it runs with that client's own
+-- rights (RLS today, no table grants after lockdown), so a mis-granted EXECUTE
+-- still cannot move applicants or assign hosts.
+security invoker
 set search_path = public
 as $$
 declare
@@ -1097,10 +1156,6 @@ declare
   v_created   integer := 0;
   v_to_pool   group_pool;
 begin
-  if not current_role_is('admin') then
-    raise exception 'only admins can move applicants between PNM groups';
-  end if;
-
   select * into v_to from pnm_groups where id = p_to_group;
   if v_to.id is null then
     raise exception 'target group not found';
@@ -1205,7 +1260,7 @@ begin
   insert into application_events (application_id, actor_id, note)
   values (
     p_application,
-    auth.uid(),
+    p_actor,
     case
       when v_from is null then format('Placed in %s (%s)', v_to.label, v_to.stage)
       else format('Moved from %s to %s (%s)', v_from_label, v_to.label, v_to.stage)
@@ -1222,6 +1277,39 @@ begin
   );
 end;
 $$;
+
+revoke all on function move_pnm_group_member_core(uuid, uuid, uuid) from public, anon, authenticated, service_role;
+
+create or replace function move_pnm_group_member(p_application uuid, p_to_group uuid)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if not current_role_is('admin') then
+    raise exception 'only admins can move applicants between PNM groups';
+  end if;
+  return move_pnm_group_member_core(p_application, p_to_group, auth.uid());
+end;
+$$;
+
+create or replace function move_pnm_group_member_for_actor(p_application uuid, p_to_group uuid, p_actor uuid)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if coalesce(nullif(current_setting('request.jwt.claims', true), '')::jsonb ->> 'role', '') <> 'service_role' then
+    raise exception 'move_pnm_group_member_for_actor is callable only by the service role' using errcode = '42501';
+  end if;
+  return move_pnm_group_member_core(p_application, p_to_group, p_actor);
+end;
+$$;
+
+revoke all on function move_pnm_group_member_for_actor(uuid, uuid, uuid) from public, anon, authenticated;
+grant execute on function move_pnm_group_member_for_actor(uuid, uuid, uuid) to service_role;
 
 grant execute on function move_pnm_group_member(uuid, uuid) to authenticated;
 -- sync_pnm_group_pool is an internal helper of the move; callers go through it.

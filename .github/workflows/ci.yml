@@ -153,6 +153,12 @@ jobs:
           echo "Asserting no change can leave the database without an active admin..."
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f db/tests/test_keep_an_active_admin.sql
 
+      - name: Run Group Actions Suite
+        id: group_actions
+        run: |
+          echo "Asserting group claims/moves take the actor and the cores refuse direct client calls..."
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f db/tests/test_group_actions.sql
+
       - name: Run Cascade & Lifecycle Integrity Suite
         id: cascade
         run: |
@@ -176,6 +182,7 @@ jobs:
             echo "| Service-role shim suite | $(res '${{ steps.shim_suite.outcome }}') |"
             echo "| Account deletion suite | $(res '${{ steps.delete_account.outcome }}') |"
             echo "| Keep-an-active-admin suite | $(res '${{ steps.keep_admin.outcome }}') |"
+            echo "| Group actions suite | $(res '${{ steps.group_actions.outcome }}') |"
             echo "| Cascade & lifecycle suite | $(res '${{ steps.cascade.outcome }}') |"
           } >> "$GITHUB_STEP_SUMMARY"
 
