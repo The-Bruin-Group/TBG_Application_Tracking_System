@@ -8,6 +8,8 @@
 --       cycle's; reviewers are admins and members, never applicants.
 --   P2. Rows come ordered by id (plans computed from it are deterministic).
 --   P3. An empty cycle gives empty arrays, not nulls.
+--   P5. Each table is its column names once plus one array per row, in
+--       column order.
 --   P4. Anyone but the service role is refused, even an admin.
 -- ===========================================================================
 
@@ -89,12 +91,12 @@ begin
 
   -- P1
   v_tests := v_tests + 1;
-  if jsonb_array_length(v_snap -> 'comparisons') = 2
-     and jsonb_array_length(v_snap -> 'applications') = 3
-     and not exists (select 1 from jsonb_array_elements(v_snap -> 'comparisons') c where c ->> 'id' like '%f9')
-     and not exists (select 1 from jsonb_array_elements(v_snap -> 'applications') a where a ->> 'id' like '%b_')
-     and exists (select 1 from jsonb_array_elements(v_snap -> 'reviewers') r where r ->> 'id' = 'c8000000-0000-4000-8000-000000000002')
-     and not exists (select 1 from jsonb_array_elements(v_snap -> 'reviewers') r where r ->> 'role' = 'applicant') then
+  if jsonb_array_length(v_snap #> '{comparisons,rows}') = 2
+     and jsonb_array_length(v_snap #> '{applications,rows}') = 3
+     and not exists (select 1 from jsonb_array_elements(v_snap #> '{comparisons,rows}') c where c ->> 0 like '%f9')
+     and not exists (select 1 from jsonb_array_elements(v_snap #> '{applications,rows}') a where a ->> 0 like '%b_')
+     and exists (select 1 from jsonb_array_elements(v_snap #> '{reviewers,rows}') r where r ->> 0 = 'c8000000-0000-4000-8000-000000000002')
+     and not exists (select 1 from jsonb_array_elements(v_snap #> '{reviewers,rows}') r where r ->> 3 = 'applicant') then
     v_passed := v_passed + 1; raise notice '  [PASS] P1: this cycle only; reviewers are staff';
   else
     raise exception '  [FAIL] P1: %', v_snap;
@@ -102,10 +104,10 @@ begin
 
   -- P2
   v_tests := v_tests + 1;
-  select array_agg(e ->> 'id' order by ord) into v_ids
-  from jsonb_array_elements(v_snap -> 'applications') with ordinality as t(e, ord);
+  select array_agg(e ->> 0 order by ord) into v_ids
+  from jsonb_array_elements(v_snap #> '{applications,rows}') with ordinality as t(e, ord);
   if v_ids = array['c8000000-0000-4000-8000-0000000000a1', 'c8000000-0000-4000-8000-0000000000a2', 'c8000000-0000-4000-8000-0000000000a3']
-     and (v_snap -> 'comparisons' -> 0 ->> 'id') like '%f1' then
+     and (v_snap #> '{comparisons,rows,0}' ->> 0) like '%f1' then
     v_passed := v_passed + 1; raise notice '  [PASS] P2: rows ordered by id';
   else
     raise exception '  [FAIL] P2: %', v_ids;
@@ -113,10 +115,23 @@ begin
 
   -- P3
   v_tests := v_tests + 1;
-  if v_empty -> 'comparisons' = '[]'::jsonb and v_empty -> 'applications' = '[]'::jsonb then
+  if v_empty #> '{comparisons,rows}' = '[]'::jsonb and v_empty #> '{applications,rows}' = '[]'::jsonb then
     v_passed := v_passed + 1; raise notice '  [PASS] P3: an empty cycle gives empty arrays';
   else
     raise exception '  [FAIL] P3: %', v_empty;
+  end if;
+
+  -- P5
+  v_tests := v_tests + 1;
+  if v_snap #> '{comparisons,columns}' = '["id","pool","reviewer_id","application_a_id","application_b_id","submitted_at"]'::jsonb
+     and (v_snap #> '{comparisons,rows,0}') = jsonb_build_array(
+           'c8000000-0000-4000-8000-0000000000f1', 'freshman', 'c8000000-0000-4000-8000-000000000001',
+           'c8000000-0000-4000-8000-0000000000a2', 'c8000000-0000-4000-8000-0000000000a3', null)
+     and jsonb_array_length(v_snap #> '{applications,columns}') = jsonb_array_length(v_snap #> '{applications,rows,0}')
+     and jsonb_array_length(v_snap #> '{reviewers,columns}') = jsonb_array_length(v_snap #> '{reviewers,rows,0}') then
+    v_passed := v_passed + 1; raise notice '  [PASS] P5: columns once, one array per row, in column order';
+  else
+    raise exception '  [FAIL] P5: %', v_snap -> 'comparisons';
   end if;
 
   -- P4

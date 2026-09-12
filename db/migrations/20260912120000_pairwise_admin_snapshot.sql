@@ -8,10 +8,13 @@
 -- database builds the whole snapshot as one JSON value and the Worker passes
 -- the body through without parsing it.
 --
--- Rows are compact and ordered by id, so a plan computed from the snapshot is
--- deterministic. Applications are the whole cycle (the tools filter stage,
--- status and pool themselves); reviewers are every admin and member account,
--- as the tools read them before, with is_active so they can tell.
+-- Each table comes as its column names once and then its rows as plain arrays
+-- — {"columns": [...], "rows": [[...], ...]} — rather than an object per row
+-- repeating every key, which roughly halves the size. Rows are ordered by id,
+-- so a plan computed from the snapshot is deterministic. Applications are the
+-- whole cycle (the tools filter stage, status and pool themselves); reviewers
+-- are every admin and member account, as the tools read them before, with
+-- is_active so they can tell.
 --
 -- SECURITY INVOKER, callable only by the service role (checked in the body as
 -- well as by grants, because CI grants every function to authenticated). The
@@ -34,42 +37,36 @@ begin
   end if;
 
   return json_build_object(
-    'comparisons', coalesce((
-      select json_agg(json_build_object(
-               'id', c.id,
-               'pool', c.pool,
-               'reviewer_id', c.reviewer_id,
-               'application_a_id', c.application_a_id,
-               'application_b_id', c.application_b_id,
-               'submitted_at', c.submitted_at
-             ) order by c.id)
-      from pairwise_comparisons c
-      where c.cycle_id = p_cycle
-    ), '[]'::json),
-    'applications', coalesce((
-      select json_agg(json_build_object(
-               'id', a.id,
-               'pool', a.pool,
-               'cohort', a.cohort,
-               'standing', a.standing,
-               'grad_year', a.grad_year,
-               'stage', a.stage,
-               'status', a.status
-             ) order by a.id)
-      from applications a
-      where a.cycle_id = p_cycle
-    ), '[]'::json),
-    'reviewers', coalesce((
-      select json_agg(json_build_object(
-               'id', u.id,
-               'full_name', u.full_name,
-               'email', u.email,
-               'role', u.role,
-               'is_active', u.is_active
-             ) order by u.id)
-      from users u
-      where u.role in ('admin', 'member')
-    ), '[]'::json)
+    'comparisons', json_build_object(
+      'columns', json_build_array('id', 'pool', 'reviewer_id', 'application_a_id', 'application_b_id', 'submitted_at'),
+      'rows', coalesce((
+        select json_agg(json_build_array(
+                 c.id, c.pool, c.reviewer_id, c.application_a_id, c.application_b_id, c.submitted_at
+               ) order by c.id)
+        from pairwise_comparisons c
+        where c.cycle_id = p_cycle
+      ), '[]'::json)
+    ),
+    'applications', json_build_object(
+      'columns', json_build_array('id', 'pool', 'cohort', 'standing', 'grad_year', 'stage', 'status'),
+      'rows', coalesce((
+        select json_agg(json_build_array(
+                 a.id, a.pool, a.cohort, a.standing, a.grad_year, a.stage, a.status
+               ) order by a.id)
+        from applications a
+        where a.cycle_id = p_cycle
+      ), '[]'::json)
+    ),
+    'reviewers', json_build_object(
+      'columns', json_build_array('id', 'full_name', 'email', 'role', 'is_active'),
+      'rows', coalesce((
+        select json_agg(json_build_array(
+                 u.id, u.full_name, u.email, u.role, u.is_active
+               ) order by u.id)
+        from users u
+        where u.role in ('admin', 'member')
+      ), '[]'::json)
+    )
   );
 end;
 $$;

@@ -15,7 +15,7 @@ const CYCLE_ID = crypto.randomUUID()
 
 // Deliberately odd spacing: JSON.parse + JSON.stringify would normalize it, so
 // an identical body proves the Worker passed the bytes through.
-const DB_BODY = '{"comparisons" :  [ ], "applications":[{"id":"a1"}] ,"reviewers":[]}'
+const DB_BODY = '{"comparisons" : {"columns":["id"],"rows":[ ]}, "applications":{"columns":["id"],"rows":[["a1"]]} ,"reviewers":{"columns":[],"rows":[]}}'
 
 let rpcCalls: { url: string; body: any; headers: Headers }[]
 let rpcStatus: number

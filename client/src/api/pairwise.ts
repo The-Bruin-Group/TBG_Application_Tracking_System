@@ -92,13 +92,39 @@ interface PairwiseSnapshot {
   reviewers: { id: string; full_name: string; email: string; role: Role; is_active: boolean }[]
 }
 
+/**
+ * On the wire each table is its column names once plus one array per row —
+ * about a third smaller than an object per row repeating every key.
+ */
+interface WireTable {
+  columns: string[]
+  rows: unknown[][]
+}
+
+/** Rows back into objects, keyed by the column names the server sent. */
+function fromRows<T>(table: WireTable): T[] {
+  return table.rows.map((row) => {
+    const obj: Record<string, unknown> = {}
+    table.columns.forEach((column, i) => {
+      obj[column] = row[i]
+    })
+    return obj as T
+  })
+}
+
 const SNAPSHOT_TTL_MS = 5_000
 const snapshots = new Map<string, { at: number; value: Promise<PairwiseSnapshot> }>()
 
 function loadPairwiseSnapshot(cycleId: string, fresh = false): Promise<PairwiseSnapshot> {
   const hit = snapshots.get(cycleId)
   if (!fresh && hit && Date.now() - hit.at < SNAPSHOT_TTL_MS) return hit.value
-  const value = apiGet<PairwiseSnapshot>(`/api/pairwise/snapshot?cycle_id=${encodeURIComponent(cycleId)}`)
+  const value = apiGet<Record<'comparisons' | 'applications' | 'reviewers', WireTable>>(
+    `/api/pairwise/snapshot?cycle_id=${encodeURIComponent(cycleId)}`,
+  ).then((wire) => ({
+    comparisons: fromRows<PairwiseSnapshot['comparisons'][number]>(wire.comparisons),
+    applications: fromRows<PairwiseSnapshot['applications'][number]>(wire.applications),
+    reviewers: fromRows<PairwiseSnapshot['reviewers'][number]>(wire.reviewers),
+  }))
   snapshots.set(cycleId, { at: Date.now(), value })
   value.catch(() => snapshots.delete(cycleId))
   return value
