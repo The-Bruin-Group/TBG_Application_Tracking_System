@@ -5,20 +5,6 @@ import PdfViewer from '../PdfViewer'
 import { Card } from '../ui'
 import { ChevronIcon } from './GradingNav'
 
-/**
- * Which document a reviewer sees, and its import state, together — they have to
- * be chosen by the same rule or the viewer reports the wrong one's status.
- */
-function reviewerDocument(app: Application, isMember: boolean) {
-  if (isMember) {
-    return {
-      url: app.name_blocked_resume_url ?? app.resume_url,
-      syncStatus: app.name_blocked_resume_sync_status ?? app.resume_sync_status,
-    }
-  }
-  return { url: app.resume_url, syncStatus: app.resume_sync_status }
-}
-
 export function PdfFrame({
   previewUrl,
   className = '',
@@ -91,7 +77,8 @@ export function PdfPreview({
 }
 
 export function ResumeDocument({ app, isMember }: { app: Application; isMember: boolean }) {
-  const { url: previewUrl, syncStatus } = reviewerDocument(app, isMember)
+  // The Worker already chose the one resume this grader may see.
+  const { resume_url: previewUrl, resume_sync_status: syncStatus } = app
 
   if (isMember) {
     return (
@@ -120,8 +107,9 @@ export function ResumeDocument({ app, isMember }: { app: Application; isMember: 
   )
 }
 
-export function InterviewContext({ app, isMember }: { app: Application; isMember: boolean }) {
-  const { url: previewUrl, syncStatus } = reviewerDocument(app, isMember)
+export function InterviewContext({ app }: { app: Application }) {
+  // The Worker already chose the one resume this grader may see.
+  const { resume_url: previewUrl, resume_sync_status: syncStatus } = app
   const [showResponses, setShowResponses] = useState(false)
 
   return (
@@ -135,7 +123,7 @@ export function InterviewContext({ app, isMember }: { app: Application; isMember
         </div>
         <PdfPreview
           previewUrl={previewUrl}
-          label={isMember ? 'Name-blocked resume' : 'Applicant resume'}
+          label={app.resume_is_name_blocked ? 'Name-blocked resume' : 'Applicant resume'}
           syncStatus={syncStatus}
         />
       </div>

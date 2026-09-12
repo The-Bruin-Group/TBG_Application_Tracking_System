@@ -132,10 +132,20 @@ export async function signDocumentUrls(
     }
   }
 
-  if (allowed.size === 0) return {}
+  return signObjects(env, [...allowed])
+}
+
+/**
+ * Signed read URLs for objects the CALLER HAS ALREADY AUTHORIZED. No checks of
+ * its own — for data/ functions that loaded the documents rows, ran
+ * documentVisibleTo and storagePathBelongsTo on them, and want the URLs
+ * without a second lookup. Never call it with paths from a request.
+ */
+export async function signObjects(env: Bindings, paths: string[]): Promise<Record<string, string>> {
+  if (paths.length === 0) return {}
   const { data, error } = await serviceClient(env)
     .storage.from('documents')
-    .createSignedUrls([...allowed], SIGNED_URL_SECONDS)
+    .createSignedUrls(paths, SIGNED_URL_SECONDS)
   if (error) throw new Error(`signed urls failed: ${error.message}`)
 
   const urls: Record<string, string> = {}

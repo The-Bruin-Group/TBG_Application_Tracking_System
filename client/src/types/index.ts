@@ -304,6 +304,11 @@ export interface Application {
    */
   resume_sync_status?: DocumentSyncStatus
   name_blocked_resume_sync_status?: DocumentSyncStatus
+  /**
+   * Grading queue only: whether `resume_url` is the name-blocked resume. The
+   * Worker picks the one resume a grader may see, so the screen never chooses.
+   */
+  resume_is_name_blocked?: boolean
   submitted_at: string
   decision_notified_at?: string
   stage: Stage
