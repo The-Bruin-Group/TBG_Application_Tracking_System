@@ -133,6 +133,51 @@ interface DocRow {
 }
 
 /**
+ * A documents row the caller may be shown for `app`: it must sit in that
+ * application's own folders (so a row written before paths were checked can't
+ * lend out another file) and its kind must be visible to the caller in the
+ * application's cycle.
+ */
+function usableDoc(actor: Actor, app: { id: string; applicant_id: string | null }, cycle: CycleFacts, d?: DocRow) {
+  return d && storagePathBelongsTo(d.storage_path, d.kind, app) && documentVisibleTo(actor, d, app, cycle)
+    ? d
+    : undefined
+}
+
+async function loadResponses(env: Bindings, ids: string[]) {
+  const rows = await inChunks<{ application_id: string; answer: unknown; question: { id: string; prompt: string; position: number } | null }>(
+    ids,
+    (b) =>
+      serviceClient(env)
+        .from('application_responses')
+        .select('application_id, answer, question:questions(id, prompt, position)')
+        .in('application_id', b) as any,
+  )
+  const byApp = new Map<string, { prompt_id: string; prompt: string; answer: unknown; position: number }[]>()
+  for (const r of rows) {
+    if (!r.question) continue
+    const list = byApp.get(r.application_id) ?? []
+    list.push({ prompt_id: r.question.id, prompt: r.question.prompt, answer: r.answer, position: r.question.position })
+    byApp.set(r.application_id, list)
+  }
+  return (appId: string) =>
+    (byApp.get(appId) ?? []).sort((a, b) => a.position - b.position).map(({ position: _p, ...rest }) => rest)
+}
+
+async function loadDocs(env: Bindings, ids: string[]) {
+  const rows = await inChunks<DocRow>(ids, (b) =>
+    serviceClient(env).from('documents').select('application_id, kind, storage_path, sync_status').in('application_id', b),
+  )
+  const byApp = new Map<string, Partial<Record<DocumentKind, DocRow>>>()
+  for (const d of rows) {
+    const byKind = byApp.get(d.application_id) ?? {}
+    byKind[d.kind] = d
+    byApp.set(d.application_id, byKind)
+  }
+  return (appId: string) => byApp.get(appId) ?? {}
+}
+
+/**
  * The caller's grading queue for one round of one cycle (staff only), in the
  * shape the grading screen renders.
  */
@@ -151,7 +196,7 @@ export async function gradingQueue(env: Bindings, actor: Actor, q: QueueQuery) {
   const ids = [...new Set(await queueApplicationIds(env, actor, q))]
   if (ids.length === 0) return []
 
-  const [apps, assignments, responses, docs] = await Promise.all([
+  const [apps, assignments, responsesOf, docsOf] = await Promise.all([
     inChunks<AppRow>(ids, (b) =>
       db
         .from('applications')
@@ -161,12 +206,8 @@ export async function gradingQueue(env: Bindings, actor: Actor, q: QueueQuery) {
     inChunks<{ application_id: string; reviewer_id: string }>(ids, (b) =>
       db.from('review_assignments').select('application_id, reviewer_id').eq('stage', q.stage).in('application_id', b),
     ),
-    inChunks<{ application_id: string; answer: unknown; question: { id: string; prompt: string; position: number } | null }>(ids, (b) =>
-      db.from('application_responses').select('application_id, answer, question:questions(id, prompt, position)').in('application_id', b) as any,
-    ),
-    inChunks<DocRow>(ids, (b) =>
-      db.from('documents').select('application_id, kind, storage_path, sync_status').in('application_id', b),
-    ),
+    loadResponses(env, ids),
+    loadDocs(env, ids),
   ])
 
   // Every application here is in q.cycle_id, so the cycle read above is each
@@ -174,25 +215,12 @@ export async function gradingQueue(env: Bindings, actor: Actor, q: QueueQuery) {
   const facts = cycle as CycleFacts
   const showNames = namesVisible(actor, facts)
 
-  const docsByApp = new Map<string, Partial<Record<DocumentKind, DocRow>>>()
-  for (const d of docs) {
-    const byKind = docsByApp.get(d.application_id) ?? {}
-    byKind[d.kind] = d
-    docsByApp.set(d.application_id, byKind)
-  }
-
   /** The one resume and the headshot this caller sees for `app`, if any. */
   const chosenDocs = new Map<string, { resume?: DocRow; headshot?: DocRow }>()
   const toSign: string[] = []
   for (const app of apps) {
-    const byKind = docsByApp.get(app.id) ?? {}
-    // A row counts only if it sits in this application's own folders (so a row
-    // written before paths were checked can't lend out another file) and the
-    // caller may see its kind in this cycle.
-    const usable = (d?: DocRow) =>
-      d && storagePathBelongsTo(d.storage_path, d.kind, app) && documentVisibleTo(actor, d, app, facts)
-        ? d
-        : undefined
+    const byKind = docsOf(app.id)
+    const usable = (d?: DocRow) => usableDoc(actor, app, facts, d)
     const resume = showNames
       ? usable(byKind.resume) ?? usable(byKind.name_blocked_resume)
       : usable(byKind.name_blocked_resume)
@@ -205,14 +233,6 @@ export async function gradingQueue(env: Bindings, actor: Actor, q: QueueQuery) {
   const assignedByApp = new Map<string, string[]>()
   for (const a of assignments) {
     assignedByApp.set(a.application_id, [...(assignedByApp.get(a.application_id) ?? []), a.reviewer_id])
-  }
-
-  const responsesByApp = new Map<string, { prompt_id: string; prompt: string; answer: unknown; position: number }[]>()
-  for (const r of responses) {
-    if (!r.question) continue
-    const list = responsesByApp.get(r.application_id) ?? []
-    list.push({ prompt_id: r.question.id, prompt: r.question.prompt, answer: r.answer, position: r.question.position })
-    responsesByApp.set(r.application_id, list)
   }
 
   return apps.map((r) => {
@@ -245,9 +265,7 @@ export async function gradingQueue(env: Bindings, actor: Actor, q: QueueQuery) {
       resume_sync_status: resume?.sync_status,
       resume_is_name_blocked: resume?.kind === 'name_blocked_resume',
       headshot_url: headshot ? signed[headshot.storage_path] : undefined,
-      responses: (responsesByApp.get(r.id) ?? [])
-        .sort((a, b) => a.position - b.position)
-        .map(({ position: _p, ...rest }) => rest),
+      responses: responsesOf(r.id),
       assigned_reviewer_ids: assignedByApp.get(r.id) ?? [],
     }
   })
@@ -269,4 +287,112 @@ export async function myReviews(env: Bindings, actor: Actor, stage?: Stage) {
     note_fields: r.note_fields ?? {},
     submitted_at: r.submitted_at ?? null,
   }))
+}
+
+// ---------------------------------------------------------------------------
+// The pairwise (resume round) queue
+// ---------------------------------------------------------------------------
+
+/**
+ * The most comparisons one queue read returns. A member has tens; an admin's
+ * "all reviewers" view of a large cycle has tens of thousands, which the old
+ * direct read silently cut at PostgREST's 1,000-row cap. Now the cap is
+ * explicit and the open comparisons come first.
+ */
+const PAIRWISE_QUEUE_LIMIT = 1000
+
+/**
+ * A pairwise queue for one cycle (staff only): the caller's own comparisons,
+ * or — for an admin — one reviewer's (`reviewerId`) or everyone's (null).
+ *
+ * Candidates carry no names at all, for anyone: this is the name-blind round.
+ * Each carries one resume: the name-blocked one, or the named one only where
+ * documentVisibleTo allows it (an admin, or a member once the cycle has moved
+ * past the resume round).
+ */
+export async function pairwiseQueue(env: Bindings, actor: Actor, cycleId: string, reviewerId?: string | null) {
+  requireStaff(actor)
+  const db = serviceClient(env)
+  const target = isAdmin(actor) ? reviewerId ?? null : actor.id
+
+  let query = db
+    .from('pairwise_comparisons')
+    .select('id, cycle_id, reviewer_id, pool, application_a_id, application_b_id, winner_application_id, reason_tags, notes, assigned_at, submitted_at')
+    .eq('cycle_id', cycleId)
+  if (target) query = query.eq('reviewer_id', target)
+  const [{ data: comparisons, error }, { data: cycle, error: cycleErr }] = await Promise.all([
+    query
+      .order('submitted_at', { ascending: true, nullsFirst: true })
+      .order('assigned_at', { ascending: true })
+      .limit(PAIRWISE_QUEUE_LIMIT),
+    db.from('cycles').select('current_stage, applications_close_at').eq('id', cycleId).maybeSingle(),
+  ])
+  if (error) throw new Error(`pairwise queue read failed: ${error.message}`)
+  if (cycleErr) throw new Error(`cycle read failed: ${cycleErr.message}`)
+  if (!cycle) throw notFound('cycle not found')
+  if (!comparisons || comparisons.length === 0) return []
+
+  const ids = [...new Set(comparisons.flatMap((c) => [c.application_a_id, c.application_b_id]))]
+  const [apps, responsesOf, docsOf] = await Promise.all([
+    inChunks<{ id: string; applicant_id: string | null; cohort: string; pool: string; grad_year: number; standing: string; majors: string; gpa: string | number; submitted_at: string }>(ids, (b) =>
+      db.from('applications').select('id, applicant_id, cohort, pool, grad_year, standing, majors, gpa, submitted_at').in('id', b),
+    ),
+    loadResponses(env, ids),
+    loadDocs(env, ids),
+  ])
+
+  const facts = cycle as CycleFacts
+  const chosen = new Map<string, DocRow | undefined>()
+  for (const app of apps) {
+    const byKind = docsOf(app.id)
+    chosen.set(app.id, usableDoc(actor, app, facts, byKind.name_blocked_resume) ?? usableDoc(actor, app, facts, byKind.resume))
+  }
+  const signed = await signObjects(env, [...new Set([...chosen.values()].filter(Boolean).map((d) => d!.storage_path))])
+
+  const summaries = new Map(
+    apps.map((a) => {
+      const doc = chosen.get(a.id)
+      return [
+        a.id,
+        {
+          id: a.id,
+          display_code: `Candidate ${a.id.slice(-4).toUpperCase()}`,
+          applicant_pool: a.pool,
+          standing: a.standing,
+          cohort: a.cohort,
+          grad_year: a.grad_year,
+          major: a.majors || 'Undeclared',
+          gpa: Number(a.gpa),
+          name_blocked_resume_url: doc ? signed[doc.storage_path] ?? '#' : '#',
+          name_blocked_resume_sync_status: doc?.sync_status,
+          responses: responsesOf(a.id),
+          submitted_at: a.submitted_at,
+        },
+      ] as const
+    }),
+  )
+
+  return comparisons.flatMap((c) => {
+    const a = summaries.get(c.application_a_id)
+    const b = summaries.get(c.application_b_id)
+    if (!a || !b) return []
+    return [
+      {
+        comparison: {
+          id: c.id,
+          reviewer_id: c.reviewer_id,
+          stage: 'application',
+          pool: c.pool,
+          application_a_id: c.application_a_id,
+          application_b_id: c.application_b_id,
+          winner_application_id: c.winner_application_id ?? null,
+          reason_tags: c.reason_tags ?? [],
+          notes: c.notes ?? '',
+          submitted_at: c.submitted_at ?? null,
+        },
+        application_a: a,
+        application_b: b,
+      },
+    ]
+  })
 }

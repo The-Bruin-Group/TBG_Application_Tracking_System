@@ -4,6 +4,7 @@ import type { AppContext } from '../types'
 import {
   PairwiseAssignmentsSchema,
   PairwisePruneSchema,
+  PairwiseQueueQuerySchema,
   PairwiseReassignReviewerSchema,
   PairwiseRebalanceSchema,
   PairwiseSubmitSchema,
@@ -11,7 +12,8 @@ import {
 import { authMiddleware } from '../middleware/auth'
 import { actorMiddleware } from '../authz/actor'
 import { notFound } from '../authz/errors'
-import { readBody } from '../lib/http'
+import { readBody, readQuery } from '../lib/http'
+import { pairwiseQueue } from '../data/grading'
 import {
   createAssignments,
   prune,
@@ -24,6 +26,13 @@ const router = new Hono<AppContext>()
 
 router.use('*', authMiddleware)
 router.use('*', actorMiddleware)
+
+/** GET /api/pairwise/queue?cycle_id&reviewer_id — a pairwise queue (staff; reviewer_id is admin-only). */
+router.get('/queue', async (c) => {
+  const [query, err] = readQuery(c, PairwiseQueueQuerySchema)
+  if (err) return err
+  return c.json(await pairwiseQueue(c.env, c.get('actor'), query.cycle_id, query.reviewer_id))
+})
 
 /** POST /api/pairwise/assignments: insert planned comparisons (admin only). */
 router.post('/assignments', async (c) => {

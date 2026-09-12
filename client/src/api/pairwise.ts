@@ -1,15 +1,10 @@
 import { supabase } from '../lib/supabase'
-import { apiPost } from '../lib/api'
-import { getSignedDocumentUrls } from '../lib/documents'
+import { apiGet, apiPost } from '../lib/api'
 import { getPairwiseReviewerProgress } from './scoring'
 import type {
   ApplicantPool,
-  DocumentSyncStatus,
-  EssayResponse,
   GradeCohort,
-  PairwiseApplicationSummary,
   PairwiseAssignmentSummary,
-  PairwiseComparison,
   PairwiseComparisonQueueItem,
   PairwiseComparisonReason,
   Role,
@@ -36,125 +31,19 @@ function connectedComponents(
 }
 
 /**
- * Loads the name-blind comparison queue for a reviewer.
- * Reads through reviewer_applications view to guarantee name-blinding during Round 1.
+ * The name-blind comparison queue. A member always gets their own; an admin
+ * gets one reviewer's (`filterReviewerId`) or everyone's (null). The Worker
+ * masks every name and picks the resume each candidate shows.
  */
 export async function listPairwiseQueue(
   cycleId: string,
-  reviewerId: string,
+  _reviewerId: string,
   role: Role,
   filterReviewerId?: string | null,
 ): Promise<PairwiseComparisonQueueItem[]> {
-  let query = supabase
-    .from('pairwise_comparisons')
-    .select('id, cycle_id, reviewer_id, pool, application_a_id, application_b_id, winner_application_id, reason_tags, notes, assigned_at, submitted_at')
-    .eq('cycle_id', cycleId)
-
-  const targetReviewer = role !== 'admin' ? reviewerId : filterReviewerId
-  if (targetReviewer) {
-    query = query.eq('reviewer_id', targetReviewer)
-  }
-
-  const { data: comparisons, error: compErr } = await query
-  if (compErr) throw new Error(compErr.message)
-  if (!comparisons || comparisons.length === 0) return []
-
-  const appIds = Array.from(
-    new Set(comparisons.flatMap((c) => [c.application_a_id, c.application_b_id])),
-  )
-
-  // Query reviewer_applications (name-masked view)
-  const { data: appRows, error: appErr } = await supabase
-    .from('reviewer_applications')
-    .select('id, display_code, cohort, pool, grad_year, standing, majors, gpa, submitted_at')
-    .in('id', appIds)
-  if (appErr) throw new Error(appErr.message)
-
-  // Query redacted resume documents
-  const { data: docRows } = await supabase
-    .from('documents')
-    .select('application_id, kind, storage_path, sync_status')
-    .in('application_id', appIds)
-
-  const docPaths = (docRows ?? []).map((d) => d.storage_path).filter(Boolean)
-  const signedUrlMap = await getSignedDocumentUrls(docPaths)
-
-  const docsByApp = new Map<string, string>()
-  const statusByApp = new Map<string, DocumentSyncStatus>()
-  for (const doc of docRows ?? []) {
-    if (doc.kind === 'name_blocked_resume' || doc.kind === 'resume') {
-      if (!docsByApp.has(doc.application_id) || doc.kind === 'name_blocked_resume') {
-        const resolved = signedUrlMap.get(doc.storage_path) ?? doc.storage_path
-        docsByApp.set(doc.application_id, resolved)
-        statusByApp.set(doc.application_id, doc.sync_status as DocumentSyncStatus)
-      }
-    }
-  }
-
-  // Query written responses
-  const { data: respRows, error: respErr } = await supabase
-    .from('application_responses')
-    .select('application_id, answer, question:questions(id, prompt, position)')
-    .in('application_id', appIds)
-  if (respErr) throw new Error(respErr.message)
-
-  const responsesByApp = new Map<string, EssayResponse[]>()
-  for (const r of (respRows ?? []) as any[]) {
-    const list = responsesByApp.get(r.application_id) ?? []
-    list.push({
-      prompt_id: r.question.id,
-      prompt: r.question.prompt,
-      answer: r.answer,
-    })
-    responsesByApp.set(r.application_id, list)
-  }
-
-  const appSummaries = new Map<string, PairwiseApplicationSummary>()
-  for (const row of appRows ?? []) {
-    const cohort = row.cohort as GradeCohort
-    appSummaries.set(row.id, {
-      id: row.id,
-      display_code: row.display_code || `Candidate ${row.id.slice(-4).toUpperCase()}`,
-      applicant_pool: row.pool as ApplicantPool,
-      standing: row.standing as Standing | undefined,
-      cohort,
-      grad_year: row.grad_year,
-      major: row.majors || 'Undeclared',
-      gpa: Number(row.gpa),
-      name_blocked_resume_url: docsByApp.get(row.id) ?? '#',
-      name_blocked_resume_sync_status: statusByApp.get(row.id),
-      responses: responsesByApp.get(row.id) ?? [],
-      submitted_at: row.submitted_at,
-    })
-  }
-
-  const items: PairwiseComparisonQueueItem[] = []
-  for (const c of comparisons) {
-    const appA = appSummaries.get(c.application_a_id)
-    const appB = appSummaries.get(c.application_b_id)
-    if (!appA || !appB) continue
-
-    const comparison: PairwiseComparison = {
-      id: c.id,
-      reviewer_id: c.reviewer_id,
-      stage: 'application',
-      pool: c.pool as ApplicantPool,
-      application_a_id: c.application_a_id,
-      application_b_id: c.application_b_id,
-      winner_application_id: c.winner_application_id ?? null,
-      reason_tags: (c.reason_tags ?? []) as PairwiseComparisonReason[],
-      notes: c.notes ?? '',
-      submitted_at: c.submitted_at ?? null,
-    }
-
-    items.push({
-      comparison,
-      application_a: appA,
-      application_b: appB,
-    })
-  }
-
-  return items
+  const params = new URLSearchParams({ cycle_id: cycleId })
+  if (role === 'admin' && filterReviewerId) params.set('reviewer_id', filterReviewerId)
+  return apiGet<PairwiseComparisonQueueItem[]>(`/api/pairwise/queue?${params}`)
 }
 
 /**

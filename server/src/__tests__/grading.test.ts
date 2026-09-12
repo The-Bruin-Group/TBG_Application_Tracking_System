@@ -25,6 +25,7 @@ let apps: Record<string, any>
 let docs: { application_id: string; kind: string; storage_path: string; sync_status: string }[]
 let assignments: { application_id: string; reviewer_id: string; stage: string }[]
 let groupMembers: { application_id: string; group_id: string; stage: string }[]
+let comparisons: { id: string; reviewer_id: string; application_a_id: string; application_b_id: string; submitted_at: string | null }[]
 let gets: URL[]
 let signed: string[]
 let headers: Headers[]
@@ -81,6 +82,10 @@ function installStub() {
     }
     if (table === 'documents') return Response.json(docs.filter((d) => inList(u, 'application_id').includes(d.application_id)))
     if (table === 'reviews') return Response.json([])
+    if (table === 'pairwise_comparisons') {
+      const rows = comparisons.filter((c) => !u.searchParams.has('reviewer_id') || c.reviewer_id === eq(u, 'reviewer_id'))
+      return Response.json(rows.map((c) => ({ ...c, cycle_id: CYCLE_ID, pool: 'freshman', winner_application_id: null, reason_tags: [], notes: '', assigned_at: '2026-09-03T00:00:00Z' })))
+    }
     throw new Error(`unexpected fetch in test: ${url}`)
   }) as typeof fetch
 }
@@ -242,5 +247,70 @@ describe('GET /api/reviews/mine', () => {
 
   it('403 for an applicant', async () => {
     assert.equal((await call('GET', '/api/reviews/mine', APPLICANT.id)).status, 403)
+  })
+})
+
+describe('GET /api/pairwise/queue', () => {
+  beforeEach(() => {
+    clearActorCache()
+    cycle = { current_stage: 'application', applications_close_at: null }
+    apps = { [A1]: { ...app(A1, 'application'), cohort: 'freshman' }, [A2]: { ...app(A2, 'application'), cohort: 'freshman' } }
+    docs = [...docsFor(A1), ...docsFor(A2, ['resume'])]
+    comparisons = [
+      { id: 'c1', reviewer_id: MEMBER.id, application_a_id: A1, application_b_id: A2, submitted_at: null },
+      { id: 'c2', reviewer_id: OTHER_MEMBER.id, application_a_id: A1, application_b_id: A2, submitted_at: null },
+    ]
+    installStub()
+  })
+  afterEach(() => {
+    globalThis.fetch = realFetch
+  })
+
+  const pairwise = async (who: string, extra = '') => {
+    const res = await call('GET', `/api/pairwise/queue?cycle_id=${CYCLE_ID}${extra}`, who)
+    assert.equal(res.status, 200)
+    return (await res.json()) as any[]
+  }
+  const lookup = () => gets.find((g) => g.pathname.endsWith('pairwise_comparisons'))!
+
+  it('403 for an applicant', async () => {
+    assert.equal((await call('GET', `/api/pairwise/queue?cycle_id=${CYCLE_ID}`, APPLICANT.id)).status, 403)
+  })
+
+  it('a member gets their own comparisons, whoever the request names', async () => {
+    const items = await pairwise(MEMBER.id, `&reviewer_id=${OTHER_MEMBER.id}`)
+    assert.deepEqual(items.map((i) => i.comparison.id), ['c1'])
+    assert.equal(eq(lookup(), 'reviewer_id'), MEMBER.id)
+  })
+
+  it('an admin asks for one reviewer or everyone, capped and open-first', async () => {
+    assert.deepEqual((await pairwise(ADMIN.id, `&reviewer_id=${OTHER_MEMBER.id}`)).map((i) => i.comparison.id), ['c2'])
+    gets = []
+    assert.equal((await pairwise(ADMIN.id)).length, 2)
+    assert.equal(lookup().searchParams.has('reviewer_id'), false)
+    assert.equal(lookup().searchParams.get('limit'), '1000')
+    assert.match(lookup().searchParams.get('order')!, /^submitted_at\.asc\.nullsfirst/)
+  })
+
+  it('candidates carry no names, for anyone', async () => {
+    for (const who of [MEMBER, ADMIN]) {
+      const [item] = await pairwise(who.id, who === ADMIN ? `&reviewer_id=${MEMBER.id}` : '')
+      for (const side of [item.application_a, item.application_b]) {
+        assert.match(side.display_code, /^Candidate [0-9A-F]{4}$/)
+        for (const field of ['full_name', 'first_name', 'last_name', 'email', 'phone']) assert.equal(field in side, false, field)
+      }
+    }
+  })
+
+  it('resume round, member: the blind resume; no blind resume means none, never the named one', async () => {
+    const [item] = await pairwise(MEMBER.id)
+    assert.match(item.application_a.name_blocked_resume_url, new RegExp(`${A1}/name_blocked_resume\\.pdf`))
+    assert.equal(item.application_b.name_blocked_resume_url, '#')
+    assert.ok(!signed.includes(`${A2}/resume.pdf`))
+  })
+
+  it('an admin falls back to the named resume when there is no blind one', async () => {
+    const [item] = await pairwise(ADMIN.id, `&reviewer_id=${MEMBER.id}`)
+    assert.match(item.application_b.name_blocked_resume_url, new RegExp(`${A2}/resume\\.pdf`))
   })
 })

@@ -180,6 +180,12 @@ export const GradingQueueQuerySchema = z.object({
   group_id: z.string().uuid().optional(),
 })
 
+export const PairwiseQueueQuerySchema = z.object({
+  cycle_id: z.string().uuid(),
+  /** Admins only: one reviewer's queue. Ignored for members, who always get their own. */
+  reviewer_id: z.string().uuid().optional(),
+})
+
 export const StageQuerySchema = z.object({ stage: StageEnum.optional() })
 
 export const StaffRoleEnum = z.enum(['admin', 'member'])
