@@ -199,6 +199,16 @@ export const CycleStageQuerySchema = z.object({
 
 export const CycleQuerySchema = z.object({ cycle_id: z.string().uuid() })
 
+export const CycleOptionalQuerySchema = z.object({ cycle_id: z.string().uuid().optional() })
+
+export const QuestionsSaveSchema = z.object({
+  questions: z.array(z.record(z.string(), z.unknown())).max(200),
+})
+
+export const FieldConfigSchema = z.object({
+  config: z.record(z.string(), z.unknown()),
+})
+
 export const StageQuerySchema = z.object({ stage: StageEnum.optional() })
 
 export const StaffRoleEnum = z.enum(['admin', 'member'])

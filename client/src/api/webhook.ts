@@ -1,5 +1,4 @@
-import { supabase } from '../lib/supabase'
-import { apiGet } from '../lib/api'
+import { apiGet, apiPost } from '../lib/api'
 
 /**
  * The Google Form sync secret for a cycle. Admin-only — the value never rides
@@ -14,11 +13,8 @@ export interface WebhookConfig {
 
 /** Read a cycle's webhook secret. Omit `cycleId` to read the active cycle's. */
 export async function getWebhookConfig(cycleId?: string): Promise<WebhookConfig> {
-  const { data, error } = await supabase.rpc('get_cycle_webhook_secret', {
-    p_cycle: cycleId ?? null,
-  })
-  if (error) throw new Error(error.message)
-  return data as WebhookConfig
+  const query = cycleId ? `?cycle_id=${encodeURIComponent(cycleId)}` : ''
+  return apiGet<WebhookConfig>(`/api/webhooks/secret${query}`)
 }
 
 /**
@@ -26,11 +22,8 @@ export async function getWebhookConfig(cycleId?: string): Promise<WebhookConfig>
  * secret; the Apps Script must be updated to match.
  */
 export async function rotateWebhookSecret(cycleId: string): Promise<string> {
-  const { data, error } = await supabase.rpc('rotate_cycle_webhook_secret', {
-    p_cycle: cycleId,
-  })
-  if (error) throw new Error(error.message)
-  return (data as { webhook_secret: string }).webhook_secret
+  const data = await apiPost<{ webhook_secret: string }>('/api/webhooks/secret/rotate', { cycle_id: cycleId })
+  return data.webhook_secret
 }
 
 /**

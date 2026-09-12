@@ -1,5 +1,8 @@
 import { Hono } from 'hono'
 import type { AppContext, DocSyncMessage } from '../types'
+import { CycleOptionalQuerySchema, CycleQuerySchema } from '../types'
+import { readBody, readQuery } from '../lib/http'
+import { rotateWebhookSecret, webhookConfig } from '../data/cycles'
 import { authMiddleware } from '../middleware/auth'
 import { actorMiddleware } from '../authz/actor'
 import { requireAdmin } from '../authz/policies'
@@ -253,6 +256,23 @@ webhooksRouter.get('/drive-status', authMiddleware, actorMiddleware, async (c) =
     console.error('drive-status probe failed:', err)
     return c.json({ ok: false, error: 'Could not authenticate with Google.' })
   }
+})
+
+/**
+ * GET /api/webhooks/secret?cycle_id — the form's webhook secret (admin), for
+ * the live cycle when cycle_id is omitted.
+ */
+webhooksRouter.get('/secret', authMiddleware, actorMiddleware, async (c) => {
+  const [q, err] = readQuery(c, CycleOptionalQuerySchema)
+  if (err) return err
+  return c.json(await webhookConfig(c.env, c.get('actor'), q.cycle_id))
+})
+
+/** POST /api/webhooks/secret/rotate — replace a cycle's webhook secret (admin). */
+webhooksRouter.post('/secret/rotate', authMiddleware, actorMiddleware, async (c) => {
+  const [payload, err] = await readBody(c, CycleQuerySchema)
+  if (err) return err
+  return c.json(await rotateWebhookSecret(c.env, c.get('actor'), payload.cycle_id))
 })
 
 export default webhooksRouter

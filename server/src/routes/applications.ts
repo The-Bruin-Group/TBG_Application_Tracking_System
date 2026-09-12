@@ -5,11 +5,12 @@ import {
   ApplicationUpdateSchema,
   ApplicationImportRequestSchema,
   ContactInfoSchema,
+  CycleQuerySchema,
   WithdrawSchema,
 } from '../types'
 import { authMiddleware } from '../middleware/auth'
 import { actorMiddleware } from '../authz/actor'
-import { readBody } from '../lib/http'
+import { readBody, readQuery } from '../lib/http'
 import {
   advanceApplication,
   findMyApplication,
@@ -18,11 +19,18 @@ import {
   updateContactInfo,
   withdrawMyApplication,
 } from '../data/applications'
-import { importApplications } from '../data/intake'
+import { existingForImport, importApplications } from '../data/intake'
 
 const router = new Hono<AppContext>()
 
 router.use('*', authMiddleware, actorMiddleware)
+
+/** GET /api/applications/existing?cycle_id — ids, UIDs and emails already in a cycle (admin; import modal). */
+router.get('/existing', async (c) => {
+  const [q, err] = readQuery(c, CycleQuerySchema)
+  if (err) return err
+  return c.json(await existingForImport(c.env, c.get('actor'), q.cycle_id))
+})
 
 /** GET /api/applications/mine?cycle_id= — the caller's own application, or null. */
 router.get('/mine', async (c) => {

@@ -1,15 +1,22 @@
 import { Hono } from 'hono'
 import type { AppContext } from '../types'
-import { AttendanceCheckInSchema, AttendanceUndoSchema } from '../types'
+import { AttendanceCheckInSchema, AttendanceUndoSchema, CycleStageQuerySchema } from '../types'
 import { authMiddleware } from '../middleware/auth'
 import { actorMiddleware } from '../authz/actor'
-import { readBody } from '../lib/http'
-import { checkIn, undoCheckIn } from '../data/attendance'
+import { readBody, readQuery } from '../lib/http'
+import { checkIn, listAttendance, undoCheckIn } from '../data/attendance'
 
 const router = new Hono<AppContext>()
 
 router.use('*', authMiddleware)
 router.use('*', actorMiddleware)
+
+/** GET /api/attendance?cycle_id&stage — who has checked in to a round (staff). */
+router.get('/', async (c) => {
+  const [q, err] = readQuery(c, CycleStageQuerySchema)
+  if (err) return err
+  return c.json(await listAttendance(c.env, c.get('actor'), q.cycle_id, q.stage))
+})
 
 /** POST /api/attendance: check an applicant in for a round (admin only). */
 router.post('/', async (c) => {

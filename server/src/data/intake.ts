@@ -365,3 +365,17 @@ export async function upsertFormResponses(
     .upsert(rows, { onConflict: 'application_id,question_id' })
   if (error) console.error('webhook: responses upsert failed:', error.message)
 }
+
+/**
+ * The applications already in a cycle, by UCLA UID and email, so the import
+ * modal can flag duplicates before sending (admin only).
+ */
+export async function existingForImport(env: Bindings, actor: Actor, cycleId: string) {
+  requireAdmin(actor)
+  const { data, error } = await serviceClient(env)
+    .from('applications')
+    .select('id, ucla_uid, email')
+    .eq('cycle_id', cycleId)
+  if (error) throw new Error(`existing applications read failed: ${error.message}`)
+  return data ?? []
+}

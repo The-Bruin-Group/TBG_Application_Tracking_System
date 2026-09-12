@@ -136,3 +136,22 @@ export async function updateCycleRound(
   if (error) throw refusal('update cycle', error)
   if (!data || data.length === 0) throw notFound('cycle not found')
 }
+
+/**
+ * A cycle's Google Form webhook secret (admin only), or the live cycle's when
+ * `cycleId` is omitted. The one read that may return webhook_secret.
+ */
+export async function webhookConfig(env: Bindings, actor: Actor, cycleId?: string) {
+  requireAdmin(actor)
+  const { data, error } = await serviceClient(env).rpc('get_cycle_webhook_secret', { p_cycle: cycleId ?? null })
+  if (error) throw error.code === '22000' ? notFound(error.message) : refusal('webhook secret', error)
+  return data
+}
+
+/** Replace a cycle's webhook secret (admin only); the Apps Script must be updated to match. */
+export async function rotateWebhookSecret(env: Bindings, actor: Actor, cycleId: string) {
+  requireAdmin(actor)
+  const { data, error } = await serviceClient(env).rpc('rotate_cycle_webhook_secret', { p_cycle: cycleId })
+  if (error) throw error.code === '22000' ? notFound(error.message) : refusal('rotate webhook secret', error)
+  return data
+}

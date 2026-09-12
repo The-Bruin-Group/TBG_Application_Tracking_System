@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef } from 'react'
 import { parseCsv, type ParsedCsv } from '../../lib/csv'
 import { getQuestions, importApplications, type Question, type ApplicationImportResult, type ApplicationImportRow } from '../../api/applications'
-import { supabase } from '../../lib/supabase'
+import { apiGet } from '../../lib/api'
 import { Button, Spinner } from '../ui'
 import { CheckIcon, XIcon } from '../icons'
 
@@ -128,11 +128,11 @@ export function ImportApplicationsModal({
         .catch((err) => console.error('Failed to load cycle questions', err))
 
       // Load existing applications to cross-reference
-      supabase
-        .from('applications')
-        .select('id, ucla_uid, email')
-        .eq('cycle_id', cycleId)
-        .then(({ data }) => setExistingApplicants(data || []))
+      apiGet<{ id: string; ucla_uid?: string; email: string }[]>(
+        `/api/applications/existing?cycle_id=${encodeURIComponent(cycleId)}`,
+      )
+        .then((data) => setExistingApplicants(data))
+        .catch((err) => console.error('Failed to load existing applicants', err))
     }
   }, [isOpen, cycleId])
 

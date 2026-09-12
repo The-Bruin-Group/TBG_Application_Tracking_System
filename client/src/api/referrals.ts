@@ -1,4 +1,4 @@
-import { supabase } from '../lib/supabase'
+import { apiDelete, apiGet, apiPut } from '../lib/api'
 import type { Referral } from '../types'
 
 /**
@@ -38,16 +38,10 @@ function toReferral(row: ReferralRow): Referral {
 
 /** Every referral written in a cycle, newest first, with author names resolved. */
 export async function listReferrals(cycleId: string): Promise<Referral[]> {
-  const { data, error } = await supabase
-    .from('referrals')
-    .select('id, cycle_id, application_id, author_id, body, created_at, author:users(full_name)')
-    .eq('cycle_id', cycleId)
-    .order('created_at', { ascending: false })
-  if (error) throw new Error(error.message)
-  return ((data ?? []) as ReferralRow[]).map(toReferral)
+  const rows = await apiGet<ReferralRow[]>(`/api/referrals?cycle_id=${encodeURIComponent(cycleId)}`)
+  return rows.map(toReferral)
 }
 
-import { apiPut, apiDelete } from '../lib/api'
 
 /**
  * Writes the signed-in member's referral for a candidate. Upserts on
