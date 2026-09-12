@@ -3259,6 +3259,68 @@ $$;
 revoke all on function reassign_pairwise_reviewer(uuid, uuid, uuid[]) from public, anon, authenticated;
 grant execute on function reassign_pairwise_reviewer(uuid, uuid, uuid[]) to service_role;
 
+-- Everything the admin pairwise tools plan from, as one JSON value the Worker
+-- passes through unparsed (migration 20260912120000).
+create or replace function pairwise_admin_snapshot(p_cycle uuid)
+returns json
+language plpgsql
+stable
+security invoker
+set search_path = public
+as $$
+begin
+  if coalesce(nullif(current_setting('request.jwt.claims', true), '')::jsonb ->> 'role', '') <> 'service_role' then
+    raise exception 'pairwise_admin_snapshot is callable only by the service role' using errcode = '42501';
+  end if;
+
+  return json_build_object(
+    'comparisons', coalesce((
+      select json_agg(json_build_object(
+               'id', c.id,
+               'pool', c.pool,
+               'reviewer_id', c.reviewer_id,
+               'application_a_id', c.application_a_id,
+               'application_b_id', c.application_b_id,
+               'submitted_at', c.submitted_at
+             ) order by c.id)
+      from pairwise_comparisons c
+      where c.cycle_id = p_cycle
+    ), '[]'::json),
+    'applications', coalesce((
+      select json_agg(json_build_object(
+               'id', a.id,
+               'pool', a.pool,
+               'cohort', a.cohort,
+               'standing', a.standing,
+               'grad_year', a.grad_year,
+               'stage', a.stage,
+               'status', a.status
+             ) order by a.id)
+      from applications a
+      where a.cycle_id = p_cycle
+    ), '[]'::json),
+    'reviewers', coalesce((
+      select json_agg(json_build_object(
+               'id', u.id,
+               'full_name', u.full_name,
+               'email', u.email,
+               'role', u.role,
+               'is_active', u.is_active
+             ) order by u.id)
+      from users u
+      where u.role in ('admin', 'member')
+    ), '[]'::json)
+  );
+end;
+$$;
+
+revoke all on function pairwise_admin_snapshot(uuid) from public, anon, authenticated;
+grant execute on function pairwise_admin_snapshot(uuid) to service_role;
+
+comment on function pairwise_admin_snapshot(uuid) is
+  'Comparisons, applications and staff for the admin pairwise tools, as one JSON value. Service role only.';
+
+
 -- ---------------------------------------------------------------------------
 -- Funnel
 -- ---------------------------------------------------------------------------

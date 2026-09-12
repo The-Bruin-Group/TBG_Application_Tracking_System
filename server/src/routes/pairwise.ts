@@ -16,6 +16,7 @@ import { readBody, readQuery } from '../lib/http'
 import { pairwiseQueue } from '../data/grading'
 import {
   createAssignments,
+  pairwiseSnapshotBody,
   prune,
   reassignReviewer,
   rebalance,
@@ -32,6 +33,17 @@ router.get('/queue', async (c) => {
   const [query, err] = readQuery(c, PairwiseQueueQuerySchema)
   if (err) return err
   return c.json(await pairwiseQueue(c.env, c.get('actor'), query.cycle_id, query.reviewer_id))
+})
+
+/**
+ * GET /api/pairwise/snapshot?cycle_id — everything the admin pairwise tools
+ * plan from, streamed through unparsed (admin).
+ */
+router.get('/snapshot', async (c) => {
+  const [query, err] = readQuery(c, PairwiseQueueQuerySchema.pick({ cycle_id: true }))
+  if (err) return err
+  const body = await pairwiseSnapshotBody(c.env, c.get('actor'), query.cycle_id)
+  return new Response(body, { headers: { 'Content-Type': 'application/json' } })
 })
 
 /** POST /api/pairwise/assignments: insert planned comparisons (admin only). */

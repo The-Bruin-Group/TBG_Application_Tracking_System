@@ -171,6 +171,12 @@ jobs:
           echo "Asserting advances and decisions record the acting admin..."
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f db/tests/test_candidate_transitions.sql
 
+      - name: Run Pairwise Snapshot Suite
+        id: pairwise_snapshot
+        run: |
+          echo "Asserting the admin pairwise snapshot is scoped, ordered and service-role only..."
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f db/tests/test_pairwise_snapshot.sql
+
       - name: Run Cascade & Lifecycle Integrity Suite
         id: cascade
         run: |
@@ -197,6 +203,7 @@ jobs:
             echo "| Group actions suite | $(res '${{ steps.group_actions.outcome }}') |"
             echo "| Pairwise tools suite | $(res '${{ steps.pairwise_tools.outcome }}') |"
             echo "| Candidate transitions suite | $(res '${{ steps.transitions.outcome }}') |"
+            echo "| Pairwise snapshot suite | $(res '${{ steps.pairwise_snapshot.outcome }}') |"
             echo "| Cascade & lifecycle suite | $(res '${{ steps.cascade.outcome }}') |"
           } >> "$GITHUB_STEP_SUMMARY"
 
