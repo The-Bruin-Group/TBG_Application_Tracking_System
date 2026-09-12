@@ -13,6 +13,9 @@ import {
   updateCycleRound,
 } from '../data/cycles'
 import { listQuestions } from '../data/questions'
+import { roundCategories, rubricBands } from '../data/scoring'
+import { readQuery } from '../lib/http'
+import { StageQuerySchema } from '../types'
 
 const router = new Hono<AppContext>()
 
@@ -23,6 +26,20 @@ router.get('/', async (c) => c.json(await listCycles(c.env, c.get('actor'))))
 
 /** GET /api/cycles/:id/questions — the cycle's application questions (anyone signed in). */
 router.get('/:id/questions', async (c) => c.json(await listQuestions(c.env, c.get('actor'), c.req.param('id'))))
+
+/** GET /api/cycles/:id/categories?stage — what each round scores (anyone signed in). */
+router.get('/:id/categories', async (c) => {
+  const [q, err] = readQuery(c, StageQuerySchema)
+  if (err) return err
+  return c.json(await roundCategories(c.env, c.get('actor'), c.req.param('id'), q.stage))
+})
+
+/** GET /api/cycles/:id/rubric-bands?stage — what each 1-5 means (anyone signed in). */
+router.get('/:id/rubric-bands', async (c) => {
+  const [q, err] = readQuery(c, StageQuerySchema)
+  if (err) return err
+  return c.json(await rubricBands(c.env, c.get('actor'), c.req.param('id'), q.stage))
+})
 
 /** POST /api/cycles — create a cycle (admin). Answers with the new id. */
 router.post('/', async (c) => {

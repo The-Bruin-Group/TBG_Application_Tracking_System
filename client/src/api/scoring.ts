@@ -1,4 +1,4 @@
-import { supabase } from '../lib/supabase'
+import { apiGet } from '../lib/api'
 import type { ApplicantPool, ReviewerProgress, Stage } from '../types'
 
 /**
@@ -84,6 +84,13 @@ export interface RubricBand {
   detail: string
 }
 
+/** A query string from the parameters that are set. */
+const qs = (params: Record<string, string | null | undefined>) => {
+  const q = new URLSearchParams()
+  for (const [k, v] of Object.entries(params)) if (v) q.set(k, v)
+  return q.toString()
+}
+
 /** Postgres returns numerics as strings to avoid precision loss in JSON. */
 const num = (v: unknown): number | null =>
   v === null || v === undefined ? null : Number(v)
@@ -92,12 +99,8 @@ export async function getApplicationScores(
   cycleId: string,
   stage?: Stage,
 ): Promise<ApplicationScore[]> {
-  let query = supabase.from('application_scores').select('*').eq('cycle_id', cycleId)
-  if (stage) query = query.eq('stage', stage)
-
-  const { data, error } = await query
-  if (error) throw new Error(error.message)
-  return (data ?? []).map(
+  const data = await apiGet<any[]>(`/api/scoring/application-scores?${qs({ cycle_id: cycleId, stage })}`)
+  return data.map(
     (r) =>
       ({
         ...r,
@@ -113,12 +116,8 @@ export async function getApplicationRankings(
   cycleId: string,
   pool?: ApplicantPool,
 ): Promise<RankingRow[]> {
-  const { data, error } = await supabase.rpc('application_rankings', {
-    p_cycle: cycleId,
-    p_pool: pool ?? null,
-  })
-  if (error) throw new Error(error.message)
-  return (data ?? []).map(
+  const data = await apiGet<RankingRow[]>(`/api/scoring/rankings?${qs({ cycle_id: cycleId, pool })}`)
+  return data.map(
     (r: RankingRow) =>
       ({
         ...r,
@@ -133,10 +132,8 @@ export async function getApplicationRankings(
  * so the scoreboard needed only its import swapped, not a rewrite.
  */
 export async function getReviewerProgress(cycleId: string): Promise<ReviewerProgress[]> {
-  const { data, error } = await supabase.rpc('reviewer_progress', { p_cycle: cycleId })
-  if (error) throw new Error(error.message)
-
-  return ((data ?? []) as ReviewerProgressRow[]).map((r) => ({
+  const data = await apiGet<ReviewerProgressRow[]>(`/api/scoring/reviewer-progress?${qs({ cycle_id: cycleId })}`)
+  return data.map((r) => ({
     reviewer: {
       id: r.reviewer_id,
       full_name: r.full_name,
@@ -162,13 +159,8 @@ export async function getPairwiseReviewerProgress(
   cycleId: string,
   pool?: ApplicantPool,
 ): Promise<PairwiseReviewerProgress[]> {
-  const { data, error } = await supabase.rpc('pairwise_reviewer_progress', {
-    p_cycle: cycleId,
-    p_pool: pool ?? null,
-  })
-  if (error) throw new Error(error.message)
-
-  return ((data ?? []) as PairwiseProgressRow[]).map((r) => ({
+  const data = await apiGet<PairwiseProgressRow[]>(`/api/scoring/pairwise-progress?${qs({ cycle_id: cycleId, pool })}`)
+  return data.map((r) => ({
     reviewer: {
       id: r.reviewer_id,
       full_name: r.full_name,
@@ -188,29 +180,11 @@ export async function getRoundCategories(
   cycleId: string,
   stage?: Stage,
 ): Promise<RoundCategory[]> {
-  let query = supabase
-    .from('round_categories')
-    .select('stage, key, label, position')
-    .eq('cycle_id', cycleId)
-    .order('position')
-  if (stage) query = query.eq('stage', stage)
-
-  const { data, error } = await query
-  if (error) throw new Error(error.message)
-  return (data ?? []) as RoundCategory[]
+  return apiGet<RoundCategory[]>(`/api/cycles/${cycleId}/categories?${qs({ stage })}`)
 }
 
 export async function getRubricBands(cycleId: string, stage?: Stage): Promise<RubricBand[]> {
-  let query = supabase
-    .from('rubric_bands')
-    .select('stage, category_key, score, title, detail')
-    .eq('cycle_id', cycleId)
-    .order('score', { ascending: false })
-  if (stage) query = query.eq('stage', stage)
-
-  const { data, error } = await query
-  if (error) throw new Error(error.message)
-  return (data ?? []) as RubricBand[]
+  return apiGet<RubricBand[]>(`/api/cycles/${cycleId}/rubric-bands?${qs({ stage })}`)
 }
 
 /** One candidate's round score, plain and reviewer-bias-adjusted. */
@@ -231,12 +205,8 @@ export async function getAdjustedScores(
   cycleId: string,
   stage: Stage,
 ): Promise<AdjustedScore[]> {
-  const { data, error } = await supabase.rpc('application_scores_adjusted', {
-    p_cycle: cycleId,
-    p_stage: stage,
-  })
-  if (error) throw new Error(error.message)
-  return ((data ?? []) as AdjustedScore[]).map((r) => ({
+  const data = await apiGet<AdjustedScore[]>(`/api/scoring/adjusted?${qs({ cycle_id: cycleId, stage })}`)
+  return data.map((r) => ({
     ...r,
     raw_mean: num(r.raw_mean),
     adjusted_mean: num(r.adjusted_mean),
@@ -260,10 +230,5 @@ export async function getRoundReviewNotes(
   cycleId: string,
   stage: Stage,
 ): Promise<RoundNote[]> {
-  const { data, error } = await supabase.rpc('round_review_notes', {
-    p_cycle: cycleId,
-    p_stage: stage,
-  })
-  if (error) throw new Error(error.message)
-  return (data ?? []) as RoundNote[]
+  return apiGet<RoundNote[]>(`/api/scoring/notes?${qs({ cycle_id: cycleId, stage })}`)
 }
