@@ -11,6 +11,7 @@ import { HttpError, conflict, forbidden, notFound } from '../authz/errors'
 import {
   applicantCanEdit,
   canEditApplication,
+  demographicsVisibleTo,
   isAdmin,
   isStaff,
   ownsApplication,
@@ -419,7 +420,25 @@ export async function findMyApplication(env: Bindings, actor: Actor, cycleId?: s
   const { data, error } = await query.order('created_at', { ascending: false }).limit(1)
   if (error) throw new Error(`application lookup failed: ${error.message}`)
   const id = data?.[0]?.id as string | undefined
-  return id ? loadApplicationView(env, id) : null
+  if (!id) return null
+
+  const [view, demographics] = await Promise.all([
+    loadApplicationView(env, id),
+    // Scoped to the caller above, so this is always their own; the policy
+    // is asked anyway so the rule has one home.
+    demographicsVisibleTo(actor, { applicant_id: actor.id }) ? loadDemographics(env, id) : null,
+  ])
+  return { ...view, demographics: demographics ?? undefined }
+}
+
+async function loadDemographics(env: Bindings, appId: string) {
+  const { data, error } = await serviceClient(env)
+    .from('demographics')
+    .select('gender, race_ethnicity, first_gen, school')
+    .eq('application_id', appId)
+    .maybeSingle()
+  if (error) throw new Error(`demographics read failed: ${error.message}`)
+  return data
 }
 
 /**

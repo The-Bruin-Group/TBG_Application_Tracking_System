@@ -35,6 +35,7 @@ let state: {
   cycle: { current_stage: string; applications_close_at: string } | null
   app: Record<string, any> | null
   fail: { table: string; method: string; error: { code: string; message: string } } | null
+  demographics?: Record<string, unknown> | null
 }
 
 const realFetch = globalThis.fetch
@@ -61,6 +62,7 @@ function installStub() {
     }
 
     gets.push(url)
+    if (table === 'demographics') return pgrst(init, state.demographics ?? null)
     if (table === 'cycles') return pgrst(init, state.cycle)
     if (table === 'applications') {
       if (!state.app) return pgrst(init, null)
@@ -363,6 +365,19 @@ describe('applications: the applicant\'s own', () => {
     const lookup = new URL(gets[0])
     assert.equal(lookup.searchParams.get('applicant_id'), `eq.${APPLICANT.id}`)
     assert.equal(lookup.searchParams.get('cycle_id'), `eq.${CYCLE_ID}`)
+  })
+
+  it('"mine" includes the applicant\'s own demographics, so an edit no longer resets them', async () => {
+    state.demographics = { gender: 'woman', race_ethnicity: ['asian'], first_gen: 'yes', school: 'engineering' }
+    const res = await call('GET', '/api/applications/mine', APPLICANT.id)
+    assert.deepEqual(((await res.json()) as { demographics: unknown }).demographics, state.demographics)
+  })
+
+  it('the submit and edit responses still carry no demographics', async () => {
+    state.demographics = { gender: 'woman' }
+    state.cycle!.applications_close_at = new Date(Date.now() + 86_400_000).toISOString()
+    const res = await call('PATCH', `/api/applications/${APP_ID}`, ADMIN.id, { first_name: 'X' })
+    assert.equal('demographics' in ((await res.json()) as object), false)
   })
 
   it('"mine" is null when there is none', async () => {
