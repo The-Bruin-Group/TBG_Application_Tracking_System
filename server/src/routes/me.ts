@@ -6,7 +6,8 @@ import { findOwnProfile } from '../data/users'
 import { updateOwnName } from '../data/team'
 import { actorMiddleware } from '../authz/actor'
 import { readBody } from '../lib/http'
-import { NameSchema } from '../types'
+import { AvatarExtSchema, NameSchema } from '../types'
+import { avatarUploadUrl, removeOwnAvatar, setOwnAvatar } from '../data/avatars'
 
 const router = new Hono<AppContext>()
 
@@ -21,6 +22,26 @@ router.get('/', authMiddleware, async (c) => {
   const profile = await findOwnProfile(c.env, c.get('user').id)
   if (!profile) throw notFound('profile not found')
   return c.json(profile)
+})
+
+/** POST /api/me/avatar/upload-url — a URL to upload your own photo to (staff). */
+router.post('/avatar/upload-url', authMiddleware, actorMiddleware, async (c) => {
+  const [payload, err] = await readBody(c, AvatarExtSchema)
+  if (err) return err
+  return c.json(await avatarUploadUrl(c.env, c.get('actor'), payload.ext))
+})
+
+/** PUT /api/me/avatar — use the photo you just uploaded (staff). */
+router.put('/avatar', authMiddleware, actorMiddleware, async (c) => {
+  const [payload, err] = await readBody(c, AvatarExtSchema)
+  if (err) return err
+  return c.json(await setOwnAvatar(c.env, c.get('actor'), payload.ext))
+})
+
+/** DELETE /api/me/avatar — clear your photo (staff). */
+router.delete('/avatar', authMiddleware, actorMiddleware, async (c) => {
+  await removeOwnAvatar(c.env, c.get('actor'))
+  return c.body(null, 204)
 })
 
 /** PATCH /api/me/name — correct your own name (staff). */

@@ -219,6 +219,8 @@ export const TeamQuerySchema = z.object({
   stage: StageEnum.optional(),
 })
 
+export const AvatarExtSchema = z.object({ ext: z.string().max(8) })
+
 export const StageQuerySchema = z.object({ stage: StageEnum.optional() })
 
 export const StaffRoleEnum = z.enum(['admin', 'member'])

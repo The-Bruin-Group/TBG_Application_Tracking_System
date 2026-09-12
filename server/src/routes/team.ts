@@ -1,6 +1,7 @@
 import { Hono } from 'hono'
 import type { AppContext } from '../types'
-import { NameSchema, TeamInviteSchema, TeamQuerySchema, TeamSetRoleSchema } from '../types'
+import { NameSchema, SignedUrlsSchema, TeamInviteSchema, TeamQuerySchema, TeamSetRoleSchema } from '../types'
+import { signAvatarUrls } from '../data/avatars'
 import { z } from 'zod'
 import { authMiddleware } from '../middleware/auth'
 import { actorMiddleware } from '../authz/actor'
@@ -25,6 +26,13 @@ router.get('/members', async (c) => {
 
 /** GET /api/team/staff — staff ids, names and roles, for resolving reviewers (staff). */
 router.get('/staff', async (c) => c.json(await listStaffUsers(c.env, c.get('actor'))))
+
+/** POST /api/team/avatars/signed-urls — colleagues' photos (staff). */
+router.post('/avatars/signed-urls', async (c) => {
+  const [payload, err] = await readBody(c, SignedUrlsSchema)
+  if (err) return err
+  return c.json(await signAvatarUrls(c.env, c.get('actor'), payload.paths))
+})
 
 /** GET /api/team/allowlist — the staff invites (admin). */
 router.get('/allowlist', async (c) => c.json(await listAllowlist(c.env, c.get('actor'))))
