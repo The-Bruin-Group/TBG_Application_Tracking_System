@@ -1,4 +1,4 @@
-import { supabase } from './supabase'
+import { uploadToSignedUrl } from './supabase'
 import { apiPost } from './api'
 import type { DocumentKind } from '../types'
 
@@ -59,9 +59,10 @@ export async function uploadApplicationDocument(
   // The one storage call left in the browser, and it cannot choose its object:
   // the token is signed for exactly `storagePath`. A failed upload is an error —
   // this used to log and carry on, so the form recorded a file that was not there.
-  const { error: uploadError } = await supabase.storage
-    .from('documents')
-    .uploadToSignedUrl(storagePath, target.token, file, { contentType, cacheControl: '3600' })
+  const { error: uploadError } = await uploadToSignedUrl('documents', storagePath, target.token, file, {
+    contentType,
+    cacheControl: '3600',
+  })
   if (uploadError) throw new Error(`Upload failed: ${uploadError.message}`)
 
   const signedUrl = await getSignedDocumentUrl(storagePath)

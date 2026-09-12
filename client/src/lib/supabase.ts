@@ -1,12 +1,15 @@
 import { createClient } from '@supabase/supabase-js'
 
 /**
- * The one place that knows where the backend lives.
+ * Sign-in, and nothing else.
  *
- * The anon key is meant to be public — it identifies the project, it does not
- * grant anything. Every table is behind row-level security, so what this client
- * can read depends entirely on who is signed in. That is why the key can ship
- * in a browser bundle at all.
+ * Every read and write goes through the Worker (lib/api), which decides who may
+ * do what. The browser keeps Supabase for exactly two things: its auth session
+ * (sign in, sign up, the token lib/api forwards) and uploading one file to a URL
+ * the Worker has already signed for that object. So this module exports only
+ * those — a direct table, function or storage call from a screen cannot even
+ * compile. The anon key is meant to be public; it identifies the project and,
+ * once RLS denies everything (stage 4), grants nothing.
  */
 
 // Vite statically provides `import.meta.env`; under a plain Node test runner it
@@ -33,12 +36,30 @@ if (!rawUrl || !anonKey) {
 export const supabaseUrl = rawUrl.trim().replace(/\/(rest|auth)\/v1\/?$/, '').replace(/\/+$/, '')
 export const supabaseAnonKey = anonKey
 
-export const supabase = createClient(supabaseUrl, supabaseAnonKey, {
+const client = createClient(supabaseUrl, supabaseAnonKey, {
   auth: {
     persistSession: true,
     autoRefreshToken: true,
     detectSessionInUrl: true,
   },
 })
+
+/** The auth session only. `supabase.auth` keeps every existing call site working. */
+export const supabase = { auth: client.auth }
+
+/**
+ * Upload one file to an object the Worker signed an upload for
+ * (/api/documents/upload-url, /api/me/avatar/upload-url). The token names the
+ * object, so this can write nowhere else.
+ */
+export function uploadToSignedUrl(
+  bucket: 'documents' | 'avatars',
+  path: string,
+  token: string,
+  file: File,
+  options: { contentType: string; cacheControl?: string },
+) {
+  return client.storage.from(bucket).uploadToSignedUrl(path, token, file, options)
+}
 
 

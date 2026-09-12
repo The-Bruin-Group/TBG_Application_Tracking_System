@@ -1,4 +1,4 @@
-import { supabase } from './supabase'
+import { uploadToSignedUrl } from './supabase'
 import { apiDelete, apiPost, apiPut } from './api'
 
 /**
@@ -11,7 +11,6 @@ import { apiDelete, apiPost, apiPut } from './api'
  * loudly rather than writing somewhere unexpected.
  */
 
-const BUCKET = 'avatars'
 const MAX_AVATAR_SIZE = 5 * 1024 * 1024 // 5MB — matches the bucket's own limit
 const ALLOWED_TYPES = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp']
 const ALLOWED_EXTS = ['jpg', 'jpeg', 'png', 'webp']
@@ -50,12 +49,10 @@ export async function uploadOwnAvatar(
   const ext = file.name.split('.').pop()?.toLowerCase() || 'jpg'
   try {
     const target = await apiPost<{ path: string; token: string }>('/api/me/avatar/upload-url', { ext })
-    const { error: uploadError } = await supabase.storage
-      .from(BUCKET)
-      .uploadToSignedUrl(target.path, target.token, file, {
-        cacheControl: '3600',
-        contentType: file.type || 'image/jpeg',
-      })
+    const { error: uploadError } = await uploadToSignedUrl('avatars', target.path, target.token, file, {
+      cacheControl: '3600',
+      contentType: file.type || 'image/jpeg',
+    })
     if (uploadError) return { path: null, error: uploadError.message }
 
     const { path } = await apiPut<{ path: string }>('/api/me/avatar', { ext })
