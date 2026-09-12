@@ -1,5 +1,5 @@
 import { supabase } from '../lib/supabase'
-import { apiDelete, apiPatch, apiPost } from '../lib/api'
+import { apiDelete, apiGet, apiPatch, apiPost } from '../lib/api'
 import { getSignedDocumentUrls } from '../lib/documents'
 import type {
   Application,
@@ -218,97 +218,17 @@ export interface Question {
 }
 
 export async function getQuestions(cycleId: string): Promise<Question[]> {
-  const { data, error } = await supabase
-    .from('questions')
-    .select('id, cycle_id, key, position, prompt, help_text, is_scored, is_required, word_limit, type, options')
-    .eq('cycle_id', cycleId)
-    .order('position', { ascending: true })
-
-  if (error) throw new Error(error.message)
-  return (data ?? []) as Question[]
+  return apiGet<Question[]>(`/api/cycles/${cycleId}/questions`)
 }
 
-export async function getMyApplication(
-  applicantId: string,
-  cycleId?: string,
-): Promise<Application | null> {
-  let query = supabase
-    .from('applications')
-    .select(APPLICATION_COLUMNS)
-    .eq('applicant_id', applicantId)
-
-  if (cycleId) {
-    query = query.eq('cycle_id', cycleId)
-  }
-
-  const { data: appRow, error } = await query
-    .order('created_at', { ascending: false })
-    .maybeSingle()
-  if (error) throw new Error(error.message)
-  if (!appRow) return null
-
-  // Fetch responses
-  const { data: responseRows, error: respErr } = await supabase
-    .from('application_responses')
-    .select('answer, question:questions(id, prompt, position)')
-    .eq('application_id', appRow.id)
-
-  if (respErr) throw new Error(respErr.message)
-
-  const responses: EssayResponse[] = (responseRows ?? [])
-    .map((r: any) => ({
-      prompt_id: r.question?.id ?? '',
-      prompt: r.question?.prompt ?? '',
-      answer: r.answer as string,
-      position: r.question?.position ?? 0,
-    }))
-    .sort((a, b) => a.position - b.position)
-    .map(({ position: _p, ...rest }) => rest)
-
-  // Fetch documents
-  const { data: docRows, error: docErr } = await supabase
-    .from('documents')
-    .select('kind, storage_path, filename, sync_status')
-    .eq('application_id', appRow.id)
-
-  if (docErr) throw new Error(docErr.message)
-
-  const docsByKind = new Map((docRows ?? []).map((d) => [d.kind, d]))
-  const resumeDoc = docsByKind.get('resume')
-  const nameBlockedDoc = docsByKind.get('name_blocked_resume')
-  const headshotDoc = docsByKind.get('headshot')
-
-  return {
-    id: appRow.id,
-    applicant_id: appRow.applicant_id,
-    full_name: appRow.full_name,
-    first_name: appRow.first_name,
-    middle_name: appRow.middle_name ?? undefined,
-    last_name: appRow.last_name,
-    email: appRow.email,
-    phone: appRow.phone ?? undefined,
-    grad_year: appRow.grad_year,
-    standing: appRow.standing,
-    major: appRow.majors,
-    majors: appRow.majors,
-    minor: appRow.minor ?? undefined,
-    gpa: num(appRow.gpa),
-    gpa_type: appRow.gpa_type,
-    hear_about: appRow.hear_about ?? [],
-    submitted_at: appRow.submitted_at,
-    stage: appRow.stage,
-    status: appRow.status,
-    resume_url: resumeDoc?.storage_path ?? '',
-    resume_filename: resumeDoc?.filename ?? '',
-    resume_sync_status: resumeDoc?.sync_status ?? undefined,
-    name_blocked_resume_url: nameBlockedDoc?.storage_path ?? '',
-    name_blocked_resume_filename: nameBlockedDoc?.filename ?? '',
-    name_blocked_resume_sync_status: nameBlockedDoc?.sync_status ?? undefined,
-    headshot_filename: headshotDoc?.filename ?? '',
-    headshot_url: headshotDoc?.storage_path ?? undefined,
-    responses,
-    assigned_reviewer_ids: [],
-  }
+/**
+ * The signed-in applicant's own application in `cycleId` (or their latest), or
+ * null. The Worker scopes it to the caller; there is no way to ask for anyone
+ * else's.
+ */
+export async function getMyApplication(cycleId?: string): Promise<Application | null> {
+  const query = cycleId ? `?cycle_id=${encodeURIComponent(cycleId)}` : ''
+  return apiGet<Application | null>(`/api/applications/mine${query}`)
 }
 
 export interface ApplicationSubmissionPayload {
@@ -427,25 +347,14 @@ export async function importApplications(
   return apiPost<ApplicationImportResult>('/api/applications/import', payload)
 }
 
-export async function getTimeline(
-  applicationId: string,
-  cycleId?: string,
-): Promise<TimelineEvent[]> {
-  const { data: app, error: appErr } = await supabase
-    .from('applications')
-    .select('id, cycle_id, stage, status, submitted_at')
-    .eq('id', applicationId)
-    .single()
-
-  if (appErr || !app) return []
-
-  const targetCycleId = cycleId || app.cycle_id
-  const { data: cycle } = await supabase
-    .from('cycles')
-    .select('id, name, decisions_release_at')
-    .eq('id', targetCycleId)
-    .single()
-
+/**
+ * The applicant's progress through the rounds, built from what the page
+ * already has — the application and its cycle — rather than fetched.
+ */
+export function buildTimeline(
+  app: Pick<Application, 'stage' | 'submitted_at'>,
+  decisionsReleaseAt?: string | null,
+): TimelineEvent[] {
   const currentIndex = STAGE_ORDER.indexOf(app.stage)
 
   return STAGE_ORDER.map((stage, i): TimelineEvent => {
@@ -458,8 +367,8 @@ export async function getTimeline(
       occurred_at = app.submitted_at
       detail = 'Application received'
     } else if (stage === 'decision' && state === 'current') {
-      detail = cycle?.decisions_release_at
-        ? `Decisions release ${new Date(cycle.decisions_release_at).toLocaleDateString(undefined, { month: 'long', day: 'numeric' })}`
+      detail = decisionsReleaseAt
+        ? `Decisions release ${new Date(decisionsReleaseAt).toLocaleDateString(undefined, { month: 'long', day: 'numeric' })}`
         : 'Decisions release soon'
     }
 
@@ -467,70 +376,21 @@ export async function getTimeline(
   })
 }
 
-/**
- * Allows an applicant to withdraw their own application safely via the
- * security-definer RPC `withdraw_my_application`.
- */
-export async function withdrawMyApplication(
-  cycleId: string,
-  reason?: string,
-): Promise<void> {
-  const { data, error } = await supabase.rpc('withdraw_my_application', {
-    p_cycle: cycleId,
-    p_reason: reason?.trim() || null,
-  })
-
-  if (error) {
-    // Graceful fallback to direct update if RPC is missing in mock/local mode
-    const { data: userRes } = await supabase.auth.getUser()
-    if (userRes.user) {
-      const { error: directErr } = await supabase
-        .from('applications')
-        .update({ status: 'withdrawn' })
-        .eq('cycle_id', cycleId)
-        .eq('applicant_id', userRes.user.id)
-      if (directErr) throw new Error(directErr.message)
-      return
-    }
-    throw new Error(error.message)
-  }
-
-  if (data && data.ok === false) {
-    throw new Error(data.error || 'Failed to withdraw application')
-  }
+/** The applicant withdraws their own application in `cycleId`. Idempotent. */
+export async function withdrawMyApplication(cycleId: string, reason?: string): Promise<void> {
+  await apiPost('/api/applications/withdraw', { cycle_id: cycleId, reason: reason?.trim() || null })
 }
 
-/**
- * Allows an applicant to correct their email or phone number.
- */
+/** The applicant (or an admin) corrects the email and phone on an application. */
 export async function updateMyContactInfo(
   applicationId: string,
   email: string,
   phone?: string,
 ): Promise<void> {
-  const { data, error } = await supabase.rpc('update_my_contact_info', {
-    p_application: applicationId,
-    p_email: email.trim().toLowerCase(),
-    p_phone: phone?.trim() || null,
+  await apiPatch(`/api/applications/${applicationId}/contact`, {
+    email: email.trim().toLowerCase(),
+    phone: phone?.trim() || null,
   })
-
-  if (error) {
-    // Graceful fallback to direct update
-    const { error: directErr } = await supabase
-      .from('applications')
-      .update({
-        email: email.trim().toLowerCase(),
-        phone: phone?.trim() || null,
-        updated_at: new Date().toISOString(),
-      })
-      .eq('id', applicationId)
-    if (directErr) throw new Error(directErr.message)
-    return
-  }
-
-  if (data && data.ok === false) {
-    throw new Error(data.error || 'Failed to update contact info')
-  }
 }
 
 /**

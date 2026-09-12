@@ -30,6 +30,7 @@ interface Write {
 
 let writes: Write[]
 let headers: Headers[]
+let gets: string[]
 let state: {
   cycle: { current_stage: string; applications_close_at: string } | null
   app: Record<string, any> | null
@@ -41,6 +42,7 @@ const realFetch = globalThis.fetch
 function installStub() {
   writes = []
   headers = []
+  gets = []
   globalThis.fetch = (async (input: any, init?: RequestInit): Promise<Response> => {
     const url = typeof input === 'string' ? input : input.url
     const method = (init?.method || 'GET').toUpperCase()
@@ -58,6 +60,7 @@ function installStub() {
       return pgrst(init, null)
     }
 
+    gets.push(url)
     if (table === 'cycles') return pgrst(init, state.cycle)
     if (table === 'applications') {
       if (!state.app) return pgrst(init, null)
@@ -336,5 +339,78 @@ describe('applications: advance', () => {
   it('an unknown application is 404', async () => {
     state.app = null
     assert.equal((await call('POST', `/api/applications/${APP_ID}/advance`, ADMIN.id)).status, 404)
+  })
+})
+
+describe('applications: the applicant\'s own', () => {
+  beforeEach(() => {
+    clearActorCache()
+    state = {
+      cycle: { current_stage: 'application', applications_close_at: CLOSED },
+      app: { id: APP_ID, applicant_id: APPLICANT.id, stage: 'coffee_chat', status: 'in_progress', gpa: '3.80' },
+      fail: null,
+    }
+    installStub()
+  })
+  afterEach(() => {
+    globalThis.fetch = realFetch
+  })
+
+  it('"mine" is looked up by the caller, whatever else the request says', async () => {
+    const res = await call('GET', `/api/applications/mine?cycle_id=${CYCLE_ID}&applicant_id=${OTHER_APPLICANT.id}`, APPLICANT.id)
+    assert.equal(res.status, 200)
+    assert.equal(((await res.json()) as { id: string }).id, APP_ID)
+    const lookup = new URL(gets[0])
+    assert.equal(lookup.searchParams.get('applicant_id'), `eq.${APPLICANT.id}`)
+    assert.equal(lookup.searchParams.get('cycle_id'), `eq.${CYCLE_ID}`)
+  })
+
+  it('"mine" is null when there is none', async () => {
+    state.app = null
+    const res = await call('GET', '/api/applications/mine', APPLICANT.id)
+    assert.equal(res.status, 200)
+    assert.equal(await res.json(), null)
+  })
+
+  it('withdraw changes only the status, keeps the round, and records the applicant', async () => {
+    const res = await call('POST', '/api/applications/withdraw', APPLICANT.id, { cycle_id: CYCLE_ID, reason: '  ' })
+    assert.equal(res.status, 200)
+    const [update] = writesTo('applications', 'PATCH')
+    assert.equal(update.body.status, 'withdrawn')
+    assert.equal('stage' in update.body, false)
+    const [event] = writesTo('application_events', 'POST')
+    assert.equal(event.body.actor_id, APPLICANT.id)
+    assert.equal(event.body.from_stage, 'coffee_chat')
+    assert.equal(event.body.to_stage, 'coffee_chat')
+    assert.equal(event.body.note, 'Application withdrawn by candidate')
+    const lookup = new URL(gets[0])
+    assert.equal(lookup.searchParams.get('applicant_id'), `eq.${APPLICANT.id}`)
+  })
+
+  it('withdrawing twice changes nothing the second time', async () => {
+    state.app!.status = 'withdrawn'
+    const res = await call('POST', '/api/applications/withdraw', APPLICANT.id, { cycle_id: CYCLE_ID })
+    assert.deepEqual(await res.json(), { application_id: APP_ID, already_withdrawn: true })
+    assert.deepEqual(writes, [])
+  })
+
+  it('contact info: the applicant after the deadline, or an admin; a member 403, anyone else 404', async () => {
+    const body = { email: ' New@UCLA.edu ', phone: '' }
+    assert.equal((await call('PATCH', `/api/applications/${APP_ID}/contact`, APPLICANT.id, body)).status, 204)
+    assert.equal((await call('PATCH', `/api/applications/${APP_ID}/contact`, ADMIN.id, body)).status, 204)
+    assert.equal((await call('PATCH', `/api/applications/${APP_ID}/contact`, MEMBER.id, body)).status, 403)
+    assert.equal((await call('PATCH', `/api/applications/${APP_ID}/contact`, OTHER_APPLICANT.id, body)).status, 404)
+    const updates = writesTo('applications', 'PATCH')
+    assert.equal(updates.length, 2)
+    assert.deepEqual(Object.keys(updates[0].body).sort(), ['email', 'phone', 'updated_at'])
+    assert.equal(updates[0].body.email, 'new@ucla.edu')
+    assert.equal(updates[0].body.phone, null)
+  })
+
+  it('a withdrawn application\'s contact info is left alone: 409', async () => {
+    state.app!.status = 'withdrawn'
+    const res = await call('PATCH', `/api/applications/${APP_ID}/contact`, APPLICANT.id, { email: 'a@b.co' })
+    assert.equal(res.status, 409)
+    assert.deepEqual(writes, [])
   })
 })

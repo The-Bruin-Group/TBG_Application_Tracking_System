@@ -195,7 +195,7 @@ export function storagePathBelongsTo(
  * What the documents bucket accepts per kind (see its insert policy). A Record
  * over DocumentKind, so a new kind fails to compile until it is listed here.
  */
-const UPLOAD_EXTENSIONS: Record<DocumentKind, readonly string[]> = {
+export const UPLOAD_EXTENSIONS: Record<DocumentKind, readonly string[]> = {
   resume: ['pdf'],
   name_blocked_resume: ['pdf'],
   headshot: ['png', 'jpg', 'jpeg', 'webp'],

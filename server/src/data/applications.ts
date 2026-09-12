@@ -7,10 +7,11 @@ import type {
 } from '../types'
 import type { Actor } from '../authz/actor'
 import type { RoundPhase } from '../authz/phase'
-import { HttpError, forbidden, notFound } from '../authz/errors'
+import { HttpError, conflict, forbidden, notFound } from '../authz/errors'
 import {
   applicantCanEdit,
   canEditApplication,
+  isAdmin,
   isStaff,
   ownsApplication,
   requireAdmin,
@@ -348,7 +349,7 @@ async function loadApplicationView(env: Bindings, appId: string) {
       .eq('application_id', appId),
     db
       .from('documents')
-      .select('kind, storage_path, filename')
+      .select('kind, storage_path, filename, sync_status')
       .eq('application_id', appId),
   ])
 
@@ -367,7 +368,7 @@ async function loadApplicationView(env: Bindings, appId: string) {
     .sort((a, b) => a.position - b.position)
     .map(({ position: _position, ...rest }) => rest)
 
-  const byKind: Record<string, { storage_path: string; filename: string }> = {}
+  const byKind: Record<string, { storage_path: string; filename: string; sync_status: string }> = {}
   for (const d of docs || []) byKind[d.kind] = d
 
   return {
@@ -392,13 +393,100 @@ async function loadApplicationView(env: Bindings, appId: string) {
     status: app.status,
     resume_url: byKind['resume']?.storage_path || '',
     resume_filename: byKind['resume']?.filename || '',
+    resume_sync_status: byKind['resume']?.sync_status,
     name_blocked_resume_url: byKind['name_blocked_resume']?.storage_path || '',
     name_blocked_resume_filename: byKind['name_blocked_resume']?.filename || '',
+    name_blocked_resume_sync_status: byKind['name_blocked_resume']?.sync_status,
     headshot_filename: byKind['headshot']?.filename || '',
     headshot_url: byKind['headshot']?.storage_path || undefined,
     responses: formattedResponses,
     assigned_reviewer_ids: [],
   }
+}
+
+// ---------------------------------------------------------------------------
+// The applicant's own application: read, withdraw, correct contact details
+// ---------------------------------------------------------------------------
+
+/**
+ * The caller's own application in `cycleId` (or their latest), or null. Scoped
+ * by applicant_id = the verified caller, so it can only ever find their own —
+ * the applications_self policy's first branch.
+ */
+export async function findMyApplication(env: Bindings, actor: Actor, cycleId?: string) {
+  let query = serviceClient(env).from('applications').select('id').eq('applicant_id', actor.id)
+  if (cycleId) query = query.eq('cycle_id', cycleId)
+  const { data, error } = await query.order('created_at', { ascending: false }).limit(1)
+  if (error) throw new Error(`application lookup failed: ${error.message}`)
+  const id = data?.[0]?.id as string | undefined
+  return id ? loadApplicationView(env, id) : null
+}
+
+/**
+ * Withdraw the caller's own application in `cycleId` — the TypeScript
+ * successor to withdraw_my_application, which read auth.uid() and so found
+ * nothing under the service key. Idempotent. The event records the applicant.
+ */
+export async function withdrawMyApplication(env: Bindings, actor: Actor, cycleId: string, reason?: string | null) {
+  const db = serviceClient(env)
+  const { data: app, error } = await db
+    .from('applications')
+    .select('id, stage, status')
+    .eq('cycle_id', cycleId)
+    .eq('applicant_id', actor.id)
+    .maybeSingle()
+  if (error) throw new Error(`application lookup failed: ${error.message}`)
+  if (!app) throw notFound('application not found for this cycle')
+  if (app.status === 'withdrawn') return { application_id: app.id as string, already_withdrawn: true }
+
+  const { error: updateError } = await db
+    .from('applications')
+    .update({ status: 'withdrawn', updated_at: new Date().toISOString() })
+    .eq('id', app.id)
+  if (updateError) throw new Error(`withdraw failed: ${updateError.message}`)
+
+  const { error: eventError } = await db.from('application_events').insert({
+    application_id: app.id,
+    actor_id: actor.id,
+    from_stage: app.stage,
+    to_stage: app.stage,
+    from_status: app.status,
+    to_status: 'withdrawn',
+    note: reason?.trim() || 'Application withdrawn by candidate',
+  })
+  if (eventError) console.error('withdraw: failed to record the event', app.id, eventError.message)
+
+  return { application_id: app.id as string, already_withdrawn: false }
+}
+
+/**
+ * Correct the email and phone on an application — the successor to
+ * update_my_contact_info. The applicant or an admin; not after the deadline
+ * check, on purpose: this is how an applicant fixes a typo'd address after
+ * applications close. A withdrawn application is left alone.
+ */
+export async function updateContactInfo(
+  env: Bindings,
+  actor: Actor,
+  appId: string,
+  input: { email: string; phone?: string | null },
+) {
+  const db = serviceClient(env)
+  const { data: app, error } = await db
+    .from('applications')
+    .select('id, applicant_id, status')
+    .eq('id', appId)
+    .maybeSingle()
+  if (error) throw new Error(`application lookup failed: ${error.message}`)
+  if (!app || !(ownsApplication(actor, app) || isStaff(actor))) throw notFound('application not found')
+  if (!ownsApplication(actor, app) && !isAdmin(actor)) throw forbidden('admin only')
+  if (app.status === 'withdrawn') throw conflict('a withdrawn application cannot be changed')
+
+  const { error: updateError } = await db
+    .from('applications')
+    .update({ email: input.email, phone: input.phone || null, updated_at: new Date().toISOString() })
+    .eq('id', appId)
+  if (updateError) throw formRefusal('contact update', updateError)
 }
 
 // ---------------------------------------------------------------------------

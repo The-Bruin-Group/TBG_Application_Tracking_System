@@ -12,6 +12,7 @@ import {
   listCycles,
   updateCycleRound,
 } from '../data/cycles'
+import { listQuestions } from '../data/questions'
 
 const router = new Hono<AppContext>()
 
@@ -19,6 +20,9 @@ router.use('*', authMiddleware, actorMiddleware)
 
 /** GET /api/cycles — every cycle, newest first (anyone signed in). */
 router.get('/', async (c) => c.json(await listCycles(c.env, c.get('actor'))))
+
+/** GET /api/cycles/:id/questions — the cycle's application questions (anyone signed in). */
+router.get('/:id/questions', async (c) => c.json(await listQuestions(c.env, c.get('actor'), c.req.param('id'))))
 
 /** POST /api/cycles — create a cycle (admin). Answers with the new id. */
 router.post('/', async (c) => {

@@ -53,6 +53,10 @@ function installStub() {
       if (rpcError) return pgrstError(400, rpcError)
       return Response.json(rpcResult)
     }
+    if (url.includes('/rest/v1/questions')) {
+      captured.gets.push(url)
+      return Response.json([{ id: 'q1', prompt: 'Why TBG?' }])
+    }
     if (url.includes('/rest/v1/cycles')) {
       if (method === 'GET') {
         captured.gets.push(url)
@@ -137,6 +141,14 @@ describe('/api/cycles', () => {
       const select = new URL(url).searchParams.get('select')!
       assert.doesNotMatch(select, /webhook_secret|\*/)
     }
+  })
+
+  it('anyone signed in reads a cycle\'s questions, in form order', async () => {
+    const res = await call('GET', `/api/cycles/${CYCLE_ID}/questions`, APPLICANT.id)
+    assert.deepEqual(await res.json(), [{ id: 'q1', prompt: 'Why TBG?' }])
+    const url = new URL(captured.gets.at(-1)!)
+    assert.equal(url.searchParams.get('cycle_id'), `eq.${CYCLE_ID}`)
+    assert.equal(url.searchParams.get('order'), 'position.asc')
   })
 
   it('every admin action is 403 for members, applicants and deactivated admins, and calls nothing', async () => {

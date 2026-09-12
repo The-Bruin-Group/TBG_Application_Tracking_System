@@ -4,7 +4,7 @@ import { useCycle } from '../context/CycleContext'
 import {
   deleteMyAccount,
   getMyApplication,
-  getTimeline,
+  buildTimeline,
   updateMyContactInfo,
   withdrawMyApplication,
 } from '../api/applications'
@@ -39,7 +39,7 @@ export default function ApplicantProgress() {
     loading: appLoading,
     refetch: refetchApp,
   } = useAsync<Application | null>(
-    () => getMyApplication(user.id, cycle?.id),
+    () => getMyApplication(cycle?.id),
     [user.id, cycle?.id],
   )
 
@@ -269,7 +269,7 @@ export default function ApplicantProgress() {
           </div>
         )}
 
-        <Timeline applicationId={app.id} cycleId={cycle?.id} />
+        <Timeline app={app} decisionsReleaseAt={cycle?.decisions_release_at} />
       </Card>
 
       <Card className="px-6 py-5">
@@ -421,19 +421,14 @@ export default function ApplicantProgress() {
   )
 }
 
-function Timeline({ applicationId, cycleId }: { applicationId: string; cycleId?: string }) {
-  const { data: events, loading } = useAsync<TimelineEvent[]>(
-    () => getTimeline(applicationId, cycleId),
-    [applicationId, cycleId],
-  )
-
-  if (loading || !events) {
-    return (
-      <div className="py-8">
-        <Spinner label="Loading timeline" />
-      </div>
-    )
-  }
+function Timeline({
+  app,
+  decisionsReleaseAt,
+}: {
+  app: Pick<Application, 'stage' | 'submitted_at'>
+  decisionsReleaseAt?: string | null
+}) {
+  const events: TimelineEvent[] = buildTimeline(app, decisionsReleaseAt)
 
   return (
     <ol className="px-6 py-6">

@@ -152,6 +152,28 @@ export const CycleUpdateSchema = z
   })
 export type CycleUpdatePayload = z.infer<typeof CycleUpdateSchema>
 
+export const WithdrawSchema = z.object({
+  cycle_id: z.string().uuid(),
+  reason: z.string().max(1000).nullable().optional(),
+})
+
+export const ContactInfoSchema = z.object({
+  email: z.string().trim().toLowerCase().email().max(254),
+  phone: z.string().max(40).nullable().optional().transform((v) => (v?.trim() ? v.trim() : null)),
+})
+
+export const UploadUrlSchema = z.object({
+  kind: DocumentKindEnum,
+  ext: z.string().max(8).transform((v) => v.toLowerCase()),
+  /** Omitted for a first submission: the file goes in the applicant's own folder. */
+  application_id: z.string().uuid().optional(),
+})
+export type UploadUrlPayload = z.infer<typeof UploadUrlSchema>
+
+export const SignedUrlsSchema = z.object({
+  paths: z.array(z.string().max(300)).max(500),
+})
+
 export const StaffRoleEnum = z.enum(['admin', 'member'])
 export type StaffRole = z.infer<typeof StaffRoleEnum>
 
