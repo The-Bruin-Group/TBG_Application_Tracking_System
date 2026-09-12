@@ -1,4 +1,3 @@
-import { supabase } from '../lib/supabase'
 import type { ApplicantPool, GradeCohort, Stage, Standing } from '../types'
 
 export type GroupPool = ApplicantPool | 'mixed'
@@ -12,7 +11,7 @@ export interface PnmGroupMember {
   status: string
   grad_year: number
   majors: string | null
-  /** Raw headshot URL (Drive link); the Avatar thumbnails it. */
+  /** Signed headshot URL from the Worker; absent while importing or not uploaded. */
   headshot_url?: string
 }
 
@@ -47,87 +46,8 @@ export interface ClaimGroupResult {
 }
 
 export async function listPnmGroups(cycleId: string, stage: Stage): Promise<PnmGroup[]> {
-  const { data, error } = await supabase
-    .from('pnm_groups')
-    .select(`
-      id,
-      cycle_id,
-      stage,
-      label,
-      pool,
-      capacity,
-      scheduled_at,
-      location,
-      pnm_group_members (
-        application_id,
-        applications (
-          id,
-          full_name,
-          pool,
-          cohort,
-          standing,
-          status,
-          grad_year,
-          majors,
-          documents ( kind, storage_path )
-        )
-      ),
-      pnm_group_hosts (
-        member_id,
-        users (
-          full_name,
-          email
-        )
-      )
-    `)
-    .eq('cycle_id', cycleId)
-    .eq('stage', stage)
-    .order('label', { ascending: true })
-
-  if (error) throw new Error(error.message)
-
-  return ((data ?? []) as any[]).map((row): PnmGroup => ({
-    id: row.id,
-    cycle_id: row.cycle_id,
-    stage: row.stage as Stage,
-    label: row.label,
-    pool: row.pool as GroupPool,
-    capacity: row.capacity,
-    scheduled_at: row.scheduled_at ?? null,
-    location: row.location ?? null,
-    // A group is the record of who was drawn into the round, but a candidate
-    // who has since been rejected or withdrawn is not part of it any more —
-    // and the grading queue already excludes them, so leaving them here made
-    // the two screens disagree about the same group.
-    members: (row.pnm_group_members ?? [])
-      .filter((member: any) => {
-        const status = member.applications?.status
-        return status !== 'rejected' && status !== 'withdrawn'
-      })
-      .map((member: any) => {
-      const app = member.applications ?? {}
-      const headshot = (app.documents ?? []).find((d: any) => d.kind === 'headshot')
-      return {
-        application_id: member.application_id,
-        full_name: app.full_name ?? 'Applicant',
-        pool: app.pool as ApplicantPool,
-        cohort: app.cohort as GradeCohort,
-        standing: app.standing ?? null,
-        status: app.status ?? 'in_progress',
-        grad_year: app.grad_year ?? 0,
-        majors: app.majors ?? null,
-        headshot_url: headshot?.storage_path ?? undefined,
-      }
-    }),
-    hosts: (row.pnm_group_hosts ?? []).map((host: any) => {
-      const user = host.users ?? {}
-      return {
-        member_id: host.member_id,
-        full_name: user.full_name ?? 'Member',
-        email: user.email ?? '',
-      }
-    }),
-  }))
+  const params = new URLSearchParams({ cycle_id: cycleId, stage })
+  return apiGet<PnmGroup[]>(`/api/groups?${params}`)
 }
 
 /** Allowed target group sizes, mirroring the DB check in generate_pnm_groups. */
@@ -135,7 +55,7 @@ export const MIN_GROUP_SIZE = 2
 export const MAX_GROUP_SIZE = 12
 export const DEFAULT_GROUP_SIZE = 5
 
-import { apiPost } from '../lib/api'
+import { apiGet, apiPost } from '../lib/api'
 
 export async function generatePnmGroups(
   cycleId: string,
@@ -214,39 +134,6 @@ export async function listGroupableApplicants(
   cycleId: string,
   stage: Stage,
 ): Promise<PnmGroupMember[]> {
-  const { data, error } = await supabase
-    .from('applications')
-    .select(`
-      id,
-      full_name,
-      pool,
-      cohort,
-      standing,
-      status,
-      grad_year,
-      majors,
-      documents ( kind, storage_path )
-    `)
-    .eq('cycle_id', cycleId)
-    .eq('stage', stage)
-    .neq('status', 'withdrawn')
-    .neq('status', 'rejected')
-    .order('full_name', { ascending: true })
-
-  if (error) throw new Error(error.message)
-
-  return ((data ?? []) as any[]).map((app): PnmGroupMember => {
-    const headshot = (app.documents ?? []).find((d: any) => d.kind === 'headshot')
-    return {
-      application_id: app.id,
-      full_name: app.full_name ?? 'Applicant',
-      pool: app.pool as ApplicantPool,
-      cohort: app.cohort as GradeCohort,
-      standing: app.standing ?? null,
-      status: app.status ?? 'in_progress',
-      grad_year: app.grad_year ?? 0,
-      majors: app.majors ?? null,
-      headshot_url: headshot?.storage_path ?? undefined,
-    }
-  })
+  const params = new URLSearchParams({ cycle_id: cycleId, stage })
+  return apiGet<PnmGroupMember[]>(`/api/groups/groupable?${params}`)
 }

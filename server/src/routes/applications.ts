@@ -11,6 +11,7 @@ import {
 import { authMiddleware } from '../middleware/auth'
 import { actorMiddleware } from '../authz/actor'
 import { readBody, readQuery } from '../lib/http'
+import { applicationResponses, applicationReviews, listApplications } from '../data/applicants'
 import {
   advanceApplication,
   findMyApplication,
@@ -24,6 +25,23 @@ import { existingForImport, importApplications } from '../data/intake'
 const router = new Hono<AppContext>()
 
 router.use('*', authMiddleware, actorMiddleware)
+
+/** GET /api/applications?cycle_id — the Applicants screen: every application in a cycle (staff). */
+router.get('/', async (c) => {
+  const [q, err] = readQuery(c, CycleQuerySchema)
+  if (err) return err
+  return c.json(await listApplications(c.env, c.get('actor'), q.cycle_id))
+})
+
+/** GET /api/applications/:id/responses — the written answers (staff, or the applicant). */
+router.get('/:id/responses', async (c) => {
+  return c.json(await applicationResponses(c.env, c.get('actor'), c.req.param('id')))
+})
+
+/** GET /api/applications/:id/reviews — reviews of it: all for an admin, a member's own for a member. */
+router.get('/:id/reviews', async (c) => {
+  return c.json(await applicationReviews(c.env, c.get('actor'), c.req.param('id')))
+})
 
 /** GET /api/applications/existing?cycle_id — ids, UIDs and emails already in a cycle (admin; import modal). */
 router.get('/existing', async (c) => {

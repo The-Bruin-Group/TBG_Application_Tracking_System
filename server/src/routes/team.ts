@@ -1,19 +1,41 @@
 import { Hono } from 'hono'
 import type { AppContext } from '../types'
-import { TeamInviteSchema, TeamSetRoleSchema } from '../types'
+import { NameSchema, TeamInviteSchema, TeamQuerySchema, TeamSetRoleSchema } from '../types'
 import { z } from 'zod'
 import { authMiddleware } from '../middleware/auth'
 import { actorMiddleware } from '../authz/actor'
 import { notFound } from '../authz/errors'
-import { readBody } from '../lib/http'
+import { readBody, readQuery } from '../lib/http'
 import { interpolate, sendEmail } from '../lib/email'
-import { revokeInvite, saveInvite, setStaffRole } from '../data/team'
+import { listAllowlist, listTeamMembers, revokeInvite, saveInvite, setStaffRole, setUserName } from '../data/team'
+import { listStaffUsers } from '../data/applicants'
 import { findTemplate } from '../data/templates'
 
 const router = new Hono<AppContext>()
 
 router.use('*', authMiddleware)
 router.use('*', actorMiddleware)
+
+/** GET /api/team/members?cycle_id&stage — staff with their grading load (staff). */
+router.get('/members', async (c) => {
+  const [q, err] = readQuery(c, TeamQuerySchema)
+  if (err) return err
+  return c.json(await listTeamMembers(c.env, c.get('actor'), q.cycle_id, q.stage))
+})
+
+/** GET /api/team/staff — staff ids, names and roles, for resolving reviewers (staff). */
+router.get('/staff', async (c) => c.json(await listStaffUsers(c.env, c.get('actor'))))
+
+/** GET /api/team/allowlist — the staff invites (admin). */
+router.get('/allowlist', async (c) => c.json(await listAllowlist(c.env, c.get('actor'))))
+
+/** PATCH /api/team/users/:id/name — correct someone's name (admin). */
+router.patch('/users/:id/name', async (c) => {
+  const [payload, err] = await readBody(c, NameSchema)
+  if (err) return err
+  await setUserName(c.env, c.get('actor'), c.req.param('id'), payload.first_name, payload.last_name)
+  return c.body(null, 204)
+})
 
 /**
  * POST /api/team/invite: Invite staff to allowlist (admin only).

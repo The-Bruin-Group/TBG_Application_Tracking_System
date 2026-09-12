@@ -209,6 +209,16 @@ export const FieldConfigSchema = z.object({
   config: z.record(z.string(), z.unknown()),
 })
 
+export const NameSchema = z.object({
+  first_name: z.string().max(200),
+  last_name: z.string().max(200).default(''),
+})
+
+export const TeamQuerySchema = z.object({
+  cycle_id: z.string().uuid().optional(),
+  stage: StageEnum.optional(),
+})
+
 export const StageQuerySchema = z.object({ stage: StageEnum.optional() })
 
 export const StaffRoleEnum = z.enum(['admin', 'member'])

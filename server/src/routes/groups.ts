@@ -1,5 +1,6 @@
 import { Hono } from 'hono'
 import type { AppContext } from '../types'
+import { CycleStageQuerySchema } from '../types'
 import {
   ClaimGroupSchema,
   GenerateGroupsSchema,
@@ -8,13 +9,27 @@ import {
 } from '../types'
 import { authMiddleware } from '../middleware/auth'
 import { actorMiddleware } from '../authz/actor'
-import { readBody } from '../lib/http'
-import { claimGroup, generateGroups, moveGroupMember, resetGroups } from '../data/groups'
+import { readBody, readQuery } from '../lib/http'
+import { claimGroup, generateGroups, groupableApplicants, listGroups, moveGroupMember, resetGroups } from '../data/groups'
 
 const router = new Hono<AppContext>()
 
 router.use('*', authMiddleware)
 router.use('*', actorMiddleware)
+
+/** GET /api/groups?cycle_id&stage — a round's groups with members and hosts (staff). */
+router.get('/', async (c) => {
+  const [q, err] = readQuery(c, CycleStageQuerySchema)
+  if (err) return err
+  return c.json(await listGroups(c.env, c.get('actor'), q.cycle_id, q.stage))
+})
+
+/** GET /api/groups/groupable?cycle_id&stage — applicants who could be grouped (staff). */
+router.get('/groupable', async (c) => {
+  const [q, err] = readQuery(c, CycleStageQuerySchema)
+  if (err) return err
+  return c.json(await groupableApplicants(c.env, c.get('actor'), q.cycle_id, q.stage))
+})
 
 /** POST /api/groups/generate: draw the round's groups (admin only). */
 router.post('/generate', async (c) => {
