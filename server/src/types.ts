@@ -186,6 +186,19 @@ export const PairwiseQueueQuerySchema = z.object({
   reviewer_id: z.string().uuid().optional(),
 })
 
+export const DeliberationVoteSchema = z.object({
+  application_id: z.string().uuid(),
+  stage: StageEnum,
+  score: z.number().int().min(1).max(5),
+})
+
+export const CycleStageQuerySchema = z.object({
+  cycle_id: z.string().uuid(),
+  stage: StageEnum,
+})
+
+export const CycleQuerySchema = z.object({ cycle_id: z.string().uuid() })
+
 export const StageQuerySchema = z.object({ stage: StageEnum.optional() })
 
 export const StaffRoleEnum = z.enum(['admin', 'member'])

@@ -1,8 +1,11 @@
 import { Hono } from 'hono'
 import type { AppContext } from '../types'
 import {
+  CycleQuerySchema,
+  CycleStageQuerySchema,
   DeliberationAdvanceSchema,
   DeliberationResetSchema,
+  DeliberationVoteSchema,
   DeliberationStatusSchema,
   NotifyCandidatesSchema,
   NotifyRoundCandidatesSchema,
@@ -10,11 +13,17 @@ import {
 import { authMiddleware } from '../middleware/auth'
 import { actorMiddleware } from '../authz/actor'
 import { requireAdmin } from '../authz/policies'
-import { readBody } from '../lib/http'
+import { readBody, readQuery } from '../lib/http'
 import { interpolate, sendEmailBatch, sendEmail } from '../lib/email'
 import {
   advanceCandidates,
+  advanceToNextRound,
+  candidateDeliberationDetail,
+  castVote,
   cycleName as loadCycleName,
+  deliberationAdjustedScores,
+  myVotes,
+  stageDeliberation,
   loadNotifyTargets,
   recordNotified,
   resetCandidate,
@@ -68,6 +77,44 @@ router.use('*', actorMiddleware)
 /**
  * POST /api/deliberation/advance: Batch advance candidates (admin only).
  */
+/** GET /api/deliberation/roster?cycle_id&stage — the round's roster with headshots (admin). */
+router.get('/roster', async (c) => {
+  const [q, err] = readQuery(c, CycleStageQuerySchema)
+  if (err) return err
+  return c.json(await stageDeliberation(c.env, c.get('actor'), q.cycle_id, q.stage))
+})
+
+/** GET /api/deliberation/candidates/:id — one candidate's reviews, answers and resumes (admin). */
+router.get('/candidates/:id', async (c) => {
+  return c.json(await candidateDeliberationDetail(c.env, c.get('actor'), c.req.param('id')))
+})
+
+/** GET /api/deliberation/adjusted?cycle_id&stage — bias-adjusted deliberation scores (staff). */
+router.get('/adjusted', async (c) => {
+  const [q, err] = readQuery(c, CycleStageQuerySchema)
+  if (err) return err
+  return c.json(await deliberationAdjustedScores(c.env, c.get('actor'), q.cycle_id, q.stage))
+})
+
+/** POST /api/deliberation/candidates/:id/advance — one candidate to the next round (admin). */
+router.post('/candidates/:id/advance', async (c) => {
+  return c.json({ stage: await advanceToNextRound(c.env, c.get('actor'), c.req.param('id')) })
+})
+
+/** PUT /api/deliberation/votes — cast or change the caller's own vote (staff). */
+router.put('/votes', async (c) => {
+  const [payload, err] = await readBody(c, DeliberationVoteSchema)
+  if (err) return err
+  return c.json(await castVote(c.env, c.get('actor'), payload))
+})
+
+/** GET /api/deliberation/votes/mine?cycle_id — the caller's own votes (staff). */
+router.get('/votes/mine', async (c) => {
+  const [q, err] = readQuery(c, CycleQuerySchema)
+  if (err) return err
+  return c.json(await myVotes(c.env, c.get('actor'), q.cycle_id))
+})
+
 router.post('/advance', async (c) => {
   const [payload, err] = await readBody(c, DeliberationAdvanceSchema)
   if (err) return err
