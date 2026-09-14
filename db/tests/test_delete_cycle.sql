@@ -28,7 +28,12 @@ begin;
 -- Test Harness Helper Functions (create-or-replace; shared with the RLS suite)
 -- ---------------------------------------------------------------------------
 
-create or replace function _test_set_auth_context(p_user_id uuid, p_role text default 'authenticated')
+-- The suite's helpers live in their own schema: since stage 4a client roles
+-- have no USAGE on public, and the suite calls these while acting as one.
+create schema ats_test;
+grant usage on schema ats_test to anon, authenticated, service_role;
+
+create or replace function ats_test._test_set_auth_context(p_user_id uuid, p_role text default 'authenticated')
 returns void language plpgsql as $$
 begin
   perform set_config('request.jwt.claim.sub', p_user_id::text, true);
@@ -37,7 +42,7 @@ begin
 end;
 $$;
 
-create or replace function _test_reset_auth_context()
+create or replace function ats_test._test_reset_auth_context()
 returns void language plpgsql as $$
 begin
   perform set_config('request.jwt.claim.sub', '', true);
@@ -46,9 +51,8 @@ begin
 end;
 $$;
 
--- New functions aren't executable by client roles (stage 3b's default privileges),
--- and the suite calls these while acting as one.
-grant execute on function _test_set_auth_context(uuid, text), _test_reset_auth_context() to public;
+-- New functions aren't executable by client roles (stage 3b's default privileges).
+grant execute on function ats_test._test_set_auth_context(uuid, text), ats_test._test_reset_auth_context() to public;
 
 -- ---------------------------------------------------------------------------
 -- Test Fixtures
@@ -118,7 +122,7 @@ begin
   -- storage.objects entry (exercises the returned storage_paths). Built as postgres so
   -- RLS/protection triggers do not interfere; the whole tx rolls back.
   -- -------------------------------------------------------------------------
-  perform _test_reset_auth_context();
+  perform ats_test._test_reset_auth_context();
 
   insert into cycles (
     id, name, season, year, current_stage,
@@ -158,14 +162,14 @@ begin
   -- TEST 1: Member cannot delete a cycle (authorization)
   -- -------------------------------------------------------------------------
   v_test_count := v_test_count + 1;
-  perform _test_set_auth_context(v_member_id);
+  perform ats_test._test_set_auth_context(v_member_id);
   v_err_raised := false;
   begin
     v_json_val := delete_cycle(v_cycle_id);
   exception when others then
     v_err_raised := true;
   end;
-  perform _test_reset_auth_context();
+  perform ats_test._test_reset_auth_context();
   if v_err_raised and exists (select 1 from cycles where id = v_cycle_id) then
     v_pass_count := v_pass_count + 1;
     raise notice '  [PASS] Test 1: Member delete_cycle raises 42501 and the cycle survives';
@@ -177,14 +181,14 @@ begin
   -- TEST 2: Applicant cannot delete a cycle (authorization)
   -- -------------------------------------------------------------------------
   v_test_count := v_test_count + 1;
-  perform _test_set_auth_context(v_applicant_id);
+  perform ats_test._test_set_auth_context(v_applicant_id);
   v_err_raised := false;
   begin
     v_json_val := delete_cycle(v_cycle_id);
   exception when others then
     v_err_raised := true;
   end;
-  perform _test_reset_auth_context();
+  perform ats_test._test_reset_auth_context();
   if v_err_raised and exists (select 1 from cycles where id = v_cycle_id) then
     v_pass_count := v_pass_count + 1;
     raise notice '  [PASS] Test 2: Applicant delete_cycle raises 42501 and the cycle survives';
@@ -198,14 +202,14 @@ begin
   -- a permission error can't pass for the guard.
   -- -------------------------------------------------------------------------
   v_test_count := v_test_count + 1;
-  perform _test_set_auth_context(v_admin_id, 'service_role');
+  perform ats_test._test_set_auth_context(v_admin_id, 'service_role');
   v_err_raised := false; v_err_msg := null;
   begin
     v_json_val := delete_cycle(gen_random_uuid());
   exception when others then
     v_err_raised := true; v_err_msg := sqlerrm;
   end;
-  perform _test_reset_auth_context();
+  perform ats_test._test_reset_auth_context();
   if v_err_raised and v_err_msg = 'No such cycle.' then
     v_pass_count := v_pass_count + 1;
     raise notice '  [PASS] Test 3: Admin delete of a non-existent cycle is rejected';
@@ -221,14 +225,14 @@ begin
   select id into v_live_cycle_id from cycles where is_active limit 1;
   if v_live_cycle_id is not null then
     v_test_count := v_test_count + 1;
-    perform _test_set_auth_context(v_admin_id, 'service_role');
+    perform ats_test._test_set_auth_context(v_admin_id, 'service_role');
     v_err_raised := false; v_err_msg := null;
     begin
       v_json_val := delete_cycle(v_live_cycle_id);
     exception when others then
       v_err_raised := true; v_err_msg := sqlerrm;
     end;
-    perform _test_reset_auth_context();
+    perform ats_test._test_reset_auth_context();
     if v_err_raised and v_err_msg = 'Close the cycle before deleting it.'
        and exists (select 1 from cycles where id = v_live_cycle_id) then
       v_pass_count := v_pass_count + 1;
@@ -244,9 +248,9 @@ begin
   -- TEST 5: Admin hard-deletes the non-live fixture cycle and its whole subtree.
   -- -------------------------------------------------------------------------
   v_test_count := v_test_count + 1;
-  perform _test_set_auth_context(v_admin_id, 'service_role');
+  perform ats_test._test_set_auth_context(v_admin_id, 'service_role');
   v_json_val := delete_cycle(v_cycle_id);
-  perform _test_reset_auth_context();
+  perform ats_test._test_reset_auth_context();
 
   -- Public-schema subtree must be fully gone. storage.objects is intentionally
   -- NOT included: per migration 040 the RPC leaves the blob for the client to

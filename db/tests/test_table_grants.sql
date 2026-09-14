@@ -1,6 +1,7 @@
 -- ===========================================================================
 -- The Bruin Group ATS — client table writes (stage 3d)
 -- File: db/tests/test_table_grants.sql
+-- (stage 3d writes; stage 4a reads and the schema)
 --
 -- Since stage 2 every write goes through the Worker with the service key.
 -- Migration 20260914150000 took every write privilege on public tables, views
@@ -16,6 +17,10 @@
 --   W4. The service role can still write every table the Worker writes.
 --   W5. A signed-in applicant can't set their own application's status — the
 --       direct PostgREST write protect_application_stage_status used to stop.
+--       Since stage 4a the schema refuses it before the table is looked at.
+--   W7. ...or read any public table, view or sequence (stage 4a).
+--   W8. Neither has USAGE on schema public, even through PUBLIC; the Worker's
+--       service_role and Supabase Auth's supabase_auth_admin keep theirs.
 --   W6. Signing up from the staff invite list still makes a staff account.
 --       handle_new_user used to set a flag to get past protect_users_insert,
 --       which would otherwise have reset the role to applicant; the flag and
@@ -120,13 +125,13 @@ begin
     '{"sub": "7a000000-0000-4000-8000-000000000003", "role": "authenticated"}', true);
   perform set_config('role', 'authenticated', true);
   begin
-    update applications set status = 'accepted', stage = 'decision'
+    update public.applications set status = 'accepted', stage = 'decision'
     where id = '7a000000-0000-4000-8000-0000000000a1';
   exception when others then v_state := sqlstate; v_msg := sqlerrm;
   end;
   reset role;
   perform set_config('request.jwt.claims', '', true);
-  if v_state = '42501' and v_msg like 'permission denied for table applications%'
+  if v_state = '42501' and v_msg like 'permission denied for schema public%'
      and (select status::text || '/' || stage::text from applications
           where id = '7a000000-0000-4000-8000-0000000000a1') = 'in_progress/application' then
     v_passed := v_passed + 1;
@@ -145,6 +150,37 @@ begin
     raise notice '  [PASS] W6: an invited signup is a member; anyone else an applicant';
   else
     raise exception '  [FAIL] W6: the invited signup got role %', coalesce(v_got, '(no users row)');
+  end if;
+
+  -- W7
+  v_tests := v_tests + 1;
+  select string_agg(distinct c.relname || ' (' || r.role || ')', ', ') into v_got
+  from pg_class c
+  join pg_namespace n on n.oid = c.relnamespace
+  cross join (values ('anon'), ('authenticated')) r(role)
+  where n.nspname = 'public'
+    and ((c.relkind in ('r', 'p', 'v', 'm', 'f') and has_table_privilege(r.role, c.oid, 'SELECT'))
+      or (c.relkind = 'S' and has_sequence_privilege(r.role, c.oid, 'SELECT')));
+  if v_got is null then
+    v_passed := v_passed + 1;
+    raise notice '  [PASS] W7: no public table, view or sequence is readable by anon or authenticated';
+  else
+    raise exception '  [FAIL] W7: readable by a client role: %', v_got;
+  end if;
+
+  -- W8
+  v_tests := v_tests + 1;
+  if not has_schema_privilege('anon', 'public', 'USAGE')
+     and not has_schema_privilege('authenticated', 'public', 'USAGE')
+     and not exists (select 1 from pg_namespace n, aclexplode(n.nspacl) a
+                     where n.nspname = 'public' and a.grantee = 0 and a.privilege_type = 'USAGE')
+     and has_schema_privilege('service_role', 'public', 'USAGE')
+     and has_schema_privilege('supabase_auth_admin', 'public', 'USAGE') then
+    v_passed := v_passed + 1;
+    raise notice '  [PASS] W8: schema public is closed to anon, authenticated and PUBLIC; open to the Worker and Auth';
+  else
+    raise exception '  [FAIL] W8: schema public grants are %',
+      (select array_to_string(nspacl, ' ') from pg_namespace where nspname = 'public');
   end if;
 
   raise notice '=======================================================';

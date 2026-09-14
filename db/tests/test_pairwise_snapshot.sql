@@ -52,7 +52,12 @@ values
   ('c8000000-0000-4000-8000-0000000000f9', 'c8000000-0000-4000-8000-0000000000c2', 'c8000000-0000-4000-8000-000000000002', 'freshman',
    'c8000000-0000-4000-8000-0000000000b1', 'c8000000-0000-4000-8000-0000000000b2');
 
-create or replace function _test_as(p_role text, p_user uuid default null)
+-- The suite's helpers live in their own schema: since stage 4a client roles
+-- have no USAGE on public, and the suite calls these while acting as one.
+create schema ats_test;
+grant usage on schema ats_test to anon, authenticated, service_role;
+
+create or replace function ats_test._test_as(p_role text, p_user uuid default null)
 returns void language plpgsql as $$
 begin
   perform set_config('request.jwt.claim.sub', coalesce(p_user::text, ''), true);
@@ -62,7 +67,7 @@ begin
 end;
 $$;
 
-create or replace function _test_reset()
+create or replace function ats_test._test_reset()
 returns void language plpgsql as $$
 begin
   perform set_config('request.jwt.claim.sub', '', true);
@@ -71,9 +76,8 @@ begin
 end;
 $$;
 
--- New functions aren't executable by client roles (stage 3b's default privileges),
--- and the suite calls these while acting as one.
-grant execute on function _test_as(text, uuid), _test_reset() to public;
+-- New functions aren't executable by client roles (stage 3b's default privileges).
+grant execute on function ats_test._test_as(text, uuid), ats_test._test_reset() to public;
 
 do $$
 declare
@@ -88,10 +92,10 @@ begin
   raise notice 'Pairwise admin snapshot suite';
   raise notice '=======================================================';
 
-  perform _test_as('service_role');
-  v_snap  := pairwise_admin_snapshot('c8000000-0000-4000-8000-0000000000c1')::jsonb;
-  v_empty := pairwise_admin_snapshot('c8000000-0000-4000-8000-0000000000c3')::jsonb;
-  perform _test_reset();
+  perform ats_test._test_as('service_role');
+  v_snap  := public.pairwise_admin_snapshot('c8000000-0000-4000-8000-0000000000c1')::jsonb;
+  v_empty := public.pairwise_admin_snapshot('c8000000-0000-4000-8000-0000000000c3')::jsonb;
+  perform ats_test._test_reset();
 
   -- P1
   v_tests := v_tests + 1;
@@ -140,12 +144,12 @@ begin
 
   -- P4
   v_tests := v_tests + 1; v_state := null;
-  perform _test_as('authenticated', 'c8000000-0000-4000-8000-000000000001');
+  perform ats_test._test_as('authenticated', 'c8000000-0000-4000-8000-000000000001');
   begin
-    perform pairwise_admin_snapshot('c8000000-0000-4000-8000-0000000000c1');
+    perform public.pairwise_admin_snapshot('c8000000-0000-4000-8000-0000000000c1');
   exception when others then v_state := sqlstate;
   end;
-  perform _test_reset();
+  perform ats_test._test_reset();
   if v_state = '42501' then
     v_passed := v_passed + 1; raise notice '  [PASS] P4: refused to anyone but the service role, even an admin';
   else

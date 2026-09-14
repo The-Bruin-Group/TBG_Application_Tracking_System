@@ -4044,3 +4044,25 @@ alter default privileges for role postgres in schema public
   revoke insert, update, delete, truncate, references, trigger on tables from anon, authenticated;
 alter default privileges for role postgres in schema public
   revoke usage, update on sequences from anon, authenticated;
+
+
+-- ---------------------------------------------------------------------------
+-- Client read lockdown (stage 4a, migration 20260914170000)
+-- ---------------------------------------------------------------------------
+-- Keep this at the very end, after the write lockdown.
+--
+-- anon and authenticated lose SELECT on every public table, view and sequence,
+-- and USAGE on schema public — revoked from PUBLIC too, since Postgres grants
+-- it to PUBLIC by default and they would otherwise inherit it. The Worker
+-- (service_role), Supabase Auth's hook (supabase_auth_admin) and the owner keep
+-- USAGE by explicit grant.
+revoke select on all tables in schema public from anon, authenticated;
+revoke select on all sequences in schema public from anon, authenticated;
+
+revoke usage on schema public from public, anon, authenticated;
+grant usage on schema public to service_role;
+
+alter default privileges for role postgres in schema public
+  revoke select on tables from anon, authenticated;
+alter default privileges for role postgres in schema public
+  revoke select on sequences from anon, authenticated;

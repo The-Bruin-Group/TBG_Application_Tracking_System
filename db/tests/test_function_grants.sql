@@ -14,8 +14,9 @@
 --   F4. A function created now is not executable by PUBLIC, anon or
 --       authenticated, and is by the service role (default privileges).
 --   F5. custom_access_token_hook is Supabase Auth's alone.
---   F6. A signed-in caller of a staff function is refused by the grant (42501)
---       before its body runs.
+--   F6. A signed-in caller of a staff function is refused by a grant (42501)
+--       before its body runs — since stage 4a, the schema's: client roles have
+--       no USAGE on public at all.
 --   F7. With the grant as the boundary, functions stop reading who the caller
 --       is: only the RLS helpers still call current_role_is / is_staff /
 --       auth.uid() / auth.jwt() (3c took the functions, 3d the protect_*
@@ -125,14 +126,14 @@ begin
   perform set_config('request.jwt.claims', '{"role": "authenticated"}', true);
   perform set_config('role', 'authenticated', true);
   begin
-    perform get_cycle_webhook_secret(gen_random_uuid());
+    perform public.get_cycle_webhook_secret(gen_random_uuid());
   exception when others then v_state := sqlstate; v_msg := sqlerrm;
   end;
   reset role;
   perform set_config('request.jwt.claims', '', true);
-  if v_state = '42501' and v_msg like 'permission denied for function%' then
+  if v_state = '42501' and v_msg like 'permission denied for schema public%' then
     v_passed := v_passed + 1;
-    raise notice '  [PASS] F6: a signed-in caller of a staff function is refused by the grant (42501)';
+    raise notice '  [PASS] F6: a signed-in caller of a staff function is refused before its body runs (42501)';
   else
     raise exception '  [FAIL] F6: % %', coalesce(v_state, 'none — the call ran'), coalesce(v_msg, '');
   end if;

@@ -18,7 +18,12 @@
 
 begin;
 
-create or replace function _test_set_auth_context(p_user_id uuid, p_role text default 'authenticated')
+-- The suite's helpers live in their own schema: since stage 4a client roles
+-- have no USAGE on public, and the suite calls these while acting as one.
+create schema ats_test;
+grant usage on schema ats_test to anon, authenticated, service_role;
+
+create or replace function ats_test._test_set_auth_context(p_user_id uuid, p_role text default 'authenticated')
 returns void language plpgsql as $$
 begin
   perform set_config('request.jwt.claim.sub', coalesce(p_user_id::text, ''), true);
@@ -28,7 +33,7 @@ begin
 end;
 $$;
 
-create or replace function _test_reset_auth_context()
+create or replace function ats_test._test_reset_auth_context()
 returns void language plpgsql as $$
 begin
   perform set_config('request.jwt.claim.sub', '', true);
@@ -37,15 +42,19 @@ begin
 end;
 $$;
 
--- New functions aren't executable by client roles (stage 3b's default privileges),
--- and the suite calls these while acting as one.
-grant execute on function _test_set_auth_context(uuid, text), _test_reset_auth_context() to public;
+-- New functions aren't executable by client roles (stage 3b's default privileges).
+grant execute on function ats_test._test_set_auth_context(uuid, text), ats_test._test_reset_auth_context() to public;
 
 -- is_service_role() is internal since stage 3b: only the definer helpers
 -- current_role_is() and is_staff() call it, so no client role may. This suite
 -- inspects it directly while acting as those roles, so it re-grants it for the
 -- length of its transaction. test_function_grants.sql checks the real grants.
 grant execute on function is_service_role() to anon, authenticated;
+
+-- Likewise USAGE on schema public, which stage 4a took from client roles: the
+-- helpers this suite inspects live there. Stage 4c drops the helpers, the shim
+-- and this suite together; test_table_grants.sql checks the real schema grant.
+grant usage on schema public to anon, authenticated;
 
 -- Fixtures: one admin, one member, one applicant with an application.
 insert into staff_allowlist (email, role, full_name) values
@@ -101,7 +110,7 @@ begin
 
   -- S1.1 direct connection: no claims at all
   v_tests := v_tests + 1;
-  perform _test_reset_auth_context();
+  perform ats_test._test_reset_auth_context();
   if not is_service_role() and not current_role_is('admin') and not is_staff() then
     v_passed := v_passed + 1;
     raise notice '  [PASS] S1.1: a direct connection (no claims) is not the service role';
@@ -111,9 +120,9 @@ begin
 
   -- S1.2 applicant token
   v_tests := v_tests + 1;
-  perform _test_set_auth_context(v_applicant);
+  perform ats_test._test_set_auth_context(v_applicant);
   select is_service_role() or current_role_is('admin') or is_staff() into v_bool;
-  perform _test_reset_auth_context();
+  perform ats_test._test_reset_auth_context();
   if not v_bool then
     v_passed := v_passed + 1;
     raise notice '  [PASS] S1.2: an applicant token is neither service, admin, nor staff';
@@ -123,9 +132,9 @@ begin
 
   -- S1.3 member token: staff, but not admin, not service
   v_tests := v_tests + 1;
-  perform _test_set_auth_context(v_member);
+  perform ats_test._test_set_auth_context(v_member);
   select (not is_service_role()) and (not current_role_is('admin')) and is_staff() into v_bool;
-  perform _test_reset_auth_context();
+  perform ats_test._test_reset_auth_context();
   if v_bool then
     v_passed := v_passed + 1;
     raise notice '  [PASS] S1.3: a member token is staff only';
@@ -135,9 +144,9 @@ begin
 
   -- S1.4 admin token still works the normal way (auth.uid() -> admin row)
   v_tests := v_tests + 1;
-  perform _test_set_auth_context(v_admin);
+  perform ats_test._test_set_auth_context(v_admin);
   select (not is_service_role()) and current_role_is('admin') and is_staff() into v_bool;
-  perform _test_reset_auth_context();
+  perform ats_test._test_reset_auth_context();
   if v_bool then
     v_passed := v_passed + 1;
     raise notice '  [PASS] S1.4: an admin token is admin via its users row, not via the shim';
@@ -147,9 +156,9 @@ begin
 
   -- S1.5 anon request
   v_tests := v_tests + 1;
-  perform _test_set_auth_context(null, 'anon');
+  perform ats_test._test_set_auth_context(null, 'anon');
   select is_service_role() or current_role_is('admin') or is_staff() into v_bool;
-  perform _test_reset_auth_context();
+  perform ats_test._test_reset_auth_context();
   if not v_bool then
     v_passed := v_passed + 1;
     raise notice '  [PASS] S1.5: an anon request is not widened';
@@ -159,9 +168,9 @@ begin
 
   -- S1.6 the shim widens 'admin' only, never 'member'
   v_tests := v_tests + 1;
-  perform _test_set_auth_context(null, 'service_role');
+  perform ats_test._test_set_auth_context(null, 'service_role');
   select current_role_is('member') into v_bool;
-  perform _test_reset_auth_context();
+  perform ats_test._test_reset_auth_context();
   if not v_bool then
     v_passed := v_passed + 1;
     raise notice '  [PASS] S1.6: the service role is not reported as a member';
@@ -174,13 +183,13 @@ begin
   -- refuses any client write first (the protect trigger that used to is gone).
   v_tests := v_tests + 1;
   v_raised := false;
-  perform _test_set_auth_context(v_applicant);
+  perform ats_test._test_set_auth_context(v_applicant);
   begin
     update applications set stage = 'coffee_chat' where id = v_app;
   exception when others then
     v_raised := true;
   end;
-  perform _test_reset_auth_context();
+  perform ats_test._test_reset_auth_context();
   if v_raised then
     v_passed := v_passed + 1;
     raise notice '  [PASS] S1.7: an applicant still cannot change their application stage';
@@ -194,9 +203,9 @@ begin
 
   -- S2.1 helpers
   v_tests := v_tests + 1;
-  perform _test_set_auth_context(null, 'service_role');
+  perform ats_test._test_set_auth_context(null, 'service_role');
   select is_service_role() and current_role_is('admin') and is_staff() into v_bool;
-  perform _test_reset_auth_context();
+  perform ats_test._test_reset_auth_context();
   if v_bool then
     v_passed := v_passed + 1;
     raise notice '  [PASS] S2.1: the service role counts as admin and staff';
@@ -208,13 +217,13 @@ begin
   -- the way since stage 3d; the Worker decides who may)
   v_tests := v_tests + 1;
   v_raised := false;
-  perform _test_set_auth_context(null, 'service_role');
+  perform ats_test._test_set_auth_context(null, 'service_role');
   begin
     update applications set stage = 'coffee_chat' where id = v_app;
   exception when others then
     v_raised := true;
   end;
-  perform _test_reset_auth_context();
+  perform ats_test._test_reset_auth_context();
   select stage into v_stage from applications where id = v_app;
   if not v_raised and v_stage = 'coffee_chat' then
     v_passed := v_passed + 1;
@@ -227,13 +236,13 @@ begin
   -- about the caller (only the service role can execute it).
   v_tests := v_tests + 1;
   v_raised := false;
-  perform _test_set_auth_context(null, 'service_role');
+  perform ats_test._test_set_auth_context(null, 'service_role');
   begin
     perform update_cycle_field_config('5a1d0000-0000-4000-8000-0000000000c1', '{"shim": true}'::jsonb);
   exception when others then
     v_raised := true;
   end;
-  perform _test_reset_auth_context();
+  perform ats_test._test_reset_auth_context();
   if not v_raised and (select field_config ->> 'shim' from cycles
                        where id = '5a1d0000-0000-4000-8000-0000000000c1') = 'true' then
     v_passed := v_passed + 1;
