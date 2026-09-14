@@ -1,11 +1,10 @@
-import { useState } from 'react'
 import type { Application, Review, RubricBand, Stage } from '../../types'
-import { STAGE_LABELS } from '../../types'
-import { saveReview } from '../../api/reviews'
-import { analytics } from '../../lib/analytics'
+import { NOTE_MAX_LENGTH, STAGE_LABELS } from '../../types'
 import { Card, formatDate } from '../ui'
 import { CandidateIdentity, LiveRoundBanner, NavArrows, isLiveRound } from './GradingNav'
 import { InterviewContext, ResumeDocument } from './GradingDocuments'
+import { bandSelected } from './ScoreScale'
+import { useReviewDrafts, type Draft } from './useReviewDrafts'
 
 export interface GradeCategory {
   id: string
@@ -18,16 +17,48 @@ export interface NoteField {
   placeholder?: string
 }
 
+/** "1,240 / 5,000", amber near the limit and red over it. */
+export function NoteCounter({ length, id }: { length: number; id?: string }) {
+  const tone =
+    length > NOTE_MAX_LENGTH ? 'font-semibold text-danger-fg'
+    : length > NOTE_MAX_LENGTH * 0.9 ? 'text-warning-fg'
+    : 'text-slate-400'
+  return (
+    <span id={id} className={`tabular text-[11px] ${tone}`}>
+      {length.toLocaleString()} / {NOTE_MAX_LENGTH.toLocaleString()}
+    </span>
+  )
+}
+
+/** What the auto-save is doing, for the line beside a submit button. */
+export function saveStatusText(draft: Draft): string {
+  switch (draft.status) {
+    case 'saving':
+      return 'Saving…'
+    case 'submitting':
+      return 'Submitting…'
+    case 'error':
+      return draft.error ?? 'Could not save.'
+    case 'saved':
+      return draft.submittedAt ? `Submitted ${formatDate(draft.submittedAt)} · changes saved` : 'Draft saved'
+    default:
+      if (draft.tooLong) return `Notes are over ${NOTE_MAX_LENGTH.toLocaleString()} characters — shorten them to save.`
+      if (draft.submittedAt) return `Submitted ${formatDate(draft.submittedAt)}`
+      return draft.started ? 'Draft saved' : 'Saves as you go.'
+  }
+}
 
 export function NoteFieldsCard({
   fields,
   values,
   onChange,
+  onBlur,
   disabled,
 }: {
   fields: NoteField[]
   values: Record<string, string>
   onChange: (id: string, value: string) => void
+  onBlur?: () => void
   disabled?: boolean
 }) {
   if (fields.length === 0) return null
@@ -36,27 +67,35 @@ export function NoteFieldsCard({
   return (
     <Card className="space-y-4 px-5 py-4">
       {!single && <h3 className="text-sm font-semibold text-slate-900">Notes</h3>}
-      {fields.map((field) => (
-        <div key={field.id}>
-          <label
-            htmlFor={`note-${field.id}`}
-            className="text-sm font-semibold text-slate-900"
-          >
-            {field.label}
-          </label>
-          <textarea
-            id={`note-${field.id}`}
-            value={values[field.id] ?? ''}
-            onChange={(e) => onChange(field.id, e.target.value)}
-            disabled={disabled}
-            rows={single ? 4 : 3}
-            placeholder={field.placeholder}
-            className={`mt-1.5 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none placeholder:text-slate-400 focus:border-bruin-500 focus:ring-1 focus:ring-bruin-500 ${
-              disabled ? 'cursor-not-allowed bg-slate-50 text-slate-500' : ''
-            }`}
-          />
-        </div>
-      ))}
+      {fields.map((field) => {
+        const text = values[field.id] ?? ''
+        return (
+          <div key={field.id}>
+            <div className="flex items-baseline justify-between gap-2">
+              <label htmlFor={`note-${field.id}`} className="text-sm font-semibold text-slate-900">
+                {field.label}
+              </label>
+              <NoteCounter length={text.length} id={`note-${field.id}-count`} />
+            </div>
+            <textarea
+              id={`note-${field.id}`}
+              value={text}
+              onChange={(e) => onChange(field.id, e.target.value)}
+              onBlur={onBlur}
+              disabled={disabled}
+              maxLength={NOTE_MAX_LENGTH}
+              aria-describedby={`note-${field.id}-count`}
+              rows={single ? 6 : 3}
+              placeholder={field.placeholder}
+              className={`mt-1.5 w-full rounded-lg border px-3 py-2 text-sm outline-none placeholder:text-slate-400 focus:ring-1 ${
+                text.length > NOTE_MAX_LENGTH
+                  ? 'border-danger focus:border-danger focus:ring-danger'
+                  : 'border-slate-300 focus:border-bruin-500 focus:ring-bruin-500'
+              } ${disabled ? 'cursor-not-allowed bg-slate-50 text-slate-500' : ''}`}
+            />
+          </div>
+        )
+      })}
     </Card>
   )
 }
@@ -79,9 +118,6 @@ export function GradingPane({
   hasNext,
   queuePosition,
   queueLength,
-  groupNumber,
-  groupCount,
-  groupLabel,
   disabled,
 }: {
   app: Application
@@ -91,7 +127,8 @@ export function GradingPane({
   categories: GradeCategory[]
   guidance: RubricBand[]
   noteFields: NoteField[]
-  onSaved: () => void
+  /** A save landed; fold the returned review into what the screen has loaded. */
+  onSaved: (review: Review) => void
   onNext: () => void
   isMember: boolean
   onOpenQueue: () => void
@@ -101,72 +138,22 @@ export function GradingPane({
   hasNext: boolean
   queuePosition: number
   queueLength: number
-  groupNumber: number
-  groupCount: number
-  groupLabel?: string | null
   disabled?: boolean
 }) {
-  const [scores, setScores] = useState<Record<string, number | null>>(() => ({
-    ...(review?.scores ?? {}),
-  }))
-  const [noteValues, setNoteValues] = useState<Record<string, string>>(() => {
-    const raw = review?.note_fields ?? {}
-    const initial: Record<string, string> = { ...raw }
-
-    // Fallback for legacy keys if new keys are not present
-    if (stage === 'coffee_chat') {
-      if (!initial['cc_impressions'] && initial['fit']) initial['cc_impressions'] = initial['fit']
-      if (!initial['cc_topics'] && initial['general']) initial['cc_topics'] = initial['general']
-    } else if (stage === 'group_showcase') {
-      if (!initial['gi_contribution'] && initial['collaboration']) initial['gi_contribution'] = initial['collaboration']
-      if (!initial['gi_impressions'] && initial['problem_solving']) initial['gi_impressions'] = initial['problem_solving']
-    } else if (stage === 'final_round') {
-      if (!initial['notes']) {
-        const legacy = [initial['case_notes'], initial['behavioral']].filter(Boolean).join('\n\n')
-        if (legacy) initial['notes'] = legacy
-      }
-    }
-    return initial
+  const drafts = useReviewDrafts({
+    rows: [{ app, review }],
+    stage,
+    reviewerId,
+    categoryIds: categories.map((c) => c.id),
+    disabled: disabled ?? false,
+    onSaved,
   })
-
-  function setNoteField(id: string, value: string) {
-    setNoteValues((prev) => ({ ...prev, [id]: value }))
-  }
-  const [saving, setSaving] = useState<'draft' | 'submit' | null>(null)
-  const [savedAt, setSavedAt] = useState<string | null>(review?.submitted_at ?? null)
-
+  const draft = drafts.draft(app.id)
+  const scores = draft.scores
   const total = categories.length
-  const scoredCount = categories.filter((c) => typeof scores[c.id] === 'number').length
-  const allScored = total > 0 && scoredCount === total
-  const running =
-    scoredCount === 0
-      ? null
-      : categories
-          .map((c) => scores[c.id])
-          .filter((n): n is number => typeof n === 'number')
-          .reduce((a, b) => a + b, 0) / scoredCount
 
-  function setScore(id: string, n: number) {
-    setScores((prev) => ({ ...prev, [id]: n }))
-  }
-
-  async function persist(submit: boolean) {
-    setSaving(submit ? 'submit' : 'draft')
-    const saved = await saveReview({
-      applicationId: app.id,
-      reviewerId,
-      stage,
-      scores,
-      noteFields: noteValues,
-      submit,
-    })
-    setSavedAt(saved.submitted_at)
-    setSaving(null)
-    onSaved()
-    if (submit) {
-      analytics.submitReview({ stage, score: running ?? undefined })
-      onNext()
-    }
+  async function submitAndNext() {
+    if (await drafts.submit(app.id)) onNext()
   }
 
   const shown =
@@ -187,7 +174,13 @@ export function GradingPane({
     )
 
   const notesCard = (
-    <NoteFieldsCard fields={noteFields} values={noteValues} onChange={setNoteField} disabled={disabled} />
+    <NoteFieldsCard
+      fields={noteFields}
+      values={draft.notes}
+      onChange={(id, value) => drafts.setNote(app.id, id, value)}
+      onBlur={() => drafts.flush(app.id)}
+      disabled={disabled}
+    />
   )
 
   const leftColumn = (
@@ -208,9 +201,6 @@ export function GradingPane({
           onQueueNext={onQueueNext}
           hasPrev={hasPrev}
           hasNext={hasNext}
-          groupNumber={groupNumber}
-          groupCount={groupCount}
-          groupLabel={groupLabel}
           queuePosition={queuePosition}
           queueLength={queueLength}
         />
@@ -276,13 +266,7 @@ export function GradingPane({
                   {value !== null && (
                     <button
                       type="button"
-                      onClick={() => {
-                        setScores((prev) => {
-                          const next = { ...prev }
-                          delete next[category.id]
-                          return next
-                        })
-                      }}
+                      onClick={() => drafts.setScore(app.id, category.id, null)}
                       className="text-xs font-medium text-slate-500 hover:text-danger cursor-pointer"
                     >
                       Reset
@@ -293,24 +277,16 @@ export function GradingPane({
                   {rubric.bands.map((band) => {
                     const isSelected = value === band.score
                     
-                    let rowColor = 'bg-white text-slate-800 hover:bg-slate-50'
-                    if (isSelected) {
-                      switch (band.score) {
-                        case 5: rowColor = 'bg-emerald-600 text-white'; break;
-                        case 4: rowColor = 'bg-lime-600 text-white'; break;
-                        case 3: rowColor = 'bg-amber-500 text-white'; break;
-                        case 2: rowColor = 'bg-orange-500 text-white'; break;
-                        case 1: rowColor = 'bg-rose-600 text-white'; break;
-                        default: rowColor = 'bg-bruin-800 text-white'; break;
-                      }
-                    }
+                    const rowColor = isSelected
+                      ? bandSelected(band.score)
+                      : 'bg-white text-slate-800 hover:bg-slate-50'
 
                     return (
                       <button
                         key={band.score}
                         type="button"
                         disabled={disabled}
-                        onClick={() => setScore(category.id, band.score)}
+                        onClick={() => drafts.setScore(app.id, category.id, band.score)}
                         className={`flex w-full text-left items-start gap-4 px-5 py-5 transition-all cursor-pointer disabled:cursor-not-allowed ${rowColor}`}
                       >
                         <span
@@ -350,29 +326,30 @@ export function GradingPane({
 
 
           <Card className="px-5 py-4">
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                onClick={() => persist(true)}
-                disabled={!allScored || saving !== null}
-                className="rounded-lg bg-bruin-600 px-3.5 py-2 text-sm font-medium text-white hover:bg-bruin-700 disabled:cursor-not-allowed disabled:bg-slate-300"
-              >
-                {saving === 'submit' ? 'Submitting…' : 'Submit & next'}
-              </button>
-              <button
-                onClick={() => persist(false)}
-                disabled={saving !== null}
-                className="rounded-lg border border-slate-300 px-3.5 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
-              >
-                {saving === 'draft' ? 'Saving…' : 'Save draft'}
-              </button>
-            </div>
+            <button
+              onClick={submitAndNext}
+              disabled={!draft.ready || draft.tooLong || draft.status === 'submitting' || disabled}
+              className="rounded-lg bg-bruin-600 px-3.5 py-2 text-sm font-medium text-white hover:bg-bruin-700 disabled:cursor-not-allowed disabled:bg-slate-300"
+            >
+              {draft.status === 'submitting' ? 'Submitting…' : 'Submit & next'}
+            </button>
 
-            <p className="mt-2 text-xs text-slate-500">
-              {!allScored
-                ? `Score all ${total} categories to submit.`
-                : savedAt
-                  ? `Submitted ${formatDate(savedAt)}`
-                  : 'Ready to submit.'}
+            <p
+              aria-live="polite"
+              className={`mt-2 text-xs ${draft.status === 'error' || draft.tooLong ? 'text-danger-fg' : 'text-slate-500'}`}
+            >
+              {!draft.ready && draft.status !== 'error'
+                ? `Score all ${total} categories to submit. ${saveStatusText(draft)}`
+                : saveStatusText(draft)}
+              {draft.status === 'error' && !draft.tooLong && (
+                <button
+                  type="button"
+                  onClick={() => drafts.retry(app.id)}
+                  className="ml-1.5 font-semibold underline underline-offset-2"
+                >
+                  Retry
+                </button>
+              )}
             </p>
           </Card>
         </div>

@@ -2,6 +2,7 @@ import { describe, it, beforeEach, afterEach } from 'node:test'
 import assert from 'node:assert/strict'
 import crypto from 'node:crypto'
 import { clearActorCache } from '../authz/actor'
+import { coalesceNoteFields } from '../data/reviews'
 import { SERVICE_KEY, answerUsers, call, eqFilter, pgrst, pgrstError, user } from './support/worker'
 
 const ADMIN = user('admin')
@@ -175,10 +176,56 @@ describe('PUT /api/reviews', () => {
     })
   })
 
+  it('refuses a note longer than 5,000 characters — nothing is written', async () => {
+    const res = await put(MEMBER.id, { ...DRAFT, note_fields: { notes: 'x'.repeat(5001) } })
+    assert.equal(res.status, 422, 'request validation answers 422')
+    assert.equal(captured.upserts.length, 0)
+
+    const ok = await put(MEMBER.id, { ...DRAFT, note_fields: { notes: 'x'.repeat(5000) } })
+    assert.equal(ok.status, 200)
+  })
+
+  it('folds a stale tab\'s old coffee chat fields into notes', async () => {
+    await put(MEMBER.id, {
+      ...DRAFT,
+      note_fields: { notes: 'Earlier notes', cc_topics: ' Consulting ', cc_impressions: '', cc_flags: 'Late' },
+    })
+    assert.deepEqual(captured.upserts[0].body.note_fields, {
+      notes: 'Earlier notes\n\nWhat you talked about\nConsulting\n\nConcerns / follow-ups\nLate',
+    })
+  })
+
   it('a database rejection comes back as 422 with its message', async () => {
     upsertError = { code: 'P0001', message: 'review scores must be integers 1-5 or null, got 7' }
     const res = await put(MEMBER.id, DRAFT)
     assert.equal(res.status, 422)
     assert.deepEqual(await res.json(), { detail: upsertError.message })
+  })
+})
+
+describe('coalesceNoteFields', () => {
+  it('leaves a review with no old fields untouched', () => {
+    const fields = { notes: 'Hello' }
+    assert.equal(coalesceNoteFields('coffee_chat', fields), fields)
+  })
+
+  it('orders old fields as they were shown, each under its heading', () => {
+    assert.deepEqual(
+      coalesceNoteFields('group_showcase', { gi_flags: 'C', gi_contribution: 'A', gi_impressions: 'B' }),
+      { notes: 'What they did in the group\nA\n\nImpressions\nB\n\nConcerns / follow-ups\nC' },
+    )
+  })
+
+  it('folds final round case and behavioral notes after existing notes', () => {
+    assert.deepEqual(
+      coalesceNoteFields('final_round', { notes: 'Main', case_notes: 'Case', behavioral: '' }),
+      { notes: 'Main\n\nCase notes\nCase' },
+    )
+  })
+
+  it('drops old keys that were empty and leaves other rounds alone', () => {
+    assert.deepEqual(coalesceNoteFields('coffee_chat', { cc_topics: '' }), { notes: '' })
+    const decision = { cc_topics: 'kept' }
+    assert.equal(coalesceNoteFields('decision', decision), decision)
   })
 })

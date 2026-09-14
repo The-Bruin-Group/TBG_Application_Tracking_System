@@ -1,0 +1,23 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "client-dev",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["run", "dev", "--workspace=client", "--", "--port", "5173", "--strictPort"],
+      "port": 5173
+    },
+    {
+      "name": "api-localdb",
+      "runtimeExecutable": "bash",
+      "runtimeArgs": ["-c", "npm run build:worker && npx wrangler dev --port 8787 --env-file .env.localdb"],
+      "port": 8787
+    },
+    {
+      "name": "client-localdb",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["run", "dev", "--workspace=client", "--", "--mode", "localdb", "--port", "5173", "--strictPort"],
+      "port": 5173
+    }
+  ]
+}

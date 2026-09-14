@@ -97,9 +97,6 @@ export function LiveRoundBanner({
   onQueueNext,
   hasPrev,
   hasNext,
-  groupNumber,
-  groupCount,
-  groupLabel,
   queuePosition,
   queueLength,
 }: {
@@ -110,13 +107,11 @@ export function LiveRoundBanner({
   onQueueNext: () => void
   hasPrev: boolean
   hasNext: boolean
-  groupNumber: number
-  groupCount: number
-  /** The real group's name. Falls back to its position when absent. */
-  groupLabel?: string | null
   queuePosition: number
   queueLength: number
 }) {
+  // Group rounds switch groups from the top-bar picker and people from the
+  // roster under this banner, so only the final round keeps a list button.
   const isFinal = stage === 'final_round'
 
   return (
@@ -130,7 +125,7 @@ export function LiveRoundBanner({
           hasPrev={hasPrev}
           hasNext={hasNext}
         />
-        {isFinal ? (
+        {isFinal && (
           <button
             type="button"
             onClick={onOpenQueue}
@@ -141,16 +136,7 @@ export function LiveRoundBanner({
               {queuePosition} / {queueLength}
             </span>
           </button>
-        ) : groupCount > 0 ? (
-          <button
-            type="button"
-            onClick={onOpenQueue}
-            className="rounded-lg border border-white/25 px-3 py-1.5 text-sm font-medium text-white transition-colors hover:bg-white/10"
-          >
-            {groupLabel ?? `Group ${groupNumber}`}
-            <span className="ml-1.5 text-bruin-200">/ {groupCount}</span>
-          </button>
-        ) : null}
+        )}
       </div>
     </div>
   )

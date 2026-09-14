@@ -61,9 +61,9 @@ export function stageRevealsIdentity(stage: Stage): boolean {
  * Where the "review now" style shortcuts should land for a given round.
  *
  * Grading is not one screen. The application round is pairwise (`/compare`).
- * Coffee chat and group showcase are run a group at a time, so members start
- * at the group picker while admins go straight to `/grade`, which without a
- * `?group` loads the whole stage for them. The final round grades off one
+ * Coffee chat and group showcase are graded a group at a time on `/grade`,
+ * which opens the group you host or, if you host none, lists the groups to
+ * choose from — for admins and members alike. The final round grades off one
  * shared queue. Once the cycle reaches the decision round there is nothing
  * left to grade -- admins deliberate, members only have the roster.
  */
@@ -73,7 +73,6 @@ export function reviewRouteForStage(stage: Stage, role: Role): string {
       return '/compare'
     case 'coffee_chat':
     case 'group_showcase':
-      return role === 'admin' ? '/grade' : '/groups'
     case 'final_round':
       return '/grade'
     case 'decision':
@@ -435,13 +434,17 @@ export interface Review {
   /** category id → 1–5, null until that category is scored. */
   scores: Record<string, number | null>
   /**
-   * Free-text notes keyed by note-field id. Which fields exist depends on the
-   * round — a coffee chat has several prompts, most rounds have one — and the
-   * field set for a stage lives in `ROUND_CONFIG.noteFields`.
+   * Free-text notes keyed by note-field id. Every interview round has the one
+   * `notes` field (coffee chat and group showcase had three prompts until
+   * migration 20260915000000 merged them); the field set for a stage lives in
+   * `ROUND_CONFIG.noteFields`.
    */
   note_fields: Record<string, string>
   submitted_at: string | null
 }
+
+/** The most one note field may hold. Mirrors the server's `NOTE_MAX_LENGTH`. */
+export const NOTE_MAX_LENGTH = 5000
 
 /**
  * Live preview only — NOT the authority.
@@ -536,9 +539,7 @@ export const ROUND_CONFIG: Record<Stage, RoundConfig> = {
     ],
     guidance: INTERVIEW_RUBRIC,
     noteFields: [
-      { id: 'cc_topics', label: 'What you talked about', placeholder: 'Topics, questions they raised, how the conversation went.' },
-      { id: 'cc_impressions', label: 'Impressions & fit', placeholder: 'Motivation, communication, curiosity — your read on them.' },
-      { id: 'cc_flags', label: 'Concerns / follow-ups', placeholder: 'Anything to probe in the group round, or reservations.' },
+      { id: 'notes', label: 'Notes', placeholder: 'What you talked about, your read on them, and anything to follow up on.' },
     ],
   },
   group_showcase: {
@@ -549,9 +550,7 @@ export const ROUND_CONFIG: Record<Stage, RoundConfig> = {
     ],
     guidance: INTERVIEW_RUBRIC,
     noteFields: [
-      { id: 'gi_contribution', label: 'What they did in the group', placeholder: 'The role they took, how they contributed, moments they drove or held back.' },
-      { id: 'gi_impressions', label: 'Impressions', placeholder: 'Collaboration, problem-solving, communication, leadership — your read on them.' },
-      { id: 'gi_flags', label: 'Concerns / follow-ups', placeholder: 'Anything to probe in the final round, or reservations.' },
+      { id: 'notes', label: 'Notes', placeholder: 'What they did in the group, your read on them, and anything to probe in the final round.' },
     ],
   },
   final_round: {

@@ -411,19 +411,19 @@ describe('Pipeline Deliberation Mode & Multi-Stage Rankings', () => {
           id: 'r1',
           stage: 'coffee_chat' as Stage,
           reviewer_name: 'Member A',
-          note_fields: { cc_impressions: 'Very articulate, sharp intuition and highly analytical.' },
+          note_fields: { notes: 'Very articulate, sharp intuition and highly analytical.' },
         },
         {
           id: 'r2',
           stage: 'coffee_chat' as Stage,
           reviewer_name: 'Member B',
-          note_fields: { cc_impressions: 'Articulate communicator, great curiosity and leadership presence.' },
+          note_fields: { notes: 'Articulate communicator, great curiosity and leadership presence.' },
         },
         {
           id: 'r3',
           stage: 'group_showcase' as Stage,
           reviewer_name: 'Member C',
-          note_fields: { gi_impressions: 'Excellent team problem solving.' },
+          note_fields: { notes: 'Excellent team problem solving.' },
         },
       ]
 

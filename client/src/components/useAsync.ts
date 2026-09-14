@@ -37,5 +37,8 @@ export function useAsync<T>(fn: () => Promise<T>, deps: unknown[]) {
     }
   }, [run, nonce])
 
-  return { data, loading, error, refetch: () => setNonce((n) => n + 1) }
+  // setData patches the loaded value in place. A refetch sets `loading`, and
+  // screens that show a spinner while loading unmount everything under it —
+  // fine for a first load, not for folding in one saved row.
+  return { data, loading, error, refetch: () => setNonce((n) => n + 1), setData }
 }
