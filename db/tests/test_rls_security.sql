@@ -230,7 +230,7 @@ begin
       select * from (values ('anon', null::uuid), ('applicant', v_applicant_id),
                             ('member', v_member_id), ('admin', v_admin_id)) t(who, uid)
     loop
-      foreach v_rel in array array['applications', 'reviewer_applications', 'documents', 'demographics',
+      foreach v_rel in array array['applications', 'documents', 'demographics',
                                    'review_scores', 'application_scores', 'reviews', 'users', 'cycles',
                                    'deliberation_votes'] loop
         v_test_count := v_test_count + 1;
@@ -250,7 +250,7 @@ begin
       end loop;
     end loop;
     if cardinality(v_leaks) = 0 then
-      raise notice '  [PASS] Suite 2: 4 roles × 10 tables and views — every read refused (42501)';
+      raise notice '  [PASS] Suite 2: 4 roles × 9 tables and views — every read refused (42501)';
     else
       raise exception '  [FAIL] Suite 2: a client role could read: %', array_to_string(v_leaks, ', ');
     end if;

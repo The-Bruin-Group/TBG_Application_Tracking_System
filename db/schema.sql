@@ -1497,13 +1497,14 @@ create policy application_events_insert on application_events for insert
   );
 
 -- ---------------------------------------------------------------------------
--- Reviewer-facing view
+-- Name blinding
 -- ---------------------------------------------------------------------------
 --
--- `reviewer_applications` (the name-masking view reviewers read for the blind
--- pairwise round) is defined once, further down, next to the per-cycle
--- `reviewer_may_see_names(uuid)` helper it depends on. See "Name-blinding
--- follows each application's own cycle".
+-- Whether a member sees an applicant's name is the Worker's rule
+-- (namesVisible in server/src/authz/policies.ts): blind in the resume round,
+-- per the application's own cycle. The reviewer_applications view that masked
+-- names for direct reads was dropped in stage 4b, once nothing but the Worker
+-- could read the database.
 
 -- ---------------------------------------------------------------------------
 -- Admin write policies
@@ -1710,34 +1711,6 @@ $$;
 comment on function reviewer_may_see_names(uuid) is
   'False while that cycle is at its resume round. Per-cycle, so browsing a past cycle is not governed by the live one.';
 
-create or replace view reviewer_applications with (security_barrier = true) as
-select
-  a.id,
-  a.cycle_id,
-  a.pool,
-  a.grad_year,
-  a.standing,
-  a.majors,
-  a.minor,
-  a.gpa,
-  a.gpa_type,
-  a.hear_about,
-  a.stage,
-  a.status,
-  a.submitted_at,
-  'Candidate ' || upper(right(a.id::text, 4)) as display_code,
-  case when (current_role_is('admin') or c.current_stage <> 'application') then a.first_name else null end as first_name,
-  case when (current_role_is('admin') or c.current_stage <> 'application') then a.last_name  else null end as last_name,
-  case when (current_role_is('admin') or c.current_stage <> 'application') then a.full_name  else null end as full_name,
-  case when (current_role_is('admin') or c.current_stage <> 'application') then a.email      else null end as email,
-  case when (current_role_is('admin') or c.current_stage <> 'application') then a.phone      else null end as phone,
-  (current_role_is('admin') or c.current_stage <> 'application') as names_visible,
-  a.cohort
-from applications a
-left join cycles c on c.id = a.cycle_id
-where is_staff();
-
-grant select on reviewer_applications to authenticated;
 
 -- ---------------------------------------------------------------------------
 -- Everyone signed in can see which cycles exist
@@ -2282,7 +2255,7 @@ end $$;
 -- `overall_score` averages every numeric entry in the review, matching what the
 -- frontend did. `is_complete` is stricter: every category the round defines must
 -- carry a number, so a review with three of four filled in is still in progress.
-create or replace view review_scores with (security_barrier = true) as
+create or replace view review_scores as
 with cat_counts as (
   select
     cycle_id,
@@ -2319,16 +2292,16 @@ left join lateral (
     count(*) as scored_count
   from jsonb_each(r.scores) e
   where jsonb_typeof(e.value) = 'number'
-) s on true
-where is_staff();
+) s on true;
 
+-- Only the Worker reads this (stage 4a); who may see scores is its rule
+-- (requireStaff in server/src/data/scoring.ts). It used to filter on
+-- is_staff(), which let the Worker through only via the stage-0 shim.
 comment on view review_scores is
-  'Per-review score metrics. Filtered to staff only to prevent applicant score snooping.';
-
-grant select on review_scores to authenticated;
+  'Per-review score metrics. Read by the Worker only; it decides who sees scores.';
 
 -- Per application and round: the consensus number the deliberation screens show.
-create or replace view application_scores with (security_barrier = true) as
+create or replace view application_scores as
 select
   rs.application_id,
   rs.cycle_id,
@@ -2339,13 +2312,10 @@ select
   min(rs.overall_score) filter (where rs.submitted_at is not null and rs.is_complete) as low_score,
   max(rs.overall_score) filter (where rs.submitted_at is not null and rs.is_complete) as high_score
 from review_scores rs
-where is_staff()
 group by rs.application_id, rs.cycle_id, rs.stage;
 
 comment on view application_scores is
-  'Aggregated application score metrics per stage. Filtered to staff only.';
-
-grant select on application_scores to authenticated;
+  'Aggregated application score metrics per stage. Read by the Worker only; it decides who sees scores.';
 
 -- ---------------------------------------------------------------------------
 -- Calibrated ranking (Bradley-Terry)

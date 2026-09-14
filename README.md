@@ -58,8 +58,9 @@ Three roles, enforced by database policy:
 
 ¹ Members see applicant names on the Applicants roster, but the **pairwise
 comparison that decides the resume-round ranking is name-blind** — candidates
-appear there as stable pseudonyms (`Candidate 4F2A`) via the `reviewer_applications`
-view. Demographics stay admin-only throughout.
+appear there as stable pseudonyms (`Candidate 4F2A`); the Worker withholds names for
+that round (`namesVisible` in `server/src/authz/policies.ts`). Demographics stay
+admin-only throughout.
 
 Anyone may sign up; an account with no staff-allowlist entry is an applicant and can reach
 exactly one record — their own application. Staff roles are granted on the Team screen.

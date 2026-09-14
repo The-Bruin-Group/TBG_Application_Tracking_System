@@ -77,19 +77,14 @@ identity. This is the rule that makes name-blind pairwise review actually name-b
 
 **Names are hidden from members during the resume round, and only then.** That round is
 decided by name-blind pairwise comparison; from the coffee chat onward reviewers meet the
-candidates in person, so names are theirs to see. RLS filters rows but not columns, so
-this takes two parts working together:
+candidates in person, so names are theirs to see.
 
-- Members have **no** `select` policy on `applications`. Giving them one — even a
-  reasonable-looking `is_staff()` — silently undoes the blinding, because they could read
-  `first_name` straight off the table.
-- They read the `reviewer_applications` view instead. It is owned by the migration role,
-  so it bypasses RLS and does its own access control, which is what lets it null out
-  identifying columns while `reviewer_may_see_names()` is false.
-
-The `users` table needed the same treatment: it carries every applicant's name and email,
-so a member reaching applicant rows there was a second route around the blinding. Members
-now see staff at all times and applicants only once the round allows names.
+Since the authorization move this is the Worker's rule — `namesVisible` in
+`server/src/authz/policies.ts`, per the application's own cycle — tested in
+`server/src/__tests__/authz.test.ts`. Browser roles can't read the database at all (stage
+4a), so there is no direct read to mask. It used to take RLS plus a name-masking
+`reviewer_applications` view (RLS filters rows, not columns); the view was dropped in stage
+4b.
 
 Verified against the live database with a real member session: at the resume round they
 get 25 applications with 0 names and 0 applicant accounts; at group showcase, 25 of each.

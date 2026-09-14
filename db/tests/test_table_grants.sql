@@ -1,7 +1,7 @@
 -- ===========================================================================
 -- The Bruin Group ATS — client table writes (stage 3d)
 -- File: db/tests/test_table_grants.sql
--- (stage 3d writes; stage 4a reads and the schema)
+-- (stage 3d writes; stage 4a reads and the schema; stage 4b views)
 --
 -- Since stage 2 every write goes through the Worker with the service key.
 -- Migration 20260914150000 took every write privilege on public tables, views
@@ -21,6 +21,8 @@
 --   W7. ...or read any public table, view or sequence (stage 4a).
 --   W8. Neither has USAGE on schema public, even through PUBLIC; the Worker's
 --       service_role and Supabase Auth's supabase_auth_admin keep theirs.
+--   W9. No view decides what it shows by who is reading (stage 4b): the
+--       scoring views give every row to a reader is_staff() would call nobody.
 --   W6. Signing up from the staff invite list still makes a staff account.
 --       handle_new_user used to set a flag to get past protect_users_insert,
 --       which would otherwise have reset the role to applicant; the flag and
@@ -46,6 +48,10 @@ insert into applications (id, cycle_id, applicant_id, first_name, last_name, ema
 values ('7a000000-0000-4000-8000-0000000000a1', '7a000000-0000-4000-8000-0000000000c1',
         '7a000000-0000-4000-8000-000000000003', 'Gia', 'Grants', 'grants.applicant@uclabruin.test',
         2044, 'freshman', 'freshman', 'freshman', 'Econ', 3.9, 'high_school');
+
+insert into reviews (application_id, reviewer_id, stage, scores, note_fields)
+values ('7a000000-0000-4000-8000-0000000000a1', '7a000000-0000-4000-8000-000000000002',
+        'application', '{}', '{}');
 
 do $$
 declare
@@ -166,6 +172,22 @@ begin
     raise notice '  [PASS] W7: no public table, view or sequence is readable by anon or authenticated';
   else
     raise exception '  [FAIL] W7: readable by a client role: %', v_got;
+  end if;
+
+  -- W9: a direct connection with no claims — is_staff() is false for it.
+  v_tests := v_tests + 1;
+  select string_agg(c.relname, ', ') into v_got
+  from pg_class c join pg_namespace n on n.oid = c.relnamespace
+  where n.nspname = 'public' and c.relkind in ('v', 'm')
+    and pg_get_viewdef(c.oid) ~ '(is_staff\(|current_role_is\(|reviewer_may_see_names\(|auth\.uid\(|auth\.jwt\()';
+  perform set_config('request.jwt.claims', '', true);
+  if v_got is null
+     and (select count(*) from public.review_scores where application_id = '7a000000-0000-4000-8000-0000000000a1') = 1
+     and (select total_reviews from public.application_scores where application_id = '7a000000-0000-4000-8000-0000000000a1') = 1 then
+    v_passed := v_passed + 1;
+    raise notice '  [PASS] W9: no view reads the caller; the scoring views give their rows to any reader that can reach them';
+  else
+    raise exception '  [FAIL] W9: views reading the caller: %; or the scoring views filtered a claimless reader', coalesce(v_got, '(none)');
   end if;
 
   -- W8
