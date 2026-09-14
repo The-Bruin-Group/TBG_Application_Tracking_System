@@ -1,7 +1,7 @@
 -- ===========================================================================
 -- The Bruin Group ATS — client table writes (stage 3d)
 -- File: db/tests/test_table_grants.sql
--- (stage 3d writes; stage 4a reads and the schema; stage 4b views)
+-- (stage 3d writes; stage 4a reads and the schema; 4b views; 4c policies)
 --
 -- Since stage 2 every write goes through the Worker with the service key.
 -- Migration 20260914150000 took every write privilege on public tables, views
@@ -18,11 +18,14 @@
 --   W5. A signed-in applicant can't set their own application's status — the
 --       direct PostgREST write protect_application_stage_status used to stop.
 --       Since stage 4a the schema refuses it before the table is looked at.
---   W7. ...or read any public table, view or sequence (stage 4a).
+--   W7. ...or read any public table, view, sequence or column (stage 4a).
 --   W8. Neither has USAGE on schema public, even through PUBLIC; the Worker's
 --       service_role and Supabase Auth's supabase_auth_admin keep theirs.
 --   W9. No view decides what it shows by who is reading (stage 4b): the
 --       scoring views give every row to a reader is_staff() would call nobody.
+--   W10. RLS is on for every public table with no policy anywhere in public,
+--        and our storage.objects policies are gone (stage 4c) — RLS with no
+--        policies is the backstop should a table ever be granted by mistake.
 --   W6. Signing up from the staff invite list still makes a staff account.
 --       handle_new_user used to set a flag to get past protect_users_insert,
 --       which would otherwise have reset the role to applicant; the flag and
@@ -165,7 +168,8 @@ begin
   join pg_namespace n on n.oid = c.relnamespace
   cross join (values ('anon'), ('authenticated')) r(role)
   where n.nspname = 'public'
-    and ((c.relkind in ('r', 'p', 'v', 'm', 'f') and has_table_privilege(r.role, c.oid, 'SELECT'))
+    and ((c.relkind in ('r', 'p', 'v', 'm', 'f') and (has_table_privilege(r.role, c.oid, 'SELECT')
+                                                      or has_any_column_privilege(r.role, c.oid, 'SELECT')))
       or (c.relkind = 'S' and has_sequence_privilege(r.role, c.oid, 'SELECT')));
   if v_got is null then
     v_passed := v_passed + 1;
@@ -188,6 +192,22 @@ begin
     raise notice '  [PASS] W9: no view reads the caller; the scoring views give their rows to any reader that can reach them';
   else
     raise exception '  [FAIL] W9: views reading the caller: %; or the scoring views filtered a claimless reader', coalesce(v_got, '(none)');
+  end if;
+
+  -- W10
+  v_tests := v_tests + 1;
+  select concat_ws('; ',
+    (select 'RLS off: ' || string_agg(c.relname, ', ') from pg_class c
+      where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p') and not c.relrowsecurity),
+    (select 'policies: ' || string_agg(tablename || '.' || policyname, ', ') from pg_policies where schemaname = 'public'),
+    (select 'storage policies: ' || string_agg(policyname, ', ') from pg_policies
+      where schemaname = 'storage' and policyname ~ '^(documents|avatars)_bucket_'))
+  into v_got;
+  if v_got = '' then
+    v_passed := v_passed + 1;
+    raise notice '  [PASS] W10: RLS on everywhere, with no policies in public and none of ours on storage.objects';
+  else
+    raise exception '  [FAIL] W10: %', v_got;
   end if;
 
   -- W8

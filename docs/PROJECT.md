@@ -12,7 +12,7 @@ The Bruin Group ATS is a multi-role recruitment management application. The fron
   - PostgreSQL schema (`db/schema.sql`, `db/migrations/`): 17 tables, 15 enums, 2 scoring views (`review_scores`, `application_scores`; a third, `reviewer_applications`, was dropped in stage 4 of the authorization move), 21 RPC functions, triggers, and comprehensive RLS policies.
   - Role model: 3 discrete roles (`applicant`, `member`, `admin`) governed by `users.role` with immutable role boundaries and staff allowlisting.
   - Name blindness: candidate personal identifiable information (PII) is withheld during the `application` (resume) stage — originally by the `reviewer_applications` view, now by the Worker (`namesVisible` in `server/src/authz/policies.ts`).
-  - Demographic isolation: `demographics` table isolated to `admin` role only via RLS.
+  - Demographic isolation: `demographics` table isolated to `admin` role only via RLS. *(Now enforced by the Worker — `demographicsVisibleTo` — after stage 4 of the authorization move dropped the RLS policies.)*
 
 ## Feature Inventory
 | # | Feature | Description | Milestone | Source |

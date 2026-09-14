@@ -1,14 +1,15 @@
 -- ===========================================================================
 -- The Bruin Group ATS — function EXECUTE grants (stage 3b)
 -- File: db/tests/test_function_grants.sql
--- (stage 3b grants; stage 3c-3d caller checks)
+-- (stage 3b grants; stages 3c-4c caller checks)
 --
 -- Only the Worker's service key calls the database's functions (migration
 -- 20260914130000). These pin that down from the catalog, so a migration that
 -- adds or re-grants a function the wrong way fails here rather than in prod.
 -- Needs 01_grants.sql applied BEFORE the schema, as CI does.
 --
---   F1. anon and authenticated can execute exactly the RLS helpers, nothing else.
+--   F1. anon and authenticated can execute no public function (since 4c there
+--       are no RLS helpers left to spare).
 --   F2. The service role can execute every function the Worker calls.
 --   F3. The service role cannot execute the internal cores it was revoked from.
 --   F4. A function created now is not executable by PUBLIC, anon or
@@ -17,10 +18,9 @@
 --   F6. A signed-in caller of a staff function is refused by a grant (42501)
 --       before its body runs — since stage 4a, the schema's: client roles have
 --       no USAGE on public at all.
---   F7. With the grant as the boundary, functions stop reading who the caller
---       is: only the RLS helpers still call current_role_is / is_staff /
---       auth.uid() / auth.jwt() (3c took the functions, 3d the protect_*
---       triggers). Stage 4 drops the helpers with the policies.
+--   F7. No function reads who the caller is — none calls auth.uid() or
+--       auth.jwt() (3c took the functions, 3d the protect_* triggers, 4c the
+--       RLS helpers and the shim).
 -- ===========================================================================
 
 begin;
@@ -56,9 +56,9 @@ begin
     and not exists (select 1 from pg_depend d where d.objid = p.oid and d.deptype = 'e')
     and (has_function_privilege('anon', p.oid, 'execute')
          or has_function_privilege('authenticated', p.oid, 'execute'));
-  if v_got = 'current_role_is, is_staff, reviewer_may_see_names' then
+  if v_got is null then
     v_passed := v_passed + 1;
-    raise notice '  [PASS] F1: anon/authenticated can execute only the RLS helpers (%)', v_got;
+    raise notice '  [PASS] F1: anon/authenticated can execute no public function';
   else
     raise exception '  [FAIL] F1: anon/authenticated can execute: %', v_got;
   end if;
@@ -144,10 +144,10 @@ begin
   from pg_proc p join pg_namespace n on n.oid = p.pronamespace
   where n.nspname = 'public' and p.prokind = 'f'
     and not exists (select 1 from pg_depend d where d.objid = p.oid and d.deptype = 'e')
-    and p.prosrc ~ '(current_role_is\(|is_staff\(\)|auth\.uid\(\)|auth\.jwt\(\))';
-  if v_got = 'current_role_is, is_staff' then
+    and p.prosrc ~ '(auth\.uid\(\)|auth\.jwt\(\)|request\.jwt\.claim\.sub|current_role_is\(|is_staff\(\))';
+  if v_got is null then
     v_passed := v_passed + 1;
-    raise notice '  [PASS] F7: only the RLS helpers read the caller';
+    raise notice '  [PASS] F7: no function reads the caller';
   else
     raise exception '  [FAIL] F7: functions reading the caller: %', v_got;
   end if;

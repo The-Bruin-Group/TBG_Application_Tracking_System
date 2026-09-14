@@ -54,9 +54,11 @@ language sql stable as $$
   select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid;
 $$;
 
--- The `storage` schema and the slice of storage.objects that schema.sql's bucket
--- policies refer to (bucket_id, name). Supabase's Storage extension owns this
--- table on a real project.
+-- The `storage` schema and the slice of storage.objects (bucket_id, name) that
+-- the bucket policies in older migrations referred to. schema.sql defines none
+-- since stage 4c, but the migration-apply and drift checks replay migrations
+-- that created them (and 20260914190000, which drops them). Supabase's Storage
+-- extension owns this table on a real project.
 create schema if not exists storage;
 grant usage on schema storage to anon, authenticated, service_role;
 

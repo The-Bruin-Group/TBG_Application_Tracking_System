@@ -4,10 +4,11 @@ A recruitment ATS for The Bruin Group. It runs a cohort of applicants through a
 multi-round funnel — resume review, coffee chats, group showcase, final round, decision —
 and turns many overlapping, partial reviews into a defensible ranking.
 
-The distinguishing idea is that **fairness is enforced in the database, not the browser.**
-Reviewer name-blinding, admin-only demographics, and role separation are Postgres
-row-level security policies, so what a signed-in user can read is decided by the server —
-never by client-side filtering that a devtools tab can undo.
+The distinguishing idea is that **fairness is enforced on the server, not the browser.**
+Reviewer name-blinding, admin-only demographics, and role separation are rules in the
+Worker (`server/src/authz/`), which answers every request — so what a signed-in user can
+read is decided by the server, never by client-side filtering that a devtools tab can undo.
+The browser has no access to the database at all.
 
 ## What it does
 
@@ -35,17 +36,17 @@ never by client-side filtering that a devtools tab can undo.
 - **Client** — React 19, TypeScript, Vite, Tailwind CSS v4, React Router. Served as static
   assets by the Worker.
 - **Server** — a Cloudflare Worker (TypeScript, [Hono](https://hono.dev)) that also serves
-  the client bundle. Being introduced incrementally as the sole DB writer behind a typed,
-  Zod-validated, authorized API: writes for applications, attendance, deliberation, groups,
-  pairwise, referrals, reviews, and team already route through it. It verifies the Supabase
-  JWT and forwards it so Postgres RLS evaluates as the caller. Reads still go
-  direct-to-Postgres for now.
-- **Database** — Supabase: Postgres, Auth, and row-level security. RLS remains the
-  authorization backstop during the migration.
+  the client bundle. Every read and write goes through its typed, Zod-validated API: it
+  verifies the Supabase JWT, decides what the caller may do (`server/src/authz/`), and
+  then talks to Postgres with the service key.
+- **Database** — Supabase: Postgres, Auth and Storage. The browser uses Supabase only to
+  sign in and to upload to signed URLs the Worker hands out; the `anon` and
+  `authenticated` roles have no access to schema `public`. RLS stays on for every table,
+  with no policies, as a backstop.
 
 ## Roles & access
 
-Three roles, enforced by database policy:
+Three roles, enforced by the Worker:
 
 | | applicant | member | admin |
 | --- | :---: | :---: | :---: |
@@ -91,7 +92,7 @@ VITE_SUPABASE_ANON_KEY=<anon key>
 ```
 
 The URL must be the bare project root — no path, no trailing slash. The anon key is public
-by design; every table is behind row-level security. Database setup, migrations, and seed
+by design: it only reaches Supabase Auth, since browser roles have no access to the database. Database setup, migrations, and seed
 data are covered in [`db/README.md`](db/README.md).
 
 ## Project structure
@@ -126,8 +127,9 @@ docs/            Design system, roadmap, test infra
 npm test               # client suites + adversarial security harnesses
 npm run test:client    # Node test runner (client/src/__tests__)
 npm run build          # tsc + vite — the type-check and bundle gate
-npm run db:test        # re-runs RLS policies per role against $DATABASE_URL
+npm run db:test        # checks browser roles reach nothing, against $DATABASE_URL
 ```
 
-The RLS suite checks for privilege escalation, PII unmasking, and score leakage. The
+The SQL suites check that browser roles can read, write and call nothing, and that the
+database functions the Worker uses behave. The
 approach is written up in [`docs/TEST_INFRA.md`](docs/TEST_INFRA.md).

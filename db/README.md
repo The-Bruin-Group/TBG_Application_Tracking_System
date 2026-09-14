@@ -65,15 +65,18 @@ one cycle is active at a time.
 graduation year in a helper. The coffee chat grouping rules depend on it and the
 derivation differs between a fall and a winter cycle, so it's a column.
 
-**Demographics is its own table with an admin-only policy.** The notes omit demographics
-entirely, but there's a whole screen for it — and right now the application form never
-collects it, so it would arrive empty regardless. The important part is the policy:
-`demographics_admin_only` enforces at the database what `forReviewer()` currently promises
-in the browser. Client-side filtering is one devtools tab away from useless.
+**Demographics is its own table, and never reaches a reviewer.** The notes omit
+demographics entirely, but there's a whole screen for it. Admins see it (the breakdown
+screen shows aggregates only) and an applicant sees their own answers; members never do,
+so it plays no part in grading or deliberation. The Worker enforces that
+(`demographicsVisibleTo` in `server/src/authz/policies.ts`, `server/src/data/demographics.ts`).
+Client-side filtering is one devtools tab away from useless, which is why it isn't the
+browser's call. (An RLS policy did this until stage 4 of the authorization move.)
 
-**Documents get a read policy per kind.** A member can fetch
-`name_blocked_resume` and nothing else; the regular resume and the headshot carry
-identity. This is the rule that makes name-blind pairwise review actually name-blind.
+**Documents are visible per kind.** During the resume round a member can open the
+`name_blocked_resume` and the headshot, not the named resume; that is what makes name-blind
+pairwise review actually name-blind. The Worker decides (`documentVisibleTo` in
+`server/src/authz/policies.ts`) and only then signs a URL for the file.
 
 **Names are hidden from members during the resume round, and only then.** That round is
 decided by name-blind pairwise comparison; from the coffee chat onward reviewers meet the
@@ -98,19 +101,18 @@ only if comparison volume makes that hurt.
 rejected someone, and when. One table, and it answers the question that always gets asked
 after decisions go out.
 
-**RLS is on for all 22 tables, with no exceptions.** The anon key is public by design, so
-a table without RLS is readable *and writable* by anyone who opens devtools. Reference
-tables get the same treatment as sensitive ones — without a policy on `cycles`, a stranger
-could advance your cycle to Decision.
+**Only the Worker reaches the database.** The anon key is public by design, so the browser
+roles (`anon`, `authenticated`) have no privileges in schema `public` and no `USAGE` on it;
+default privileges keep new objects closed to them. The Worker uses the service key, which
+bypasses RLS. **RLS stays on for all 22 tables, with no policies** — the backstop: were a
+browser role ever granted a table by mistake, it would still read no row and change none.
+`db/tests/test_table_grants.sql` and `test_function_grants.sql` fail if a migration opens
+anything to a browser role.
 
 **Signups are mirrored into `public.users` by a trigger.** Supabase writes to `auth.users`,
 which nothing else can reference. `on_auth_user_created` copies the new row across, taking
 names from the signup metadata. The role always starts at `applicant` and is raised by an
 admin from the team screen, so signing up can never make you staff.
-
-**The two RLS helper functions are `security definer` on purpose.** A policy on `users`
-that called a normal function querying `users` would recurse forever. This is a well-known
-Supabase footgun — there's a comment on them in the schema saying so.
 
 ## The coffee chat rules, as encoded
 
@@ -137,6 +139,9 @@ code path and was dropped in migration 055. Grouping is random within pool, and
 The schema was applied to a throwaway Postgres database with `auth.users` and `auth.uid()`
 stubbed, then exercised with twelve tests. All twelve behaved as intended, and every one of
 the tables came back with RLS enabled and at least two policies attached:
+
+*(That was the original RLS design. Since stage 4 of the authorization move the tables have
+RLS enabled with no policies; see "Only the Worker reaches the database" above.)*
 
 | # | Test | Result |
 | --- | --- | --- |
@@ -326,6 +331,6 @@ all of which produce confusing errors rather than obvious ones:
 - Seed/fixture data. Synthetic applicant generators produce realistic applicants.
 - Migrations are managed incrementally via `db/migrate.sh` applying versioned scripts
   in `db/migrations/` against the Supabase database.
-- Storage bucket policies. The `documents` table records the mapping; the bucket itself
-  needs matching rules so a signed URL can't be requested for a document the caller
-  isn't allowed to read.
+- ~~Storage bucket policies.~~ Not needed: both buckets are private and the Worker only
+  signs a URL after `documentVisibleTo` / the avatar rules allow it. (The bucket policies
+  that existed for direct browser access were dropped in stage 4c.)

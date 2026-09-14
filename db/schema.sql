@@ -129,7 +129,6 @@ create trigger users_keep_an_active_admin
   execute function ensure_an_active_admin_remains();
 
 
-
 -- ---------------------------------------------------------------------------
 -- Cycles
 -- ---------------------------------------------------------------------------
@@ -357,10 +356,10 @@ create table documents (
   application_id uuid not null references applications(id) on delete cascade,
   kind           document_kind not null,
   -- Always a path INTO the bucket, `{application_id}/{kind}.{ext}` — never an
-  -- external URL. documents_bucket_read joins this to storage.objects.name, so
-  -- a row holding anything else is invisible to that policy. It is written at
-  -- insert time even while sync_status is 'pending', so the policy is correct
-  -- the moment the object appears.
+  -- external URL. The Worker signs a URL for this path only after checking it
+  -- belongs to the application (storagePathBelongsTo in server/src/authz/
+  -- policies.ts). It is written at insert time even while sync_status is
+  -- 'pending', so it is right the moment the object appears.
   storage_path   text not null,
   filename       text not null,
   content_type   text not null,
@@ -389,9 +388,9 @@ create index if not exists documents_app_kind_idx on documents (application_id, 
 create index documents_sync_pending_idx on documents (sync_status, uploaded_at)
   where sync_status <> 'ready';
 
--- Separate table on purpose. It is never joined into a reviewer-facing query,
--- and its RLS policy is admin-only — the guarantee the frontend makes in
--- forReviewer() has to be enforced here, not in the client.
+-- Separate table on purpose. It is never joined into a reviewer-facing query;
+-- only admins see it, as aggregates, and only through the Worker
+-- (demographicsVisibleTo in server/src/authz/policies.ts, data/demographics.ts).
 create table demographics (
   application_id uuid primary key references applications(id) on delete cascade,
   gender         gender not null default 'undisclosed',
@@ -1160,61 +1159,21 @@ create trigger trg_prevent_audit_mutation
 before update on application_events
 for each row
 execute function prevent_audit_mutation();
--- ---------------------------------------------------------------------------
--- Row level security
--- ---------------------------------------------------------------------------
 
--- Both helpers are SECURITY DEFINER and owned by the migration role, which owns
--- `users` and therefore bypasses RLS on it. That is deliberate: a policy on
--- `users` that called a plain function querying `users` would recurse forever.
--- This is the classic Supabase footgun; don't "fix" these into normal functions.
+-- ---------------------------------------------------------------------------
+-- Row level security: on everywhere, with no policies
+-- ---------------------------------------------------------------------------
 --
--- A PostgREST request made with the service-role key counts as an admin (and as
--- staff) here. That key already bypasses RLS; this only stops the protection
--- triggers and function guards from refusing the Worker while authorization
--- moves into it. Temporary — see migration 20260911120000.
-create or replace function is_service_role() returns boolean
-language sql stable set search_path = public as $$
-  select coalesce(
-    nullif(current_setting('request.jwt.claims', true), '')::jsonb ->> 'role',
-    ''
-  ) = 'service_role';
-$$;
-
-comment on function is_service_role() is
-  'True for a PostgREST request made with the service-role key. Temporary: see the Worker authorization migration.';
-
-create or replace function current_role_is(target role) returns boolean
-language sql stable security definer set search_path = public as $$
-  select (target = 'admin' and is_service_role())
-      or exists (
-        select 1 from users
-        where id = auth.uid() and role = target and is_active
-      );
-$$;
-
-create or replace function is_staff() returns boolean
-language sql stable security definer set search_path = public as $$
-  select is_service_role()
-      or exists (
-        select 1 from users
-        where id = auth.uid() and role in ('admin', 'member') and is_active
-      );
-$$;
-
--- The resume round is decided by name-blind pairwise comparison, so reviewers
--- must not see who they are reading. From the coffee chat onward they meet the
--- candidates in person and names are theirs to see.
-create or replace function reviewer_may_see_names() returns boolean
-language sql stable security definer set search_path = public as $$
-  select coalesce(
-    (select current_stage <> 'application' from cycles where is_active limit 1),
-    false  -- no active cycle: assume blind, never leak by default
-  );
-$$;
-
--- Every table, without exception. A table left out here is fully readable AND
--- writable by anyone holding the anon key, which is public by design.
+-- Only the Worker (service_role, which bypasses RLS) and the owner read or write
+-- these tables; anon and authenticated have no privileges on them and no USAGE
+-- on schema public (stages 3d and 4a). The policies that used to decide what a
+-- browser session could see were dropped in stage 4c — the Worker's rules in
+-- server/src/authz/ are the only ones.
+--
+-- RLS stays enabled on every table, without exception, as the backstop: with
+-- no policies it lets nothing through, so a client role granted a table by
+-- mistake would still read no row and change none. Enable it on every new
+-- table too.
 alter table users                       enable row level security;
 alter table cycles                      enable row level security;
 alter table questions                   enable row level security;
@@ -1232,269 +1191,10 @@ alter table pnm_group_hosts             enable row level security;
 alter table round_attendance            enable row level security;
 alter table application_events          enable row level security;
 
--- Applicants see their own application; staff (members and admins) see all applications.
-create policy applications_self on applications for select
-  using (applicant_id = auth.uid() or is_staff());
-
-create policy applications_insert_self on applications for insert
-  with check (applicant_id = auth.uid());
-
-create policy applications_update on applications for update
-  using (
-    (
-      applicant_id = auth.uid()
-      and exists (
-        select 1 from cycles c
-        where c.id = applications.cycle_id
-          and (c.applications_close_at is null or now() <= c.applications_close_at)
-      )
-    )
-    or current_role_is('admin')
-  )
-  with check (
-    (
-      applicant_id = auth.uid()
-      and exists (
-        select 1 from cycles c
-        where c.id = applications.cycle_id
-          and (c.applications_close_at is null or now() <= c.applications_close_at)
-      )
-    )
-    or current_role_is('admin')
-  );
-
-create policy responses_read on application_responses for select
-  using (
-    is_staff()
-    or exists (
-      select 1 from applications a
-      where a.id = application_id and a.applicant_id = auth.uid()
-    )
-  );
-
--- THE important one. Demographics is admin-only at the database, not filtered
--- in the browser — anything omitted only in the client is one devtools tab
--- away from being read.
-create policy demographics_admin_only on demographics for select
-  using (current_role_is('admin'));
-
-create policy demographics_insert_self on demographics for insert
-  with check (
-    exists (
-      select 1 from applications a
-      where a.id = application_id and a.applicant_id = auth.uid()
-    )
-  );
-
--- A member reads and writes only their own reviews; admins read everything.
-create policy reviews_own on reviews for select
-  using (reviewer_id = auth.uid() or current_role_is('admin'));
-
-create policy reviews_write_own on reviews for all
-  using (reviewer_id = auth.uid() and is_staff())
-  with check (reviewer_id = auth.uid() and is_staff());
-
-create policy reviews_admin_write on reviews for all
-  using (current_role_is('admin'))
-  with check (current_role_is('admin'));
-
--- Referrals. Every staff member reads all of them (the "who referred this
--- candidate" view); each writes/edits/deletes only their own, one per candidate
--- (the unique (application_id, author_id) constraint). Admins moderate.
-create policy referrals_read_staff on referrals for select
-  using (is_staff());
-
-create policy referrals_write_own on referrals for all
-  using (author_id = auth.uid() and is_staff())
-  with check (author_id = auth.uid() and is_staff());
-
-create policy referrals_admin_all on referrals for all
-  using (current_role_is('admin'))
-  with check (current_role_is('admin'));
-
--- Round-day attendance: write is admin-only, read is available to staff (admins & members)
--- so candidate arrival status is visible across Check-In and Groups screens.
-create policy round_attendance_admin_all on round_attendance for all
-  using (current_role_is('admin'))
-  with check (current_role_is('admin'));
-
-create policy round_attendance_staff_read on round_attendance for select
-  using (is_staff());
-
-create policy pairwise_own on pairwise_comparisons for select
-  using (reviewer_id = auth.uid() or current_role_is('admin'));
-
-create policy pairwise_write_own on pairwise_comparisons for update
-  using (reviewer_id = auth.uid())
-  with check (reviewer_id = auth.uid());
-
--- Reviewers must be able to reach the name-blocked resume and nothing else.
--- The regular resume and the headshot carry identity.
-create policy documents_read on documents for select
-  using (
-    current_role_is('admin')
-    or (current_role_is('member') and kind = 'name_blocked_resume')
-    or exists (
-      select 1 from applications a
-      where a.id = application_id and a.applicant_id = auth.uid()
-    )
-  );
-
--- Applicants manage their own uploads and their own answers prior to deadline.
-create policy documents_write_own on documents for all
-  using (
-    current_role_is('admin')
-    or exists (
-      select 1 from applications a
-      join cycles c on c.id = a.cycle_id
-      where a.id = application_id
-        and a.applicant_id = auth.uid()
-        and (c.applications_close_at is null or now() <= c.applications_close_at)
-    )
-  )
-  with check (
-    current_role_is('admin')
-    or exists (
-      select 1 from applications a
-      join cycles c on c.id = a.cycle_id
-      where a.id = application_id
-        and a.applicant_id = auth.uid()
-        and (c.applications_close_at is null or now() <= c.applications_close_at)
-    )
-  );
-
-create policy responses_write_own on application_responses for all
-  using (
-    current_role_is('admin')
-    or exists (
-      select 1 from applications a
-      join cycles c on c.id = a.cycle_id
-      where a.id = application_id
-        and a.applicant_id = auth.uid()
-        and (c.applications_close_at is null or now() <= c.applications_close_at)
-    )
-  )
-  with check (
-    current_role_is('admin')
-    or exists (
-      select 1 from applications a
-      join cycles c on c.id = a.cycle_id
-      where a.id = application_id
-        and a.applicant_id = auth.uid()
-        and (c.applications_close_at is null or now() <= c.applications_close_at)
-    )
-  );
-
--- Reference data: readable by anyone signed in, writable only by admins.
--- Without these two, an anon key could rewrite the prompts or advance the
--- cycle to Decision.
-create policy cycles_read on cycles for select
-  using (auth.uid() is not null);
-
-create policy cycles_admin_write on cycles for all
-  using (current_role_is('admin'))
-  with check (current_role_is('admin'));
-
-create policy questions_read on questions for select
-  using (auth.uid() is not null);
-
-create policy questions_admin_write on questions for all
-  using (current_role_is('admin'))
-  with check (current_role_is('admin'));
-
--- Staff need each other's names for the team screen, the scoreboard, and every
--- "reviewed by" label. Applicants see only themselves. Members reach applicant
--- accounts only once the round allows names — otherwise this table is a second
--- route around the blinding.
-create policy users_read on users for select
-  using (
-    id = auth.uid()
-    or current_role_is('admin')
-    or (is_staff() and role <> 'applicant')
-    or (is_staff() and reviewer_may_see_names())
-  );
-
-create policy users_admin_write on users for all
-  using (current_role_is('admin'))
-  with check (current_role_is('admin'));
 
 -- Staff edit their own name and photo through the Worker (server/src/data/team.ts
--- and avatars.ts), which writes only those columns. There is deliberately no
--- self-update policy on users: it would also expose `email` (the allowlist join
--- key) and `ucla_uid` (what ties an account to its application) to the writer.
+-- and avatars.ts), which writes only those columns.
 
-create policy review_assignments_read on review_assignments for select
-  using (is_staff() or reviewer_id = auth.uid());
-
-create policy review_assignments_admin_write on review_assignments for all
-  using (current_role_is('admin'))
-  with check (current_role_is('admin'));
-
--- The comparison generator runs as an admin; members only submit their own.
-create policy pairwise_admin_write on pairwise_comparisons for all
-  using (current_role_is('admin'))
-  with check (current_role_is('admin'));
-
--- Grouping: staff see every group, a PNM sees only the one they are in — they
--- need the time and place of their own coffee chat.
-create policy pnm_groups_read on pnm_groups for select
-  using (
-    is_staff()
-    or exists (
-      select 1
-      from pnm_group_members m
-      join applications a on a.id = m.application_id
-      where m.group_id = pnm_groups.id and a.applicant_id = auth.uid()
-    )
-  );
-
-create policy pnm_groups_admin_write on pnm_groups for all
-  using (current_role_is('admin'))
-  with check (current_role_is('admin'));
-
-create policy pnm_group_members_read on pnm_group_members for select
-  using (
-    is_staff()
-    or exists (
-      select 1 from applications a
-      where a.id = application_id and a.applicant_id = auth.uid()
-    )
-  );
-
-create policy pnm_group_members_admin_write on pnm_group_members for all
-  using (current_role_is('admin'))
-  with check (current_role_is('admin'));
-
-create policy pnm_group_hosts_read on pnm_group_hosts for select
-  using (
-    is_staff()
-    or exists (
-      select 1
-      from pnm_group_members m
-      join applications a on a.id = m.application_id
-      where m.group_id = pnm_group_hosts.group_id and a.applicant_id = auth.uid()
-    )
-  );
-
-create policy pnm_group_hosts_admin_write on pnm_group_hosts for all
-  using (current_role_is('admin'))
-  with check (current_role_is('admin'));
-
--- The audit trail is admin-readable and append-only for staff. Nobody edits it.
-create policy application_events_read on application_events for select
-  using (current_role_is('admin'));
-
-create policy application_events_insert on application_events for insert
-  with check (
-    is_staff()
-    or (
-      actor_id = auth.uid()
-      and exists (
-        select 1 from applications a
-        where a.id = application_id and a.applicant_id = auth.uid()
-      )
-    )
-  );
 
 -- ---------------------------------------------------------------------------
 -- Name blinding
@@ -1505,39 +1205,6 @@ create policy application_events_insert on application_events for insert
 -- per the application's own cycle. The reviewer_applications view that masked
 -- names for direct reads was dropped in stage 4b, once nothing but the Worker
 -- could read the database.
-
--- ---------------------------------------------------------------------------
--- Admin write policies
--- ---------------------------------------------------------------------------
-
--- Admins undo a bad import, remove a withdrawal, or add a walk-in by hand.
--- The spreadsheet importer never needs these: it is security definer and
--- bypasses RLS, which is why their absence stayed invisible until a delete was
--- attempted and silently removed nothing.
-create policy applications_admin_insert on applications for insert
-  with check (current_role_is('admin'));
-
-create policy applications_admin_delete on applications for delete
-  using (current_role_is('admin'));
-
-create policy demographics_admin_write on demographics for all
-  using (current_role_is('admin'))
-  with check (current_role_is('admin'));
-
--- An applicant may revise their own self-reported demographics.
-create policy demographics_update_own on demographics for update
-  using (
-    exists (
-      select 1 from applications a
-      where a.id = application_id and a.applicant_id = auth.uid()
-    )
-  )
-  with check (
-    exists (
-      select 1 from applications a
-      where a.id = application_id and a.applicant_id = auth.uid()
-    )
-  );
 
 -- ---------------------------------------------------------------------------
 -- Staff allowlist, unlinked applications, and spreadsheet import
@@ -1569,12 +1236,6 @@ comment on table staff_allowlist is
 
 alter table staff_allowlist enable row level security;
 
-create policy staff_allowlist_admin_read on staff_allowlist for select
-  using (current_role_is('admin'));
-
-create policy staff_allowlist_admin_write on staff_allowlist for all
-  using (current_role_is('admin'))
-  with check (current_role_is('admin'));
 
 -- ---------------------------------------------------------------------------
 -- Applications can exist before their applicant does
@@ -1694,40 +1355,8 @@ grant execute on function update_cycle_field_config(uuid, jsonb) to service_role
 -- Cycle lifecycle (identical to db/migrations/004)
 -- ---------------------------------------------------------------------------
 
--- ---------------------------------------------------------------------------
--- Name-blinding follows each application's own cycle
--- ---------------------------------------------------------------------------
-
--- The no-argument version still exists for the users_read policy, where the
--- question really is about the live cycle.
-create or replace function reviewer_may_see_names(p_cycle uuid) returns boolean
-language sql stable security definer set search_path = public as $$
-  select coalesce(
-    (select current_stage <> 'application' from cycles where id = p_cycle),
-    false  -- unknown cycle: assume blind
-  );
-$$;
-
-comment on function reviewer_may_see_names(uuid) is
-  'False while that cycle is at its resume round. Per-cycle, so browsing a past cycle is not governed by the live one.';
-
-
--- ---------------------------------------------------------------------------
--- Everyone signed in can see which cycles exist
--- ---------------------------------------------------------------------------
-
--- Applicants need the name and dates of the cycle they applied to; the list is
--- not sensitive. Writes stay admin-only via the existing cycles_admin_write.
-drop policy if exists cycles_read on cycles;
-create policy cycles_read on cycles for select
-  using (auth.uid() is not null);
-
-revoke select on cycles from authenticated, anon, public;
-grant select (
-  id, name, season, year, is_active, current_stage, current_phase,
-  applications_open_at, applications_close_at, round_started_at, round_ends_at,
-  decisions_release_at, target_class_size, field_config, created_at, updated_at
-) on cycles to authenticated;
+-- The Worker reads cycles with the service key. webhook_secret leaves the
+-- database only through get_cycle_webhook_secret() (admins, via the Worker).
 grant select on cycles to service_role;
 
 -- ---------------------------------------------------------------------------
@@ -1935,13 +1564,6 @@ comment on table staff_email_domains is
 
 alter table staff_email_domains enable row level security;
 
--- Readable by staff so the Team screen can explain why a promotion was refused.
-create policy staff_email_domains_read on staff_email_domains for select
-  using (is_staff());
-
-create policy staff_email_domains_admin_write on staff_email_domains for all
-  using (current_role_is('admin'))
-  with check (current_role_is('admin'));
 
 -- Admin-only access to a cycle's Google Form webhook secret. The secret is
 -- never in the columns the client selects from `cycles`; it is only ever read
@@ -2175,17 +1797,6 @@ create table if not exists rubric_bands (
 alter table round_categories enable row level security;
 alter table rubric_bands enable row level security;
 
-drop policy if exists round_categories_read on round_categories;
-create policy round_categories_read on round_categories for select using (auth.uid() is not null);
-drop policy if exists round_categories_admin on round_categories;
-create policy round_categories_admin on round_categories for all
-  using (current_role_is('admin')) with check (current_role_is('admin'));
-
-drop policy if exists rubric_bands_read on rubric_bands;
-create policy rubric_bands_read on rubric_bands for select using (auth.uid() is not null);
-drop policy if exists rubric_bands_admin on rubric_bands;
-create policy rubric_bands_admin on rubric_bands for all
-  using (current_role_is('admin')) with check (current_role_is('admin'));
 
 -- ---------------------------------------------------------------------------
 -- Default round configuration
@@ -3103,33 +2714,6 @@ create index if not exists deliberation_votes_user_idx on deliberation_votes (us
 
 alter table deliberation_votes enable row level security;
 
--- Protect vote secrecy: members read own votes; admins read all
-drop policy if exists deliberation_votes_select on deliberation_votes;
-create policy deliberation_votes_select on deliberation_votes
-  for select using (user_id = auth.uid() or current_role_is('admin'));
-
--- Staff can insert their own votes
-drop policy if exists deliberation_votes_insert on deliberation_votes;
-create policy deliberation_votes_insert on deliberation_votes
-  for insert with check (
-    is_staff() and user_id = auth.uid()
-  );
-
--- Allow staff to update their own votes, or admins to manage
-drop policy if exists deliberation_votes_update on deliberation_votes;
-create policy deliberation_votes_update on deliberation_votes
-  for update using (
-    (is_staff() and user_id = auth.uid()) or current_role_is('admin')
-  ) with check (
-    (is_staff() and user_id = auth.uid()) or current_role_is('admin')
-  );
-
--- Allow staff to delete their own votes, or admins to manage
-drop policy if exists deliberation_votes_delete on deliberation_votes;
-create policy deliberation_votes_delete on deliberation_votes
-  for delete using (
-    (is_staff() and user_id = auth.uid()) or current_role_is('admin')
-  );
 
 -- Members vote only during 'deliberation', admins any time: the Worker's rule
 -- (server/src/data/deliberation.ts castVote). The phase trigger is gone (3d).
@@ -3764,10 +3348,6 @@ create unique index if not exists email_templates_global_type_idx on email_templ
 
 alter table email_templates enable row level security;
 
--- Admin-managed: templates are edited only through admin-gated Worker routes.
-create policy email_templates_admin_all on email_templates for all
-  using (current_role_is('admin'))
-  with check (current_role_is('admin'));
 
 -- ---------------------------------------------------------------------------
 -- Supabase Custom Access Token Hook
@@ -3810,17 +3390,14 @@ grant execute on function public.custom_access_token_hook to supabase_auth_admin
 revoke execute on function public.custom_access_token_hook from authenticated, anon, public;
 
 -- ---------------------------------------------------------------------------
--- Storage buckets and their policies
+-- Storage buckets
 -- ---------------------------------------------------------------------------
 --
--- Supabase checks access twice for a stored file: once on the metadata row
--- (public.documents, above) and again on storage.objects for the bytes. These
--- are the storage half. Each policy is copied from the migration that last
--- defined it, so a fresh build carries the same file protection as production:
---   documents_bucket_delete                  013
---   documents_bucket_read / insert / update  030
---   avatars_bucket_*                         20260908140000
--- Both buckets are private: every read goes through a signed URL.
+-- Both buckets are private. The Worker decides who may read or write a file and
+-- hands out signed URLs (server/src/data/documents.ts, avatars.ts); a signed
+-- upload or download is checked against its token, not a policy. The
+-- storage.objects policies that let browser sessions reach the files directly
+-- were dropped in stage 4c.
 
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
 values (
@@ -3842,119 +3419,6 @@ values (
 )
 on conflict (id) do nothing;
 
--- Documents: path is {application_id or owner uid}/{kind}.{ext}.
-drop policy if exists documents_bucket_read on storage.objects;
-create policy documents_bucket_read on storage.objects for select
-  using (
-    bucket_id = 'documents'
-    and (
-      public.current_role_is('admin')
-      or split_part(name, '/', 1)::uuid = auth.uid()
-      or exists (
-        select 1
-        from public.documents d
-        left join public.applications a on a.id = d.application_id
-        where d.storage_path = storage.objects.name
-          and (
-            (public.current_role_is('member') and d.kind = 'name_blocked_resume')
-            or a.applicant_id = auth.uid()
-          )
-      )
-    )
-  );
-
-drop policy if exists documents_bucket_insert on storage.objects;
-create policy documents_bucket_insert on storage.objects for insert
-  with check (
-    bucket_id = 'documents'
-    and name ~ '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}/(resume|name_blocked_resume|headshot)\.(pdf|png|jpg|jpeg|webp)$'
-    and (
-      public.current_role_is('admin')
-      or split_part(name, '/', 1)::uuid = auth.uid()
-      or exists (
-        select 1 from public.applications a
-        join public.cycles c on c.id = a.cycle_id
-        where a.id = split_part(name, '/', 1)::uuid
-          and a.applicant_id = auth.uid()
-          and (c.applications_close_at is null or now() <= c.applications_close_at)
-      )
-    )
-  );
-
-drop policy if exists documents_bucket_update on storage.objects;
-create policy documents_bucket_update on storage.objects for update
-  using (
-    bucket_id = 'documents'
-    and name ~ '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}/(resume|name_blocked_resume|headshot)\.(pdf|png|jpg|jpeg|webp)$'
-    and (
-      public.current_role_is('admin')
-      or split_part(name, '/', 1)::uuid = auth.uid()
-      or exists (
-        select 1 from public.applications a
-        join public.cycles c on c.id = a.cycle_id
-        where a.id = split_part(name, '/', 1)::uuid
-          and a.applicant_id = auth.uid()
-          and (c.applications_close_at is null or now() <= c.applications_close_at)
-      )
-    )
-  );
-
-drop policy if exists documents_bucket_delete on storage.objects;
-create policy documents_bucket_delete on storage.objects for delete
-  using (
-    bucket_id = 'documents'
-    and name ~ '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}/(resume|name_blocked_resume|headshot)\.(pdf|png|jpg|jpeg)$'
-    and (
-      public.current_role_is('admin')
-      or exists (
-        select 1 from public.applications a
-        where a.id = split_part(name, '/', 1)::uuid
-          and a.applicant_id = auth.uid()
-          and a.submitted_at is null
-      )
-    )
-  );
-
--- Avatars: any active staff member reads; each writes only staff/{own id}.{ext}.
--- Split into insert/update/delete rather than `for all`, so the write predicate
--- is never OR-ed into the read policy.
-drop policy if exists avatars_bucket_read on storage.objects;
-create policy avatars_bucket_read on storage.objects for select
-  using (bucket_id = 'avatars' and public.is_staff());
-
-drop policy if exists avatars_bucket_insert on storage.objects;
-create policy avatars_bucket_insert on storage.objects for insert
-  with check (
-    bucket_id = 'avatars'
-    and name ~ '^staff/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\.(png|jpg|jpeg|webp)$'
-    and public.is_staff()
-    and split_part(split_part(name, '/', 2), '.', 1)::uuid = auth.uid()
-  );
-
-drop policy if exists avatars_bucket_update on storage.objects;
-create policy avatars_bucket_update on storage.objects for update
-  using (
-    bucket_id = 'avatars'
-    and name ~ '^staff/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\.(png|jpg|jpeg|webp)$'
-    and public.is_staff()
-    and split_part(split_part(name, '/', 2), '.', 1)::uuid = auth.uid()
-  )
-  with check (
-    bucket_id = 'avatars'
-    and name ~ '^staff/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\.(png|jpg|jpeg|webp)$'
-    and public.is_staff()
-    and split_part(split_part(name, '/', 2), '.', 1)::uuid = auth.uid()
-  );
-
-drop policy if exists avatars_bucket_delete on storage.objects;
-create policy avatars_bucket_delete on storage.objects for delete
-  using (
-    bucket_id = 'avatars'
-    and name ~ '^staff/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\.(png|jpg|jpeg|webp)$'
-    and public.is_staff()
-    and split_part(split_part(name, '/', 2), '.', 1)::uuid = auth.uid()
-  );
-
 
 -- ---------------------------------------------------------------------------
 -- Function EXECUTE lockdown (stage 3b, migration 20260914130000)
@@ -3962,10 +3426,10 @@ create policy avatars_bucket_delete on storage.objects for delete
 -- Keep this at the very end: it applies to every function defined above.
 --
 -- Only the Worker's service key calls the database's functions. EXECUTE is
--- taken from PUBLIC, anon and authenticated on every public function except the
--- three that RLS policies and views call (current_role_is, is_staff,
--- reviewer_may_see_names), which stage 4 drops with the policies. The service
--- role keeps what it has; functions revoked from it on purpose stay revoked.
+-- taken from PUBLIC, anon and authenticated on every public function. (Stage 3b
+-- spared the three RLS helpers; stage 4c dropped them with the policies.) The
+-- service role keeps what it has; functions revoked from it on purpose stay
+-- revoked.
 -- Trigger functions lose EXECUTE too, which is safe: Postgres checks it when a
 -- trigger is created, not when it fires. custom_access_token_hook keeps its
 -- explicit grant to supabase_auth_admin.
@@ -3984,7 +3448,6 @@ begin
     where n.nspname = 'public'
       and p.prokind = 'f'
       and not exists (select 1 from pg_depend d where d.objid = p.oid and d.deptype = 'e')
-      and p.proname not in ('current_role_is', 'is_staff', 'reviewer_may_see_names')
   loop
     execute format('revoke execute on function %s from public, anon, authenticated', fn);
   end loop;
@@ -4002,8 +3465,8 @@ alter default privileges for role postgres in schema public revoke execute on fu
 --
 -- The browser has written no table since stage 2; every write goes through the
 -- Worker with the service key. anon and authenticated lose every write
--- privilege on public tables, views and sequences, so the RLS write policies
--- above can no longer be reached (stage 4 drops them with the read policies).
+-- privilege on public tables, views and sequences (stage 4c then dropped the
+-- RLS policies they could no longer reach).
 -- Reads are unchanged until stage 4. New tables and sequences this role
 -- creates start with no client write privileges either.
 revoke insert, update, delete, truncate, references, trigger
