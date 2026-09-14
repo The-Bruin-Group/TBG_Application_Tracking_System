@@ -1,4 +1,4 @@
--- Stage 4d: drop the app_backend login role.
+-- Stage 4d.1: drop the app_backend login role.
 --
 -- Migration 034 created app_backend for the old backend, which connected
 -- directly to Postgres and ran each request as `authenticated` so RLS would

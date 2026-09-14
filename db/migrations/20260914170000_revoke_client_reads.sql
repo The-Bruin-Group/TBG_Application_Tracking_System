@@ -16,10 +16,11 @@
 --     still inherit it. Without USAGE, PostgREST refuses anything in public to
 --     those roles before looking at a single object.
 --
--- Roles that keep USAGE, all by explicit grant: postgres (owner), service_role
--- (the Worker), supabase_auth_admin (custom_access_token_hook, migration
--- 20260907120000) and app_backend (unused; 4d drops it). Superusers and the
--- pg_read_all_data roles don't need one. Supabase's other login roles lose the
+-- Roles that keep USAGE, all by explicit grant: postgres (owner) and
+-- service_role (the Worker) — plus two leftovers 4d removes: app_backend, the
+-- old backend's unused login role (4d.1), and supabase_auth_admin, granted it
+-- for custom_access_token_hook, a function never registered as an Auth hook
+-- (4d.2). Superusers and the pg_read_all_data roles don't need one. Supabase's other login roles lose the
 -- access they only inherited through PUBLIC; none reads our schema — PostgREST's
 -- authenticator acts as the request's role, and Storage evaluates its policies
 -- as the request's role, whose signed-URL uploads and downloads are checked

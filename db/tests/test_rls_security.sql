@@ -1,26 +1,27 @@
 -- ===========================================================================
--- The Bruin Group ATS — Automated SQL RLS & Security Verification Suite
--- File: db/tests/test_rls_security.sql
+-- The Bruin Group ATS — SQL Security Verification Suite
+-- File: db/tests/test_rls_security.sql (named for the RLS policies it once tested)
 --
--- Executes automated security assertions testing PostgreSQL Row Level Security
--- (RLS) policies, security-barrier views, security-definer RPCs, and protection
--- triggers across all 3 roles:
---   1. applicant
---   2. member
---   3. admin
+-- Since the authorization move only the Worker reaches the database, with the
+-- service key; who may do what is decided in server/src/authz/ and tested in
+-- server/src/__tests__/. This suite checks the database side of that, acting as
+-- each browser session could — anon, and a signed-in applicant, member and
+-- admin — sending requests the way PostgREST would:
 --
--- Requirements Tested:
---   - R1.1 / R6: Role Escalation Protection (users.role & users.is_active)
---   - R1.2-R1.4: Client roles read nothing (stage 4a). Name blinding,
---     demographic isolation and score isolation are the Worker's rules now.
---   - R1.5 / R6: Application Stage/Status Protection (protect_application_stage_status)
---   - R1.6 / R6: Application Events Insert Policy (self-service event logging)
---   - R1.7: (retired) get_demographics_breakdown was dropped in stage 3 —
---     nothing called it; the Worker aggregates demographics itself.
---   - R1.8 / R6: Stored display names (users.full_name)
+--   - R1.1: nobody can change a role or active status directly; the service
+--     role (the Worker, after requireAdmin) can.
+--   - R1.2-R1.4: every sensitive table and view is unreadable (stage 4a). Name
+--     blinding, demographic isolation and score isolation are the Worker's
+--     rules (namesVisible, demographicsVisibleTo, requireStaff).
+--   - R1.5: an applicant can't change their own stage or status directly.
+--   - R1.6: an applicant can't write application_events, for their own
+--     application or anyone else's; the Worker logs events.
+--   - R1.7: (retired) get_demographics_breakdown was dropped in stage 3.
+--   - R8: staff-only functions refuse signed-in callers and run for the
+--     service role.
+--   - R1.8: stored display names (users.full_name).
 --
--- Self-service name and photo edits moved to the Worker in stage 2
--- (server/src/data/team.ts, avatars.ts) and are tested there.
+-- Grant-level checks live in test_table_grants.sql and test_function_grants.sql.
 -- ===========================================================================
 
 begin;
@@ -256,7 +257,7 @@ begin
     end if;
   end;
 
-  -- Test 4.4: Applicant attempting to insert reviews (blocked by reviews_write_own is_staff check)
+  -- Test 4.4: Applicant attempting to insert reviews (refused: no client role may write)
   v_test_count := v_test_count + 1;
   perform ats_test._test_set_auth_context(v_applicant_id);
   v_err_raised := false;

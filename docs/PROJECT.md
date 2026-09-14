@@ -49,7 +49,7 @@ The Bruin Group ATS is a multi-role recruitment management application. The fron
 ### M1: Database Security Contracts
 - `review_scores` view: `WHERE is_staff()` — accessible only by `member` and `admin` roles. *(Since stage 4 of the authorization move only the Worker reads it and decides who sees scores; the filter was removed.)*
 - `application_scores` view: built on `review_scores` — accessible only by staff. *(Same as above: the Worker's rule now.)*
-- `demographics` table: SELECT policy `current_role_is('admin')`. INSERT/UPDATE policy `applicant_id = auth.uid()` for own application.
+- `demographics` table: SELECT policy `current_role_is('admin')`. INSERT/UPDATE policy `applicant_id = auth.uid()` for own application. *(Dropped in stage 4 of the authorization move; the Worker's `demographicsVisibleTo` decides.)*
 - `reviewer_applications` view: masks `first_name`, `middle_name`, `last_name`, `email`, `phone` with NULL when `stage = 'application'` and user is not admin. *(Dropped in stage 4 of the authorization move; the Worker withholds names instead.)*
 - `protect_application_stage_status` trigger: raises exception on non-admin updates altering `stage`, `status`, `pool`, or `cycle_id`. *(Dropped in stage 3 of the authorization move, when client roles lost table writes; the Worker decides who may change these, in `server/src/data/applications.ts`.)*
 - `get_demographics_breakdown(p_cycle uuid)` RPC / aggregation: security definer with `current_role_is('admin')` check. *(Dropped in stage 3 of the authorization move: nothing called it, and the Worker aggregates demographics in `server/src/data/demographics.ts`.)*
