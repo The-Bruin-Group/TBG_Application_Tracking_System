@@ -1,0 +1,340 @@
+import { describe, it, beforeEach, afterEach } from 'node:test'
+import assert from 'node:assert/strict'
+import crypto from 'node:crypto'
+import { clearActorCache } from '../authz/actor'
+import { SERVICE_KEY, answerUsers, call, pgrst, pgrstError, user } from './support/worker'
+
+// The applicant form (submit, edit) and the admin's single advance, run in-
+// process against a stubbed PostgREST. These pin who may write what; whether
+// the rows satisfy the schema is the database suite's job.
+
+const APPLICANT = user('applicant')
+const OTHER_APPLICANT = user('applicant')
+const MEMBER = user('member')
+const ADMIN = user('admin')
+const INACTIVE_ADMIN = user('admin', false)
+const USERS = [APPLICANT, OTHER_APPLICANT, MEMBER, ADMIN, INACTIVE_ADMIN]
+
+const CYCLE_ID = crypto.randomUUID()
+const APP_ID = crypto.randomUUID()
+
+const OPEN = new Date(Date.now() + 86_400_000).toISOString()
+const CLOSED = new Date(Date.now() - 86_400_000).toISOString()
+
+interface Write {
+  table: string
+  method: string
+  url: string
+  body: any
+}
+
+let writes: Write[]
+let headers: Headers[]
+let state: {
+  cycle: { current_stage: string; applications_close_at: string } | null
+  app: Record<string, any> | null
+  fail: { table: string; method: string; error: { code: string; message: string } } | null
+}
+
+const realFetch = globalThis.fetch
+
+function installStub() {
+  writes = []
+  headers = []
+  globalThis.fetch = (async (input: any, init?: RequestInit): Promise<Response> => {
+    const url = typeof input === 'string' ? input : input.url
+    const method = (init?.method || 'GET').toUpperCase()
+    headers.push(new Headers(init?.headers))
+    if (url.includes('/rest/v1/users')) return answerUsers(url, init, USERS)
+
+    const table = new URL(url).pathname.replace('/rest/v1/', '')
+    if (method !== 'GET') {
+      writes.push({ table, method, url, body: init?.body ? JSON.parse(init.body as string) : undefined })
+      if (state.fail && state.fail.table === table && state.fail.method === method) {
+        return pgrstError(400, state.fail.error)
+      }
+      // Remember an inserted application, so the read-back finds it.
+      if (table === 'applications' && method === 'POST') state.app = writes.at(-1)!.body
+      return pgrst(init, null)
+    }
+
+    if (table === 'cycles') return pgrst(init, state.cycle)
+    if (table === 'applications') {
+      if (!state.app) return pgrst(init, null)
+      return pgrst(init, { ...state.app, cycle: state.cycle })
+    }
+    return pgrst(init, null)
+  }) as typeof fetch
+}
+
+const SUBMISSION = {
+  cycle_id: CYCLE_ID,
+  applicant_id: APPLICANT.id,
+  first_name: 'Jo',
+  last_name: 'Bruin',
+  email: 'jo@ucla.edu',
+  grad_year: 2029,
+  standing: 'freshman',
+  majors: 'Economics',
+  gpa: 3.8,
+  gpa_type: 'high_school',
+  responses: [{ prompt_id: crypto.randomUUID(), answer: 'Because.' }],
+  resume_filename: 'Jo Bruin.pdf',
+  resume_url: `${APPLICANT.id}/resume.pdf`,
+  demographics: { gender: 'woman' },
+}
+
+const writesTo = (table: string, method?: string) =>
+  writes.filter((w) => w.table === table && (!method || w.method === method))
+
+describe('applications: submit', () => {
+  beforeEach(() => {
+    clearActorCache()
+    state = { cycle: { current_stage: 'application', applications_close_at: OPEN }, app: null, fail: null }
+    installStub()
+  })
+  afterEach(() => {
+    globalThis.fetch = realFetch
+  })
+
+  it('401 without a token', async () => {
+    assert.equal((await call('POST', '/api/applications', null, SUBMISSION)).status, 401)
+  })
+
+  it('refuses a submission for someone else and writes nothing', async () => {
+    const res = await call('POST', '/api/applications', OTHER_APPLICANT.id, SUBMISSION)
+    assert.equal(res.status, 403)
+    assert.deepEqual(writes, [])
+  })
+
+  it('refuses after the deadline and writes nothing', async () => {
+    state.cycle!.applications_close_at = CLOSED
+    const res = await call('POST', '/api/applications', APPLICANT.id, SUBMISSION)
+    assert.equal(res.status, 403)
+    assert.deepEqual(await res.json(), { detail: 'applications are closed for this cycle.' })
+    assert.deepEqual(writes, [])
+  })
+
+  it('404 for a cycle that does not exist', async () => {
+    state.cycle = null
+    assert.equal((await call('POST', '/api/applications', APPLICANT.id, SUBMISSION)).status, 404)
+    assert.deepEqual(writes, [])
+  })
+
+  it('writes the application as the caller, never a stage the caller chose', async () => {
+    const res = await call('POST', '/api/applications', APPLICANT.id, {
+      ...SUBMISSION,
+      stage: 'decision',
+      status: 'accepted',
+      pool: 'sophomore_plus',
+    })
+    assert.equal(res.status, 201)
+
+    const [insert] = writesTo('applications', 'POST')
+    assert.equal(insert.body.applicant_id, APPLICANT.id)
+    assert.equal(insert.body.stage, 'application')
+    assert.equal(insert.body.status, 'in_progress')
+    assert.equal('pool' in insert.body, false)
+    assert.match(insert.body.id, /^[0-9a-f-]{36}$/)
+
+    const [event] = writesTo('application_events', 'POST')
+    assert.equal(event.body.actor_id, APPLICANT.id)
+    assert.equal(event.body.application_id, insert.body.id)
+
+    const [responses] = writesTo('application_responses', 'POST')
+    assert.equal('word_count' in responses.body[0], false, 'the trigger computes word_count')
+  })
+
+  it('a duplicate is 409', async () => {
+    state.fail = { table: 'applications', method: 'POST', error: { code: '23505', message: 'duplicate key' } }
+    const res = await call('POST', '/api/applications', APPLICANT.id, SUBMISSION)
+    assert.equal(res.status, 409)
+  })
+
+  it('a failed follow-up write removes the application again', async () => {
+    state.fail = { table: 'application_responses', method: 'POST', error: { code: '23503', message: 'fk' } }
+    const res = await call('POST', '/api/applications', APPLICANT.id, SUBMISSION)
+    assert.equal(res.status, 422)
+    const [insert] = writesTo('applications', 'POST')
+    const [cleanup] = writesTo('applications', 'DELETE')
+    assert.ok(cleanup, 'the partial application is deleted')
+    assert.equal(new URL(cleanup.url).searchParams.get('id'), `eq.${insert.body.id}`)
+  })
+
+  it('an unexpected database error is a generic 500', async () => {
+    state.fail = { table: 'demographics', method: 'POST', error: { code: '42P01', message: 'relation missing' } }
+    const res = await call('POST', '/api/applications', APPLICANT.id, SUBMISSION)
+    assert.equal(res.status, 500)
+    assert.deepEqual(await res.json(), { detail: 'Internal Server Error' })
+  })
+
+  it('refuses a document path in another applicant\'s folder and writes nothing', async () => {
+    const res = await call('POST', '/api/applications', APPLICANT.id, {
+      ...SUBMISSION,
+      resume_url: `${OTHER_APPLICANT.id}/resume.pdf`,
+    })
+    assert.equal(res.status, 422)
+    assert.deepEqual(writes, [])
+  })
+
+  it('records the headshot where it was uploaded, with its real type', async () => {
+    const res = await call('POST', '/api/applications', APPLICANT.id, {
+      ...SUBMISSION,
+      headshot_filename: 'me.png',
+      headshot_url: `${APPLICANT.id}/headshot.png`,
+    })
+    assert.equal(res.status, 201)
+    const [docs] = writesTo('documents', 'POST')
+    const headshot = docs.body.find((d: any) => d.kind === 'headshot')
+    assert.equal(headshot.storage_path, `${APPLICANT.id}/headshot.png`)
+    assert.equal(headshot.content_type, 'image/png')
+    const resume = docs.body.find((d: any) => d.kind === 'resume')
+    assert.equal(resume.storage_path, `${APPLICANT.id}/resume.pdf`)
+  })
+
+  it('every database call uses the service key', async () => {
+    await call('POST', '/api/applications', APPLICANT.id, SUBMISSION)
+    for (const h of headers) assert.equal(h.get('apikey'), SERVICE_KEY)
+  })
+})
+
+describe('applications: edit', () => {
+  const EDIT = { first_name: 'Joanna', responses: [{ prompt_id: crypto.randomUUID(), answer: 'Still because.' }] }
+
+  beforeEach(() => {
+    clearActorCache()
+    state = {
+      cycle: { current_stage: 'application', applications_close_at: OPEN },
+      app: { id: APP_ID, applicant_id: APPLICANT.id, standing: 'freshman', stage: 'application', status: 'in_progress' },
+      fail: null,
+    }
+    installStub()
+  })
+  afterEach(() => {
+    globalThis.fetch = realFetch
+  })
+
+  it('another applicant gets 404 and nothing is written', async () => {
+    const res = await call('PATCH', `/api/applications/${APP_ID}`, OTHER_APPLICANT.id, EDIT)
+    assert.equal(res.status, 404)
+    assert.deepEqual(writes, [])
+  })
+
+  it('a member can see it but not change it: 403', async () => {
+    const res = await call('PATCH', `/api/applications/${APP_ID}`, MEMBER.id, EDIT)
+    assert.equal(res.status, 403)
+    assert.deepEqual(writes, [])
+  })
+
+  it('a deactivated admin is nobody: 404', async () => {
+    const res = await call('PATCH', `/api/applications/${APP_ID}`, INACTIVE_ADMIN.id, EDIT)
+    assert.equal(res.status, 404)
+    assert.deepEqual(writes, [])
+  })
+
+  it('the applicant edits until the deadline', async () => {
+    const res = await call('PATCH', `/api/applications/${APP_ID}`, APPLICANT.id, EDIT)
+    assert.equal(res.status, 200)
+    const [update] = writesTo('applications', 'PATCH')
+    assert.equal(update.body.first_name, 'Joanna')
+  })
+
+  it('after the deadline the applicant gets 403 and nothing is written', async () => {
+    state.cycle!.applications_close_at = CLOSED
+    const res = await call('PATCH', `/api/applications/${APP_ID}`, APPLICANT.id, EDIT)
+    assert.equal(res.status, 403)
+    assert.deepEqual(await res.json(), { detail: 'applications are closed for this cycle.' })
+    assert.deepEqual(writes, [])
+  })
+
+  it('an admin edits after the deadline', async () => {
+    state.cycle!.applications_close_at = CLOSED
+    const res = await call('PATCH', `/api/applications/${APP_ID}`, ADMIN.id, EDIT)
+    assert.equal(res.status, 200)
+  })
+
+  it('writes only form columns, whatever the body carries', async () => {
+    await call('PATCH', `/api/applications/${APP_ID}`, APPLICANT.id, {
+      ...EDIT,
+      stage: 'decision',
+      status: 'accepted',
+      pool: 'sophomore_plus',
+      applicant_id: OTHER_APPLICANT.id,
+      cycle_id: crypto.randomUUID(),
+    })
+    const [update] = writesTo('applications', 'PATCH')
+    for (const key of ['stage', 'status', 'pool', 'applicant_id', 'cycle_id', 'standing']) {
+      assert.equal(key in update.body, false, key)
+    }
+  })
+
+  it('standing is locked after submission: 422', async () => {
+    const res = await call('PATCH', `/api/applications/${APP_ID}`, APPLICANT.id, { standing: 'junior' })
+    assert.equal(res.status, 422)
+    assert.deepEqual(writes, [])
+  })
+
+  it('refuses a document path in another folder and writes nothing', async () => {
+    const res = await call('PATCH', `/api/applications/${APP_ID}`, APPLICANT.id, {
+      resume_filename: 'r.pdf',
+      resume_url: `${crypto.randomUUID()}/resume.pdf`,
+    })
+    assert.equal(res.status, 422)
+    assert.deepEqual(writes, [])
+  })
+
+  it('keeps a document already in the application\'s folder', async () => {
+    const res = await call('PATCH', `/api/applications/${APP_ID}`, APPLICANT.id, {
+      name_blocked_resume_filename: 'blind.pdf',
+      name_blocked_resume_url: `${APP_ID}/name_blocked_resume.pdf`,
+    })
+    assert.equal(res.status, 200)
+    const [docs] = writesTo('documents', 'POST')
+    assert.equal(docs.body[0].storage_path, `${APP_ID}/name_blocked_resume.pdf`)
+  })
+})
+
+describe('applications: advance', () => {
+  beforeEach(() => {
+    clearActorCache()
+    state = {
+      cycle: { current_stage: 'application', applications_close_at: OPEN },
+      app: { id: APP_ID, applicant_id: APPLICANT.id, stage: 'application', status: 'rejected' },
+      fail: null,
+    }
+    installStub()
+  })
+  afterEach(() => {
+    globalThis.fetch = realFetch
+  })
+
+  it('members and deactivated admins get 403 and nothing is written', async () => {
+    for (const who of [MEMBER, INACTIVE_ADMIN, APPLICANT]) {
+      const res = await call('POST', `/api/applications/${APP_ID}/advance`, who.id)
+      assert.equal(res.status, 403)
+    }
+    assert.deepEqual(writes, [])
+  })
+
+  it('an admin advances one round and is recorded as the actor', async () => {
+    const res = await call('POST', `/api/applications/${APP_ID}/advance`, ADMIN.id)
+    assert.deepEqual(await res.json(), { stage: 'coffee_chat', status: 'in_progress' })
+    const [update] = writesTo('applications', 'PATCH')
+    assert.deepEqual(update.body, { stage: 'coffee_chat', status: 'in_progress' })
+    const [event] = writesTo('application_events', 'POST')
+    assert.equal(event.body.actor_id, ADMIN.id)
+    assert.equal(event.body.from_status, 'rejected')
+  })
+
+  it('the last round is a no-op', async () => {
+    state.app!.stage = 'decision'
+    const res = await call('POST', `/api/applications/${APP_ID}/advance`, ADMIN.id)
+    assert.deepEqual(await res.json(), { stage: 'decision', status: 'rejected' })
+    assert.deepEqual(writes, [])
+  })
+
+  it('an unknown application is 404', async () => {
+    state.app = null
+    assert.equal((await call('POST', `/api/applications/${APP_ID}/advance`, ADMIN.id)).status, 404)
+  })
+})

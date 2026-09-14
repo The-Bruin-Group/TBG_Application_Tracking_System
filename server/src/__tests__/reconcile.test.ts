@@ -52,6 +52,7 @@ function installStub(rows: any[] = [], sendFails = false) {
 }
 
 const row = (n: number, attempts = 0) => ({
+  id: `doc-${n}`,
   application_id: `app-${n}`,
   kind: 'resume',
   sync_attempts: attempts,
@@ -135,6 +136,28 @@ describe('doc-sync reconcile sweep', () => {
       captured.sent.map((c) => c.length),
       [100, 100, 50],
     )
+  })
+
+  it('charges a full backlog in a handful of requests, not one per row', async () => {
+    // 500 rows across three attempt counts. One update per row was 500
+    // subrequests; a free-plan cron invocation gets 50.
+    const rows = Array.from({ length: 500 }, (_, i) => row(i, i % 3))
+    const env = installStub(rows)
+    await handleReconcile({} as any, { ...ENV, ...env } as any)
+
+    const charges = captured.patches.filter((p) => p.body.sync_attempts !== undefined)
+    assert.ok(charges.length <= 8, `${charges.length} charge requests`)
+    // Every row charged exactly once, each to its own count + 1.
+    const charged = new Map<string, number>()
+    for (const p of charges) {
+      const ids = decodeURIComponent(new URL(p.url).searchParams.get('id')!).replace(/^in\.\(|\)$/g, '').split(',')
+      for (const id of ids) {
+        assert.equal(charged.has(id), false, `${id} charged twice`)
+        charged.set(id, p.body.sync_attempts)
+      }
+    }
+    assert.equal(charged.size, 500)
+    for (const r of rows) assert.equal(charged.get(r.id), r.sync_attempts + 1, r.id)
   })
 
   it('does not charge attempts for sends that never happened', async () => {

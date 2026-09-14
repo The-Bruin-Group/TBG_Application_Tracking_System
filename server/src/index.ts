@@ -1,6 +1,7 @@
 import { Hono } from 'hono'
 import { cors } from 'hono/cors'
 import type { AppContext, Bindings, DocSyncMessage } from './types'
+import { HttpError } from './authz/errors'
 import { handleDocSync } from './queue/docSync'
 import { handleReconcile } from './queue/reconcile'
 
@@ -43,6 +44,11 @@ app.use('*', (c, next) =>
 // Global error handler — log the detail server-side, return a generic message so
 // internal error text (Postgres constraints, stack context) never reaches clients.
 app.onError((err, c) => {
+  // Authorization refusals from authz/ carry their own status and a detail that
+  // is safe to show; everything else stays a generic 500.
+  if (err instanceof HttpError) {
+    return c.json({ detail: err.detail }, err.status)
+  }
   console.error('Unhandled server error:', err)
   return c.json({ detail: 'Internal Server Error' }, 500)
 })

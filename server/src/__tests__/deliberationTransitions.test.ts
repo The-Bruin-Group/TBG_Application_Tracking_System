@@ -1,0 +1,114 @@
+import { describe, it, beforeEach, afterEach } from 'node:test'
+import assert from 'node:assert/strict'
+import crypto from 'node:crypto'
+import { clearActorCache } from '../authz/actor'
+import { SERVICE_KEY, answerUsers, call, pgrst, pgrstError, user } from './support/worker'
+
+const ADMIN = user('admin')
+const INACTIVE_ADMIN = user('admin', false)
+const MEMBER = user('member')
+const USERS = [ADMIN, INACTIVE_ADMIN, MEMBER]
+
+const APP_1 = crypto.randomUUID()
+const APP_2 = crypto.randomUUID()
+
+interface Captured {
+  rpcs: { name: string; body: any }[]
+  headers: Headers[]
+}
+let captured: Captured
+let rpcError: { code: string; message: string } | null
+
+const realFetch = globalThis.fetch
+
+function installStub() {
+  captured = { rpcs: [], headers: [] }
+  globalThis.fetch = (async (input: any, init?: RequestInit): Promise<Response> => {
+    const url = typeof input === 'string' ? input : input.url
+    captured.headers.push(new Headers(init?.headers))
+    if (url.includes('/rest/v1/users')) return answerUsers(url, init, USERS)
+    const rpc = url.match(/\/rest\/v1\/rpc\/([a-z_]+)/)
+    if (rpc) {
+      captured.rpcs.push({ name: rpc[1], body: JSON.parse(init!.body as string) })
+      if (rpcError) return pgrstError(400, rpcError)
+      return new Response(JSON.stringify(rpc[1].startsWith('reset') ? true : 2), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      })
+    }
+    return pgrst(init, null)
+  }) as typeof fetch
+}
+
+const ADVANCE = { app_ids: [APP_1, APP_2], target_stage: 'coffee_chat' }
+const STATUS = { app_ids: [APP_1], status: 'rejected', note: 'Did not advance' }
+const RESET = { app_id: APP_1, stage: 'coffee_chat' }
+
+describe('deliberation transitions', () => {
+  beforeEach(() => {
+    clearActorCache()
+    rpcError = null
+    installStub()
+  })
+
+  afterEach(() => {
+    globalThis.fetch = realFetch
+  })
+
+  it('401 without a token', async () => {
+    assert.equal((await call('POST', '/api/deliberation/advance', null, ADVANCE)).status, 401)
+  })
+
+  it('members and deactivated admins get 403 and nothing is called', async () => {
+    for (const who of [MEMBER, INACTIVE_ADMIN]) {
+      for (const [path, body] of [['advance', ADVANCE], ['status', STATUS], ['reset', RESET]] as const) {
+        const res = await call('POST', `/api/deliberation/${path}`, who.id, body)
+        assert.equal(res.status, 403, `${path}`)
+        assert.deepEqual(await res.json(), { detail: 'admin only' })
+      }
+    }
+    assert.equal(captured.rpcs.length, 0)
+  })
+
+  it('advance records the admin as the actor', async () => {
+    const res = await call('POST', '/api/deliberation/advance', ADMIN.id, ADVANCE)
+    assert.deepEqual(await res.json(), { success: true })
+    assert.deepEqual(captured.rpcs, [{
+      name: 'batch_advance_candidates_for_actor',
+      body: { p_app_ids: [APP_1, APP_2], p_target_stage: 'coffee_chat', p_actor: ADMIN.id },
+    }])
+  })
+
+  it('status records the admin as the actor and passes the note', async () => {
+    await call('POST', '/api/deliberation/status', ADMIN.id, STATUS)
+    assert.deepEqual(captured.rpcs, [{
+      name: 'batch_set_candidate_status_for_actor',
+      body: { p_app_ids: [APP_1], p_status: 'rejected', p_note: 'Did not advance', p_actor: ADMIN.id },
+    }])
+  })
+
+  it('reset records the admin as the actor', async () => {
+    await call('POST', '/api/deliberation/reset', ADMIN.id, RESET)
+    assert.deepEqual(captured.rpcs, [{
+      name: 'reset_candidate_stage_status_for_actor',
+      body: { p_app_id: APP_1, p_stage: 'coffee_chat', p_actor: ADMIN.id },
+    }])
+  })
+
+  it('a P0001 refusal reaches the admin as 422; anything else is a generic 500', async () => {
+    rpcError = { code: 'P0001', message: 'some candidates are not in that round' }
+    const refused = await call('POST', '/api/deliberation/advance', ADMIN.id, ADVANCE)
+    assert.equal(refused.status, 422)
+    assert.deepEqual(await refused.json(), { detail: 'some candidates are not in that round' })
+
+    rpcError = { code: '23514', message: 'new row violates check constraint "applications_cohort_stage_ck"' }
+    const broken = await call('POST', '/api/deliberation/advance', ADMIN.id, ADVANCE)
+    assert.equal(broken.status, 500)
+    assert.deepEqual(await broken.json(), { detail: 'Internal Server Error' })
+  })
+
+  it('every database call uses the service key', async () => {
+    await call('POST', '/api/deliberation/status', ADMIN.id, STATUS)
+    for (const h of captured.headers) assert.equal(h.get('apikey'), SERVICE_KEY)
+  })
+})

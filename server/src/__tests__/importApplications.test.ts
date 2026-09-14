@@ -2,6 +2,8 @@ import { describe, it, beforeEach, afterEach } from 'node:test'
 import assert from 'node:assert/strict'
 import crypto from 'node:crypto'
 import { app } from '../index'
+import { clearActorCache } from '../authz/actor'
+import { eqFilter } from './support/worker'
 
 const JWT_SECRET = 'super-secret-jwt-key-for-test-suite-only-12345'
 
@@ -34,7 +36,7 @@ const MEMBER_USER = { id: crypto.randomUUID(), email: 'member@ucla.edu' }
 const CYCLE_ID = crypto.randomUUID()
 const ACTIVE_CYCLE = {
   id: CYCLE_ID,
-  term: 'Fall 2026',
+  season: 'fall',
   year: 2026,
 }
 
@@ -88,9 +90,9 @@ function installStub(options: { existingApps?: any[]; userRole?: string; cycleFo
     const method = (init?.method || 'GET').toUpperCase()
     const body = init?.body ? JSON.parse(init.body as string) : undefined
 
-    // User role check in requireAdminMiddleware
-    if (url.includes('/rest/v1/users?select=role')) {
-      return json({ role })
+    // The actor lookup (authz/actor): the caller's role and active flag.
+    if (url.includes('/rest/v1/users?select=id%2Crole%2Cis_active')) {
+      return json({ id: eqFilter(url, 'id'), role, is_active: true })
     }
 
     // User lookup by UCLA UID or email
@@ -100,7 +102,8 @@ function installStub(options: { existingApps?: any[]; userRole?: string; cycleFo
 
     // Cycle check
     if (url.includes('/rest/v1/cycles')) {
-      if (!cycleFound) return json({ code: 'PGRST116', message: 'no rows' }, 406)
+      // maybeSingle() asks for a plain array; PostgREST answers a miss with [].
+      if (!cycleFound) return json([])
       return json(ACTIVE_CYCLE)
     }
 
@@ -170,6 +173,7 @@ const VALID_ROW = {
 
 describe('POST /api/applications/import', () => {
   beforeEach(() => {
+    clearActorCache()
     installStub()
   })
 
@@ -281,8 +285,10 @@ describe('POST /api/applications/import', () => {
     assert.equal(appRow.ucla_uid, '123456789')
     assert.equal(appRow.email, 'jane@ucla.edu')
     assert.equal(appRow.standing, 'junior')
-    assert.equal(appRow.stage, 'application')
-    assert.equal(appRow.status, 'in_progress')
+    // A new row takes stage/status from the column defaults; the importer never
+    // sends them, so an overwrite cannot reset an advanced candidate.
+    assert.equal('stage' in appRow, false)
+    assert.equal('status' in appRow, false)
 
     // Check documents upsert
     assert.equal(captured.documents.length, 2)
@@ -375,6 +381,41 @@ describe('POST /api/applications/import', () => {
     assert.equal(captured.applications[0].gpa, 4.0)
   })
 
+  it('an overwrite leaves stage/status alone and keeps the linked account', async () => {
+    // An advanced candidate whose account is linked, re-imported with no
+    // matching user in this batch. Under the service key the stage trigger no
+    // longer refuses the write, so the payload itself must not carry a reset.
+    installStub({
+      existingApps: [{
+        id: 'existing-app-1',
+        ucla_uid: '123456789',
+        email: 'jane@ucla.edu',
+        applicant_id: 'linked-user-1',
+      }],
+    })
+    const token = makeToken(ADMIN_USER)
+    const res = await app.request(
+      '/api/applications/import',
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
+        body: JSON.stringify({ cycle_id: CYCLE_ID, overwrite: true, rows: [VALID_ROW] }),
+      },
+      ENV,
+    )
+
+    assert.equal(res.status, 200)
+    const row = captured.applications[0]
+    assert.equal('stage' in row, false)
+    assert.equal('status' in row, false)
+    assert.equal(row.applicant_id, 'linked-user-1')
+
+    const events = captured.events.flat()
+    assert.equal(events.length, 1)
+    assert.equal(events[0].to_stage, null)
+    assert.equal(events[0].to_status, null)
+  })
+
   it('marks non-Drive links as failed with readable error and does not queue them', async () => {
     const token = makeToken(ADMIN_USER)
     const queue = queueStub()
@@ -429,10 +470,11 @@ describe('POST /api/applications/import', () => {
       ENV,
     )
 
+    // Errors now come back as { detail } like every other route, which is the
+    // field the client's api helper reads; { ok, error } only ever showed the
+    // admin "404 Not Found".
     assert.equal(res.status, 404)
-    const data = await res.json() as any
-    assert.equal(data.ok, false)
-    assert.match(data.error, /Cycle not found/)
+    assert.deepEqual(await res.json(), { detail: 'Cycle not found' })
   })
 
   it('skips duplicate applicants within the same spreadsheet batch and reports descriptive errors', async () => {

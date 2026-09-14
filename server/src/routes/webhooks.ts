@@ -1,14 +1,21 @@
 import { Hono } from 'hono'
 import type { AppContext, DocSyncMessage } from '../types'
-import { getSupabaseServiceClient } from '../lib/supabase'
-import { authMiddleware, requireAdminMiddleware } from '../middleware/auth'
+import { authMiddleware } from '../middleware/auth'
+import { actorMiddleware } from '../authz/actor'
+import { requireAdmin } from '../authz/policies'
 import { driveAccessToken, driveFileIdFromUrl } from '../lib/drive'
+import {
+  cycleQuestions,
+  driveDocumentRow,
+  findActiveCycle,
+  upsertFormApplication,
+  upsertFormDocuments,
+  upsertFormResponses,
+} from '../data/intake'
 
 const webhooksRouter = new Hono<AppContext>()
 
 webhooksRouter.post('/google-form', async (c) => {
-  const supabaseAdmin = getSupabaseServiceClient(c.env)
-  
   // 1. Verify webhook secret
   const secret = c.req.header('x-webhook-secret') || new URL(c.req.url).searchParams.get('secret')
   if (!secret) {
@@ -16,13 +23,8 @@ webhooksRouter.post('/google-form', async (c) => {
   }
 
   // Find active cycle and check secret
-  const { data: cycle, error: cycleErr } = await supabaseAdmin
-    .from('cycles')
-    .select('id, name, webhook_secret, season, year')
-    .eq('is_active', true)
-    .single()
-
-  if (cycleErr || !cycle) {
+  const cycle = await findActiveCycle(c.env)
+  if (!cycle) {
     return c.json({ ok: false, error: 'No active cycle found' }, 404)
   }
 
@@ -129,21 +131,11 @@ webhooksRouter.post('/google-form', async (c) => {
   const resumeDoc = findDocument(['resume', 'cv'])
   const headshotDoc = findDocument(['headshot', 'photo', 'picture'])
 
-  // Find existing user by UCLA UID
-  const { data: user } = await supabaseAdmin
-    .from('users')
-    .select('id')
-    .eq('ucla_uid', uclaUid)
-    .single()
-
-  const applicantId = user?.id || null
-
-  // Upsert application
-  const { data: application, error: appErr } = await supabaseAdmin
-    .from('applications')
-    .upsert({
-      cycle_id: cycle.id,
-      applicant_id: applicantId,
+  // Upsert application. A resubmission updates the row in place, so this
+  // carries only what the form owns — never stage or status (see data/intake).
+  let appId: string
+  try {
+    appId = await upsertFormApplication(c.env, cycle, {
       first_name: firstName,
       middle_name: middleName,
       last_name: lastName,
@@ -156,36 +148,25 @@ webhooksRouter.post('/google-form', async (c) => {
       minor,
       gpa,
       gpa_type: gpaType,
-      stage: 'application',
-      status: 'in_progress',
-      submitted_at: new Date().toISOString()
-    }, { onConflict: 'cycle_id,ucla_uid' })
-    .select('id')
-    .single()
-
-  if (appErr || !application) {
-    return c.json({ ok: false, error: 'Failed to upsert application', detail: appErr }, 500)
+    })
+  } catch (err) {
+    console.error('webhook:', err)
+    return c.json({ ok: false, error: 'Failed to upsert application' }, 500)
   }
 
-  const appId = application.id
-
-  // Documents (batched)
-  //
-  // Rows are written 'pending' carrying the FINAL object path and the Drive file
-  // to fetch; the doc-sync consumer lands the bytes in the documents bucket and
-  // flips them to 'ready'. Writing the real bucket path now — rather than a
-  // Drive URL, as this did before — is what makes documents_bucket_read's join
-  // to storage.objects.name correct from the moment the object appears.
-  const documentKinds = [
-    { kind: 'resume', doc: resumeDoc, ext: 'pdf', contentType: 'application/pdf' },
-    { kind: 'name_blocked_resume', doc: nameBlockedDoc, ext: 'pdf', contentType: 'application/pdf' },
-    { kind: 'headshot', doc: headshotDoc, ext: 'jpg', contentType: 'image/jpeg' },
+  // Documents (batched). Rows are written 'pending' carrying the final object
+  // path and the Drive file to fetch; the doc-sync consumer lands the bytes in
+  // the documents bucket and flips them to 'ready' (see driveDocumentRow).
+  const documents = [
+    { kind: 'resume', doc: resumeDoc },
+    { kind: 'name_blocked_resume', doc: nameBlockedDoc },
+    { kind: 'headshot', doc: headshotDoc },
   ] as const
 
   const docsToUpsert = []
   const toEnqueue: DocSyncMessage[] = []
 
-  for (const { kind, doc, ext, contentType } of documentKinds) {
+  for (const { kind, doc } of documents) {
     if (!doc) continue
 
     // A file upload hands us the id directly; a pasted link has to be parsed.
@@ -194,34 +175,11 @@ webhooksRouter.post('/google-form', async (c) => {
     if (!doc.fileId && !isUrl) continue
 
     const fileId = doc.fileId ?? driveFileIdFromUrl(doc.url)
-
-    docsToUpsert.push({
-      application_id: appId,
-      kind,
-      storage_path: `${appId}/${kind}.${ext}`,
-      // Deterministic and information-free. The applicant's own filename is
-      // never stored: for name_blocked_resume it would carry the very name
-      // migrations 013/014 exist to hide, and documents_read lets members read
-      // that row. Download names are composed at signed-URL time instead, from
-      // data the caller is already authorised to see.
-      filename: `${kind}.${ext}`,
-      // The consumer corrects this from Drive's own Content-Type — a headshot
-      // may well arrive as a PNG. The path extension stays as written because
-      // the storage policy joins on the exact object name.
-      content_type: contentType,
-      byte_size: null,
-      source_file_id: fileId,
-      sync_status: fileId ? 'pending' : 'failed',
-      sync_attempts: 0,
-      sync_error: fileId ? null : 'not a Google Drive link, cannot be imported',
-    })
-
+    docsToUpsert.push(driveDocumentRow(appId, kind, fileId))
     if (fileId) toEnqueue.push({ application_id: appId, kind })
   }
 
-  if (docsToUpsert.length > 0) {
-    await supabaseAdmin.from('documents').upsert(docsToUpsert, { onConflict: 'application_id,kind' })
-  }
+  await upsertFormDocuments(c.env, docsToUpsert)
 
   // Best effort, deliberately. A documents row and its queue message cannot be
   // written in one transaction, so the row is the source of truth and the queue
@@ -236,39 +194,18 @@ webhooksRouter.post('/google-form', async (c) => {
     }
   }
 
-  // Responses (batched)
-  const { data: questions } = await supabaseAdmin
-    .from('questions')
-    .select('id, key, prompt')
-    .eq('cycle_id', cycle.id)
-  
-  if (questions && questions.length > 0) {
-    const responsesToUpsert = []
-    for (const q of questions) {
-      // Find answer by key or prompt
-      let ans = payload[q.key]
-      if (!ans || typeof ans !== 'string' || ans.trim() === '') {
-        ans = findValue([q.key.toLowerCase(), q.prompt.toLowerCase().substring(0, 15)])
-      }
-      
-      if (ans && typeof ans === 'string' && ans.trim() !== '') {
-        // `answer` is jsonb (migration 043); a written answer is stored as a
-        // JSON string. word_count is recomputed by the compute_word_count
-        // trigger, so we don't set it here.
-        responsesToUpsert.push({
-          application_id: appId,
-          question_id: q.id,
-          answer: ans.trim(),
-        })
-      }
+  // Responses (batched): match each of the cycle's questions by key or prompt.
+  const responsesToUpsert = []
+  for (const q of await cycleQuestions(c.env, cycle.id)) {
+    let ans = payload[q.key]
+    if (!ans || typeof ans !== 'string' || ans.trim() === '') {
+      ans = findValue([q.key.toLowerCase(), q.prompt.toLowerCase().substring(0, 15)])
     }
-
-    if (responsesToUpsert.length > 0) {
-      await supabaseAdmin
-        .from('application_responses')
-        .upsert(responsesToUpsert, { onConflict: 'application_id,question_id' })
+    if (ans && typeof ans === 'string' && ans.trim() !== '') {
+      responsesToUpsert.push({ application_id: appId, question_id: q.id, answer: ans.trim() })
     }
   }
+  await upsertFormResponses(c.env, responsesToUpsert)
 
   return c.json({
     ok: true,
@@ -292,7 +229,8 @@ webhooksRouter.post('/google-form', async (c) => {
  * is no folder permission to check separately: if the token works, the files are
  * reachable.
  */
-webhooksRouter.get('/drive-status', authMiddleware, requireAdminMiddleware, async (c) => {
+webhooksRouter.get('/drive-status', authMiddleware, actorMiddleware, async (c) => {
+  requireAdmin(c.get('actor'))
   if (!c.env.GOOGLE_REFRESH_TOKEN) {
     return c.json({ ok: false, error: 'Google account is not connected yet.' })
   }

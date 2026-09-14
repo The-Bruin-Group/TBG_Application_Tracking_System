@@ -1,96 +1,45 @@
 import { Hono } from 'hono'
-import type { Bindings, User } from '../types'
+import { z } from 'zod'
+import type { AppContext } from '../types'
 import { EmailTemplateSchema } from '../types'
-import { authMiddleware, requireAdminMiddleware } from '../middleware/auth'
-import { getSupabaseClient } from '../lib/supabase'
+import { authMiddleware } from '../middleware/auth'
+import { actorMiddleware } from '../authz/actor'
+import { HttpError, notFound } from '../authz/errors'
 import { readBody } from '../lib/http'
+import { listTemplates, saveTemplate } from '../data/templates'
 
-const router = new Hono<{ Bindings: Bindings; Variables: { user: User; token: string } }>()
+const router = new Hono<AppContext>()
 
-// All template routes are admin-only
 router.use('*', authMiddleware)
-router.use('*', requireAdminMiddleware)
+router.use('*', actorMiddleware)
 
 /**
- * GET /api/templates/:cycleId
+ * `global` names the cycle-independent defaults; anything else must be a cycle
+ * id. A malformed one names no cycle, so it is a 404 rather than a Postgres
+ * uuid-cast error surfacing as a 500.
  */
+function cycleParam(raw: string): string | null {
+  if (raw === 'global') return null
+  if (!z.string().uuid().safeParse(raw).success) throw notFound('cycle not found')
+  return raw
+}
+
+/** GET /api/templates/:cycleId — a cycle's templates, or `global`. Admin only. */
 router.get('/:cycleId', async (c) => {
-  const supabase = getSupabaseClient(c.env, c.get('token'))
-  const cycleId = c.req.param('cycleId')
-
-  let query = supabase.from('email_templates').select('*')
-  if (cycleId === 'global') {
-    query = query.is('cycle_id', null)
-  } else {
-    query = query.eq('cycle_id', cycleId)
-  }
-
-  const { data, error } = await query
-
-  if (error) {
-    return c.json({ detail: error.message }, 500)
-  }
-
-  return c.json(data)
+  const cycleId = cycleParam(c.req.param('cycleId'))
+  return c.json(await listTemplates(c.env, c.get('actor'), cycleId))
 })
 
-/**
- * PUT /api/templates/:cycleId/:type
- */
+/** PUT /api/templates/:cycleId/:type — create or replace one template. Admin only. */
 router.put('/:cycleId/:type', async (c) => {
-  const supabase = getSupabaseClient(c.env, c.get('token'))
-  const cycleId = c.req.param('cycleId')
+  const cycleId = cycleParam(c.req.param('cycleId'))
   const type = c.req.param('type')
+  if (type.length === 0 || type.length > 100) throw new HttpError(422, 'invalid template type')
 
   const [payload, err] = await readBody(c, EmailTemplateSchema)
   if (err) return err
 
-  const actualCycleId = cycleId === 'global' ? null : cycleId
-
-  // Check if it exists
-  let query = supabase.from('email_templates').select('id')
-  if (actualCycleId === null) {
-    query = query.is('cycle_id', null).eq('template_type', type)
-  } else {
-    query = query.eq('cycle_id', actualCycleId).eq('template_type', type)
-  }
-  const { data: existing, error: findError } = await query.maybeSingle()
-
-  if (findError) {
-    return c.json({ detail: findError.message }, 500)
-  }
-
-  const upsertData = {
-    cycle_id: actualCycleId,
-    template_type: type,
-    subject: payload.subject,
-    html_body: payload.html_body,
-    text_body: payload.text_body || null,
-    updated_by: c.get('user').id,
-    updated_at: new Date().toISOString()
-  }
-
-  let result
-  if (existing) {
-    result = await supabase
-      .from('email_templates')
-      .update(upsertData)
-      .eq('id', existing.id)
-      .select('*')
-      .single()
-  } else {
-    result = await supabase
-      .from('email_templates')
-      .insert(upsertData)
-      .select('*')
-      .single()
-  }
-
-  if (result.error) {
-    return c.json({ detail: result.error.message }, 500)
-  }
-
-  return c.json(result.data)
+  return c.json(await saveTemplate(c.env, c.get('actor'), cycleId, type, payload))
 })
 
 export default router

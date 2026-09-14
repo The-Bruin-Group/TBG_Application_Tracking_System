@@ -6,122 +6,46 @@ import {
   MoveGroupMemberSchema,
   ResetGroupsSchema,
 } from '../types'
-import {
-  authMiddleware,
-  requireAdminMiddleware,
-  requireStaffMiddleware,
-} from '../middleware/auth'
-import { getSupabaseClient } from '../lib/supabase'
+import { authMiddleware } from '../middleware/auth'
+import { actorMiddleware } from '../authz/actor'
 import { readBody } from '../lib/http'
+import { claimGroup, generateGroups, moveGroupMember, resetGroups } from '../data/groups'
 
 const router = new Hono<AppContext>()
 
 router.use('*', authMiddleware)
+router.use('*', actorMiddleware)
 
-/**
- * POST /api/groups/generate: Generate interview groups (admin only).
- */
-router.post('/generate', requireAdminMiddleware, async (c) => {
-  const supabase = getSupabaseClient(c.env, c.get('token'))
-
+/** POST /api/groups/generate: draw the round's groups (admin only). */
+router.post('/generate', async (c) => {
   const [payload, err] = await readBody(c, GenerateGroupsSchema)
   if (err) return err
-
-  const { data, error: rpcError } = await supabase.rpc('generate_pnm_groups', {
-    p_cycle: payload.cycle_id,
-    p_stage: payload.stage,
-    p_size: payload.size,
-  })
-
-  if (rpcError) {
-    return c.json({ detail: rpcError.message }, 422)
-  }
-
-  const result = typeof data === 'string' ? JSON.parse(data) : data
-  return c.json({
-    groups_created: result?.groups_created ?? 0,
-    applicants_assigned: result?.applicants_assigned ?? 0,
-  })
+  return c.json(await generateGroups(c.env, c.get('actor'), payload))
 })
 
-/**
- * POST /api/groups/claim: Claim reviewer group (staff only).
- */
-router.post('/claim', requireStaffMiddleware, async (c) => {
-  const supabase = getSupabaseClient(c.env, c.get('token'))
-
+/** POST /api/groups/claim: the caller hosts a group (staff only). */
+router.post('/claim', async (c) => {
   const [payload, err] = await readBody(c, ClaimGroupSchema)
   if (err) return err
-
-  const { data, error: rpcError } = await supabase.rpc('claim_pnm_group_reviews', {
-    p_group: payload.group_id,
-  })
-
-  if (rpcError) {
-    return c.json({ detail: rpcError.message }, 422)
-  }
-
-  const result = typeof data === 'string' ? JSON.parse(data) : data
-  return c.json({
-    group_id: String(result?.group_id || payload.group_id),
-    stage: result?.stage,
-    assignments_created: result?.assignments_created ?? 0,
-  })
+  return c.json(await claimGroup(c.env, c.get('actor'), payload))
 })
 
-/**
- * POST /api/groups/reset: Reset groups (admin only).
- */
-router.post('/reset', requireAdminMiddleware, async (c) => {
-  const supabase = getSupabaseClient(c.env, c.get('token'))
-
+/** POST /api/groups/reset: wipe the round's groups (admin only). */
+router.post('/reset', async (c) => {
   const [payload, err] = await readBody(c, ResetGroupsSchema)
   if (err) return err
-
-  const { data, error: rpcError } = await supabase.rpc('reset_pnm_groups', {
-    p_cycle: payload.cycle_id,
-    p_stage: payload.stage,
-  })
-
-  if (rpcError) {
-    return c.json({ detail: rpcError.message }, 422)
-  }
-
-  const result = typeof data === 'string' ? JSON.parse(data) : data
-  return c.json({
-    groups_removed: result?.groups_removed ?? 0,
-  })
+  return c.json(await resetGroups(c.env, c.get('actor'), payload))
 })
 
 /**
- * POST /api/groups/move: Move one applicant into another group for the round,
- * or place an applicant who has no group yet (admin only). The surgical
- * alternative to /reset + /generate, which wipes the whole round.
+ * POST /api/groups/move: move one applicant into another group for the round,
+ * or place one who has no group yet (admin only). The surgical alternative to
+ * /reset + /generate, which wipes the whole round.
  */
-router.post('/move', requireAdminMiddleware, async (c) => {
-  const supabase = getSupabaseClient(c.env, c.get('token'))
-
+router.post('/move', async (c) => {
   const [payload, err] = await readBody(c, MoveGroupMemberSchema)
   if (err) return err
-
-  const { data, error: rpcError } = await supabase.rpc('move_pnm_group_member', {
-    p_application: payload.application_id,
-    p_to_group: payload.to_group_id,
-  })
-
-  if (rpcError) {
-    return c.json({ detail: rpcError.message }, 422)
-  }
-
-  const result = typeof data === 'string' ? JSON.parse(data) : data
-  return c.json({
-    moved: result?.moved ?? false,
-    from_group_id: result?.from_group_id ?? null,
-    to_group_id: String(result?.to_group_id || payload.to_group_id),
-    to_group_pool: result?.to_group_pool ?? null,
-    assignments_removed: result?.assignments_removed ?? 0,
-    assignments_created: result?.assignments_created ?? 0,
-  })
+  return c.json(await moveGroupMember(c.env, c.get('actor'), payload))
 })
 
 export default router

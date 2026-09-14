@@ -1,0 +1,367 @@
+import type {
+  ApplicationImportRequest,
+  ApplicationImportResult,
+  Bindings,
+  DocSyncMessage,
+  DocumentKind,
+} from '../types'
+import type { Actor } from '../authz/actor'
+import { notFound } from '../authz/errors'
+import { requireAdmin } from '../authz/policies'
+import { driveFileIdFromUrl } from '../lib/drive'
+import { serviceClient } from './client'
+
+/**
+ * Applications that arrive from outside the portal: the admin's spreadsheet
+ * import and the Google Form webhook. Neither runs as the applicant, so both
+ * write with the service key; the import is authorized by the admin actor, the
+ * webhook by the cycle's secret (see routes/webhooks.ts).
+ *
+ * Neither ever sends stage or status. Under the service key the stage trigger
+ * passes every write, so sending them on a resubmission or an overwrite would
+ * quietly reset an advanced or rejected candidate to application/in_progress;
+ * new rows take the column defaults instead.
+ */
+
+// ---------------------------------------------------------------------------
+// Documents imported from Google Drive
+// ---------------------------------------------------------------------------
+
+/**
+ * The documents row for a file still to be fetched from Drive.
+ *
+ * Written 'pending' with the FINAL bucket path, so documents_bucket_read's join
+ * to storage.objects.name is correct the moment the doc-sync consumer lands the
+ * bytes. The filename is deterministic and information-free: the applicant's
+ * own filename would carry the very name the blind resume exists to hide.
+ * A value that yields no Drive file id is recorded 'failed' with a reason
+ * rather than dropped, so the admin can see what to fix.
+ */
+export function driveDocumentRow(
+  applicationId: string,
+  kind: DocumentKind,
+  fileId: string | null,
+) {
+  const ext = kind === 'headshot' ? 'jpg' : 'pdf'
+  return {
+    application_id: applicationId,
+    kind,
+    storage_path: `${applicationId}/${kind}.${ext}`,
+    filename: `${kind}.${ext}`,
+    // The consumer corrects this from Drive's own Content-Type — a headshot may
+    // well arrive as a PNG. The path extension stays as written because the
+    // storage policy joins on the exact object name.
+    content_type: kind === 'headshot' ? 'image/jpeg' : 'application/pdf',
+    byte_size: null,
+    source_file_id: fileId,
+    sync_status: fileId ? 'pending' : 'failed',
+    sync_attempts: 0,
+    sync_error: fileId ? null : 'not a Google Drive link, cannot be imported',
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Spreadsheet import (admin)
+// ---------------------------------------------------------------------------
+
+/**
+ * Import spreadsheet rows into a cycle (admin only).
+ *
+ * Returns the summary the import modal shows and the documents to hand to the
+ * DOC_SYNC queue; the route sends those, because a queue is not the database.
+ */
+export async function importApplications(
+  env: Bindings,
+  actor: Actor,
+  payload: ApplicationImportRequest,
+): Promise<{ result: ApplicationImportResult; toEnqueue: DocSyncMessage[] }> {
+  requireAdmin(actor)
+  const { cycle_id, overwrite, rows } = payload
+  const db = serviceClient(env)
+
+  // 1. The cycle. `season` — this used to select a `term` column cycles has
+  //    never had, so PostgREST refused and every import answered 404.
+  const { data: cycle, error: cycleErr } = await db
+    .from('cycles')
+    .select('id, season, year')
+    .eq('id', cycle_id)
+    .maybeSingle()
+  if (cycleErr) throw new Error(`cycle lookup failed: ${cycleErr.message}`)
+  if (!cycle) throw notFound('Cycle not found')
+
+  // 2. Existing applications in the cycle, to detect duplicates.
+  const { data: existingApps, error: existingErr } = await db
+    .from('applications')
+    .select('id, ucla_uid, email, applicant_id')
+    .eq('cycle_id', cycle_id)
+  if (existingErr) throw new Error(`existing applications lookup failed: ${existingErr.message}`)
+
+  const existingByUid = new Map<string, string>()
+  const existingByEmail = new Map<string, string>()
+  const existingApplicant = new Map<string, string | null>()
+  for (const app of existingApps || []) {
+    if (app.ucla_uid) existingByUid.set(app.ucla_uid, app.id)
+    if (app.email) existingByEmail.set(app.email.toLowerCase(), app.id)
+    existingApplicant.set(app.id, app.applicant_id ?? null)
+  }
+
+  // 3. Accounts to link. Two `in` filters rather than one hand-built `or`
+  //    string: supabase-js quotes each value, so an address can't break the
+  //    filter syntax.
+  const allUids = [...new Set(rows.map((r) => r.ucla_uid).filter(Boolean))]
+  const allEmails = [...new Set(rows.map((r) => r.email.toLowerCase()).filter(Boolean))]
+  const [byUid, byEmail] = await Promise.all([
+    allUids.length ? db.from('users').select('id, ucla_uid, email').in('ucla_uid', allUids) : null,
+    allEmails.length ? db.from('users').select('id, ucla_uid, email').in('email', allEmails) : null,
+  ])
+  const userByUid = new Map<string, string>()
+  const userByEmail = new Map<string, string>()
+  for (const u of [...(byUid?.data ?? []), ...(byEmail?.data ?? [])]) {
+    if (u.ucla_uid) userByUid.set(u.ucla_uid, u.id)
+    if (u.email) userByEmail.set(u.email.toLowerCase(), u.id)
+  }
+
+  let created = 0
+  let updated = 0
+  let skipped = 0
+  const errors: ApplicationImportResult['errors'] = []
+  const toEnqueue: DocSyncMessage[] = []
+
+  const applicationsToUpsert: Record<string, unknown>[] = []
+  const docsToUpsert: ReturnType<typeof driveDocumentRow>[] = []
+  const responsesToUpsert: { application_id: string; question_id: string; answer: string }[] = []
+  const eventsToInsert: Record<string, unknown>[] = []
+
+  const seenUid = new Set<string>()
+  const seenEmail = new Set<string>()
+
+  rows.forEach((row, i) => {
+    const rowNum = i + 1
+    const email = row.email.toLowerCase()
+
+    if (seenUid.has(row.ucla_uid)) {
+      errors.push({ row: rowNum, ucla_uid: row.ucla_uid, email: row.email, message: 'Duplicate UCLA UID within spreadsheet batch' })
+      skipped++
+      return
+    }
+    if (seenEmail.has(email)) {
+      errors.push({ row: rowNum, ucla_uid: row.ucla_uid, email: row.email, message: 'Duplicate email within spreadsheet batch' })
+      skipped++
+      return
+    }
+    seenUid.add(row.ucla_uid)
+    seenEmail.add(email)
+
+    const existingId = existingByUid.get(row.ucla_uid) || existingByEmail.get(email)
+    if (existingId && !overwrite) {
+      skipped++
+      return
+    }
+
+    let standing = row.standing
+    if (!standing) {
+      const diff = row.grad_year - (cycle.year || new Date().getFullYear())
+      standing = diff <= 1 ? 'senior' : diff === 2 ? 'junior' : diff === 3 ? 'sophomore' : 'freshman'
+    }
+    const gpaType = row.gpa_type || (standing === 'freshman' && cycle.season === 'fall' ? 'high_school' : 'college')
+
+    // Pre-generated so children can be linked in one bulk write per table.
+    const appId = existingId ?? crypto.randomUUID()
+    // A bulk upsert sends the same columns for every row, so an unmatched row
+    // would write applicant_id = null. Fall back to the existing link so an
+    // overwrite never detaches an account from its application.
+    const applicantId =
+      userByUid.get(row.ucla_uid) ||
+      userByEmail.get(email) ||
+      (existingId ? existingApplicant.get(appId) ?? null : null)
+
+    applicationsToUpsert.push({
+      id: appId,
+      cycle_id,
+      applicant_id: applicantId,
+      first_name: row.first_name,
+      middle_name: row.middle_name || null,
+      last_name: row.last_name,
+      email,
+      phone: row.phone || null,
+      ucla_uid: row.ucla_uid,
+      grad_year: row.grad_year,
+      standing,
+      majors: row.majors,
+      minor: row.minor || null,
+      gpa: row.gpa,
+      gpa_type: gpaType,
+      submitted_at: new Date().toISOString(),
+    })
+    if (existingId) updated++
+    else created++
+
+    const links: [DocumentKind, string | null | undefined][] = [
+      ['resume', row.resume_url],
+      ['name_blocked_resume', row.name_blocked_resume_url],
+      ['headshot', row.headshot_url],
+    ]
+    for (const [kind, url] of links) {
+      if (!url) continue
+      const fileId = driveFileIdFromUrl(url)
+      docsToUpsert.push(driveDocumentRow(appId, kind, fileId))
+      if (fileId) toEnqueue.push({ application_id: appId, kind })
+    }
+
+    for (const [questionId, answer] of Object.entries(row.responses ?? {})) {
+      if (typeof answer === 'string' && answer.trim()) {
+        responsesToUpsert.push({ application_id: appId, question_id: questionId, answer: answer.trim() })
+      }
+    }
+
+    // Only a new row enters a stage; an overwrite changes the form fields and
+    // leaves stage/status untouched, so it records none.
+    eventsToInsert.push({
+      application_id: appId,
+      actor_id: actor.id,
+      to_stage: existingId ? null : 'application',
+      to_status: existingId ? null : 'in_progress',
+      note: existingId ? 'Updated via CSV import' : 'Imported via CSV',
+    })
+  })
+
+  if (applicationsToUpsert.length > 0) {
+    const { error } = await db.from('applications').upsert(applicationsToUpsert, { onConflict: 'id' })
+    if (error) throw new Error(`bulk applications upsert failed: ${error.message}`)
+  }
+
+  // The applications are in; a failure below leaves documents/answers missing
+  // on some rows, which a re-run with overwrite repairs. Log rather than fail
+  // so the admin still sees what was created.
+  if (docsToUpsert.length > 0) {
+    const { error } = await db.from('documents').upsert(docsToUpsert, { onConflict: 'application_id,kind' })
+    if (error) console.error('import: bulk documents upsert failed:', error.message)
+  }
+  if (responsesToUpsert.length > 0) {
+    const { error } = await db
+      .from('application_responses')
+      .upsert(responsesToUpsert, { onConflict: 'application_id,question_id' })
+    if (error) console.error('import: bulk responses upsert failed:', error.message)
+  }
+  if (eventsToInsert.length > 0) {
+    const { error } = await db.from('application_events').insert(eventsToInsert)
+    if (error) console.error('import: bulk events insert failed:', error.message)
+  }
+
+  return {
+    result: {
+      ok: errors.length === 0,
+      total: rows.length,
+      created,
+      updated,
+      skipped,
+      enqueued_documents: toEnqueue.length,
+      errors,
+    },
+    toEnqueue,
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Google Form webhook (authorized by the cycle's secret, not an actor)
+// ---------------------------------------------------------------------------
+
+export interface WebhookCycle {
+  id: string
+  name: string
+  webhook_secret: string
+  season: string
+  year: number
+}
+
+/** The live cycle the form feeds, secret included so the route can check it. */
+export async function findActiveCycle(env: Bindings): Promise<WebhookCycle | null> {
+  const { data, error } = await serviceClient(env)
+    .from('cycles')
+    .select('id, name, webhook_secret, season, year')
+    .eq('is_active', true)
+    .maybeSingle()
+  if (error) throw new Error(`active cycle lookup failed: ${error.message}`)
+  return data as WebhookCycle | null
+}
+
+export interface FormApplication {
+  first_name: string
+  middle_name: string | null
+  last_name: string
+  email: string
+  phone: string | null
+  ucla_uid: string
+  grad_year: number
+  standing: string
+  majors: string
+  minor: string | null
+  gpa: number
+  gpa_type: string
+}
+
+/**
+ * Record a form submission in `cycle`, linking the account with the same UCLA
+ * UID if one exists, and return the application id. A resubmission updates the
+ * same row (unique on cycle_id, ucla_uid). applicant_id is sent only when an
+ * account matched, so a resubmission never unlinks one.
+ */
+export async function upsertFormApplication(
+  env: Bindings,
+  cycle: WebhookCycle,
+  form: FormApplication,
+): Promise<string> {
+  const db = serviceClient(env)
+  const { data: account } = await db.from('users').select('id').eq('ucla_uid', form.ucla_uid).maybeSingle()
+
+  const { data, error } = await db
+    .from('applications')
+    .upsert(
+      {
+        cycle_id: cycle.id,
+        ...(account?.id ? { applicant_id: account.id } : {}),
+        ...form,
+        submitted_at: new Date().toISOString(),
+      },
+      { onConflict: 'cycle_id,ucla_uid' },
+    )
+    .select('id')
+    .single()
+  if (error || !data) throw new Error(`form application upsert failed: ${error?.message ?? 'no row'}`)
+  return data.id as string
+}
+
+/** Record the submission's Drive documents. Best effort, as before. */
+export async function upsertFormDocuments(env: Bindings, rows: ReturnType<typeof driveDocumentRow>[]) {
+  if (rows.length === 0) return
+  const { error } = await serviceClient(env).from('documents').upsert(rows, { onConflict: 'application_id,kind' })
+  if (error) console.error('webhook: documents upsert failed:', error.message)
+}
+
+export interface FormQuestion {
+  id: string
+  key: string
+  prompt: string
+}
+
+export async function cycleQuestions(env: Bindings, cycleId: string): Promise<FormQuestion[]> {
+  const { data, error } = await serviceClient(env).from('questions').select('id, key, prompt').eq('cycle_id', cycleId)
+  if (error) console.error('webhook: questions lookup failed:', error.message)
+  return (data ?? []) as FormQuestion[]
+}
+
+/**
+ * Record the submission's written answers. `answer` is jsonb (migration 043);
+ * a written answer is stored as a JSON string, and the compute_word_count
+ * trigger derives word_count. Best effort, as before.
+ */
+export async function upsertFormResponses(
+  env: Bindings,
+  rows: { application_id: string; question_id: string; answer: string }[],
+) {
+  if (rows.length === 0) return
+  const { error } = await serviceClient(env)
+    .from('application_responses')
+    .upsert(rows, { onConflict: 'application_id,question_id' })
+  if (error) console.error('webhook: responses upsert failed:', error.message)
+}

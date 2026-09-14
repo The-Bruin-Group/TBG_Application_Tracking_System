@@ -2,6 +2,7 @@ import { describe, it, beforeEach, afterEach } from 'node:test'
 import assert from 'node:assert/strict'
 import crypto from 'node:crypto'
 import { app } from '../index'
+import { clearActorCache } from '../authz/actor'
 
 const JWT_SECRET = 'super-secret-jwt-key-for-test-suite-only-12345'
 
@@ -93,6 +94,13 @@ function installStub(options: {
       }
       captured.resendSingleCalls.push(body)
       return json({ id: 'email-single-1' })
+    }
+
+    // Actor lookup (authz/actor) for routes already on the data layer, e.g.
+    // /api/templates. Answers with the stub's role for whichever user asked.
+    if (url.includes('/rest/v1/users?select=id%2Crole%2Cis_active')) {
+      const id = new URL(url).searchParams.get('id')?.replace(/^eq\./, '')
+      return json([{ id, role, is_active: true }])
     }
 
     // User role check in requireAdminMiddleware
@@ -525,10 +533,15 @@ describe('POST /api/deliberation/notify', () => {
     assert.equal(data.errors, 0)
     assert.equal(captured.events.length, 1)
     assert.equal(captured.events[0].application_id, advAppId)
+    // Attributed to the admin who sent it, from the actor — not left null.
+    assert.equal(captured.events[0].actor_id, ADMIN_USER.id)
   })
 })
 
 describe('Templates routes (/api/templates)', () => {
+  // The actor cache would otherwise carry a role from one case into the next.
+  beforeEach(() => clearActorCache())
+
   afterEach(() => {
     globalThis.fetch = realFetch
   })

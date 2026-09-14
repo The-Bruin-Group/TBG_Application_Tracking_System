@@ -1,0 +1,184 @@
+import { describe, it, beforeEach, afterEach } from 'node:test'
+import assert from 'node:assert/strict'
+import crypto from 'node:crypto'
+import { clearActorCache } from '../authz/actor'
+import { SERVICE_KEY, answerUsers, call, eqFilter, pgrst, pgrstError, user } from './support/worker'
+
+const ADMIN = user('admin')
+const MEMBER = user('member')
+const INACTIVE_MEMBER = user('member', false)
+const APPLICANT = user('applicant')
+const USERS = [ADMIN, MEMBER, INACTIVE_MEMBER, APPLICANT]
+
+const APP_ID = crypto.randomUUID()
+
+interface Captured {
+  upserts: { url: string; body: any; headers: Headers }[]
+  requestHeaders: Headers[]
+}
+let captured: Captured
+let phase: string
+let upsertError: { code: string; message: string } | null
+
+const realFetch = globalThis.fetch
+
+function installStub() {
+  captured = { upserts: [], requestHeaders: [] }
+
+  globalThis.fetch = (async (input: any, init?: RequestInit): Promise<Response> => {
+    const url = typeof input === 'string' ? input : input.url
+    const method = (init?.method || 'GET').toUpperCase()
+    const headers = new Headers(init?.headers)
+    captured.requestHeaders.push(headers)
+
+    if (url.includes('/rest/v1/users')) return answerUsers(url, init, USERS)
+
+    if (url.includes('/rest/v1/applications')) {
+      if (eqFilter(url, 'id') !== APP_ID) return pgrst(init, null)
+      return pgrst(init, {
+        id: APP_ID,
+        applicant_id: APPLICANT.id,
+        cycle_id: 'cycle-1',
+        cycle: { current_stage: 'coffee_chat', current_phase: phase, applications_close_at: null },
+      })
+    }
+
+    if (url.includes('/rest/v1/reviews') && method === 'POST') {
+      const body = JSON.parse(init!.body as string)
+      captured.upserts.push({ url, body, headers })
+      if (upsertError) return pgrstError(400, upsertError)
+      return pgrst(init, { id: 'review-1', submitted_at: null, ...body })
+    }
+
+    return pgrst(init, null)
+  }) as typeof fetch
+}
+
+const put = (userId: string | null, body: Record<string, unknown>) =>
+  call('PUT', '/api/reviews', userId, body)
+
+const DRAFT = {
+  application_id: APP_ID,
+  stage: 'coffee_chat',
+  scores: { overall: 4 },
+  note_fields: { overall: '  strong structure  ' },
+}
+
+describe('PUT /api/reviews', () => {
+  beforeEach(() => {
+    clearActorCache()
+    phase = 'grading'
+    upsertError = null
+    installStub()
+  })
+
+  afterEach(() => {
+    globalThis.fetch = realFetch
+  })
+
+  it('401 without a token', async () => {
+    const res = await put(null, DRAFT)
+    assert.equal(res.status, 401)
+    assert.equal(captured.upserts.length, 0)
+  })
+
+  it('403 for an applicant, with the same detail the old middleware gave', async () => {
+    const res = await put(APPLICANT.id, DRAFT)
+    assert.equal(res.status, 403)
+    assert.deepEqual(await res.json(), { detail: 'staff only' })
+    assert.equal(captured.upserts.length, 0)
+  })
+
+  it('403 for a deactivated member', async () => {
+    const res = await put(INACTIVE_MEMBER.id, DRAFT)
+    assert.equal(res.status, 403)
+    assert.equal(captured.upserts.length, 0)
+  })
+
+  it('404 for an application that does not exist', async () => {
+    const res = await put(MEMBER.id, { ...DRAFT, application_id: crypto.randomUUID() })
+    assert.equal(res.status, 404)
+    assert.equal(captured.upserts.length, 0)
+  })
+
+  it('409 for a member outside grading and deliberation — nothing is written', async () => {
+    for (const p of ['setup', 'closed']) {
+      phase = p
+      const res = await put(MEMBER.id, DRAFT)
+      assert.equal(res.status, 409, p)
+    }
+    assert.equal(captured.upserts.length, 0)
+  })
+
+  it('a member may save during grading and during deliberation', async () => {
+    for (const p of ['grading', 'deliberation']) {
+      phase = p
+      const res = await put(MEMBER.id, DRAFT)
+      assert.equal(res.status, 200, p)
+    }
+    assert.equal(captured.upserts.length, 2)
+  })
+
+  it('an admin may correct a review in any phase', async () => {
+    phase = 'closed'
+    const res = await put(ADMIN.id, DRAFT)
+    assert.equal(res.status, 200)
+    assert.equal(captured.upserts[0].body.reviewer_id, ADMIN.id)
+  })
+
+  it('writes the actor as reviewer, whatever the body claims', async () => {
+    const res = await put(MEMBER.id, { ...DRAFT, reviewer_id: ADMIN.id, reviewerId: ADMIN.id })
+    assert.equal(res.status, 200)
+    const { body } = captured.upserts[0]
+    assert.equal(body.reviewer_id, MEMBER.id)
+    assert.deepEqual(
+      Object.keys(body).sort(),
+      ['application_id', 'note_fields', 'reviewer_id', 'scores', 'stage', 'updated_at'],
+    )
+  })
+
+  it('a draft never sends submitted_at, so saving cannot un-submit', async () => {
+    await put(MEMBER.id, DRAFT)
+    assert.equal('submitted_at' in captured.upserts[0].body, false)
+  })
+
+  it('submitting stamps submitted_at', async () => {
+    await put(MEMBER.id, { ...DRAFT, submit: true })
+    assert.equal(typeof captured.upserts[0].body.submitted_at, 'string')
+  })
+
+  it('trims notes and upserts on the review key', async () => {
+    await put(MEMBER.id, DRAFT)
+    const { body, url } = captured.upserts[0]
+    assert.deepEqual(body.note_fields, { overall: 'strong structure' })
+    assert.match(url, /on_conflict=application_id%2Creviewer_id%2Cstage/)
+  })
+
+  it('every database call uses the service key, never the member\'s token', async () => {
+    await put(MEMBER.id, DRAFT)
+    for (const h of captured.requestHeaders) {
+      assert.equal(h.get('apikey'), SERVICE_KEY)
+      assert.equal(h.get('Authorization'), `Bearer ${SERVICE_KEY}`)
+    }
+  })
+
+  it('returns the saved review in the same shape as before', async () => {
+    const res = await put(MEMBER.id, DRAFT)
+    assert.deepEqual(await res.json(), {
+      id: 'review-1',
+      application_id: APP_ID,
+      reviewer_id: MEMBER.id,
+      stage: 'coffee_chat',
+      scores: { overall: 4 },
+      note_fields: { overall: 'strong structure' },
+      submitted_at: null,
+    })
+  })
+
+  it('a database rejection comes back as 422 with its message', async () => {
+    upsertError = { code: 'P0001', message: 'review scores must be integers 1-5 or null, got 7' }
+    const res = await put(MEMBER.id, DRAFT)
+    assert.equal(res.status, 422)
+    assert.deepEqual(await res.json(), { detail: upsertError.message })
+  })
+})

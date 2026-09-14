@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import type { Actor } from './authz/actor'
 
 export interface Fetcher {
   fetch: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>
@@ -60,6 +61,8 @@ export interface User {
 export interface Variables {
   user: User
   token: string
+  /** Set by actorMiddleware (authz/actor) — the users-table view of `user`. */
+  actor: Actor
 }
 
 export interface AppContext {
@@ -173,6 +176,7 @@ export const ApplicationSubmissionSchema = z.object({
   name_blocked_resume_url: z.string().max(1024).nullable().optional(),
   name_blocked_resume_byte_size: z.number().int().positive().nullable().optional(),
   headshot_filename: z.string().max(255).nullable().optional(),
+  headshot_url: z.string().max(1024).nullable().optional(),
   headshot_byte_size: z.number().int().positive().nullable().optional(),
   demographics: DemographicsInSchema.nullable().optional(),
 })
@@ -200,6 +204,7 @@ export const ApplicationUpdateSchema = z.object({
   name_blocked_resume_url: z.string().max(1024).nullable().optional(),
   name_blocked_resume_byte_size: z.number().int().positive().nullable().optional(),
   headshot_filename: z.string().max(255).nullable().optional(),
+  headshot_url: z.string().max(1024).nullable().optional(),
   headshot_byte_size: z.number().int().positive().nullable().optional(),
   demographics: DemographicsInSchema.nullable().optional(),
 })
