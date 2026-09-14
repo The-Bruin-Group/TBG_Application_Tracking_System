@@ -8,12 +8,12 @@ This runbook serves as the operational guide for incoming Tech Directors, Tech L
 
 The Bruin Group ATS runs as a **single Cloudflare Worker in front of Supabase**:
 * **Frontend**: React 19, TypeScript, Vite, Tailwind CSS v4. Built to `client/dist` and served as static assets by the Worker (SPA fallback and asset caching are handled by the Worker's `assets` binding — see `wrangler.jsonc` — plus edge security headers via `client/public/_headers`). There is no separate Pages project.
-* **Backend API**: a Cloudflare Worker (`server/`, TypeScript + [Hono](https://hono.dev)), bundled by esbuild to `dist/worker.js`. The **same** Worker serves the SPA and the API — `run_worker_first` in `wrangler.jsonc` routes `/api/*`, `/groups/*`, and `/health` to the Worker before the asset layer; everything else is served from assets. It is the transactional database writer: it verifies the Supabase JWT (HS256) and forwards the caller's bearer token so PostgREST + Postgres RLS evaluate as the caller. Writes for applications, attendance, deliberation, groups, pairwise, referrals, reviews, and team already route through it; reads still go direct-to-Postgres from the client for now.
-* **Database & Auth**: PostgreSQL on Supabase with PostgREST, Row-Level Security (RLS) defense-in-depth, and Supabase Auth + Storage.
+* **Backend API**: a Cloudflare Worker (`server/`, TypeScript + [Hono](https://hono.dev)), bundled by esbuild to `dist/worker.js`. The **same** Worker serves the SPA and the API — `run_worker_first` in `wrangler.jsonc` routes `/api/*`, `/groups/*`, and `/health` to the Worker before the asset layer; everything else is served from assets. Every read and write goes through it: it verifies the Supabase JWT, decides what the caller may do (`server/src/authz/`), then calls Postgres with the service key.
+* **Database & Auth**: PostgreSQL on Supabase with PostgREST, Supabase Auth + Storage. Only the Worker reaches the database (with the service key); browser roles have no access to schema `public`, and RLS stays on with no policies as a backstop.
 
 > [!IMPORTANT]
-> **Fairness and access control are enforced in PostgreSQL and the backend API, never in React.**
-> Role gating, demographic isolation, and name-blindness during Round 1 are enforced by database policies and security-barrier views. Never trust client-side filters for security.
+> **Fairness and access control are enforced in the Worker, never in React.**
+> Role gating, demographic isolation, and name-blindness during Round 1 are rules in `server/src/authz/`, applied to every request before the Worker touches the database. Never trust client-side filters for security.
 
 ---
 
@@ -60,21 +60,19 @@ DATABASE_URL="postgresql://postgres:password@localhost:5432/tbg_ats_test" npm ru
 
 ## 3. Schema Governance & Migration Workflow
 
-To prevent breaking changes, data loss, and RLS leaks, follow this strict migration discipline:
+To prevent breaking changes, data loss, and access leaks, follow this strict migration discipline:
 
 ### The Golden Rules of Database Changes
 1. **Never edit tables or policies directly in the Supabase Dashboard in production.**
 2. **Every schema change must be dual-committed**:
    * Create an incremental migration: `db/migrations/XXX_descriptive_name.sql`
    * Update the master consolidated schema: `db/schema.sql`
-3. **Every new table must have RLS enabled**:
+3. **Every new table must have RLS enabled — with no policies**:
    ```sql
    alter table public.new_table enable row level security;
    ```
-4. **Define explicit policies for all three roles**:
-   * `applicant`: Restricted strictly to their own rows (`applicant_id = auth.uid()`).
-   * `member`: Restricted to assigned review queues and name-masked views.
-   * `admin`: Full administrative access.
+   The Worker reads and writes with the service key, which bypasses RLS. RLS with no policies lets nothing through to anyone else, which is the backstop if a grant is ever made by mistake.
+4. **Never grant browser roles anything.** `anon` and `authenticated` have no privileges in schema `public` and no `USAGE` on it; default privileges keep new tables, sequences and functions closed to them. Who may do what is decided in the Worker (`server/src/authz/policies.ts`) and tested there. `db/tests/test_table_grants.sql` and `test_function_grants.sql` fail if a migration hands a browser role access.
 
 ---
 
@@ -158,11 +156,14 @@ psql "$DATABASE_URL" -c "\copy (select * from applications where cycle_id = 'CYC
 ## 8. Incident Response & Security Triage
 
 If an authorization issue or potential PII leak is reported:
-1. **Verify RLS policies**:
+1. **Check the Worker's rule first**: authorization lives in `server/src/authz/policies.ts` and the `data/` module the route calls; `npm run test:worker` covers them.
+2. **Check that browser roles still reach nothing**:
    ```sql
-   select tablename, rowsecurity from pg_tables where schemaname = 'public';
+   select has_schema_privilege('authenticated', 'public', 'USAGE') as auth_usage,
+          (select count(*) from pg_policies where schemaname = 'public') as policies,
+          (select count(*) from pg_tables where schemaname = 'public' and not rowsecurity) as rls_off;
    ```
-2. **Test as Member/Applicant**: Run `db/tests/test_rls_security.sql` to identify any failing security assertions.
+   All three should be `false`/`0`. The grants suites (`db/tests/test_table_grants.sql`, `test_function_grants.sql`) check the same in full.
 3. **Rollback**: If a bad migration was deployed, re-apply the previous migration state or restore from the latest Supabase backup.
 
 ---

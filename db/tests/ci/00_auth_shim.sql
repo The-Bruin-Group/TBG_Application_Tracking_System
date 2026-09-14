@@ -28,8 +28,10 @@ begin
   if not exists (select 1 from pg_roles where rolname = 'service_role') then
     create role service_role nologin noinherit bypassrls;
   end if;
-  -- GoTrue's own role on hosted Supabase. schema.sql grants it execute on the
-  -- custom access token hook, so the role has to exist for the schema to apply.
+  -- GoTrue's own role on hosted Supabase. schema.sql no longer mentions it, but
+  -- the migration replays do: 20260907120000 granted it the (never-registered)
+  -- access-token hook function and 20260914210000 revokes that, and
+  -- test_table_grants.sql W8 checks it holds nothing in public.
   if not exists (select 1 from pg_roles where rolname = 'supabase_auth_admin') then
     create role supabase_auth_admin nologin noinherit;
   end if;
@@ -54,9 +56,11 @@ language sql stable as $$
   select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid;
 $$;
 
--- The `storage` schema and the slice of storage.objects that schema.sql's bucket
--- policies refer to (bucket_id, name). Supabase's Storage extension owns this
--- table on a real project.
+-- The `storage` schema and the slice of storage.objects (bucket_id, name) that
+-- the bucket policies in older migrations referred to. schema.sql defines none
+-- since stage 4c, but the migration-apply and drift checks replay migrations
+-- that created them (and 20260914190000, which drops them). Supabase's Storage
+-- extension owns this table on a real project.
 create schema if not exists storage;
 grant usage on schema storage to anon, authenticated, service_role;
 

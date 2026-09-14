@@ -19,7 +19,12 @@
 
 begin;
 
-create or replace function _test_as(p_role text, p_user uuid default null)
+-- The suite's helpers live in their own schema: since stage 4a client roles
+-- have no USAGE on public, and the suite calls these while acting as one.
+create schema ats_test;
+grant usage on schema ats_test to anon, authenticated, service_role;
+
+create or replace function ats_test._test_as(p_role text, p_user uuid default null)
 returns void language plpgsql as $$
 begin
   perform set_config('request.jwt.claim.sub', coalesce(p_user::text, ''), true);
@@ -29,7 +34,7 @@ begin
 end;
 $$;
 
-create or replace function _test_reset()
+create or replace function ats_test._test_reset()
 returns void language plpgsql as $$
 begin
   perform set_config('request.jwt.claim.sub', '', true);
@@ -38,9 +43,8 @@ begin
 end;
 $$;
 
--- New functions aren't executable by client roles (stage 3b's default privileges),
--- and the suite calls these while acting as one.
-grant execute on function _test_as(text, uuid), _test_reset() to public;
+-- New functions aren't executable by client roles (stage 3b's default privileges).
+grant execute on function ats_test._test_as(text, uuid), ats_test._test_reset() to public;
 
 insert into staff_allowlist (email, role, full_name) values
   ('grp.admin@bruingroup.org',    'admin',  'Grp Admin'),
@@ -83,7 +87,7 @@ insert into pnm_group_members (group_id, stage, application_id) values
   ('96000000-0000-4000-8000-0000000000e1', 'coffee_chat', '96000000-0000-4000-8000-0000000000a1'),
   ('96000000-0000-4000-8000-0000000000e1', 'coffee_chat', '96000000-0000-4000-8000-0000000000a2');
 
-select _test_reset();
+select ats_test._test_reset();
 
 do $$
 declare
@@ -106,9 +110,9 @@ begin
 
   -- G1
   v_tests := v_tests + 1;
-  perform _test_as('service_role');
-  v_result := claim_pnm_group_for_actor(v_g1, v_member);
-  perform _test_reset();
+  perform ats_test._test_as('service_role');
+  v_result := public.claim_pnm_group_for_actor(v_g1, v_member);
+  perform ats_test._test_reset();
   if exists (select 1 from pnm_group_hosts where group_id = v_g1 and member_id = v_member)
      and (select count(*) from review_assignments where reviewer_id = v_member and stage = 'coffee_chat') = 2
      and (v_result ->> 'assignments_created')::int = 2 then
@@ -119,13 +123,13 @@ begin
 
   -- G2
   v_tests := v_tests + 1; v_state := null;
-  perform _test_as('service_role');
-  begin perform claim_pnm_group_for_actor(v_g1, v_applicnt); exception when others then v_state := sqlstate; end;
+  perform ats_test._test_as('service_role');
+  begin perform public.claim_pnm_group_for_actor(v_g1, v_applicnt); exception when others then v_state := sqlstate; end;
   if v_state = 'P0001' then
     v_state := null;
-    begin perform claim_pnm_group_for_actor(v_g1, v_inactive); exception when others then v_state := sqlstate; end;
+    begin perform public.claim_pnm_group_for_actor(v_g1, v_inactive); exception when others then v_state := sqlstate; end;
   end if;
-  perform _test_reset();
+  perform ats_test._test_reset();
   if v_state = 'P0001' and not exists (select 1 from pnm_group_hosts where member_id in (v_applicnt, v_inactive)) then
     v_passed := v_passed + 1; raise notice '  [PASS] G2: an applicant or inactive member cannot be made a host';
   else
@@ -134,9 +138,9 @@ begin
 
   -- G3
   v_tests := v_tests + 1; v_state := null;
-  perform _test_as('authenticated', v_member2);
-  begin perform claim_pnm_group_for_actor(v_g2, v_member2); exception when others then v_state := sqlstate; end;
-  perform _test_reset();
+  perform ats_test._test_as('authenticated', v_member2);
+  begin perform public.claim_pnm_group_for_actor(v_g2, v_member2); exception when others then v_state := sqlstate; end;
+  perform ats_test._test_reset();
   if v_state = '42501' then
     v_passed := v_passed + 1; raise notice '  [PASS] G3: claim_for_actor refuses a non-service caller';
   else
@@ -145,9 +149,9 @@ begin
 
   -- G4
   v_tests := v_tests + 1; v_state := null;
-  perform _test_as('authenticated', v_member2);
-  begin perform claim_pnm_group_core(v_g2, v_member2); exception when others then v_state := sqlstate; end;
-  perform _test_reset();
+  perform ats_test._test_as('authenticated', v_member2);
+  begin perform public.claim_pnm_group_core(v_g2, v_member2); exception when others then v_state := sqlstate; end;
+  perform ats_test._test_reset();
   if v_state is not null and not exists (select 1 from pnm_group_hosts where member_id = v_member2) then
     v_passed := v_passed + 1; raise notice '  [PASS] G4: a member calling claim core directly is stopped by their own rights (%)', v_state;
   else
@@ -156,9 +160,9 @@ begin
 
   -- G5
   v_tests := v_tests + 1;
-  perform _test_as('service_role');
-  v_result := move_pnm_group_member_for_actor(v_a1, v_g2, v_admin);
-  perform _test_reset();
+  perform ats_test._test_as('service_role');
+  v_result := public.move_pnm_group_member_for_actor(v_a1, v_g2, v_admin);
+  perform ats_test._test_reset();
   if (v_result ->> 'moved')::boolean
      and exists (select 1 from pnm_group_members where application_id = v_a1 and group_id = v_g2)
      and exists (select 1 from application_events where application_id = v_a1 and actor_id = v_admin and note like 'Moved from Group 1 to Group 2%') then
@@ -169,9 +173,9 @@ begin
 
   -- G6
   v_tests := v_tests + 1; v_state := null;
-  perform _test_as('authenticated', v_member);
-  begin perform move_pnm_group_member_core(v_a1, v_g1, v_member); exception when others then v_state := sqlstate; end;
-  perform _test_reset();
+  perform ats_test._test_as('authenticated', v_member);
+  begin perform public.move_pnm_group_member_core(v_a1, v_g1, v_member); exception when others then v_state := sqlstate; end;
+  perform ats_test._test_reset();
   if v_state is not null and exists (select 1 from pnm_group_members where application_id = v_a1 and group_id = v_g2) then
     v_passed := v_passed + 1; raise notice '  [PASS] G6: a member calling move core directly is stopped by their own rights (%)', v_state;
   else
@@ -190,9 +194,9 @@ begin
   -- G8
   v_tests := v_tests + 1; v_state := null;
   update cycles set current_phase = 'closed' where id = '96000000-0000-4000-8000-0000000000c1';
-  perform _test_as('service_role');
-  begin perform claim_pnm_group_for_actor(v_g1, v_member2); exception when others then v_state := sqlstate; end;
-  perform _test_reset();
+  perform ats_test._test_as('service_role');
+  begin perform public.claim_pnm_group_for_actor(v_g1, v_member2); exception when others then v_state := sqlstate; end;
+  perform ats_test._test_reset();
   if v_state = 'P0001' then
     v_passed := v_passed + 1; raise notice '  [PASS] G8: claims outside setup/grading are refused';
   else

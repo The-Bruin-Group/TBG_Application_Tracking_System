@@ -9,10 +9,10 @@ The Bruin Group ATS is a multi-role recruitment management application. The fron
   - `src/pages/`: Role-specific view components (`AdminHome`, `MemberHome`, `ApplicationForm`, `ApplicantProgress`, `Demographics`, `Applicants`, `Cycles`, `Team`, `PairwiseCompare`, `GradingQueue`, etc.).
 - **Backend Architecture**:
   - Cloudflare Worker (`server/src/`, Hono): CORS + JWT verification middleware (`middleware/auth.ts`), one router per resource under `routes/`, Zod-validated request bodies. Bundled to `dist/worker.js`; also serves the client bundle as static assets.
-  - PostgreSQL schema (`db/schema.sql`, `db/migrations/`): 17 tables, 15 enums, 3 security barrier views (`reviewer_applications`, `review_scores`, `application_scores`), 21 RPC functions, triggers, and comprehensive RLS policies.
+  - PostgreSQL schema (`db/schema.sql`, `db/migrations/`): 17 tables, 15 enums, 2 scoring views (`review_scores`, `application_scores`; a third, `reviewer_applications`, was dropped in stage 4 of the authorization move), 21 RPC functions, triggers, and comprehensive RLS policies.
   - Role model: 3 discrete roles (`applicant`, `member`, `admin`) governed by `users.role` with immutable role boundaries and staff allowlisting.
-  - Name blindness: `reviewer_applications` view masks candidate personal identifiable information (PII) during the `application` (resume) stage.
-  - Demographic isolation: `demographics` table isolated to `admin` role only via RLS.
+  - Name blindness: candidate personal identifiable information (PII) is withheld during the `application` (resume) stage — originally by the `reviewer_applications` view, now by the Worker (`namesVisible` in `server/src/authz/policies.ts`).
+  - Demographic isolation: `demographics` table isolated to `admin` role only via RLS. *(Now enforced by the Worker — `demographicsVisibleTo` — after stage 4 of the authorization move dropped the RLS policies.)*
 
 ## Feature Inventory
 | # | Feature | Description | Milestone | Source |
@@ -47,10 +47,10 @@ The Bruin Group ATS is a multi-role recruitment management application. The fron
 ## Interface Contracts
 
 ### M1: Database Security Contracts
-- `review_scores` view: `WHERE is_staff()` — accessible only by `member` and `admin` roles.
-- `application_scores` view: built on `review_scores` — accessible only by staff.
-- `demographics` table: SELECT policy `current_role_is('admin')`. INSERT/UPDATE policy `applicant_id = auth.uid()` for own application.
-- `reviewer_applications` view: masks `first_name`, `middle_name`, `last_name`, `email`, `phone` with NULL when `stage = 'application'` and user is not admin.
+- `review_scores` view: `WHERE is_staff()` — accessible only by `member` and `admin` roles. *(Since stage 4 of the authorization move only the Worker reads it and decides who sees scores; the filter was removed.)*
+- `application_scores` view: built on `review_scores` — accessible only by staff. *(Same as above: the Worker's rule now.)*
+- `demographics` table: SELECT policy `current_role_is('admin')`. INSERT/UPDATE policy `applicant_id = auth.uid()` for own application. *(Dropped in stage 4 of the authorization move; the Worker's `demographicsVisibleTo` decides.)*
+- `reviewer_applications` view: masks `first_name`, `middle_name`, `last_name`, `email`, `phone` with NULL when `stage = 'application'` and user is not admin. *(Dropped in stage 4 of the authorization move; the Worker withholds names instead.)*
 - `protect_application_stage_status` trigger: raises exception on non-admin updates altering `stage`, `status`, `pool`, or `cycle_id`. *(Dropped in stage 3 of the authorization move, when client roles lost table writes; the Worker decides who may change these, in `server/src/data/applications.ts`.)*
 - `get_demographics_breakdown(p_cycle uuid)` RPC / aggregation: security definer with `current_role_is('admin')` check. *(Dropped in stage 3 of the authorization move: nothing called it, and the Worker aggregates demographics in `server/src/data/demographics.ts`.)*
 

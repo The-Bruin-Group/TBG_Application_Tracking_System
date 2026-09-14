@@ -40,7 +40,12 @@ values
   ('c7000000-0000-4000-8000-0000000000a2', 'c7000000-0000-4000-8000-0000000000c1', 'Tom', 'Two', 'tom@tr.test',
    2039, 'freshman', 'freshman', 'freshman', 'Econ', 3.7, 'high_school');
 
-create or replace function _test_as(p_role text, p_user uuid default null)
+-- The suite's helpers live in their own schema: since stage 4a client roles
+-- have no USAGE on public, and the suite calls these while acting as one.
+create schema ats_test;
+grant usage on schema ats_test to anon, authenticated, service_role;
+
+create or replace function ats_test._test_as(p_role text, p_user uuid default null)
 returns void language plpgsql as $$
 begin
   perform set_config('request.jwt.claim.sub', coalesce(p_user::text, ''), true);
@@ -50,7 +55,7 @@ begin
 end;
 $$;
 
-create or replace function _test_reset()
+create or replace function ats_test._test_reset()
 returns void language plpgsql as $$
 begin
   perform set_config('request.jwt.claim.sub', '', true);
@@ -59,9 +64,8 @@ begin
 end;
 $$;
 
--- New functions aren't executable by client roles (stage 3b's default privileges),
--- and the suite calls these while acting as one.
-grant execute on function _test_as(text, uuid), _test_reset() to public;
+-- New functions aren't executable by client roles (stage 3b's default privileges).
+grant execute on function ats_test._test_as(text, uuid), ats_test._test_reset() to public;
 
 do $$
 declare
@@ -81,9 +85,9 @@ begin
 
   -- T1
   v_tests := v_tests + 1;
-  perform _test_as('service_role');
-  v_int := batch_advance_candidates_for_actor(array[v_a1, v_a2], 'coffee_chat', v_admin);
-  perform _test_reset();
+  perform ats_test._test_as('service_role');
+  v_int := public.batch_advance_candidates_for_actor(array[v_a1, v_a2], 'coffee_chat', v_admin);
+  perform ats_test._test_reset();
   if v_int = 2
      and (select count(*) from applications where id in (v_a1, v_a2) and stage = 'coffee_chat') = 2
      and (select count(*) from application_events
@@ -95,9 +99,9 @@ begin
 
   -- T2
   v_tests := v_tests + 1;
-  perform _test_as('service_role');
-  v_int := batch_set_candidate_status_for_actor(array[v_a2], 'rejected', 'Did not advance', v_admin);
-  perform _test_reset();
+  perform ats_test._test_as('service_role');
+  v_int := public.batch_set_candidate_status_for_actor(array[v_a2], 'rejected', 'Did not advance', v_admin);
+  perform ats_test._test_reset();
   if v_int = 1
      and (select status from applications where id = v_a2) = 'rejected'
      and exists (select 1 from application_events
@@ -109,12 +113,12 @@ begin
 
   -- T3
   v_tests := v_tests + 1;
-  perform _test_as('service_role');
-  v_bool := reset_candidate_stage_status_for_actor(v_a2, 'coffee_chat', v_admin);
+  perform ats_test._test_as('service_role');
+  v_bool := public.reset_candidate_stage_status_for_actor(v_a2, 'coffee_chat', v_admin);
   if v_bool then
-    v_bool := not reset_candidate_stage_status_for_actor('c7000000-0000-4000-8000-0000000000ff', 'coffee_chat', v_admin);
+    v_bool := not public.reset_candidate_stage_status_for_actor('c7000000-0000-4000-8000-0000000000ff', 'coffee_chat', v_admin);
   end if;
-  perform _test_reset();
+  perform ats_test._test_reset();
   if v_bool
      and (select status from applications where id = v_a2) = 'in_progress'
      and exists (select 1 from application_events
@@ -126,12 +130,12 @@ begin
 
   -- T4
   v_tests := v_tests + 1; v_state := null;
-  perform _test_as('authenticated', v_admin);
+  perform ats_test._test_as('authenticated', v_admin);
   begin
-    perform batch_advance_candidates_for_actor(array[v_a1], 'group_showcase', v_admin);
+    perform public.batch_advance_candidates_for_actor(array[v_a1], 'group_showcase', v_admin);
   exception when others then v_state := sqlstate;
   end;
-  perform _test_reset();
+  perform ats_test._test_reset();
   if v_state = '42501' and (select stage from applications where id = v_a1) = 'coffee_chat' then
     v_passed := v_passed + 1; raise notice '  [PASS] T4: *_for_actor refuses a non-service caller, even an admin';
   else
@@ -140,12 +144,12 @@ begin
 
   -- T5
   v_tests := v_tests + 1; v_state := null;
-  perform _test_as('authenticated', v_member);
+  perform ats_test._test_as('authenticated', v_member);
   begin
-    v_int := apply_candidate_transition(array[v_a1], 'decision', 'accepted', 'forged', v_admin);
+    v_int := public.apply_candidate_transition(array[v_a1], 'decision', 'accepted', 'forged', v_admin);
   exception when others then v_state := sqlstate;
   end;
-  perform _test_reset();
+  perform ats_test._test_reset();
   if (select status from applications where id = v_a1) = 'in_progress'
      and not exists (select 1 from application_events where note = 'forged') then
     v_passed := v_passed + 1;
@@ -157,9 +161,9 @@ begin
   -- T6
   v_tests := v_tests + 1;
   -- The auth.uid() wrappers were dropped in stage 3; _for_actor is the only way in.
-  perform _test_as('service_role');
-  v_int := batch_advance_candidates_for_actor(array[v_a1], 'group_showcase', v_admin);
-  perform _test_reset();
+  perform ats_test._test_as('service_role');
+  v_int := public.batch_advance_candidates_for_actor(array[v_a1], 'group_showcase', v_admin);
+  perform ats_test._test_reset();
   if v_int = 1
      and to_regprocedure('batch_advance_candidates(uuid[], stage)') is null
      and to_regprocedure('batch_set_candidate_status(uuid[], application_status, text)') is null
@@ -173,9 +177,9 @@ begin
 
   -- T7 (a1 is at group_showcase after T6)
   v_tests := v_tests + 1;
-  perform _test_as('service_role');
-  v_int := batch_set_candidate_status_for_actor(array[v_a1], 'withdrawn', 'Took another offer', v_member);
-  perform _test_reset();
+  perform ats_test._test_as('service_role');
+  v_int := public.batch_set_candidate_status_for_actor(array[v_a1], 'withdrawn', 'Took another offer', v_member);
+  perform ats_test._test_reset();
   if v_int = 1
      and (select stage::text || '/' || status::text from applications where id = v_a1) = 'group_showcase/withdrawn'
      and exists (select 1 from application_events

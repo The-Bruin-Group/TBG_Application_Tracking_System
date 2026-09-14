@@ -1,6 +1,7 @@
 -- ===========================================================================
 -- The Bruin Group ATS — client table writes (stage 3d)
 -- File: db/tests/test_table_grants.sql
+-- (stage 3d writes; stage 4a reads and the schema; 4b views; 4c policies)
 --
 -- Since stage 2 every write goes through the Worker with the service key.
 -- Migration 20260914150000 took every write privilege on public tables, views
@@ -16,6 +17,18 @@
 --   W4. The service role can still write every table the Worker writes.
 --   W5. A signed-in applicant can't set their own application's status — the
 --       direct PostgREST write protect_application_stage_status used to stop.
+--       Since stage 4a the schema refuses it before the table is looked at.
+--   W7. ...or read any public table, view, sequence or column (stage 4a).
+--   W8. Neither has USAGE on schema public, even through PUBLIC. Only the owner,
+--       postgres and the Worker's service_role hold it: app_backend (the old
+--       backend's login role) was dropped in 4d.1, and Supabase Auth's
+--       supabase_auth_admin lost it with the unused access-token hook function
+--       in 4d.2.
+--   W9. No view decides what it shows by who is reading (stage 4b): the
+--       scoring views give every row to a reader is_staff() would call nobody.
+--   W10. RLS is on for every public table with no policy anywhere in public,
+--        and our storage.objects policies are gone (stage 4c) — RLS with no
+--        policies is the backstop should a table ever be granted by mistake.
 --   W6. Signing up from the staff invite list still makes a staff account.
 --       handle_new_user used to set a flag to get past protect_users_insert,
 --       which would otherwise have reset the role to applicant; the flag and
@@ -41,6 +54,10 @@ insert into applications (id, cycle_id, applicant_id, first_name, last_name, ema
 values ('7a000000-0000-4000-8000-0000000000a1', '7a000000-0000-4000-8000-0000000000c1',
         '7a000000-0000-4000-8000-000000000003', 'Gia', 'Grants', 'grants.applicant@uclabruin.test',
         2044, 'freshman', 'freshman', 'freshman', 'Econ', 3.9, 'high_school');
+
+insert into reviews (application_id, reviewer_id, stage, scores, note_fields)
+values ('7a000000-0000-4000-8000-0000000000a1', '7a000000-0000-4000-8000-000000000002',
+        'application', '{}', '{}');
 
 do $$
 declare
@@ -120,13 +137,13 @@ begin
     '{"sub": "7a000000-0000-4000-8000-000000000003", "role": "authenticated"}', true);
   perform set_config('role', 'authenticated', true);
   begin
-    update applications set status = 'accepted', stage = 'decision'
+    update public.applications set status = 'accepted', stage = 'decision'
     where id = '7a000000-0000-4000-8000-0000000000a1';
   exception when others then v_state := sqlstate; v_msg := sqlerrm;
   end;
   reset role;
   perform set_config('request.jwt.claims', '', true);
-  if v_state = '42501' and v_msg like 'permission denied for table applications%'
+  if v_state = '42501' and v_msg like 'permission denied for schema public%'
      and (select status::text || '/' || stage::text from applications
           where id = '7a000000-0000-4000-8000-0000000000a1') = 'in_progress/application' then
     v_passed := v_passed + 1;
@@ -145,6 +162,74 @@ begin
     raise notice '  [PASS] W6: an invited signup is a member; anyone else an applicant';
   else
     raise exception '  [FAIL] W6: the invited signup got role %', coalesce(v_got, '(no users row)');
+  end if;
+
+  -- W7
+  v_tests := v_tests + 1;
+  select string_agg(distinct c.relname || ' (' || r.role || ')', ', ') into v_got
+  from pg_class c
+  join pg_namespace n on n.oid = c.relnamespace
+  cross join (values ('anon'), ('authenticated')) r(role)
+  where n.nspname = 'public'
+    and ((c.relkind in ('r', 'p', 'v', 'm', 'f') and (has_table_privilege(r.role, c.oid, 'SELECT')
+                                                      or has_any_column_privilege(r.role, c.oid, 'SELECT')))
+      or (c.relkind = 'S' and has_sequence_privilege(r.role, c.oid, 'SELECT')));
+  if v_got is null then
+    v_passed := v_passed + 1;
+    raise notice '  [PASS] W7: no public table, view or sequence is readable by anon or authenticated';
+  else
+    raise exception '  [FAIL] W7: readable by a client role: %', v_got;
+  end if;
+
+  -- W9: a direct connection with no claims — is_staff() is false for it.
+  v_tests := v_tests + 1;
+  select string_agg(c.relname, ', ') into v_got
+  from pg_class c join pg_namespace n on n.oid = c.relnamespace
+  where n.nspname = 'public' and c.relkind in ('v', 'm')
+    and pg_get_viewdef(c.oid) ~ '(is_staff\(|current_role_is\(|reviewer_may_see_names\(|auth\.uid\(|auth\.jwt\()';
+  perform set_config('request.jwt.claims', '', true);
+  if v_got is null
+     and (select count(*) from public.review_scores where application_id = '7a000000-0000-4000-8000-0000000000a1') = 1
+     and (select total_reviews from public.application_scores where application_id = '7a000000-0000-4000-8000-0000000000a1') = 1 then
+    v_passed := v_passed + 1;
+    raise notice '  [PASS] W9: no view reads the caller; the scoring views give their rows to any reader that can reach them';
+  else
+    raise exception '  [FAIL] W9: views reading the caller: %; or the scoring views filtered a claimless reader', coalesce(v_got, '(none)');
+  end if;
+
+  -- W10
+  v_tests := v_tests + 1;
+  select concat_ws('; ',
+    (select 'RLS off: ' || string_agg(c.relname, ', ') from pg_class c
+      where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p') and not c.relrowsecurity),
+    (select 'policies: ' || string_agg(tablename || '.' || policyname, ', ') from pg_policies where schemaname = 'public'),
+    (select 'storage policies: ' || string_agg(policyname, ', ') from pg_policies
+      where schemaname = 'storage' and policyname ~ '^(documents|avatars)_bucket_'))
+  into v_got;
+  if v_got = '' then
+    v_passed := v_passed + 1;
+    raise notice '  [PASS] W10: RLS on everywhere, with no policies in public and none of ours on storage.objects';
+  else
+    raise exception '  [FAIL] W10: %', v_got;
+  end if;
+
+  -- W8
+  v_tests := v_tests + 1;
+  if not has_schema_privilege('anon', 'public', 'USAGE')
+     and not has_schema_privilege('authenticated', 'public', 'USAGE')
+     and not exists (select 1 from pg_namespace n, aclexplode(n.nspacl) a
+                     where n.nspname = 'public' and a.grantee = 0 and a.privilege_type = 'USAGE')
+     and has_schema_privilege('service_role', 'public', 'USAGE')
+     and not has_schema_privilege('supabase_auth_admin', 'public', 'USAGE')
+     and not exists (select 1 from pg_namespace n, aclexplode(n.nspacl) a
+                     where n.nspname = 'public' and a.privilege_type = 'USAGE'
+                       and a.grantee <> 0
+                       and pg_get_userbyid(a.grantee) not in ('pg_database_owner', 'postgres', 'service_role')) then
+    v_passed := v_passed + 1;
+    raise notice '  [PASS] W8: schema public is open to the owner, postgres and the Worker only';
+  else
+    raise exception '  [FAIL] W8: schema public grants are %',
+      (select array_to_string(nspacl, ' ') from pg_namespace where nspname = 'public');
   end if;
 
   raise notice '=======================================================';

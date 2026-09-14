@@ -2,7 +2,7 @@
 -- The Bruin Group ATS — delete_applicant_account verification
 -- File: db/tests/test_delete_applicant_account.sql
 --
--- delete_applicant_account(p_applicant) deletes whatever applicant it is handed,
+-- public.delete_applicant_account(p_applicant) deletes whatever applicant it is handed,
 -- auth.users row included, so the properties that matter are about refusal:
 --
 --   A1. The service role deletes an applicant: the users and auth.users rows are
@@ -16,7 +16,12 @@
 
 begin;
 
-create or replace function _test_as(p_role text, p_user uuid default null)
+-- The suite's helpers live in their own schema: since stage 4a client roles
+-- have no USAGE on public, and the suite calls these while acting as one.
+create schema ats_test;
+grant usage on schema ats_test to anon, authenticated, service_role;
+
+create or replace function ats_test._test_as(p_role text, p_user uuid default null)
 returns void language plpgsql as $$
 begin
   perform set_config('request.jwt.claim.sub', coalesce(p_user::text, ''), true);
@@ -26,7 +31,7 @@ begin
 end;
 $$;
 
-create or replace function _test_reset()
+create or replace function ats_test._test_reset()
 returns void language plpgsql as $$
 begin
   perform set_config('request.jwt.claim.sub', '', true);
@@ -35,9 +40,8 @@ begin
 end;
 $$;
 
--- New functions aren't executable by client roles (stage 3b's default privileges),
--- and the suite calls these while acting as one.
-grant execute on function _test_as(text, uuid), _test_reset() to public;
+-- New functions aren't executable by client roles (stage 3b's default privileges).
+grant execute on function ats_test._test_as(text, uuid), ats_test._test_reset() to public;
 
 insert into staff_allowlist (email, role, full_name) values
   ('del.member@bruingroup.org', 'member', 'Del Member')
@@ -79,13 +83,13 @@ begin
   -- A3 first, while every account still exists.
   -- A3.1 an authenticated caller — even the applicant themself — is refused.
   v_tests := v_tests + 1; v_state := null;
-  perform _test_as('authenticated', v_other);
+  perform ats_test._test_as('authenticated', v_other);
   begin
-    perform delete_applicant_account(v_applicant);
+    perform public.delete_applicant_account(v_applicant);
   exception when others then
     v_state := sqlstate;
   end;
-  perform _test_reset();
+  perform ats_test._test_reset();
   if v_state = '42501' and exists (select 1 from users where id = v_applicant) then
     v_passed := v_passed + 1;
     raise notice '  [PASS] A3.1: an authenticated caller with EXECUTE is refused, nothing deleted';
@@ -95,13 +99,13 @@ begin
 
   -- A3.2 anon is refused.
   v_tests := v_tests + 1; v_state := null;
-  perform _test_as('anon');
+  perform ats_test._test_as('anon');
   begin
-    perform delete_applicant_account(v_applicant);
+    perform public.delete_applicant_account(v_applicant);
   exception when others then
     v_state := sqlstate;
   end;
-  perform _test_reset();
+  perform ats_test._test_reset();
   if v_state = '42501' then
     v_passed := v_passed + 1;
     raise notice '  [PASS] A3.2: anon is refused';
@@ -112,7 +116,7 @@ begin
   -- A3.3 a direct connection carries no claims and is refused too.
   v_tests := v_tests + 1; v_state := null;
   begin
-    perform delete_applicant_account(v_applicant);
+    perform public.delete_applicant_account(v_applicant);
   exception when others then
     v_state := sqlstate;
   end;
@@ -125,13 +129,13 @@ begin
 
   -- A2 the service role will not delete a staff account.
   v_tests := v_tests + 1; v_state := null;
-  perform _test_as('service_role');
+  perform ats_test._test_as('service_role');
   begin
-    perform delete_applicant_account(v_member);
+    perform public.delete_applicant_account(v_member);
   exception when others then
     v_state := sqlstate;
   end;
-  perform _test_reset();
+  perform ats_test._test_reset();
   if v_state = '42501' and exists (select 1 from users where id = v_member)
      and exists (select 1 from auth.users where id = v_member) then
     v_passed := v_passed + 1;
@@ -142,13 +146,13 @@ begin
 
   -- A4 an unknown id raises.
   v_tests := v_tests + 1; v_state := null;
-  perform _test_as('service_role');
+  perform ats_test._test_as('service_role');
   begin
-    perform delete_applicant_account('de100000-0000-4000-8000-0000000000ff');
+    perform public.delete_applicant_account('de100000-0000-4000-8000-0000000000ff');
   exception when others then
     v_state := sqlstate;
   end;
-  perform _test_reset();
+  perform ats_test._test_reset();
   if v_state = 'P0002' then
     v_passed := v_passed + 1;
     raise notice '  [PASS] A4: an unknown account raises P0002';
@@ -158,9 +162,9 @@ begin
 
   -- A1 the service role deletes the applicant and returns their paths.
   v_tests := v_tests + 1;
-  perform _test_as('service_role');
-  v_result := delete_applicant_account(v_applicant);
-  perform _test_reset();
+  perform ats_test._test_as('service_role');
+  v_result := public.delete_applicant_account(v_applicant);
+  perform ats_test._test_reset();
   if (v_result ->> 'ok')::boolean
      and v_result -> 'storage_paths' = '["de100000-0000-4000-8000-0000000000a1/resume.pdf"]'::jsonb
      and not exists (select 1 from users where id = v_applicant)

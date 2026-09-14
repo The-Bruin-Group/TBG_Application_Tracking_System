@@ -1,27 +1,27 @@
 -- ===========================================================================
--- The Bruin Group ATS — Automated SQL RLS & Security Verification Suite
--- File: db/tests/test_rls_security.sql
+-- The Bruin Group ATS — SQL Security Verification Suite
+-- File: db/tests/test_rls_security.sql (named for the RLS policies it once tested)
 --
--- Executes automated security assertions testing PostgreSQL Row Level Security
--- (RLS) policies, security-barrier views, security-definer RPCs, and protection
--- triggers across all 3 roles:
---   1. applicant
---   2. member
---   3. admin
+-- Since the authorization move only the Worker reaches the database, with the
+-- service key; who may do what is decided in server/src/authz/ and tested in
+-- server/src/__tests__/. This suite checks the database side of that, acting as
+-- each browser session could — anon, and a signed-in applicant, member and
+-- admin — sending requests the way PostgREST would:
 --
--- Requirements Tested:
---   - R1.1 / R6: Role Escalation Protection (users.role & users.is_active)
---   - R1.2 / R6: Name-Blindness Guarantees (reviewer_applications & documents)
---   - R1.3 / R6: Demographic Isolation (demographics table)
---   - R1.4 / R6: Review Queue & Score Isolation (review_scores & application_scores)
---   - R1.5 / R6: Application Stage/Status Protection (protect_application_stage_status)
---   - R1.6 / R6: Application Events Insert Policy (self-service event logging)
---   - R1.7: (retired) get_demographics_breakdown was dropped in stage 3 —
---     nothing called it; the Worker aggregates demographics itself.
---   - R1.8 / R6: Stored display names (users.full_name)
+--   - R1.1: nobody can change a role or active status directly; the service
+--     role (the Worker, after requireAdmin) can.
+--   - R1.2-R1.4: every sensitive table and view is unreadable (stage 4a). Name
+--     blinding, demographic isolation and score isolation are the Worker's
+--     rules (namesVisible, demographicsVisibleTo, requireStaff).
+--   - R1.5: an applicant can't change their own stage or status directly.
+--   - R1.6: an applicant can't write application_events, for their own
+--     application or anyone else's; the Worker logs events.
+--   - R1.7: (retired) get_demographics_breakdown was dropped in stage 3.
+--   - R8: staff-only functions refuse signed-in callers and run for the
+--     service role.
+--   - R1.8: stored display names (users.full_name).
 --
--- Self-service name and photo edits moved to the Worker in stage 2
--- (server/src/data/team.ts, avatars.ts) and are tested there.
+-- Grant-level checks live in test_table_grants.sql and test_function_grants.sql.
 -- ===========================================================================
 
 begin;
@@ -30,7 +30,12 @@ begin;
 -- Test Harness Helper Functions
 -- ---------------------------------------------------------------------------
 
-create or replace function _test_set_auth_context(p_user_id uuid, p_role text default 'authenticated')
+-- The suite's helpers live in their own schema: since stage 4a client roles
+-- have no USAGE on public, and the suite calls these while acting as one.
+create schema ats_test;
+grant usage on schema ats_test to anon, authenticated, service_role;
+
+create or replace function ats_test._test_set_auth_context(p_user_id uuid, p_role text default 'authenticated')
 returns void language plpgsql as $$
 begin
   perform set_config('request.jwt.claim.sub', p_user_id::text, true);
@@ -39,7 +44,7 @@ begin
 end;
 $$;
 
-create or replace function _test_reset_auth_context()
+create or replace function ats_test._test_reset_auth_context()
 returns void language plpgsql as $$
 begin
   perform set_config('request.jwt.claim.sub', '', true);
@@ -48,9 +53,8 @@ begin
 end;
 $$;
 
--- New functions aren't executable by client roles (stage 3b's default privileges),
--- and the suite calls these while acting as one.
-grant execute on function _test_set_auth_context(uuid, text), _test_reset_auth_context() to public;
+-- New functions aren't executable by client roles (stage 3b's default privileges).
+grant execute on function ats_test._test_set_auth_context(uuid, text), ats_test._test_reset_auth_context() to public;
 
 -- ---------------------------------------------------------------------------
 -- Test Fixtures
@@ -150,10 +154,10 @@ begin
 
   -- Test 1.1: Applicant attempting to self-promote to member/admin via users update
   v_test_count := v_test_count + 1;
-  perform _test_set_auth_context(v_applicant_id);
+  perform ats_test._test_set_auth_context(v_applicant_id);
   v_err_raised := false;
   begin
-    update users set role = 'admin' where id = v_applicant_id;
+    update public.users set role = 'admin' where id = v_applicant_id;
     -- If update did not error, check if role actually changed (RLS may silently filter 0 rows)
     select role::text into v_text_val from users where id = v_applicant_id;
     if v_text_val = 'admin' then
@@ -162,7 +166,7 @@ begin
   exception when others then
     v_err_raised := true;
   end;
-  perform _test_reset_auth_context();
+  perform ats_test._test_reset_auth_context();
   select role::text into v_text_val from users where id = v_applicant_id;
   if v_text_val <> 'admin' then
     v_pass_count := v_pass_count + 1;
@@ -173,10 +177,10 @@ begin
 
   -- Test 1.2: Member attempting to self-promote to admin
   v_test_count := v_test_count + 1;
-  perform _test_set_auth_context(v_member_id);
+  perform ats_test._test_set_auth_context(v_member_id);
   v_err_raised := false;
   begin
-    update users set role = 'admin' where id = v_member_id;
+    update public.users set role = 'admin' where id = v_member_id;
     select role::text into v_text_val from users where id = v_member_id;
     if v_text_val = 'admin' then
       raise exception 'Security Breach: Member successfully escalated role to admin';
@@ -184,7 +188,7 @@ begin
   exception when others then
     v_err_raised := true;
   end;
-  perform _test_reset_auth_context();
+  perform ats_test._test_reset_auth_context();
   select role::text into v_text_val from users where id = v_member_id;
   if v_text_val = 'member' then
     v_pass_count := v_pass_count + 1;
@@ -195,205 +199,79 @@ begin
 
   -- Test 1.3: The Worker (service role, after requireAdmin) can update a user
   v_test_count := v_test_count + 1;
-  perform _test_set_auth_context(v_admin_id, 'service_role');
+  perform ats_test._test_set_auth_context(v_admin_id, 'service_role');
   begin
-    update users set is_active = true where id = v_member_id;
+    update public.users set is_active = true where id = v_member_id;
     v_pass_count := v_pass_count + 1;
     raise notice '  [PASS] Test 1.3: The service role can update a user';
   exception when others then
     raise exception '  [FAIL] Test 1.3: Service-role user write failed: %', sqlerrm;
   end;
-  perform _test_reset_auth_context();
+  perform ats_test._test_reset_auth_context();
 
   -- -------------------------------------------------------------------------
-  -- TEST SUITE 2: Name-Blindness & Document Isolation (R1.2)
+  -- TEST SUITE 2: Client roles read nothing (R1.2-R1.4)
+  --
+  -- Since stage 4a anon and authenticated have no USAGE on schema public, so no
+  -- RLS policy or view filter can be reached from a browser session. The rules
+  -- suites 2-4 used to test through RLS — names blinded in the resume round,
+  -- demographics for admins only, scores for staff only, documents per round —
+  -- are the Worker's (server/src/authz/policies.ts), tested in
+  -- server/src/__tests__/authz.test.ts and deliberationReads.test.ts.
+  -- Each read is schema-qualified, as PostgREST sends it.
   -- -------------------------------------------------------------------------
-  raise notice '--- TEST SUITE 2: Name-Blindness & Document Access ---';
+  raise notice '--- TEST SUITE 2: Client roles read nothing ---';
+  declare
+    v_actor record;
+    v_rel   text;
+    v_state text;
+    v_leaks text[] := '{}';
+  begin
+    for v_actor in
+      select * from (values ('anon', null::uuid), ('applicant', v_applicant_id),
+                            ('member', v_member_id), ('admin', v_admin_id)) t(who, uid)
+    loop
+      foreach v_rel in array array['applications', 'documents', 'demographics',
+                                   'review_scores', 'application_scores', 'reviews', 'users', 'cycles',
+                                   'deliberation_votes'] loop
+        v_test_count := v_test_count + 1;
+        perform ats_test._test_set_auth_context(v_actor.uid,
+          case when v_actor.who = 'anon' then 'anon' else 'authenticated' end);
+        v_state := null;
+        begin
+          execute format('select count(*) from public.%I', v_rel);
+        exception when others then v_state := sqlstate;
+        end;
+        perform ats_test._test_reset_auth_context();
+        if v_state = '42501' then
+          v_pass_count := v_pass_count + 1;
+        else
+          v_leaks := v_leaks || (v_actor.who || ' → ' || v_rel || ' (' || coalesce(v_state, 'read') || ')');
+        end if;
+      end loop;
+    end loop;
+    if cardinality(v_leaks) = 0 then
+      raise notice '  [PASS] Suite 2: 4 roles × 9 tables and views — every read refused (42501)';
+    else
+      raise exception '  [FAIL] Suite 2: a client role could read: %', array_to_string(v_leaks, ', ');
+    end if;
+  end;
 
-  -- Test 2.1: Reviewer querying reviewer_applications during Round 1 (stage = 'application')
+  -- Test 4.4: Applicant attempting to insert reviews (refused: no client role may write)
   v_test_count := v_test_count + 1;
-  perform _test_set_auth_context(v_member_id);
-  select count(*) into v_count
-  from reviewer_applications
-  where cycle_id = v_cycle_id
-    and (first_name is not null or last_name is not null or email is not null or phone is not null);
-  
-  if v_count = 0 then
-    v_pass_count := v_pass_count + 1;
-    raise notice '  [PASS] Test 2.1: Reviewer applications view strictly masks names/emails/phones in Round 1 (0 unmasked rows)';
-  else
-    raise exception '  [FAIL] Test 2.1: Reviewer saw % unmasked candidates during Round 1!', v_count;
-  end if;
-  perform _test_reset_auth_context();
-
-  -- Test 2.2: Reviewer display_code is non-null and pseudonymized (e.g. "Candidate XXXX")
-  v_test_count := v_test_count + 1;
-  perform _test_set_auth_context(v_member_id);
-  select display_code into v_text_val
-  from reviewer_applications
-  where cycle_id = v_cycle_id limit 1;
-
-  if v_text_val like 'Candidate %' then
-    v_pass_count := v_pass_count + 1;
-    raise notice '  [PASS] Test 2.2: Reviewer applications provides valid display pseudonym: %', v_text_val;
-  else
-    raise exception '  [FAIL] Test 2.2: Invalid display code: %', v_text_val;
-  end if;
-  perform _test_reset_auth_context();
-
-  -- Test 2.3: Member document access isolation (name_blocked_resume only)
-  v_test_count := v_test_count + 1;
-  perform _test_set_auth_context(v_member_id);
-  select count(*) into v_count
-  from documents
-  where kind in ('resume', 'headshot');
-
-  if v_count = 0 then
-    v_pass_count := v_pass_count + 1;
-    raise notice '  [PASS] Test 2.3: Member cannot query unredacted resumes or headshots (0 rows returned)';
-  else
-    raise exception '  [FAIL] Test 2.3: Member queried % unredacted documents!', v_count;
-  end if;
-  perform _test_reset_auth_context();
-
-  -- Test 2.4: Member can query name_blocked_resume documents
-  v_test_count := v_test_count + 1;
-  perform _test_set_auth_context(v_member_id);
-  select count(*) into v_count
-  from documents
-  where kind = 'name_blocked_resume';
-
-  if v_count >= 0 then
-    v_pass_count := v_pass_count + 1;
-    raise notice '  [PASS] Test 2.4: Member authorized to query name_blocked_resume documents (% found)', v_count;
-  end if;
-  perform _test_reset_auth_context();
-
-  -- Test 2.5: Member applications table access (authorized under Migration 015)
-  v_test_count := v_test_count + 1;
-  perform _test_set_auth_context(v_member_id);
-  select count(*) into v_count from applications;
-
-  if v_count >= 0 then
-    v_pass_count := v_pass_count + 1;
-    raise notice '  [PASS] Test 2.5: Member legitimately authorized to query applications directory (% rows)', v_count;
-  else
-    raise exception '  [FAIL] Test 2.5: Member failed to query applications directory!';
-  end if;
-  perform _test_reset_auth_context();
-
-  -- Test 2.6: Applicant direct applications table access (cannot query other applicants)
-  v_test_count := v_test_count + 1;
-  perform _test_set_auth_context(v_applicant_id);
-  select count(*) into v_count from applications where applicant_id <> v_applicant_id;
-
-  if v_count = 0 then
-    v_pass_count := v_pass_count + 1;
-    raise notice '  [PASS] Test 2.6: Applicant isolated from other applicants applications (0 foreign rows)';
-  else
-    raise exception '  [FAIL] Test 2.6: Applicant queried % foreign applicant rows!', v_count;
-  end if;
-  perform _test_reset_auth_context();
-
-  -- -------------------------------------------------------------------------
-  -- TEST SUITE 3: Demographic Isolation (R1.3)
-  -- -------------------------------------------------------------------------
-  raise notice '--- TEST SUITE 3: Demographic Data Isolation ---';
-
-  -- Test 3.1: Applicant querying demographics table (must return 0 rows)
-  v_test_count := v_test_count + 1;
-  perform _test_set_auth_context(v_applicant_id);
-  select count(*) into v_count from demographics;
-
-  if v_count = 0 then
-    v_pass_count := v_pass_count + 1;
-    raise notice '  [PASS] Test 3.1: Applicant cannot select from demographics table (0 rows)';
-  else
-    raise exception '  [FAIL] Test 3.1: Applicant read % demographic rows!', v_count;
-  end if;
-  perform _test_reset_auth_context();
-
-  -- Test 3.2: Member querying demographics table (must return 0 rows)
-  v_test_count := v_test_count + 1;
-  perform _test_set_auth_context(v_member_id);
-  select count(*) into v_count from demographics;
-
-  if v_count = 0 then
-    v_pass_count := v_pass_count + 1;
-    raise notice '  [PASS] Test 3.2: Member cannot select from demographics table (0 rows)';
-  else
-    raise exception '  [FAIL] Test 3.2: Member read % demographic rows!', v_count;
-  end if;
-  perform _test_reset_auth_context();
-
-  -- Test 3.3: Admin querying demographics table (authorized)
-  v_test_count := v_test_count + 1;
-  perform _test_set_auth_context(v_admin_id);
-  select count(*) into v_count from demographics;
-
-  if v_count >= 0 then
-    v_pass_count := v_pass_count + 1;
-    raise notice '  [PASS] Test 3.3: Admin legitimately authorized to query demographics (% rows found)', v_count;
-  end if;
-  perform _test_reset_auth_context();
-
-  -- -------------------------------------------------------------------------
-  -- TEST SUITE 4: Review Queue & Score Isolation (R1.4)
-  -- -------------------------------------------------------------------------
-  raise notice '--- TEST SUITE 4: Score & Review Queue Isolation ---';
-
-  -- Test 4.1: Applicant querying review_scores view (must return 0 rows)
-  v_test_count := v_test_count + 1;
-  perform _test_set_auth_context(v_applicant_id);
-  select count(*) into v_count from review_scores;
-
-  if v_count = 0 then
-    v_pass_count := v_pass_count + 1;
-    raise notice '  [PASS] Test 4.1: Applicant cannot query review_scores view (0 rows returned)';
-  else
-    raise exception '  [FAIL] Test 4.1: Score Leakage: Applicant read % review_scores rows!', v_count;
-  end if;
-  perform _test_reset_auth_context();
-
-  -- Test 4.2: Applicant querying application_scores view (must return 0 rows)
-  v_test_count := v_test_count + 1;
-  perform _test_set_auth_context(v_applicant_id);
-  select count(*) into v_count from application_scores;
-
-  if v_count = 0 then
-    v_pass_count := v_pass_count + 1;
-    raise notice '  [PASS] Test 4.2: Applicant cannot query application_scores view (0 rows returned)';
-  else
-    raise exception '  [FAIL] Test 4.2: Score Leakage: Applicant read % application_scores rows!', v_count;
-  end if;
-  perform _test_reset_auth_context();
-
-  -- Test 4.3: Member querying review_scores view (authorized for staff)
-  v_test_count := v_test_count + 1;
-  perform _test_set_auth_context(v_member_id);
-  select count(*) into v_count from review_scores;
-
-  if v_count >= 0 then
-    v_pass_count := v_pass_count + 1;
-    raise notice '  [PASS] Test 4.3: Staff authorized to query review_scores (% rows found)', v_count;
-  end if;
-  perform _test_reset_auth_context();
-
-  -- Test 4.4: Applicant attempting to insert reviews (blocked by reviews_write_own is_staff check)
-  v_test_count := v_test_count + 1;
-  perform _test_set_auth_context(v_applicant_id);
+  perform ats_test._test_set_auth_context(v_applicant_id);
   v_err_raised := false;
   begin
-    insert into reviews (application_id, reviewer_id, stage, scores, note_fields)
+    insert into public.reviews (application_id, reviewer_id, stage, scores, note_fields)
     values (coalesce(v_target_app_id, gen_random_uuid()), v_applicant_id, 'application', '{"resume": 5}', '{}');
   exception when others then
     v_err_raised := true;
   end;
-  perform _test_reset_auth_context();
+  perform ats_test._test_reset_auth_context();
   select count(*) into v_count from reviews where reviewer_id = v_applicant_id;
   if v_count = 0 then
     v_pass_count := v_pass_count + 1;
-    raise notice '  [PASS] Test 4.4: Non-staff applicant insert into reviews strictly blocked';
+    raise notice '  [PASS] Test 4.4: Non-staff applicant insert into public.reviews strictly blocked';
   else
     raise exception '  [FAIL] Test 4.4: Applicant inserted review row!';
   end if;
@@ -408,10 +286,10 @@ begin
   -- Test 5.1: Applicant attempting to advance own stage to final_round
   if v_target_app_id is not null then
     v_test_count := v_test_count + 1;
-    perform _test_set_auth_context(v_applicant_id);
+    perform ats_test._test_set_auth_context(v_applicant_id);
     v_err_raised := false;
     begin
-      update applications set stage = 'final_round' where id = v_target_app_id;
+      update public.applications set stage = 'final_round' where id = v_target_app_id;
       select stage::text into v_text_val from applications where id = v_target_app_id;
       if v_text_val = 'final_round' then
         raise exception 'Security Breach: Applicant escalated stage to final_round';
@@ -419,7 +297,7 @@ begin
     exception when others then
       v_err_raised := true;
     end;
-    perform _test_reset_auth_context();
+    perform ats_test._test_reset_auth_context();
     select stage::text into v_text_val from applications where id = v_target_app_id;
     if v_text_val <> 'final_round' then
       v_pass_count := v_pass_count + 1;
@@ -430,10 +308,10 @@ begin
 
     -- Test 5.2: Applicant attempting to change own status to accepted
     v_test_count := v_test_count + 1;
-    perform _test_set_auth_context(v_applicant_id);
+    perform ats_test._test_set_auth_context(v_applicant_id);
     v_err_raised := false;
     begin
-      update applications set status = 'accepted' where id = v_target_app_id;
+      update public.applications set status = 'accepted' where id = v_target_app_id;
       select status::text into v_text_val from applications where id = v_target_app_id;
       if v_text_val = 'accepted' then
         raise exception 'Security Breach: Applicant changed status to accepted';
@@ -441,7 +319,7 @@ begin
     exception when others then
       v_err_raised := true;
     end;
-    perform _test_reset_auth_context();
+    perform ats_test._test_reset_auth_context();
     select status::text into v_text_val from applications where id = v_target_app_id;
     if v_text_val <> 'accepted' then
       v_pass_count := v_pass_count + 1;
@@ -460,10 +338,10 @@ begin
   -- application: the Worker logs submissions (stage 3d revoked client writes).
   if v_target_app_id is not null then
     v_test_count := v_test_count + 1;
-    perform _test_set_auth_context(v_applicant_id);
+    perform ats_test._test_set_auth_context(v_applicant_id);
     v_err_raised := false;
     begin
-      insert into application_events (
+      insert into public.application_events (
         application_id, actor_id, from_stage, to_stage, from_status, to_status, note
       ) values (
         v_target_app_id, v_applicant_id, null, 'application', null, 'in_progress', 'Applicant self-submission'
@@ -471,7 +349,7 @@ begin
     exception when sqlstate '42501' then
       v_err_raised := true;
     end;
-    perform _test_reset_auth_context();
+    perform ats_test._test_reset_auth_context();
     if v_err_raised and not exists (select 1 from application_events where note = 'Applicant self-submission') then
       v_pass_count := v_pass_count + 1;
       raise notice '  [PASS] Test 6.1: An applicant can''t write application_events directly (42501)';
@@ -482,10 +360,10 @@ begin
     -- Test 6.2: Applicant attempting to log event for ANOTHER candidate (must fail)
     if v_other_app_row is not null then
       v_test_count := v_test_count + 1;
-      perform _test_set_auth_context(v_applicant_id);
+      perform ats_test._test_set_auth_context(v_applicant_id);
       v_err_raised := false;
       begin
-        insert into application_events (
+        insert into public.application_events (
           application_id, actor_id, from_stage, to_stage, from_status, to_status, note
         ) values (
           v_other_app_row, v_applicant_id, 'application', 'decision', 'in_progress', 'accepted', 'Tampered event'
@@ -493,7 +371,7 @@ begin
       exception when others then
         v_err_raised := true;
       end;
-      perform _test_reset_auth_context();
+      perform ats_test._test_reset_auth_context();
       if v_err_raised then
         v_pass_count := v_pass_count + 1;
         raise notice '  [PASS] Test 6.2: Cross-applicant event spoofing strictly blocked';
@@ -510,14 +388,14 @@ begin
 
   -- Test 8.1: Applicant calling get_stage_deliberation_data (must be blocked with 42501)
   v_test_count := v_test_count + 1;
-  perform _test_set_auth_context(v_applicant_id);
+  perform ats_test._test_set_auth_context(v_applicant_id);
   v_err_raised := false;
   begin
-    v_json_val := get_stage_deliberation_data(v_cycle_id, 'application'::stage);
+    v_json_val := public.get_stage_deliberation_data(v_cycle_id, 'application'::public.stage);
   exception when others then
     v_err_raised := true;
   end;
-  perform _test_reset_auth_context();
+  perform ats_test._test_reset_auth_context();
   if v_err_raised then
     v_pass_count := v_pass_count + 1;
     raise notice '  [PASS] Test 8.1: Applicant execution of get_stage_deliberation_data raises 42501';
@@ -527,14 +405,14 @@ begin
 
   -- Test 8.2: Member calling get_stage_deliberation_data (must be blocked with 42501)
   v_test_count := v_test_count + 1;
-  perform _test_set_auth_context(v_member_id);
+  perform ats_test._test_set_auth_context(v_member_id);
   v_err_raised := false;
   begin
-    v_json_val := get_stage_deliberation_data(v_cycle_id, 'application'::stage);
+    v_json_val := public.get_stage_deliberation_data(v_cycle_id, 'application'::public.stage);
   exception when others then
     v_err_raised := true;
   end;
-  perform _test_reset_auth_context();
+  perform ats_test._test_reset_auth_context();
   if v_err_raised then
     v_pass_count := v_pass_count + 1;
     raise notice '  [PASS] Test 8.2: Member execution of get_stage_deliberation_data raises 42501';
@@ -545,9 +423,9 @@ begin
   -- Test 8.3: Admin calling get_stage_deliberation_data (must succeed with JSON object)
   v_test_count := v_test_count + 1;
   -- As the Worker calls it: the service role, after checking the actor is an admin.
-  perform _test_set_auth_context(v_admin_id, 'service_role');
+  perform ats_test._test_set_auth_context(v_admin_id, 'service_role');
   begin
-    v_json_val := get_stage_deliberation_data(v_cycle_id, 'application'::stage);
+    v_json_val := public.get_stage_deliberation_data(v_cycle_id, 'application'::public.stage);
     if (v_json_val ? 'candidates') and (v_json_val ? 'stage') then
       v_pass_count := v_pass_count + 1;
       raise notice '  [PASS] Test 8.3: Admin executed get_stage_deliberation_data successfully with pre-joined JSON payload';
@@ -557,20 +435,20 @@ begin
   exception when others then
     raise exception '  [FAIL] Test 8.3: Admin get_stage_deliberation_data failed: %', sqlerrm;
   end;
-  perform _test_reset_auth_context();
+  perform ats_test._test_reset_auth_context();
 
   -- Test 8.4: A signed-in user calling batch_advance_candidates_for_actor —
   -- even naming an admin as the actor — is refused: only the Worker's service
   -- key may call it (the Worker checks the actor is an admin first).
   v_test_count := v_test_count + 1;
-  perform _test_set_auth_context(v_member_id);
+  perform ats_test._test_set_auth_context(v_member_id);
   v_err_raised := false;
   begin
-    perform batch_advance_candidates_for_actor(array[v_target_app_id], 'coffee_chat'::stage, v_admin_id);
+    perform public.batch_advance_candidates_for_actor(array[v_target_app_id], 'coffee_chat'::public.stage, v_admin_id);
   exception when sqlstate '42501' then
     v_err_raised := true;
   end;
-  perform _test_reset_auth_context();
+  perform ats_test._test_reset_auth_context();
   if v_err_raised then
     v_pass_count := v_pass_count + 1;
     raise notice '  [PASS] Test 8.4: A signed-in caller of batch_advance_candidates_for_actor raises 42501';
@@ -580,12 +458,12 @@ begin
 
   -- Test 8.5: The service role advances for an admin, with atomic audit logging
   v_test_count := v_test_count + 1;
-  perform _test_set_auth_context(v_admin_id, 'service_role');
+  perform ats_test._test_set_auth_context(v_admin_id, 'service_role');
   begin
-    perform batch_advance_candidates_for_actor(array[v_target_app_id], 'coffee_chat'::stage, v_admin_id);
+    perform public.batch_advance_candidates_for_actor(array[v_target_app_id], 'coffee_chat'::public.stage, v_admin_id);
     
     -- Verify application updated
-    if (select stage from applications where id = v_target_app_id) <> 'coffee_chat'::stage then
+    if (select stage from applications where id = v_target_app_id) <> 'coffee_chat'::public.stage then
       raise exception 'Target application stage was not updated to coffee_chat';
     end if;
 
@@ -604,7 +482,7 @@ begin
   exception when others then
     raise exception '  [FAIL] Test 8.5: batch_advance_candidates_for_actor failed: %', sqlerrm;
   end;
-  perform _test_reset_auth_context();
+  perform ats_test._test_reset_auth_context();
 
   -- -------------------------------------------------------------------------
   -- TEST SUITE 9: Stored display names (R1.8)
@@ -619,7 +497,7 @@ begin
 
   -- Test 9.1: A one-word name is stored once, with no trailing space
   v_test_count := v_test_count + 1;
-  update users set first_name = 'Cher', last_name = '' where id = v_member_id;
+  update public.users set first_name = 'Cher', last_name = '' where id = v_member_id;
   select full_name into v_text_val from users where id = v_member_id;
   if v_text_val = 'Cher' then
     v_pass_count := v_pass_count + 1;

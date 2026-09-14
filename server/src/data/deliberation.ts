@@ -193,7 +193,7 @@ export async function candidateDeliberationDetail(env: Bindings, actor: Actor, a
   }
 }
 
-/** Reviewer-bias-adjusted deliberation scores (staff, as its is_staff() guard). */
+/** Reviewer-bias-adjusted deliberation scores (staff, as its old is_staff() guard required). */
 export async function deliberationAdjustedScores(env: Bindings, actor: Actor, cycleId: string, stage: Stage) {
   requireStaff(actor)
   const { data, error } = await serviceClient(env).rpc('deliberation_scores_adjusted', { p_cycle: cycleId, p_stage: stage })

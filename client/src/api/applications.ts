@@ -20,10 +20,9 @@ import { STAGE_ORDER } from '../types'
  * The admin-facing applicant reads and the three actions that move someone
  * through the funnel.
  *
- * This screen is admin-only, so it reads the `applications` table directly —
- * admins have a select policy on every row. Members never reach here; they read
- * the name-masking `reviewer_applications` view elsewhere, which is why none of
- * these queries touch it.
+ * These go through the Worker, which decides what each caller may see —
+ * including whether a member gets names for the round (namesVisible in
+ * server/src/authz/policies.ts). Nothing here reads the database directly.
  *
  * Every score shown on the screen still comes from Postgres (`application_scores`,
  * `review_scores` in ./scoring) — nothing here computes one.

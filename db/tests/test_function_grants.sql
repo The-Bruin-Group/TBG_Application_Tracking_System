@@ -1,25 +1,27 @@
 -- ===========================================================================
 -- The Bruin Group ATS — function EXECUTE grants (stage 3b)
 -- File: db/tests/test_function_grants.sql
--- (stage 3b grants; stage 3c-3d caller checks)
+-- (stage 3b grants; stages 3c-4c caller checks)
 --
 -- Only the Worker's service key calls the database's functions (migration
 -- 20260914130000). These pin that down from the catalog, so a migration that
 -- adds or re-grants a function the wrong way fails here rather than in prod.
 -- Needs 01_grants.sql applied BEFORE the schema, as CI does.
 --
---   F1. anon and authenticated can execute exactly the RLS helpers, nothing else.
+--   F1. anon and authenticated can execute no public function (since 4c there
+--       are no RLS helpers left to spare).
 --   F2. The service role can execute every function the Worker calls.
 --   F3. The service role cannot execute the internal cores it was revoked from.
 --   F4. A function created now is not executable by PUBLIC, anon or
 --       authenticated, and is by the service role (default privileges).
---   F5. custom_access_token_hook is Supabase Auth's alone.
---   F6. A signed-in caller of a staff function is refused by the grant (42501)
---       before its body runs.
---   F7. With the grant as the boundary, functions stop reading who the caller
---       is: only the RLS helpers still call current_role_is / is_staff /
---       auth.uid() / auth.jwt() (3c took the functions, 3d the protect_*
---       triggers). Stage 4 drops the helpers with the policies.
+--   F5. custom_access_token_hook is gone (stage 4d.2). It was never registered
+--       as an Auth hook; nothing in public is left for Supabase Auth to call.
+--   F6. A signed-in caller of a staff function is refused by a grant (42501)
+--       before its body runs — since stage 4a, the schema's: client roles have
+--       no USAGE on public at all.
+--   F7. No function reads who the caller is — none calls auth.uid() or
+--       auth.jwt() (3c took the functions, 3d the protect_* triggers, 4c the
+--       RLS helpers and the shim).
 -- ===========================================================================
 
 begin;
@@ -55,9 +57,9 @@ begin
     and not exists (select 1 from pg_depend d where d.objid = p.oid and d.deptype = 'e')
     and (has_function_privilege('anon', p.oid, 'execute')
          or has_function_privilege('authenticated', p.oid, 'execute'));
-  if v_got = 'current_role_is, is_staff, reviewer_may_see_names' then
+  if v_got is null then
     v_passed := v_passed + 1;
-    raise notice '  [PASS] F1: anon/authenticated can execute only the RLS helpers (%)', v_got;
+    raise notice '  [PASS] F1: anon/authenticated can execute no public function';
   else
     raise exception '  [FAIL] F1: anon/authenticated can execute: %', v_got;
   end if;
@@ -110,14 +112,11 @@ begin
 
   -- F5
   v_tests := v_tests + 1;
-  if has_function_privilege('supabase_auth_admin', 'public.custom_access_token_hook(jsonb)', 'execute')
-     and not has_function_privilege('authenticated', 'public.custom_access_token_hook(jsonb)', 'execute')
-     and not has_function_privilege('anon', 'public.custom_access_token_hook(jsonb)', 'execute') then
+  if to_regprocedure('public.custom_access_token_hook(jsonb)') is null then
     v_passed := v_passed + 1;
-    raise notice '  [PASS] F5: custom_access_token_hook is executable by Supabase Auth only';
+    raise notice '  [PASS] F5: the custom access token hook is gone';
   else
-    raise exception '  [FAIL] F5: custom_access_token_hook grants are %',
-      (select proacl::text from pg_proc where proname = 'custom_access_token_hook');
+    raise exception '  [FAIL] F5: custom_access_token_hook still exists';
   end if;
 
   -- F6: as a signed-in admin, the way PostgREST would run a browser's RPC.
@@ -125,14 +124,14 @@ begin
   perform set_config('request.jwt.claims', '{"role": "authenticated"}', true);
   perform set_config('role', 'authenticated', true);
   begin
-    perform get_cycle_webhook_secret(gen_random_uuid());
+    perform public.get_cycle_webhook_secret(gen_random_uuid());
   exception when others then v_state := sqlstate; v_msg := sqlerrm;
   end;
   reset role;
   perform set_config('request.jwt.claims', '', true);
-  if v_state = '42501' and v_msg like 'permission denied for function%' then
+  if v_state = '42501' and v_msg like 'permission denied for schema public%' then
     v_passed := v_passed + 1;
-    raise notice '  [PASS] F6: a signed-in caller of a staff function is refused by the grant (42501)';
+    raise notice '  [PASS] F6: a signed-in caller of a staff function is refused before its body runs (42501)';
   else
     raise exception '  [FAIL] F6: % %', coalesce(v_state, 'none — the call ran'), coalesce(v_msg, '');
   end if;
@@ -143,10 +142,10 @@ begin
   from pg_proc p join pg_namespace n on n.oid = p.pronamespace
   where n.nspname = 'public' and p.prokind = 'f'
     and not exists (select 1 from pg_depend d where d.objid = p.oid and d.deptype = 'e')
-    and p.prosrc ~ '(current_role_is\(|is_staff\(\)|auth\.uid\(\)|auth\.jwt\(\))';
-  if v_got = 'current_role_is, is_staff' then
+    and p.prosrc ~ '(auth\.uid\(\)|auth\.jwt\(\)|request\.jwt\.claim\.sub|current_role_is\(|is_staff\(\))';
+  if v_got is null then
     v_passed := v_passed + 1;
-    raise notice '  [PASS] F7: only the RLS helpers read the caller';
+    raise notice '  [PASS] F7: no function reads the caller';
   else
     raise exception '  [FAIL] F7: functions reading the caller: %', v_got;
   end if;

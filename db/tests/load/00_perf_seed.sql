@@ -44,19 +44,15 @@ begin
     union all select id, 'rev'  || idx || '@perf.test' from _perf_rev
     union all select user_id, 'app' || idx || '@perf.test' from _perf_app;
 
-  -- public.users with explicit roles. protect_users_insert() coerces any
-  -- non-'applicant' role to 'applicant' unless the writer is an admin or the
-  -- bypass GUC is set; here the writer is a null-principal seeder, so without
-  -- the bypass the admin/member rows would be silently demoted to 'applicant'
-  -- and current_role_is('admin') would then fail every admin-gated RPC.
-  perform set_config('ats.bypass_users_protect', '1', true);
+  -- public.users with explicit roles. (Until stage 3d a protect trigger reset a
+  -- direct writer's role to 'applicant', and this set a bypass flag to get past
+  -- it; the trigger and the flag are gone.)
   insert into users (id, first_name, last_name, email, role)
     values (v_admin, 'Perf', 'Admin', 'admin@perf.test', 'admin');
   insert into users (id, first_name, last_name, email, role)
     select id, 'Rev', idx::text, 'rev' || idx || '@perf.test', 'member' from _perf_rev;
   insert into users (id, first_name, last_name, email, role)
     select user_id, 'App', idx::text, 'app' || idx || '@perf.test', 'applicant' from _perf_app;
-  perform set_config('ats.bypass_users_protect', '', true);
 
   alter table auth.users enable trigger on_auth_user_created;
 
