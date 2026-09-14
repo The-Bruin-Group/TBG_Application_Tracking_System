@@ -11,7 +11,8 @@
 --       request, and a direct connection (no claims at all) behave exactly as
 --       before.
 --   S2. The service role really does get through the admin-only paths the
---       Worker is about to use: the stage/status trigger and an admin RPC.
+--       Worker uses: the stage/status trigger (still via the shim until stage
+--       3d) and an admin RPC (which, since 3c, no longer checks the caller).
 -- ===========================================================================
 
 begin;
@@ -220,7 +221,9 @@ begin
     raise exception '  [FAIL] S2.2: the stage trigger refused the service role (raised=%, stage=%)', v_raised, v_stage;
   end if;
 
-  -- S2.3 an admin-guarded RPC runs for the service role
+  -- S2.3 an admin RPC runs for the service role. Since stage 3c it checks nothing
+  -- about the caller (only the service role can execute it), so unlike S2.2
+  -- it no longer depends on the shim at all.
   v_tests := v_tests + 1;
   v_raised := false;
   perform _test_set_auth_context(null, 'service_role');
@@ -233,9 +236,9 @@ begin
   if not v_raised and (select field_config ->> 'shim' from cycles
                        where id = '5a1d0000-0000-4000-8000-0000000000c1') = 'true' then
     v_passed := v_passed + 1;
-    raise notice '  [PASS] S2.3: an admin-guarded RPC runs for the service role';
+    raise notice '  [PASS] S2.3: an admin RPC runs for the service role';
   else
-    raise exception '  [FAIL] S2.3: the admin guard refused the service role';
+    raise exception '  [FAIL] S2.3: an admin RPC refused the service role';
   end if;
 
   raise notice '=======================================================';

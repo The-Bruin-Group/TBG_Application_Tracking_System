@@ -16,7 +16,8 @@
 --   - R1.4 / R6: Review Queue & Score Isolation (review_scores & application_scores)
 --   - R1.5 / R6: Application Stage/Status Protection (protect_application_stage_status)
 --   - R1.6 / R6: Application Events Insert Policy (self-service event logging)
---   - R1.7 / R6: Demographics Aggregation RPC (get_demographics_breakdown)
+--   - R1.7: (retired) get_demographics_breakdown was dropped in stage 3 —
+--     nothing called it; the Worker aggregates demographics itself.
 --   - R1.8 / R6: Stored display names (users.full_name)
 --
 -- Self-service name and photo edits moved to the Worker in stage 2
@@ -491,62 +492,6 @@ begin
       end if;
     end if;
   end if;
-
-  -- -------------------------------------------------------------------------
-  -- TEST SUITE 7: Demographics Aggregation RPC Security (R1.7)
-  -- -------------------------------------------------------------------------
-  raise notice '--- TEST SUITE 7: Demographics Aggregation RPC ---';
-
-  -- Test 7.1: Applicant calling get_demographics_breakdown (must be rejected)
-  v_test_count := v_test_count + 1;
-  perform _test_set_auth_context(v_applicant_id);
-  v_err_raised := false;
-  begin
-    v_json_val := get_demographics_breakdown(v_cycle_id);
-  exception when others then
-    v_err_raised := true;
-  end;
-  perform _test_reset_auth_context();
-  if v_err_raised then
-    v_pass_count := v_pass_count + 1;
-    raise notice '  [PASS] Test 7.1: Non-admin applicant execution of get_demographics_breakdown raises 42501';
-  else
-    raise exception '  [FAIL] Test 7.1: Applicant successfully executed get_demographics_breakdown!';
-  end if;
-
-  -- Test 7.2: Member calling get_demographics_breakdown (must be rejected)
-  v_test_count := v_test_count + 1;
-  perform _test_set_auth_context(v_member_id);
-  v_err_raised := false;
-  begin
-    v_json_val := get_demographics_breakdown(v_cycle_id);
-  exception when others then
-    v_err_raised := true;
-  end;
-  perform _test_reset_auth_context();
-  if v_err_raised then
-    v_pass_count := v_pass_count + 1;
-    raise notice '  [PASS] Test 7.2: Member execution of get_demographics_breakdown raises 42501';
-  else
-    raise exception '  [FAIL] Test 7.2: Member successfully executed get_demographics_breakdown!';
-  end if;
-
-  -- Test 7.3: Admin calling get_demographics_breakdown (must succeed with breakdown JSON)
-  v_test_count := v_test_count + 1;
-  -- As the Worker calls it: the service role, after checking the actor is an admin.
-  perform _test_set_auth_context(v_admin_id, 'service_role');
-  begin
-    v_json_val := get_demographics_breakdown(v_cycle_id);
-    if (v_json_val ->> 'ok')::boolean = true and (v_json_val ? 'by_stage') then
-      v_pass_count := v_pass_count + 1;
-      raise notice '  [PASS] Test 7.3: Admin executed get_demographics_breakdown successfully with valid breakdown structure';
-    else
-      raise exception 'Invalid JSON response from get_demographics_breakdown: %', v_json_val;
-    end if;
-  exception when others then
-    raise exception '  [FAIL] Test 7.3: Admin get_demographics_breakdown failed: %', sqlerrm;
-  end;
-  perform _test_reset_auth_context();
 
   -- -------------------------------------------------------------------------
   -- Requirement 8: Deliberation Fast RPC & Batch Mutation Security

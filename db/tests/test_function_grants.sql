@@ -1,6 +1,7 @@
 -- ===========================================================================
 -- The Bruin Group ATS — function EXECUTE grants (stage 3b)
 -- File: db/tests/test_function_grants.sql
+-- (stage 3b grants, stage 3c caller checks)
 --
 -- Only the Worker's service key calls the database's functions (migration
 -- 20260914130000). These pin that down from the catalog, so a migration that
@@ -15,6 +16,10 @@
 --   F5. custom_access_token_hook is Supabase Auth's alone.
 --   F6. A signed-in caller of a staff function is refused by the grant (42501)
 --       before its body runs.
+--   F7. With the grant as the boundary, functions stop reading who the caller
+--       is (stage 3c): only the RLS helpers and the protect_* triggers still
+--       call current_role_is / is_staff / auth.uid() / auth.jwt(). Stage 3d
+--       shortens that list to the helpers; stage 4 drops them.
 -- ===========================================================================
 
 begin;
@@ -130,6 +135,22 @@ begin
     raise notice '  [PASS] F6: a signed-in caller of a staff function is refused by the grant (42501)';
   else
     raise exception '  [FAIL] F6: % %', coalesce(v_state, 'none — the call ran'), coalesce(v_msg, '');
+  end if;
+
+  -- F7
+  v_tests := v_tests + 1;
+  select string_agg(p.proname, ', ' order by p.proname) into v_got
+  from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+  where n.nspname = 'public' and p.prokind = 'f'
+    and not exists (select 1 from pg_depend d where d.objid = p.oid and d.deptype = 'e')
+    and p.prosrc ~ '(current_role_is\(|is_staff\(\)|auth\.uid\(\)|auth\.jwt\(\))';
+  if v_got = 'current_role_is, is_staff, protect_application_insert, protect_application_stage_status, '
+          || 'protect_deliberation_vote_phase, protect_pairwise_immutable_fields, protect_review_phase, '
+          || 'protect_users_insert, protect_users_role' then
+    v_passed := v_passed + 1;
+    raise notice '  [PASS] F7: only the RLS helpers and the protect_* triggers read the caller';
+  else
+    raise exception '  [FAIL] F7: functions reading the caller: %', v_got;
   end if;
 
   raise notice '=======================================================';
