@@ -517,7 +517,9 @@ const COHORT: Stage[] = ['application', 'coffee_chat', 'group_showcase', 'decisi
 /**
  * Advance one application to the next cohort round and reset it to in_progress
  * (admin only). A candidate already in the last round is left where they are.
- * The event names the admin, which under the service key only this code knows.
+ * The move and its application_events row are written by one RPC, so they
+ * commit or fail together; the event names the admin, which under the service
+ * key only this code knows.
  */
 export async function advanceApplication(env: Bindings, actor: Actor, appId: string) {
   requireAdmin(actor)
@@ -537,21 +539,14 @@ export async function advanceApplication(env: Bindings, actor: Actor, appId: str
   }
   const nextStage = COHORT[index + 1]
 
-  const { error: updateError } = await db
-    .from('applications')
-    .update({ stage: nextStage, status: 'in_progress' })
-    .eq('id', appId)
-  if (updateError) throw new Error(`advance failed: ${updateError.message}`)
-
-  const { error: eventError } = await db.from('application_events').insert({
-    application_id: appId,
-    actor_id: actor.id,
-    from_stage: current.stage,
-    to_stage: nextStage,
-    from_status: current.status,
-    to_status: 'in_progress',
+  const { data: moved, error: advanceError } = await db.rpc('batch_advance_candidates_for_actor', {
+    p_app_ids: [appId],
+    p_target_stage: nextStage,
+    p_actor: actor.id,
   })
-  if (eventError) console.error('advance: failed to record the event', appId, eventError.message)
+  if (advanceError) throw new Error(`advance failed: ${advanceError.message}`)
+  // Deleted between the lookup and the move.
+  if (moved === 0) throw notFound('Application not found')
 
   return { stage: nextStage, status: 'in_progress' }
 }

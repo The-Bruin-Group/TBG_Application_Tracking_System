@@ -58,6 +58,9 @@ function installStub() {
       }
       // Remember an inserted application, so the read-back finds it.
       if (table === 'applications' && method === 'POST') state.app = writes.at(-1)!.body
+      // The transition RPC answers with the number of applications it moved.
+      // PostgREST sends a scalar result as bare JSON, not wrapped in an array.
+      if (table === 'rpc/batch_advance_candidates_for_actor') return Response.json(state.app ? 1 : 0)
       return pgrst(init, null)
     }
 
@@ -324,11 +327,36 @@ describe('applications: advance', () => {
   it('an admin advances one round and is recorded as the actor', async () => {
     const res = await call('POST', `/api/applications/${APP_ID}/advance`, ADMIN.id)
     assert.deepEqual(await res.json(), { stage: 'coffee_chat', status: 'in_progress' })
-    const [update] = writesTo('applications', 'PATCH')
-    assert.deepEqual(update.body, { stage: 'coffee_chat', status: 'in_progress' })
-    const [event] = writesTo('application_events', 'POST')
-    assert.equal(event.body.actor_id, ADMIN.id)
-    assert.equal(event.body.from_status, 'rejected')
+    // One RPC moves the row and records the event in a single transaction.
+    assert.deepEqual(writes.map((w) => [w.table, w.method, w.body]), [
+      [
+        'rpc/batch_advance_candidates_for_actor',
+        'POST',
+        { p_app_ids: [APP_ID], p_target_stage: 'coffee_chat', p_actor: ADMIN.id },
+      ],
+    ])
+  })
+
+  it('a failed move is a 500 and nothing else is written', async () => {
+    state.fail = {
+      table: 'rpc/batch_advance_candidates_for_actor',
+      method: 'POST',
+      error: { code: '42501', message: 'callable only by the service role' },
+    }
+    const res = await call('POST', `/api/applications/${APP_ID}/advance`, ADMIN.id)
+    assert.equal(res.status, 500)
+    assert.deepEqual(writes.map((w) => w.table), ['rpc/batch_advance_candidates_for_actor'])
+  })
+
+  it('an application deleted mid-advance is 404', async () => {
+    installStub()
+    const stubbed = globalThis.fetch
+    globalThis.fetch = (async (input: any, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input.url
+      if (url.includes('/rest/v1/rpc/')) state.app = null
+      return stubbed(input, init)
+    }) as typeof fetch
+    assert.equal((await call('POST', `/api/applications/${APP_ID}/advance`, ADMIN.id)).status, 404)
   })
 
   it('the last round is a no-op', async () => {
