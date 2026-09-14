@@ -115,13 +115,9 @@ begin
   -- Become staff
   perform set_config('request.jwt.claims', '{"sub": "00000000-0000-0000-0000-000000000002"}', true);
 
-  -- Try to update review in closed phase (should fail)
-  perform throws_ok(
-    format('update reviews set note_fields = ''{"notes": "test2"}''::jsonb where application_id = %L and reviewer_id = ''00000000-0000-0000-0000-000000000002''', v_app_id),
-    'P0001',
-    'reviews can only be edited during the grading or deliberation phases',
-    'Staff cannot edit review during closed phase'
-  );
+  -- A staff member can't edit a review in the closed phase: since stage 3d that
+  -- is the Worker's rule (server/src/authz/phase.ts), tested in
+  -- server/src/__tests__/reviews.test.ts; the database trigger is gone.
 
   -- Claim a group in closed phase (should fail)
   perform set_config('request.jwt.claims', '{"role": "service_role"}', true);

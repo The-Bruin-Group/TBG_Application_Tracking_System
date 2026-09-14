@@ -5,9 +5,10 @@ export type RoundPhase = 'setup' | 'grading' | 'deliberation' | 'closed'
 /**
  * Refuse a write outside the round phases that allow it.
  *
- * This replaces the phase half of protect_review_phase and
- * protect_deliberation_vote_phase. Those triggers let admins through, so the
- * caller decides that too: data functions call this only for non-admins, e.g.
+ * This replaced the phase half of protect_review_phase and
+ * protect_deliberation_vote_phase (both dropped in stage 3d, so this is now the
+ * only phase rule). Those triggers let admins through, so the caller decides
+ * that too: data functions call this only for non-admins, e.g.
  *
  *   if (!isAdmin(actor)) requirePhase(cycle, ['grading', 'deliberation'], 'reviews')
  *

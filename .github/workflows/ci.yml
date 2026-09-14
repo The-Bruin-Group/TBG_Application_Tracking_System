@@ -185,6 +185,12 @@ jobs:
           echo "Asserting only the Worker's service key can call database functions..."
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f db/tests/test_function_grants.sql
 
+      - name: Run Table Grants Suite
+        id: table_grants
+        run: |
+          echo "Asserting client roles can't write any table..."
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f db/tests/test_table_grants.sql
+
       - name: Run Cascade & Lifecycle Integrity Suite
         id: cascade
         run: |
@@ -213,6 +219,7 @@ jobs:
             echo "| Candidate transitions suite | $(res '${{ steps.transitions.outcome }}') |"
             echo "| Pairwise snapshot suite | $(res '${{ steps.pairwise_snapshot.outcome }}') |"
             echo "| Function grants suite | $(res '${{ steps.function_grants.outcome }}') |"
+            echo "| Table grants suite | $(res '${{ steps.table_grants.outcome }}') |"
             echo "| Cascade & lifecycle suite | $(res '${{ steps.cascade.outcome }}') |"
           } >> "$GITHUB_STEP_SUMMARY"
 

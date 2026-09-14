@@ -145,6 +145,8 @@ begin
   -- TEST SUITE 1: Role Escalation & Account Mutation Protection (R1.1)
   -- -------------------------------------------------------------------------
   raise notice '--- TEST SUITE 1: Role Escalation Protection ---';
+  -- Since stage 3d client roles can't write users at all (the grant refuses
+  -- before RLS or any trigger runs); role changes go through the Worker.
 
   -- Test 1.1: Applicant attempting to self-promote to member/admin via users update
   v_test_count := v_test_count + 1;
@@ -191,15 +193,15 @@ begin
     raise exception '  [FAIL] Test 1.2: Member role was changed!';
   end if;
 
-  -- Test 1.3: Admin can legitimately update user status/role
+  -- Test 1.3: The Worker (service role, after requireAdmin) can update a user
   v_test_count := v_test_count + 1;
-  perform _test_set_auth_context(v_admin_id);
+  perform _test_set_auth_context(v_admin_id, 'service_role');
   begin
     update users set is_active = true where id = v_member_id;
     v_pass_count := v_pass_count + 1;
-    raise notice '  [PASS] Test 1.3: Admin user write authorization permitted';
+    raise notice '  [PASS] Test 1.3: The service role can update a user';
   exception when others then
-    raise exception '  [FAIL] Test 1.3: Admin user write failed: %', sqlerrm;
+    raise exception '  [FAIL] Test 1.3: Service-role user write failed: %', sqlerrm;
   end;
   perform _test_reset_auth_context();
 
@@ -400,6 +402,8 @@ begin
   -- TEST SUITE 5: Application Stage/Status Mutation Protection (R1.5)
   -- -------------------------------------------------------------------------
   raise notice '--- TEST SUITE 5: Application Stage/Status Protection ---';
+  -- Until stage 3d a trigger stopped these; now client roles can't write
+  -- applications at all. test_table_grants.sql W5 checks the refusal itself.
 
   -- Test 5.1: Applicant attempting to advance own stage to final_round
   if v_target_app_id is not null then
@@ -452,22 +456,28 @@ begin
   -- -------------------------------------------------------------------------
   raise notice '--- TEST SUITE 6: Application Events Insert Policy ---';
 
-  -- Test 6.1: Applicant logging self submission event
+  -- Test 6.1: An applicant can't write events directly, even about their own
+  -- application: the Worker logs submissions (stage 3d revoked client writes).
   if v_target_app_id is not null then
     v_test_count := v_test_count + 1;
     perform _test_set_auth_context(v_applicant_id);
+    v_err_raised := false;
     begin
       insert into application_events (
         application_id, actor_id, from_stage, to_stage, from_status, to_status, note
       ) values (
         v_target_app_id, v_applicant_id, null, 'application', null, 'in_progress', 'Applicant self-submission'
       );
-      v_pass_count := v_pass_count + 1;
-      raise notice '  [PASS] Test 6.1: Applicant authorized to log self-submission event';
-    exception when others then
-      raise exception '  [FAIL] Test 6.1: Applicant self-submission event failed: %', sqlerrm;
+    exception when sqlstate '42501' then
+      v_err_raised := true;
     end;
     perform _test_reset_auth_context();
+    if v_err_raised and not exists (select 1 from application_events where note = 'Applicant self-submission') then
+      v_pass_count := v_pass_count + 1;
+      raise notice '  [PASS] Test 6.1: An applicant can''t write application_events directly (42501)';
+    else
+      raise exception '  [FAIL] Test 6.1: An applicant wrote an application event directly';
+    end if;
 
     -- Test 6.2: Applicant attempting to log event for ANOTHER candidate (must fail)
     if v_other_app_row is not null then

@@ -10,9 +10,10 @@
 --   S1. It widens ONLY the service role. A normal user's token, an anonymous
 --       request, and a direct connection (no claims at all) behave exactly as
 --       before.
---   S2. The service role really does get through the admin-only paths the
---       Worker uses: the stage/status trigger (still via the shim until stage
---       3d) and an admin RPC (which, since 3c, no longer checks the caller).
+--   S2. The service role really does get through the admin paths the Worker
+--       uses: an application stage change and an admin RPC. Since stage 3c-3d
+--       neither depends on the shim (the stage trigger is gone, the RPC checks
+--       nothing about the caller); what still does is RLS, until stage 4.
 -- ===========================================================================
 
 begin;
@@ -169,8 +170,8 @@ begin
   end if;
 
   -- S1.7 the applicant still cannot change their own application's stage. RLS
-  -- lets them update the row before the deadline, so it is the trigger — not a
-  -- policy matching zero rows — that has to refuse this.
+  -- would let them update the row before the deadline; since stage 3d the grant
+  -- refuses any client write first (the protect trigger that used to is gone).
   v_tests := v_tests + 1;
   v_raised := false;
   perform _test_set_auth_context(v_applicant);
@@ -203,7 +204,8 @@ begin
     raise exception '  [FAIL] S2.1: the service role was not widened';
   end if;
 
-  -- S2.2 protect_application_stage_status lets the service role advance
+  -- S2.2 the service role can advance an application's stage (no trigger is in
+  -- the way since stage 3d; the Worker decides who may)
   v_tests := v_tests + 1;
   v_raised := false;
   perform _test_set_auth_context(null, 'service_role');
@@ -218,12 +220,11 @@ begin
     v_passed := v_passed + 1;
     raise notice '  [PASS] S2.2: the service role can change an application stage';
   else
-    raise exception '  [FAIL] S2.2: the stage trigger refused the service role (raised=%, stage=%)', v_raised, v_stage;
+    raise exception '  [FAIL] S2.2: the service role could not change the stage (raised=%, stage=%)', v_raised, v_stage;
   end if;
 
   -- S2.3 an admin RPC runs for the service role. Since stage 3c it checks nothing
-  -- about the caller (only the service role can execute it), so unlike S2.2
-  -- it no longer depends on the shim at all.
+  -- about the caller (only the service role can execute it).
   v_tests := v_tests + 1;
   v_raised := false;
   perform _test_set_auth_context(null, 'service_role');

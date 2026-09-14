@@ -110,7 +110,8 @@ const SUBMIT_COLUMNS = ['winner_application_id', 'reason_tags', 'notes', 'submit
  * Submit (or, during grading, change) the winner of one comparison.
  *
  * Replaces pairwise_write_own + protect_review_phase + the non-admin half of
- * protect_pairwise_immutable_fields, all of which the service key now passes:
+ * protect_pairwise_immutable_fields (the triggers were dropped in stage 3d), so
+ * these are the only checks:
  *   - staff only; a member submits only comparisons assigned to them. Someone
  *     else's comparison is a 404, as it was when RLS hid it from them;
  *   - members only while the cycle is grading (admins may correct any time);

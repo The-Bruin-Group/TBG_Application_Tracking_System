@@ -96,40 +96,10 @@ create index users_role_idx on users (role) where is_active;
 create trigger users_updated_at before update on users
   for each row execute function set_updated_at();
 
--- Ensures non-admins cannot elevate user role or active status.
-create or replace function protect_users_role() returns trigger
-language plpgsql security definer set search_path = public as $$
-begin
-  if current_setting('ats.bypass_users_protect', true) = '1' then return new; end if;
-
-  if (new.role is distinct from old.role or new.is_active is distinct from old.is_active) then
-    if not current_role_is('admin') then
-      raise exception 'only administrators can modify user roles or active status' using errcode = '42501';
-    end if;
-  end if;
-  return new;
-end;
-$$;
-
-create trigger users_role_protection before update on users
-  for each row execute function protect_users_role();
-
-create or replace function protect_users_insert() returns trigger
-language plpgsql security definer set search_path = public as $$
-begin
-  if current_setting('ats.bypass_users_protect', true) = '1' then return new; end if;
-
-  if not current_role_is('admin') then
-    if new.role is distinct from 'applicant' then
-      new.role := 'applicant';
-    end if;
-  end if;
-  return new;
-end;
-$$;
-
-create trigger users_insert_protection before insert on users
-  for each row execute function protect_users_insert();
+-- Who may change a role or deactivate an account is the Worker's rule
+-- (server/src/data/team.ts, requireAdmin): since stage 3d only the Worker and
+-- the signup trigger write users. The last-active-admin rule below stays — it
+-- is about the data, not about who is writing.
 
 -- At least one active admin must always remain: demoting, deactivating or
 -- deleting the last one would leave nobody able to promote anyone again. A rule
@@ -301,12 +271,6 @@ create index if not exists applications_cycle_fullname_idx on applications (cycl
 create trigger applications_updated_at before update on applications
   for each row execute function set_updated_at();
 
--- Ensures non-admins cannot modify application stage, status, pool, or cycle_id.
--- Fail-closed: a null principal is treated as most-restrictive (non-admin), so the
--- invariant holds for every RLS-subject writer including the impersonating backend
--- (see db/migrations/034). Admins (auth.uid() -> admin) still pass, and so does a
--- service-role request (see is_service_role) — so a service-role writer must not
--- send stage/status unless it means to change them.
 create function derive_grade_cohort(p_standing standing, p_grad_year smallint, p_ref_year smallint)
 returns grade_cohort language sql immutable as $$
   select case p_standing
@@ -325,37 +289,10 @@ language sql immutable as $$
               else 'sophomore_plus'::applicant_pool end;
 $$;
 
-create or replace function protect_application_stage_status() returns trigger
-language plpgsql security definer set search_path = public as $$
-begin
-  -- handle_new_user links a signup to its imported application (applicant_id)
-  -- inside the signup transaction, under this flag (migration 036).
-  if current_setting('ats.bypass_users_protect', true) = '1' then return new; end if;
-
-  if not current_role_is('admin') then
-    if (new.stage is distinct from old.stage) then
-      raise exception 'only administrators can modify application stage' using errcode = '42501';
-    end if;
-    if (new.status is distinct from old.status) then
-      raise exception 'only administrators can modify application status' using errcode = '42501';
-    end if;
-    if (new.pool is distinct from old.pool) then
-      raise exception 'only administrators can modify application pool' using errcode = '42501';
-    end if;
-    if (new.cycle_id is distinct from old.cycle_id) then
-      raise exception 'only administrators can modify application cycle_id' using errcode = '42501';
-    end if;
-    if (new.applicant_id is distinct from old.applicant_id) then
-      raise exception 'only administrators can reassign applicant_id' using errcode = '42501';
-    end if;
-  end if;
-  return new;
-end;
-$$;
-
-create trigger protect_application_stage_status_trg before update on applications
-  for each row execute function protect_application_stage_status();
-
+-- Only the Worker writes applications (stage 3d revoked client writes), and it
+-- decides who may change stage, status, pool, cycle or applicant
+-- (server/src/data/applications.ts); the protect_application_* triggers that
+-- policed browser writes are gone.
 create function sync_application_cohort_pool() returns trigger
 language plpgsql security definer set search_path = public as $$
 declare
@@ -376,32 +313,9 @@ begin
 end;
 $$;
 
--- Name MUST sort AFTER protect_application_stage_status_trg
 create trigger sync_application_cohort_pool_trg
   before insert or update on applications
   for each row execute function sync_application_cohort_pool();
-
--- Fail-closed (see protect_application_stage_status above): a null principal is
--- coerced to the default stage/status just like any non-admin writer.
-create or replace function protect_application_insert() returns trigger
-language plpgsql security definer set search_path = public as $$
-begin
-  if current_setting('ats.bypass_users_protect', true) = '1' then return new; end if;
-
-  if not current_role_is('admin') then
-    if new.stage is distinct from 'application' then
-      new.stage := 'application';
-    end if;
-    if new.status is distinct from 'in_progress' then
-      new.status := 'in_progress';
-    end if;
-  end if;
-  return new;
-end;
-$$;
-
-create trigger protect_application_insert_trg before insert on applications
-  for each row execute function protect_application_insert();
 
 -- Answers keyed by question, never by array position. A positional array breaks
 -- the moment a prompt is inserted or reordered between cycles.
@@ -619,77 +533,10 @@ create index if not exists pairwise_comparisons_cycle_idx on pairwise_comparison
 -- and stale rankings are worse than none, so compute it on read in the API.
 -- Promote it to a materialized view only if the comparison count makes that hurt.
 
--- Reviews and pairwise comparisons may only be edited while the cycle is in the
--- right phase. Rubric reviews are open during 'grading' and 'deliberation';
--- pairwise comparisons only during 'grading'. Admins bypass the check.
-create or replace function protect_review_phase() returns trigger
-language plpgsql security definer set search_path = public as $$
-declare
-  v_phase round_phase;
-begin
-  if current_role_is('admin') then return coalesce(new, old); end if;
-
-  if tg_table_name = 'pairwise_comparisons' then
-    select current_phase into v_phase
-    from cycles
-    where id = coalesce(new.cycle_id, old.cycle_id);
-
-    if v_phase is distinct from 'grading' then
-      raise exception 'pairwise comparisons can only be edited during the grading phase' using errcode = 'P0001';
-    end if;
-
-    return coalesce(new, old);
-  end if;
-
-  select current_phase into v_phase
-  from cycles c
-  join applications a on a.cycle_id = c.id
-  where a.id = coalesce(new.application_id, old.application_id);
-
-  if v_phase not in ('grading', 'deliberation') then
-    raise exception 'reviews can only be edited during the grading or deliberation phases' using errcode = 'P0001';
-  end if;
-
-  return coalesce(new, old);
-end;
-$$;
-
-create trigger protect_review_phase_trg
-  before insert or update on reviews
-  for each row execute function protect_review_phase();
-
-create trigger protect_pairwise_phase_trg
-  before insert or update on pairwise_comparisons
-  for each row execute function protect_review_phase();
-
-create or replace function protect_pairwise_immutable_fields()
-returns trigger
-language plpgsql
-security definer
-set search_path = public, pg_temp
-as $$
-begin
-  if not current_role_is('admin') then
-    if (new.application_a_id is distinct from old.application_a_id or
-        new.application_b_id is distinct from old.application_b_id or
-        new.cycle_id is distinct from old.cycle_id or
-        new.pool is distinct from old.pool or
-        new.reviewer_id is distinct from old.reviewer_id) then
-      raise exception 'cannot modify candidate pair assignments or reviewer' using errcode = '42501';
-    end if;
-
-    -- Reviewers may update their choice while grading is active, but cannot un-submit
-    if old.submitted_at is not null and new.submitted_at is null then
-      raise exception 'cannot un-submit a completed comparison' using errcode = '42501';
-    end if;
-  end if;
-  return new;
-end;
-$$;
-
-create trigger trg_protect_pairwise_immutable
-  before update on pairwise_comparisons
-  for each row execute function protect_pairwise_immutable_fields();
+-- Which phase lets a review or comparison be written, and which fields a
+-- reviewer may change, are the Worker's rules (server/src/authz/phase.ts,
+-- data/reviews.ts, data/pairwise.ts). Since stage 3d only the Worker writes
+-- these tables, so the phase and immutable-field triggers are gone.
 
 -- ---------------------------------------------------------------------------
 -- Coffee chat and group showcase grouping
@@ -2273,8 +2120,6 @@ begin
     where a.email = new.email;
   end if;
 
-  perform set_config('ats.bypass_users_protect', '1', true);
-
   insert into public.users (id, first_name, last_name, email, role, ucla_uid)
   values (
     new.id,
@@ -2305,7 +2150,6 @@ begin
        and cycle_id = (select id from cycles where is_active limit 1);
   end if;
 
-  perform set_config('ats.bypass_users_protect', '', true);
   return new;
 end;
 $$;
@@ -3317,31 +3161,8 @@ create policy deliberation_votes_delete on deliberation_votes
     (is_staff() and user_id = auth.uid()) or current_role_is('admin')
   );
 
--- Trigger: non-admin members may only cast or modify votes during 'deliberation'
-create or replace function protect_deliberation_vote_phase() returns trigger
-language plpgsql security definer set search_path = public as $$
-declare
-  v_phase round_phase;
-begin
-  if current_role_is('admin') then return coalesce(new, old); end if;
-
-  select c.current_phase into v_phase
-  from cycles c
-  join applications a on a.cycle_id = c.id
-  where a.id = coalesce(new.application_id, old.application_id);
-
-  if v_phase is distinct from 'deliberation' then
-    raise exception 'deliberation votes can only be cast or modified during the deliberation phase' using errcode = 'P0001';
-  end if;
-
-  return coalesce(new, old);
-end;
-$$;
-
-drop trigger if exists protect_deliberation_vote_phase_trg on deliberation_votes;
-create trigger protect_deliberation_vote_phase_trg
-  before insert or update or delete on deliberation_votes
-  for each row execute function protect_deliberation_vote_phase();
+-- Members vote only during 'deliberation', admins any time: the Worker's rule
+-- (server/src/data/deliberation.ts castVote). The phase trigger is gone (3d).
 
 -- Bias-adjusted scoring engine for deliberation votes (two-way additive model:
 -- ridge-regularized alternating means over candidate and voter effects).
@@ -4202,3 +4023,24 @@ $$;
 
 alter default privileges for role postgres revoke execute on functions from public;
 alter default privileges for role postgres in schema public revoke execute on functions from anon, authenticated;
+
+
+-- ---------------------------------------------------------------------------
+-- Client write lockdown (stage 3d, migration 20260914150000)
+-- ---------------------------------------------------------------------------
+-- Keep this at the very end: it applies to every table defined above.
+--
+-- The browser has written no table since stage 2; every write goes through the
+-- Worker with the service key. anon and authenticated lose every write
+-- privilege on public tables, views and sequences, so the RLS write policies
+-- above can no longer be reached (stage 4 drops them with the read policies).
+-- Reads are unchanged until stage 4. New tables and sequences this role
+-- creates start with no client write privileges either.
+revoke insert, update, delete, truncate, references, trigger
+  on all tables in schema public from anon, authenticated;
+revoke usage, update on all sequences in schema public from anon, authenticated;
+
+alter default privileges for role postgres in schema public
+  revoke insert, update, delete, truncate, references, trigger on tables from anon, authenticated;
+alter default privileges for role postgres in schema public
+  revoke usage, update on sequences from anon, authenticated;
