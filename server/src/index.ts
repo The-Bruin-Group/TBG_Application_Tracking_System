@@ -70,7 +70,8 @@ app.get('/health', async (c) => {
   const config = {
     supabase_url: Boolean(url),
     supabase_anon_key: Boolean((c.env.SUPABASE_ANON_KEY || '').trim()),
-    // Presence only, never the value. Account deletion's storage purge needs it.
+    // Presence only, never the value. Every read and write goes through data/
+    // with this key, so without it the Worker can serve nothing but /health.
     supabase_service_role_key: Boolean((c.env.SUPABASE_SERVICE_ROLE_KEY || '').trim()),
     allowed_origins: Boolean((c.env.ALLOWED_ORIGINS || '').trim()),
     jwks_reachable: false,
@@ -90,7 +91,8 @@ app.get('/health', async (c) => {
       }
     }
   }
-  const ready = config.supabase_url && config.supabase_anon_key && config.jwks_reachable
+  const ready =
+    config.supabase_url && config.supabase_anon_key && config.supabase_service_role_key && config.jwks_reachable
   return c.json({ status: ready ? 'ok' : 'misconfigured', config }, ready ? 200 : 503)
 })
 
