@@ -10,8 +10,10 @@
 --   S1. It widens ONLY the service role. A normal user's token, an anonymous
 --       request, and a direct connection (no claims at all) behave exactly as
 --       before.
---   S2. The service role really does get through the admin-only paths the
---       Worker is about to use: the stage/status trigger and an admin RPC.
+--   S2. The service role really does get through the admin paths the Worker
+--       uses: an application stage change and an admin RPC. Since stage 3c-3d
+--       neither depends on the shim (the stage trigger is gone, the RPC checks
+--       nothing about the caller); what still does is RLS, until stage 4.
 -- ===========================================================================
 
 begin;
@@ -34,6 +36,16 @@ begin
   perform set_config('role', 'postgres', true);
 end;
 $$;
+
+-- New functions aren't executable by client roles (stage 3b's default privileges),
+-- and the suite calls these while acting as one.
+grant execute on function _test_set_auth_context(uuid, text), _test_reset_auth_context() to public;
+
+-- is_service_role() is internal since stage 3b: only the definer helpers
+-- current_role_is() and is_staff() call it, so no client role may. This suite
+-- inspects it directly while acting as those roles, so it re-grants it for the
+-- length of its transaction. test_function_grants.sql checks the real grants.
+grant execute on function is_service_role() to anon, authenticated;
 
 -- Fixtures: one admin, one member, one applicant with an application.
 insert into staff_allowlist (email, role, full_name) values
@@ -158,8 +170,8 @@ begin
   end if;
 
   -- S1.7 the applicant still cannot change their own application's stage. RLS
-  -- lets them update the row before the deadline, so it is the trigger — not a
-  -- policy matching zero rows — that has to refuse this.
+  -- would let them update the row before the deadline; since stage 3d the grant
+  -- refuses any client write first (the protect trigger that used to is gone).
   v_tests := v_tests + 1;
   v_raised := false;
   perform _test_set_auth_context(v_applicant);
@@ -192,7 +204,8 @@ begin
     raise exception '  [FAIL] S2.1: the service role was not widened';
   end if;
 
-  -- S2.2 protect_application_stage_status lets the service role advance
+  -- S2.2 the service role can advance an application's stage (no trigger is in
+  -- the way since stage 3d; the Worker decides who may)
   v_tests := v_tests + 1;
   v_raised := false;
   perform _test_set_auth_context(null, 'service_role');
@@ -207,10 +220,11 @@ begin
     v_passed := v_passed + 1;
     raise notice '  [PASS] S2.2: the service role can change an application stage';
   else
-    raise exception '  [FAIL] S2.2: the stage trigger refused the service role (raised=%, stage=%)', v_raised, v_stage;
+    raise exception '  [FAIL] S2.2: the service role could not change the stage (raised=%, stage=%)', v_raised, v_stage;
   end if;
 
-  -- S2.3 an admin-guarded RPC runs for the service role
+  -- S2.3 an admin RPC runs for the service role. Since stage 3c it checks nothing
+  -- about the caller (only the service role can execute it).
   v_tests := v_tests + 1;
   v_raised := false;
   perform _test_set_auth_context(null, 'service_role');
@@ -223,9 +237,9 @@ begin
   if not v_raised and (select field_config ->> 'shim' from cycles
                        where id = '5a1d0000-0000-4000-8000-0000000000c1') = 'true' then
     v_passed := v_passed + 1;
-    raise notice '  [PASS] S2.3: an admin-guarded RPC runs for the service role';
+    raise notice '  [PASS] S2.3: an admin RPC runs for the service role';
   else
-    raise exception '  [FAIL] S2.3: the admin guard refused the service role';
+    raise exception '  [FAIL] S2.3: an admin RPC refused the service role';
   end if;
 
   raise notice '=======================================================';

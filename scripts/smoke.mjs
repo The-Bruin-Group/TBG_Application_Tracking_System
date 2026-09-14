@@ -11,7 +11,9 @@ const base = (process.env.DEPLOY_URL || 'https://tbg-application-tracking-system
   .replace(/\/+$/, '')
 const ATTEMPTS = Number(process.env.SMOKE_ATTEMPTS || 12)
 const DELAY_MS = Number(process.env.SMOKE_DELAY_MS || 5000)
-const REQUIRED = ['supabase_url', 'supabase_anon_key', 'jwks_reachable']
+// The service key is what the Worker reads and writes the database with; a deploy
+// without it answers /health and nothing else.
+const REQUIRED = ['supabase_url', 'supabase_anon_key', 'supabase_service_role_key', 'jwks_reachable']
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 

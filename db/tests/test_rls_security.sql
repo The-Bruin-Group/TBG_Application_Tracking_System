@@ -16,9 +16,12 @@
 --   - R1.4 / R6: Review Queue & Score Isolation (review_scores & application_scores)
 --   - R1.5 / R6: Application Stage/Status Protection (protect_application_stage_status)
 --   - R1.6 / R6: Application Events Insert Policy (self-service event logging)
---   - R1.7 / R6: Demographics Aggregation RPC (get_demographics_breakdown)
---   - R1.8 / R6: Self-service name edits (update_own_name)
---   - R1.9 / R6: Self-service profile photos (update_own_avatar)
+--   - R1.7: (retired) get_demographics_breakdown was dropped in stage 3 —
+--     nothing called it; the Worker aggregates demographics itself.
+--   - R1.8 / R6: Stored display names (users.full_name)
+--
+-- Self-service name and photo edits moved to the Worker in stage 2
+-- (server/src/data/team.ts, avatars.ts) and are tested there.
 -- ===========================================================================
 
 begin;
@@ -44,6 +47,10 @@ begin
   perform set_config('role', 'postgres', true);
 end;
 $$;
+
+-- New functions aren't executable by client roles (stage 3b's default privileges),
+-- and the suite calls these while acting as one.
+grant execute on function _test_set_auth_context(uuid, text), _test_reset_auth_context() to public;
 
 -- ---------------------------------------------------------------------------
 -- Test Fixtures
@@ -138,6 +145,8 @@ begin
   -- TEST SUITE 1: Role Escalation & Account Mutation Protection (R1.1)
   -- -------------------------------------------------------------------------
   raise notice '--- TEST SUITE 1: Role Escalation Protection ---';
+  -- Since stage 3d client roles can't write users at all (the grant refuses
+  -- before RLS or any trigger runs); role changes go through the Worker.
 
   -- Test 1.1: Applicant attempting to self-promote to member/admin via users update
   v_test_count := v_test_count + 1;
@@ -184,15 +193,15 @@ begin
     raise exception '  [FAIL] Test 1.2: Member role was changed!';
   end if;
 
-  -- Test 1.3: Admin can legitimately update user status/role
+  -- Test 1.3: The Worker (service role, after requireAdmin) can update a user
   v_test_count := v_test_count + 1;
-  perform _test_set_auth_context(v_admin_id);
+  perform _test_set_auth_context(v_admin_id, 'service_role');
   begin
     update users set is_active = true where id = v_member_id;
     v_pass_count := v_pass_count + 1;
-    raise notice '  [PASS] Test 1.3: Admin user write authorization permitted';
+    raise notice '  [PASS] Test 1.3: The service role can update a user';
   exception when others then
-    raise exception '  [FAIL] Test 1.3: Admin user write failed: %', sqlerrm;
+    raise exception '  [FAIL] Test 1.3: Service-role user write failed: %', sqlerrm;
   end;
   perform _test_reset_auth_context();
 
@@ -393,6 +402,8 @@ begin
   -- TEST SUITE 5: Application Stage/Status Mutation Protection (R1.5)
   -- -------------------------------------------------------------------------
   raise notice '--- TEST SUITE 5: Application Stage/Status Protection ---';
+  -- Until stage 3d a trigger stopped these; now client roles can't write
+  -- applications at all. test_table_grants.sql W5 checks the refusal itself.
 
   -- Test 5.1: Applicant attempting to advance own stage to final_round
   if v_target_app_id is not null then
@@ -445,22 +456,28 @@ begin
   -- -------------------------------------------------------------------------
   raise notice '--- TEST SUITE 6: Application Events Insert Policy ---';
 
-  -- Test 6.1: Applicant logging self submission event
+  -- Test 6.1: An applicant can't write events directly, even about their own
+  -- application: the Worker logs submissions (stage 3d revoked client writes).
   if v_target_app_id is not null then
     v_test_count := v_test_count + 1;
     perform _test_set_auth_context(v_applicant_id);
+    v_err_raised := false;
     begin
       insert into application_events (
         application_id, actor_id, from_stage, to_stage, from_status, to_status, note
       ) values (
         v_target_app_id, v_applicant_id, null, 'application', null, 'in_progress', 'Applicant self-submission'
       );
-      v_pass_count := v_pass_count + 1;
-      raise notice '  [PASS] Test 6.1: Applicant authorized to log self-submission event';
-    exception when others then
-      raise exception '  [FAIL] Test 6.1: Applicant self-submission event failed: %', sqlerrm;
+    exception when sqlstate '42501' then
+      v_err_raised := true;
     end;
     perform _test_reset_auth_context();
+    if v_err_raised and not exists (select 1 from application_events where note = 'Applicant self-submission') then
+      v_pass_count := v_pass_count + 1;
+      raise notice '  [PASS] Test 6.1: An applicant can''t write application_events directly (42501)';
+    else
+      raise exception '  [FAIL] Test 6.1: An applicant wrote an application event directly';
+    end if;
 
     -- Test 6.2: Applicant attempting to log event for ANOTHER candidate (must fail)
     if v_other_app_row is not null then
@@ -485,61 +502,6 @@ begin
       end if;
     end if;
   end if;
-
-  -- -------------------------------------------------------------------------
-  -- TEST SUITE 7: Demographics Aggregation RPC Security (R1.7)
-  -- -------------------------------------------------------------------------
-  raise notice '--- TEST SUITE 7: Demographics Aggregation RPC ---';
-
-  -- Test 7.1: Applicant calling get_demographics_breakdown (must be rejected)
-  v_test_count := v_test_count + 1;
-  perform _test_set_auth_context(v_applicant_id);
-  v_err_raised := false;
-  begin
-    v_json_val := get_demographics_breakdown(v_cycle_id);
-  exception when others then
-    v_err_raised := true;
-  end;
-  perform _test_reset_auth_context();
-  if v_err_raised then
-    v_pass_count := v_pass_count + 1;
-    raise notice '  [PASS] Test 7.1: Non-admin applicant execution of get_demographics_breakdown raises 42501';
-  else
-    raise exception '  [FAIL] Test 7.1: Applicant successfully executed get_demographics_breakdown!';
-  end if;
-
-  -- Test 7.2: Member calling get_demographics_breakdown (must be rejected)
-  v_test_count := v_test_count + 1;
-  perform _test_set_auth_context(v_member_id);
-  v_err_raised := false;
-  begin
-    v_json_val := get_demographics_breakdown(v_cycle_id);
-  exception when others then
-    v_err_raised := true;
-  end;
-  perform _test_reset_auth_context();
-  if v_err_raised then
-    v_pass_count := v_pass_count + 1;
-    raise notice '  [PASS] Test 7.2: Member execution of get_demographics_breakdown raises 42501';
-  else
-    raise exception '  [FAIL] Test 7.2: Member successfully executed get_demographics_breakdown!';
-  end if;
-
-  -- Test 7.3: Admin calling get_demographics_breakdown (must succeed with breakdown JSON)
-  v_test_count := v_test_count + 1;
-  perform _test_set_auth_context(v_admin_id);
-  begin
-    v_json_val := get_demographics_breakdown(v_cycle_id);
-    if (v_json_val ->> 'ok')::boolean = true and (v_json_val ? 'by_stage') then
-      v_pass_count := v_pass_count + 1;
-      raise notice '  [PASS] Test 7.3: Admin executed get_demographics_breakdown successfully with valid breakdown structure';
-    else
-      raise exception 'Invalid JSON response from get_demographics_breakdown: %', v_json_val;
-    end if;
-  exception when others then
-    raise exception '  [FAIL] Test 7.3: Admin get_demographics_breakdown failed: %', sqlerrm;
-  end;
-  perform _test_reset_auth_context();
 
   -- -------------------------------------------------------------------------
   -- Requirement 8: Deliberation Fast RPC & Batch Mutation Security
@@ -582,7 +544,8 @@ begin
 
   -- Test 8.3: Admin calling get_stage_deliberation_data (must succeed with JSON object)
   v_test_count := v_test_count + 1;
-  perform _test_set_auth_context(v_admin_id);
+  -- As the Worker calls it: the service role, after checking the actor is an admin.
+  perform _test_set_auth_context(v_admin_id, 'service_role');
   begin
     v_json_val := get_stage_deliberation_data(v_cycle_id, 'application'::stage);
     if (v_json_val ? 'candidates') and (v_json_val ? 'stage') then
@@ -596,28 +559,30 @@ begin
   end;
   perform _test_reset_auth_context();
 
-  -- Test 8.4: Non-admin calling batch_advance_candidates (must be blocked with 42501)
+  -- Test 8.4: A signed-in user calling batch_advance_candidates_for_actor —
+  -- even naming an admin as the actor — is refused: only the Worker's service
+  -- key may call it (the Worker checks the actor is an admin first).
   v_test_count := v_test_count + 1;
   perform _test_set_auth_context(v_member_id);
   v_err_raised := false;
   begin
-    perform batch_advance_candidates(array[v_target_app_id], 'coffee_chat'::stage);
-  exception when others then
+    perform batch_advance_candidates_for_actor(array[v_target_app_id], 'coffee_chat'::stage, v_admin_id);
+  exception when sqlstate '42501' then
     v_err_raised := true;
   end;
   perform _test_reset_auth_context();
   if v_err_raised then
     v_pass_count := v_pass_count + 1;
-    raise notice '  [PASS] Test 8.4: Non-admin batch_advance_candidates raises 42501';
+    raise notice '  [PASS] Test 8.4: A signed-in caller of batch_advance_candidates_for_actor raises 42501';
   else
-    raise exception '  [FAIL] Test 8.4: Non-admin successfully executed batch_advance_candidates!';
+    raise exception '  [FAIL] Test 8.4: A signed-in user advanced candidates!';
   end if;
 
-  -- Test 8.5: Admin batch_advance_candidates & atomic audit logging (must succeed)
+  -- Test 8.5: The service role advances for an admin, with atomic audit logging
   v_test_count := v_test_count + 1;
-  perform _test_set_auth_context(v_admin_id);
+  perform _test_set_auth_context(v_admin_id, 'service_role');
   begin
-    perform batch_advance_candidates(array[v_target_app_id], 'coffee_chat'::stage);
+    perform batch_advance_candidates_for_actor(array[v_target_app_id], 'coffee_chat'::stage, v_admin_id);
     
     -- Verify application updated
     if (select stage from applications where id = v_target_app_id) <> 'coffee_chat'::stage then
@@ -635,201 +600,32 @@ begin
     end if;
 
     v_pass_count := v_pass_count + 1;
-    raise notice '  [PASS] Test 8.5: Admin batch_advance_candidates updated stage and created atomic audit log';
+    raise notice '  [PASS] Test 8.5: batch_advance_candidates_for_actor updated stage and logged the admin as actor';
   exception when others then
-    raise exception '  [FAIL] Test 8.5: Admin batch_advance_candidates failed: %', sqlerrm;
+    raise exception '  [FAIL] Test 8.5: batch_advance_candidates_for_actor failed: %', sqlerrm;
   end;
   perform _test_reset_auth_context();
 
   -- -------------------------------------------------------------------------
-  -- TEST SUITE 9: Self-Service Name Edits (R1.8)
+  -- TEST SUITE 9: Stored display names (R1.8)
   --
-  -- update_own_name() is security definer, so it runs with the owner's rights
-  -- and has to police who may call it and what it may touch. Settings is a staff
-  -- screen: applicant names come from their application and are used to match
-  -- submissions, so they are not self-editable.
+  -- full_name is generated from first_name and last_name. An empty surname is
+  -- legitimate and must not be duplicated — the "Cher Cher" regression: the old
+  -- signup split returned the whole string as the surname whenever the name held
+  -- no space. Name edits themselves are the Worker's now (data/team.ts).
   -- -------------------------------------------------------------------------
   raise notice '';
-  raise notice '--- SUITE 9: Self-Service Name Edits (update_own_name) ---';
+  raise notice '--- SUITE 9: Stored display names ---';
 
-  -- Test 9.1: A member can correct their own name
+  -- Test 9.1: A one-word name is stored once, with no trailing space
   v_test_count := v_test_count + 1;
-  perform _test_set_auth_context(v_member_id);
-  begin
-    perform update_own_name('Marc', 'Webb-Oyelaran');
-    perform _test_reset_auth_context();
-    select full_name into v_text_val from users where id = v_member_id;
-    if v_text_val <> 'Marc Webb-Oyelaran' then
-      raise exception 'Expected "Marc Webb-Oyelaran", got "%"', v_text_val;
-    end if;
+  update users set first_name = 'Cher', last_name = '' where id = v_member_id;
+  select full_name into v_text_val from users where id = v_member_id;
+  if v_text_val = 'Cher' then
     v_pass_count := v_pass_count + 1;
-    raise notice '  [PASS] Test 9.1: Member renamed themselves to %', v_text_val;
-  exception when others then
-    perform _test_reset_auth_context();
-    raise exception '  [FAIL] Test 9.1: Member could not rename themselves: %', sqlerrm;
-  end;
-
-  -- Test 9.2: An empty surname is legitimate and must not be duplicated.
-  -- This is the "Cher Cher" regression: the old signup split returned the whole
-  -- string as the surname whenever the name held no space.
-  v_test_count := v_test_count + 1;
-  perform _test_set_auth_context(v_member_id);
-  begin
-    perform update_own_name('Cher', '');
-    perform _test_reset_auth_context();
-    select full_name into v_text_val from users where id = v_member_id;
-    if v_text_val <> 'Cher' then
-      raise exception 'Expected "Cher" with no trailing space or duplicate, got "%"', v_text_val;
-    end if;
-    v_pass_count := v_pass_count + 1;
-    raise notice '  [PASS] Test 9.2: Mononym stored as "%" without a duplicated surname', v_text_val;
-  exception when others then
-    perform _test_reset_auth_context();
-    raise exception '  [FAIL] Test 9.2: Mononym handling failed: %', sqlerrm;
-  end;
-
-  -- Test 9.3: An applicant may not use the staff settings path
-  v_test_count := v_test_count + 1;
-  v_err_raised := false;
-  perform _test_set_auth_context(v_applicant_id);
-  begin
-    perform update_own_name('Jordan', 'Renamed');
-  exception when others then
-    v_err_raised := true;
-  end;
-  perform _test_reset_auth_context();
-  if v_err_raised then
-    v_pass_count := v_pass_count + 1;
-    raise notice '  [PASS] Test 9.3: Applicant update_own_name raises 42501';
+    raise notice '  [PASS] Test 9.1: Mononym stored as "%" without a duplicated surname', v_text_val;
   else
-    raise exception '  [FAIL] Test 9.3: Applicant successfully renamed themselves!';
-  end if;
-
-  -- Test 9.4: A blank first name is rejected rather than stored
-  v_test_count := v_test_count + 1;
-  v_err_raised := false;
-  perform _test_set_auth_context(v_member_id);
-  begin
-    perform update_own_name('   ', 'Webb');
-  exception when others then
-    v_err_raised := true;
-  end;
-  perform _test_reset_auth_context();
-  if v_err_raised then
-    v_pass_count := v_pass_count + 1;
-    raise notice '  [PASS] Test 9.4: Blank first name rejected';
-  else
-    raise exception '  [FAIL] Test 9.4: Blank first name was accepted!';
-  end if;
-
-  -- Test 9.5: The function must not become a role-escalation path. It writes
-  -- only first_name/last_name, so a member calling it stays a member.
-  v_test_count := v_test_count + 1;
-  perform _test_set_auth_context(v_member_id);
-  perform update_own_name('Marcus', 'Webb');
-  perform _test_reset_auth_context();
-  select role::text into v_text_val from users where id = v_member_id;
-  if v_text_val = 'member' then
-    v_pass_count := v_pass_count + 1;
-    raise notice '  [PASS] Test 9.5: Role unchanged (%) after self-rename', v_text_val;
-  else
-    raise exception '  [FAIL] Test 9.5: Role changed to % after update_own_name!', v_text_val;
-  end if;
-
-  -- -------------------------------------------------------------------------
-  -- TEST SUITE 10: Self-Service Profile Photos (R1.9)
-  --
-  -- update_own_avatar() records an object name in the private `avatars` bucket.
-  -- The storage policies pin writes to `staff/{your uuid}.{ext}`, and this
-  -- function has to agree with them — otherwise the column could point at a
-  -- colleague's photo even though the bytes were never writable.
-  -- -------------------------------------------------------------------------
-  raise notice '';
-  raise notice '--- SUITE 10: Self-Service Profile Photos (update_own_avatar) ---';
-
-  -- Test 10.1: A member can point at their own object
-  v_test_count := v_test_count + 1;
-  perform _test_set_auth_context(v_member_id);
-  perform update_own_avatar('staff/' || v_member_id || '.jpg');
-  perform _test_reset_auth_context();
-  select avatar_path into v_text_val from users where id = v_member_id;
-  if v_text_val = 'staff/' || v_member_id || '.jpg' then
-    v_pass_count := v_pass_count + 1;
-    raise notice '  [PASS] Test 10.1: Member set own avatar path';
-  else
-    raise exception '  [FAIL] Test 10.1: Expected own path, got %', coalesce(v_text_val, '(null)');
-  end if;
-
-  -- Test 10.2: Null clears the photo
-  v_test_count := v_test_count + 1;
-  perform _test_set_auth_context(v_member_id);
-  perform update_own_avatar(null);
-  perform _test_reset_auth_context();
-  select avatar_path into v_text_val from users where id = v_member_id;
-  if v_text_val is null then
-    v_pass_count := v_pass_count + 1;
-    raise notice '  [PASS] Test 10.2: Null cleared the avatar path';
-  else
-    raise exception '  [FAIL] Test 10.2: Avatar path was not cleared (%)', v_text_val;
-  end if;
-
-  -- Test 10.3: A member cannot claim a colleague's object
-  v_test_count := v_test_count + 1;
-  v_err_raised := false;
-  perform _test_set_auth_context(v_member_id);
-  begin
-    perform update_own_avatar('staff/' || v_admin_id || '.jpg');
-  exception when others then
-    v_err_raised := true;
-  end;
-  perform _test_reset_auth_context();
-  if v_err_raised then
-    v_pass_count := v_pass_count + 1;
-    raise notice '  [PASS] Test 10.3: Member cannot point at another user''s avatar';
-  else
-    raise exception '  [FAIL] Test 10.3: Member claimed the admin''s avatar object!';
-  end if;
-
-  -- Test 10.4: The path shape is enforced (no traversal, no scriptable formats)
-  v_test_count := v_test_count + 1;
-  v_err_raised := false;
-  perform _test_set_auth_context(v_member_id);
-  begin
-    perform update_own_avatar('../documents/' || v_member_id || '.jpg');
-  exception when others then
-    v_err_raised := true;
-  end;
-  if v_err_raised then
-    v_err_raised := false;
-    begin
-      perform update_own_avatar('staff/' || v_member_id || '.svg');
-    exception when others then
-      v_err_raised := true;
-    end;
-  end if;
-  perform _test_reset_auth_context();
-  if v_err_raised then
-    v_pass_count := v_pass_count + 1;
-    raise notice '  [PASS] Test 10.4: Traversal and SVG paths both rejected';
-  else
-    raise exception '  [FAIL] Test 10.4: A malformed avatar path was accepted!';
-  end if;
-
-  -- Test 10.5: Applicants have no profile photo path
-  v_test_count := v_test_count + 1;
-  v_err_raised := false;
-  perform _test_set_auth_context(v_applicant_id);
-  begin
-    perform update_own_avatar('staff/' || v_applicant_id || '.jpg');
-  exception when others then
-    v_err_raised := true;
-  end;
-  perform _test_reset_auth_context();
-  if v_err_raised then
-    v_pass_count := v_pass_count + 1;
-    raise notice '  [PASS] Test 10.5: Applicant update_own_avatar raises 42501';
-  else
-    raise exception '  [FAIL] Test 10.5: Applicant set a staff avatar!';
+    raise exception '  [FAIL] Test 9.1: Expected "Cher", got "%"', v_text_val;
   end if;
 
   -- -------------------------------------------------------------------------

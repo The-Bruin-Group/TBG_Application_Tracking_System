@@ -51,8 +51,8 @@ The Bruin Group ATS is a multi-role recruitment management application. The fron
 - `application_scores` view: built on `review_scores` — accessible only by staff.
 - `demographics` table: SELECT policy `current_role_is('admin')`. INSERT/UPDATE policy `applicant_id = auth.uid()` for own application.
 - `reviewer_applications` view: masks `first_name`, `middle_name`, `last_name`, `email`, `phone` with NULL when `stage = 'application'` and user is not admin.
-- `protect_application_stage_status` trigger: raises exception on non-admin updates altering `stage`, `status`, `pool`, or `cycle_id`.
-- `get_demographics_breakdown(p_cycle uuid)` RPC / aggregation: security definer with `current_role_is('admin')` check.
+- `protect_application_stage_status` trigger: raises exception on non-admin updates altering `stage`, `status`, `pool`, or `cycle_id`. *(Dropped in stage 3 of the authorization move, when client roles lost table writes; the Worker decides who may change these, in `server/src/data/applications.ts`.)*
+- `get_demographics_breakdown(p_cycle uuid)` RPC / aggregation: security definer with `current_role_is('admin')` check. *(Dropped in stage 3 of the authorization move: nothing called it, and the Worker aggregates demographics in `server/src/data/demographics.ts`.)*
 
 ### M2: Dashboards API Contracts
 - `getAdminOverview(cycleId: string)`:

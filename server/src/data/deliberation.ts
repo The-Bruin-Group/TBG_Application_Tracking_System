@@ -225,8 +225,8 @@ export async function advanceToNextRound(env: Bindings, actor: Actor, appId: str
  * Cast or change the caller's own 1-5 vote on a candidate for a round (staff).
  *
  * The TypeScript successor to the deliberation_votes policies and the
- * protect_deliberation_vote_phase trigger — which the service key passes, so
- * these checks are now the ones that hold:
+ * protect_deliberation_vote_phase trigger (dropped in stage 3d), so these
+ * checks are the ones that hold:
  *   - the voter is always the caller (the browser used to send user_id);
  *   - the cycle is the application's own, never taken from the request;
  *   - members vote only during the deliberation phase; admins any time.

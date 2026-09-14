@@ -65,9 +65,10 @@ const CLOSED = 'applications are closed for this cycle.'
 
 /**
  * The form fields an applicant (or an admin on their behalf) may write. stage,
- * status, pool, cycle_id and applicant_id are absent on purpose: under the
- * service key the protect_application_* triggers pass every write, so this list
- * is what keeps an applicant from moving themselves forward. standing is absent
+ * status, pool, cycle_id and applicant_id are absent on purpose: the
+ * protect_application_* triggers are gone (stage 3d) and the Worker is the only
+ * writer, so this list is what keeps an applicant from moving themselves
+ * forward. standing is absent
  * because it is locked after submission (it decides the pool).
  */
 const PROFILE_COLUMNS = [

@@ -111,17 +111,19 @@ jobs:
           echo "Standing up the auth schema and PostgREST roles Supabase provides..."
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f db/tests/ci/00_auth_shim.sql
 
+      # Before the schema, as on a real project: 01_grants.sql sets up the
+      # platform's default privileges, and every revoke in schema.sql then stands.
+      - name: Grant Supabase Base Privileges
+        id: grants
+        run: |
+          echo "Setting up the default privileges a Supabase project starts with..."
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f db/tests/ci/01_grants.sql
+
       - name: Apply Database Schema
         id: schema
         run: |
           echo "Applying db/schema.sql to test database..."
           npm run db:schema
-
-      - name: Grant Supabase Base Privileges
-        id: grants
-        run: |
-          echo "Granting the base-table privileges Supabase gives authenticated/anon..."
-          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f db/tests/ci/01_grants.sql
 
       - name: Verify First-Cycle Round-Config Bootstrap
         id: round_config
@@ -177,6 +179,18 @@ jobs:
           echo "Asserting the admin pairwise snapshot is scoped, ordered and service-role only..."
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f db/tests/test_pairwise_snapshot.sql
 
+      - name: Run Function Grants Suite
+        id: function_grants
+        run: |
+          echo "Asserting only the Worker's service key can call database functions..."
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f db/tests/test_function_grants.sql
+
+      - name: Run Table Grants Suite
+        id: table_grants
+        run: |
+          echo "Asserting client roles can't write any table..."
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f db/tests/test_table_grants.sql
+
       - name: Run Cascade & Lifecycle Integrity Suite
         id: cascade
         run: |
@@ -204,6 +218,8 @@ jobs:
             echo "| Pairwise tools suite | $(res '${{ steps.pairwise_tools.outcome }}') |"
             echo "| Candidate transitions suite | $(res '${{ steps.transitions.outcome }}') |"
             echo "| Pairwise snapshot suite | $(res '${{ steps.pairwise_snapshot.outcome }}') |"
+            echo "| Function grants suite | $(res '${{ steps.function_grants.outcome }}') |"
+            echo "| Table grants suite | $(res '${{ steps.table_grants.outcome }}') |"
             echo "| Cascade & lifecycle suite | $(res '${{ steps.cascade.outcome }}') |"
           } >> "$GITHUB_STEP_SUMMARY"
 
@@ -276,6 +292,7 @@ jobs:
         run: |
           echo "Standing up the Supabase auth schema and roles..."
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f db/tests/ci/00_auth_shim.sql
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f db/tests/ci/01_grants.sql
           echo "Applying schema.sql from ${{ steps.base.outputs.ref }} — the schema new migrations must land on..."
           git show "${{ steps.base.outputs.ref }}:db/schema.sql" > /tmp/base_schema.sql
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f /tmp/base_schema.sql

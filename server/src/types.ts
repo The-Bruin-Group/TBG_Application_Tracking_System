@@ -12,8 +12,10 @@ export interface Bindings {
   SUPABASE_JWT_SECRET?: string
   // Service-role key — full DB/storage access, bypasses RLS. Set as a Worker
   // secret (`wrangler secret put SUPABASE_SERVICE_ROLE_KEY`), never a plain var.
-  // Used only server-side for privileged cleanup (e.g. purging a deleted
-  // applicant's storage blobs) and never forwarded to the browser.
+  // Since stage 1 it is the key for every database and storage call: the Worker
+  // authorizes the request (authz/policies.ts), then data/ runs it with this
+  // key. It never leaves the Worker — not in a response, a log, or a signed URL.
+  // /health counts the Worker unready without it.
   SUPABASE_SERVICE_ROLE_KEY?: string
   ALLOWED_ORIGINS?: string
   RESEND_API_KEY?: string

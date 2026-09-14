@@ -128,5 +128,16 @@ facts(line) as (
   select format('function-acl %s(%s) %s', proname, pg_get_function_identity_arguments(oid),
                 coalesce(proacl::text, '{}'))
   from app_fn
+
+  -- Default privileges: what the NEXT table, sequence or function gets. A drift
+  -- here is invisible in every existing object's ACL until someone adds one.
+  union all
+  select format('default-acl %s %s %s %s',
+                pg_get_userbyid(d.defaclrole),
+                coalesce(n.nspname, '(global)'),
+                d.defaclobjtype,
+                d.defaclacl::text)
+  from pg_default_acl d
+  left join pg_namespace n on n.oid = d.defaclnamespace
 )
 select line from facts order by line;

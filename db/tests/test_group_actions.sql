@@ -4,16 +4,16 @@
 --
 -- Claims and moves take the actor explicitly (migration 20260911160000). The
 -- logic lives in *_core functions; *_for_actor are the Worker's service-role
--- entry points and the old functions are auth.uid() wrappers.
+-- entry points. The old auth.uid() wrappers were dropped in stage 3.
 --   G1. claim_for_actor makes the actor a host and assigns them the group.
 --   G2. The host must be an active staff member.
 --   G3. claim_for_actor refuses a non-service caller.
---   G4. A member calling claim_pnm_group_core directly — with EXECUTE, as CI's
---       01_grants.sql grants it — is stopped by their own rights (the core is
---       SECURITY INVOKER), so a mis-grant cannot assign hosts.
+--   G4. A member calling claim_pnm_group_core directly is stopped: no client
+--       role has EXECUTE on it, and the core is SECURITY INVOKER besides, so
+--       even a mis-grant could not assign hosts.
 --   G5. move_for_actor moves the applicant and records the actor.
 --   G6. Same as G4 for move_pnm_group_member_core: a member cannot move anyone.
---   G7. The auth.uid() wrappers still behave as before.
+--   G7. The auth.uid() wrappers are gone (stage 3).
 --   G8. The phase window still holds.
 -- ===========================================================================
 
@@ -37,6 +37,10 @@ begin
   perform set_config('role', 'postgres', true);
 end;
 $$;
+
+-- New functions aren't executable by client roles (stage 3b's default privileges),
+-- and the suite calls these while acting as one.
+grant execute on function _test_as(text, uuid), _test_reset() to public;
 
 insert into staff_allowlist (email, role, full_name) values
   ('grp.admin@bruingroup.org',    'admin',  'Grp Admin'),
@@ -175,19 +179,12 @@ begin
   end if;
 
   -- G7
-  v_tests := v_tests + 1; v_state := null;
-  perform _test_as('authenticated', v_admin);
-  v_result := claim_pnm_group_reviews(v_g2);
-  perform _test_reset();
-  perform _test_as('authenticated', v_member);
-  begin perform move_pnm_group_member(v_a1, v_g1); exception when others then v_state := sqlstate; end;
-  perform _test_reset();
-  if exists (select 1 from pnm_group_hosts where group_id = v_g2 and member_id = v_admin)
-     and v_state is not null
-     and exists (select 1 from pnm_group_members where application_id = v_a1 and group_id = v_g2) then
-    v_passed := v_passed + 1; raise notice '  [PASS] G7: the auth.uid() wrappers behave as before (admin claims; member cannot move)';
+  v_tests := v_tests + 1;
+  if to_regprocedure('claim_pnm_group_reviews(uuid)') is null
+     and to_regprocedure('move_pnm_group_member(uuid, uuid)') is null then
+    v_passed := v_passed + 1; raise notice '  [PASS] G7: the auth.uid() wrappers are gone';
   else
-    raise exception '  [FAIL] G7: wrapper behavior changed (state=%)', v_state;
+    raise exception '  [FAIL] G7: an auth.uid() group wrapper still exists';
   end if;
 
   -- G8

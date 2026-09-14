@@ -83,7 +83,8 @@ create table users (
   email       citext not null unique,
   ucla_uid    varchar(9) unique check (ucla_uid ~ '^[0-9]{9}$'),
   role        role not null default 'applicant',
-  -- Object name in the private `avatars` bucket; see update_own_avatar().
+  -- Object name in the private `avatars` bucket: staff/{id}.{png|jpg|webp},
+  -- written only by the Worker (server/src/data/avatars.ts).
   avatar_path text,
   is_active   boolean not null default true,
   created_at  timestamptz not null default now(),
@@ -95,40 +96,10 @@ create index users_role_idx on users (role) where is_active;
 create trigger users_updated_at before update on users
   for each row execute function set_updated_at();
 
--- Ensures non-admins cannot elevate user role or active status.
-create or replace function protect_users_role() returns trigger
-language plpgsql security definer set search_path = public as $$
-begin
-  if current_setting('ats.bypass_users_protect', true) = '1' then return new; end if;
-
-  if (new.role is distinct from old.role or new.is_active is distinct from old.is_active) then
-    if not current_role_is('admin') then
-      raise exception 'only administrators can modify user roles or active status' using errcode = '42501';
-    end if;
-  end if;
-  return new;
-end;
-$$;
-
-create trigger users_role_protection before update on users
-  for each row execute function protect_users_role();
-
-create or replace function protect_users_insert() returns trigger
-language plpgsql security definer set search_path = public as $$
-begin
-  if current_setting('ats.bypass_users_protect', true) = '1' then return new; end if;
-
-  if not current_role_is('admin') then
-    if new.role is distinct from 'applicant' then
-      new.role := 'applicant';
-    end if;
-  end if;
-  return new;
-end;
-$$;
-
-create trigger users_insert_protection before insert on users
-  for each row execute function protect_users_insert();
+-- Who may change a role or deactivate an account is the Worker's rule
+-- (server/src/data/team.ts, requireAdmin): since stage 3d only the Worker and
+-- the signup trigger write users. The last-active-admin rule below stays — it
+-- is about the data, not about who is writing.
 
 -- At least one active admin must always remain: demoting, deactivating or
 -- deleting the last one would leave nobody able to promote anyone again. A rule
@@ -300,12 +271,6 @@ create index if not exists applications_cycle_fullname_idx on applications (cycl
 create trigger applications_updated_at before update on applications
   for each row execute function set_updated_at();
 
--- Ensures non-admins cannot modify application stage, status, pool, or cycle_id.
--- Fail-closed: a null principal is treated as most-restrictive (non-admin), so the
--- invariant holds for every RLS-subject writer including the impersonating backend
--- (see db/migrations/034). Admins (auth.uid() -> admin) still pass, and so does a
--- service-role request (see is_service_role) — so a service-role writer must not
--- send stage/status unless it means to change them.
 create function derive_grade_cohort(p_standing standing, p_grad_year smallint, p_ref_year smallint)
 returns grade_cohort language sql immutable as $$
   select case p_standing
@@ -324,37 +289,10 @@ language sql immutable as $$
               else 'sophomore_plus'::applicant_pool end;
 $$;
 
-create or replace function protect_application_stage_status() returns trigger
-language plpgsql security definer set search_path = public as $$
-begin
-  -- handle_new_user links a signup to its imported application (applicant_id)
-  -- inside the signup transaction, under this flag (migration 036).
-  if current_setting('ats.bypass_users_protect', true) = '1' then return new; end if;
-
-  if not current_role_is('admin') then
-    if (new.stage is distinct from old.stage) then
-      raise exception 'only administrators can modify application stage' using errcode = '42501';
-    end if;
-    if (new.status is distinct from old.status) then
-      raise exception 'only administrators can modify application status' using errcode = '42501';
-    end if;
-    if (new.pool is distinct from old.pool) then
-      raise exception 'only administrators can modify application pool' using errcode = '42501';
-    end if;
-    if (new.cycle_id is distinct from old.cycle_id) then
-      raise exception 'only administrators can modify application cycle_id' using errcode = '42501';
-    end if;
-    if (new.applicant_id is distinct from old.applicant_id) then
-      raise exception 'only administrators can reassign applicant_id' using errcode = '42501';
-    end if;
-  end if;
-  return new;
-end;
-$$;
-
-create trigger protect_application_stage_status_trg before update on applications
-  for each row execute function protect_application_stage_status();
-
+-- Only the Worker writes applications (stage 3d revoked client writes), and it
+-- decides who may change stage, status, pool, cycle or applicant
+-- (server/src/data/applications.ts); the protect_application_* triggers that
+-- policed browser writes are gone.
 create function sync_application_cohort_pool() returns trigger
 language plpgsql security definer set search_path = public as $$
 declare
@@ -375,32 +313,9 @@ begin
 end;
 $$;
 
--- Name MUST sort AFTER protect_application_stage_status_trg
 create trigger sync_application_cohort_pool_trg
   before insert or update on applications
   for each row execute function sync_application_cohort_pool();
-
--- Fail-closed (see protect_application_stage_status above): a null principal is
--- coerced to the default stage/status just like any non-admin writer.
-create or replace function protect_application_insert() returns trigger
-language plpgsql security definer set search_path = public as $$
-begin
-  if current_setting('ats.bypass_users_protect', true) = '1' then return new; end if;
-
-  if not current_role_is('admin') then
-    if new.stage is distinct from 'application' then
-      new.stage := 'application';
-    end if;
-    if new.status is distinct from 'in_progress' then
-      new.status := 'in_progress';
-    end if;
-  end if;
-  return new;
-end;
-$$;
-
-create trigger protect_application_insert_trg before insert on applications
-  for each row execute function protect_application_insert();
 
 -- Answers keyed by question, never by array position. A positional array breaks
 -- the moment a prompt is inserted or reordered between cycles.
@@ -618,77 +533,10 @@ create index if not exists pairwise_comparisons_cycle_idx on pairwise_comparison
 -- and stale rankings are worse than none, so compute it on read in the API.
 -- Promote it to a materialized view only if the comparison count makes that hurt.
 
--- Reviews and pairwise comparisons may only be edited while the cycle is in the
--- right phase. Rubric reviews are open during 'grading' and 'deliberation';
--- pairwise comparisons only during 'grading'. Admins bypass the check.
-create or replace function protect_review_phase() returns trigger
-language plpgsql security definer set search_path = public as $$
-declare
-  v_phase round_phase;
-begin
-  if current_role_is('admin') then return coalesce(new, old); end if;
-
-  if tg_table_name = 'pairwise_comparisons' then
-    select current_phase into v_phase
-    from cycles
-    where id = coalesce(new.cycle_id, old.cycle_id);
-
-    if v_phase is distinct from 'grading' then
-      raise exception 'pairwise comparisons can only be edited during the grading phase' using errcode = 'P0001';
-    end if;
-
-    return coalesce(new, old);
-  end if;
-
-  select current_phase into v_phase
-  from cycles c
-  join applications a on a.cycle_id = c.id
-  where a.id = coalesce(new.application_id, old.application_id);
-
-  if v_phase not in ('grading', 'deliberation') then
-    raise exception 'reviews can only be edited during the grading or deliberation phases' using errcode = 'P0001';
-  end if;
-
-  return coalesce(new, old);
-end;
-$$;
-
-create trigger protect_review_phase_trg
-  before insert or update on reviews
-  for each row execute function protect_review_phase();
-
-create trigger protect_pairwise_phase_trg
-  before insert or update on pairwise_comparisons
-  for each row execute function protect_review_phase();
-
-create or replace function protect_pairwise_immutable_fields()
-returns trigger
-language plpgsql
-security definer
-set search_path = public, pg_temp
-as $$
-begin
-  if not current_role_is('admin') then
-    if (new.application_a_id is distinct from old.application_a_id or
-        new.application_b_id is distinct from old.application_b_id or
-        new.cycle_id is distinct from old.cycle_id or
-        new.pool is distinct from old.pool or
-        new.reviewer_id is distinct from old.reviewer_id) then
-      raise exception 'cannot modify candidate pair assignments or reviewer' using errcode = '42501';
-    end if;
-
-    -- Reviewers may update their choice while grading is active, but cannot un-submit
-    if old.submitted_at is not null and new.submitted_at is null then
-      raise exception 'cannot un-submit a completed comparison' using errcode = '42501';
-    end if;
-  end if;
-  return new;
-end;
-$$;
-
-create trigger trg_protect_pairwise_immutable
-  before update on pairwise_comparisons
-  for each row execute function protect_pairwise_immutable_fields();
+-- Which phase lets a review or comparison be written, and which fields a
+-- reviewer may change, are the Worker's rules (server/src/authz/phase.ts,
+-- data/reviews.ts, data/pairwise.ts). Since stage 3d only the Worker writes
+-- these tables, so the phase and immutable-field triggers are gone.
 
 -- ---------------------------------------------------------------------------
 -- Coffee chat and group showcase grouping
@@ -825,9 +673,6 @@ declare
   take_soph integer;
   v_phase round_phase;
 begin
-  if not current_role_is('admin') then
-    raise exception 'only admins can generate PNM groups';
-  end if;
 
   select current_phase into v_phase from cycles where id = p_cycle;
 
@@ -928,12 +773,8 @@ $$;
 -- Claiming a group: the member becomes one of its hosts for the round and gets a
 -- review assignment for each applicant in it. The logic lives in
 -- claim_pnm_group_core, which takes the member explicitly and no client role may
--- call. Two entry points:
---   claim_pnm_group_reviews(p_group)            the caller claims (auth.uid()) —
---                                               the pre-Worker path, kept until
---                                               the old Worker is retired
---   claim_pnm_group_for_actor(p_group, p_actor) the Worker, with the service key,
---                                               after checking the actor is staff
+-- call. Its entry point is claim_pnm_group_for_actor(p_group, p_actor): the
+-- Worker, with the service key, after checking the actor is staff.
 create or replace function claim_pnm_group_core(p_group uuid, p_member uuid)
 returns jsonb
 language plpgsql
@@ -1004,20 +845,6 @@ $$;
 
 revoke all on function claim_pnm_group_core(uuid, uuid) from public, anon, authenticated, service_role;
 
-create or replace function claim_pnm_group_reviews(p_group uuid)
-returns jsonb
-language plpgsql
-security definer
-set search_path = public
-as $$
-begin
-  if not is_staff() then
-    raise exception 'only staff can claim PNM groups';
-  end if;
-  return claim_pnm_group_core(p_group, auth.uid());
-end;
-$$;
-
 create or replace function claim_pnm_group_for_actor(p_group uuid, p_actor uuid)
 returns jsonb
 language plpgsql
@@ -1050,9 +877,6 @@ as $$
 declare
   removed_n integer := 0;
 begin
-  if not current_role_is('admin') then
-    raise exception 'only admins can reset PNM groups';
-  end if;
 
   if p_stage not in ('coffee_chat', 'group_showcase') then
     raise exception 'PNM groups only exist for coffee_chat or group_showcase';
@@ -1075,9 +899,8 @@ begin
 end;
 $$;
 
-grant execute on function generate_pnm_groups(uuid, stage, integer) to authenticated;
-grant execute on function claim_pnm_group_reviews(uuid) to authenticated;
-grant execute on function reset_pnm_groups(uuid, stage) to authenticated;
+grant execute on function generate_pnm_groups(uuid, stage, integer) to service_role;
+grant execute on function reset_pnm_groups(uuid, stage) to service_role;
 
 -- Derive a group's pool from the applicants actually in it. Groups are drawn
 -- pure (all freshman or all sophomore_plus), so a cross-pool move has to be
@@ -1129,10 +952,9 @@ $$;
 -- applicant may currently have no group at all, which makes this the "place an
 -- ungrouped applicant" path too (candidates who advanced after the draw).
 -- Logic in move_pnm_group_member_core, which takes the actor recorded in
--- application_events explicitly and no client role may call. Entry points, as
--- for claiming: move_pnm_group_member (caller = auth.uid(), admin check; kept
--- until the old Worker is retired) and move_pnm_group_member_for_actor (the
--- Worker, service key, after checking the actor is an admin).
+-- application_events explicitly and no client role may call. Its entry point is
+-- move_pnm_group_member_for_actor: the Worker, service key, after checking the
+-- actor is an admin.
 create or replace function move_pnm_group_member_core(p_application uuid, p_to_group uuid, p_actor uuid)
 returns jsonb
 language plpgsql
@@ -1280,20 +1102,6 @@ $$;
 
 revoke all on function move_pnm_group_member_core(uuid, uuid, uuid) from public, anon, authenticated, service_role;
 
-create or replace function move_pnm_group_member(p_application uuid, p_to_group uuid)
-returns jsonb
-language plpgsql
-security definer
-set search_path = public
-as $$
-begin
-  if not current_role_is('admin') then
-    raise exception 'only admins can move applicants between PNM groups';
-  end if;
-  return move_pnm_group_member_core(p_application, p_to_group, auth.uid());
-end;
-$$;
-
 create or replace function move_pnm_group_member_for_actor(p_application uuid, p_to_group uuid, p_actor uuid)
 returns jsonb
 language plpgsql
@@ -1311,7 +1119,6 @@ $$;
 revoke all on function move_pnm_group_member_for_actor(uuid, uuid, uuid) from public, anon, authenticated;
 grant execute on function move_pnm_group_member_for_actor(uuid, uuid, uuid) to service_role;
 
-grant execute on function move_pnm_group_member(uuid, uuid) to authenticated;
 -- sync_pnm_group_pool is an internal helper of the move; callers go through it.
 revoke execute on function sync_pnm_group_pool(uuid) from public, anon, authenticated;
 
@@ -1611,82 +1418,10 @@ create policy users_admin_write on users for all
   using (current_role_is('admin'))
   with check (current_role_is('admin'));
 
--- Staff correcting their own name (Settings screen).
---
--- Deliberately NOT an RLS policy. A self-update policy on `users` would also
--- expose `email` (the allowlist join key) and `ucla_uid` (what ties an account
--- to its application row) to the same writer. This touches two columns only.
-create or replace function update_own_name(p_first text, p_last text)
-returns void
-language plpgsql security definer set search_path = public, pg_temp as $$
-declare
-  v_first text := btrim(coalesce(p_first, ''));
-  v_last  text := btrim(coalesce(p_last,  ''));
-begin
-  if auth.uid() is null then
-    raise exception 'not signed in' using errcode = '42501';
-  end if;
-
-  -- Settings is a staff screen. Applicant names come from their application and
-  -- are used to match submissions, so they are not self-editable here.
-  if not is_staff() then
-    raise exception 'only club members and admins can edit their name'
-      using errcode = '42501';
-  end if;
-
-  if v_first = '' then
-    raise exception 'first name is required' using errcode = '22023';
-  end if;
-
-  if length(v_first) > 100 or length(v_last) > 100 then
-    raise exception 'name is too long' using errcode = '22001';
-  end if;
-
-  update users
-     set first_name = v_first,
-         last_name  = v_last
-   where id = auth.uid();
-end;
-$$;
-
-revoke all on function update_own_name(text, text) from public, anon;
-grant execute on function update_own_name(text, text) to authenticated;
-
--- Staff profile photo. Same reasoning as update_own_name — one column, and the
--- path is validated to name the caller's own object so it cannot be pointed at
--- a colleague's photo. Bucket + storage policies live in the avatars migration.
-create or replace function update_own_avatar(p_path text)
-returns void
-language plpgsql security definer set search_path = public, pg_temp as $$
-declare
-  v_path text := nullif(btrim(coalesce(p_path, '')), '');
-begin
-  if auth.uid() is null then
-    raise exception 'not signed in' using errcode = '42501';
-  end if;
-
-  if not is_staff() then
-    raise exception 'only club members and admins can set a profile photo'
-      using errcode = '42501';
-  end if;
-
-  if v_path is not null then
-    if v_path !~ '^staff/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\.(png|jpg|jpeg|webp)$' then
-      raise exception 'avatar path must be staff/{your user id}.{png|jpg|jpeg|webp}'
-        using errcode = '22023';
-    end if;
-
-    if split_part(split_part(v_path, '/', 2), '.', 1)::uuid <> auth.uid() then
-      raise exception 'avatar path does not belong to you' using errcode = '42501';
-    end if;
-  end if;
-
-  update users set avatar_path = v_path where id = auth.uid();
-end;
-$$;
-
-revoke all on function update_own_avatar(text) from public, anon;
-grant execute on function update_own_avatar(text) to authenticated;
+-- Staff edit their own name and photo through the Worker (server/src/data/team.ts
+-- and avatars.ts), which writes only those columns. There is deliberately no
+-- self-update policy on users: it would also expose `email` (the allowlist join
+-- key) and `ucla_uid` (what ties an account to its application) to the writer.
 
 create policy review_assignments_read on review_assignments for select
   using (is_staff() or reviewer_id = auth.uid());
@@ -1876,9 +1611,6 @@ declare
   q_id     uuid;
   new_key  text;
 begin
-  if not current_role_is('admin') then
-    raise exception 'only administrators may edit the application' using errcode = '42501';
-  end if;
 
   if p_questions is null or jsonb_typeof(p_questions) <> 'array' then
     raise exception 'p_questions must be a JSON array' using errcode = '22000';
@@ -1938,26 +1670,23 @@ begin
 end;
 $$;
 
-revoke all on function save_cycle_questions(uuid, jsonb) from public, anon;
-grant execute on function save_cycle_questions(uuid, jsonb) to authenticated;
+revoke all on function save_cycle_questions(uuid, jsonb) from public, anon, authenticated;
+grant execute on function save_cycle_questions(uuid, jsonb) to service_role;
 
 create or replace function update_cycle_field_config(p_cycle uuid, p_config jsonb)
 returns void
 language plpgsql security definer set search_path = public as $$
 begin
-  if not current_role_is('admin') then
-    raise exception 'only administrators may edit the cycle configuration' using errcode = '42501';
-  end if;
 
   update cycles set field_config = p_config where id = p_cycle;
 end;
 $$;
 
 -- 043 shipped this without privilege statements, so PUBLIC kept its default
--- EXECUTE. The admin gate above still holds, but the call surface is narrowed
--- here to match every other admin RPC. Migration 056 applies the same to live.
-revoke all on function update_cycle_field_config(uuid, jsonb) from public, anon;
-grant execute on function update_cycle_field_config(uuid, jsonb) to authenticated;
+-- EXECUTE; migration 056 narrowed it. Since stage 3 only the Worker's service
+-- key may call it, after checking the actor is an admin.
+revoke all on function update_cycle_field_config(uuid, jsonb) from public, anon, authenticated;
+grant execute on function update_cycle_field_config(uuid, jsonb) to service_role;
 
 
 -- ---------------------------------------------------------------------------
@@ -2049,9 +1778,6 @@ declare
   source     uuid;
   copied     integer := 0;
 begin
-  if not current_role_is('admin') then
-    raise exception 'only an admin may create a cycle' using errcode = '42501';
-  end if;
 
   if coalesce(trim(p_name), '') = '' then
     raise exception 'The cycle needs a name.' using errcode = '22000';
@@ -2121,8 +1847,8 @@ begin
 end;
 $$;
 
-revoke all on function create_cycle(text, season, smallint, timestamptz, timestamptz, smallint, timestamptz, boolean, uuid) from public, anon;
-grant execute on function create_cycle(text, season, smallint, timestamptz, timestamptz, smallint, timestamptz, boolean, uuid) to authenticated;
+revoke all on function create_cycle(text, season, smallint, timestamptz, timestamptz, smallint, timestamptz, boolean, uuid) from public, anon, authenticated;
+grant execute on function create_cycle(text, season, smallint, timestamptz, timestamptz, smallint, timestamptz, boolean, uuid) to service_role;
 
 -- ---------------------------------------------------------------------------
 -- Switch which cycle is live
@@ -2133,9 +1859,6 @@ grant execute on function create_cycle(text, season, smallint, timestamptz, time
 create or replace function activate_cycle(p_cycle uuid) returns jsonb
 language plpgsql security definer set search_path = public as $$
 begin
-  if not current_role_is('admin') then
-    raise exception 'only an admin may change the active cycle' using errcode = '42501';
-  end if;
 
   if not exists (select 1 from cycles where id = p_cycle) then
     raise exception 'No such cycle.' using errcode = '22000';
@@ -2148,15 +1871,12 @@ begin
 end;
 $$;
 
-revoke all on function activate_cycle(uuid) from public, anon;
-grant execute on function activate_cycle(uuid) to authenticated;
+revoke all on function activate_cycle(uuid) from public, anon, authenticated;
+grant execute on function activate_cycle(uuid) to service_role;
 
 create or replace function close_cycle(p_cycle uuid) returns jsonb
 language plpgsql security definer set search_path = public as $$
 begin
-  if not current_role_is('admin') then
-    raise exception 'only an admin may close a cycle' using errcode = '42501';
-  end if;
 
   if not exists (select 1 from cycles where id = p_cycle) then
     raise exception 'No such cycle.' using errcode = '22000';
@@ -2171,8 +1891,8 @@ begin
 end;
 $$;
 
-revoke all on function close_cycle(uuid) from public, anon;
-grant execute on function close_cycle(uuid) to authenticated;
+revoke all on function close_cycle(uuid) from public, anon, authenticated;
+grant execute on function close_cycle(uuid) to service_role;
 
 -- ---------------------------------------------------------------------------
 -- Permanently delete a cycle (identical to db/migrations/020)
@@ -2190,9 +1910,6 @@ language plpgsql security definer set search_path = public as $$
 declare
   v_paths text[];
 begin
-  if not current_role_is('admin') then
-    raise exception 'only an admin may delete a cycle' using errcode = '42501';
-  end if;
 
   if not exists (select 1 from cycles where id = p_cycle) then
     raise exception 'No such cycle.' using errcode = '22000';
@@ -2226,8 +1943,8 @@ begin
 end;
 $$;
 
-revoke all on function delete_cycle(uuid) from public, anon;
-grant execute on function delete_cycle(uuid) to authenticated;
+revoke all on function delete_cycle(uuid) from public, anon, authenticated;
+grant execute on function delete_cycle(uuid) to service_role;
 
 
 -- ---------------------------------------------------------------------------
@@ -2262,9 +1979,6 @@ language plpgsql stable security definer set search_path = public as $$
 declare
   target record;
 begin
-  if not current_role_is('admin') then
-    raise exception 'only administrators may view the webhook secret' using errcode = '42501';
-  end if;
 
   if p_cycle is not null then
     select id, name, webhook_secret, is_active into target from cycles where id = p_cycle;
@@ -2291,9 +2005,6 @@ language plpgsql security definer set search_path = public as $$
 declare
   new_secret text;
 begin
-  if not current_role_is('admin') then
-    raise exception 'only administrators may rotate the webhook secret' using errcode = '42501';
-  end if;
 
   new_secret := encode(gen_random_bytes(16), 'hex');
 
@@ -2307,10 +2018,10 @@ begin
 end;
 $$;
 
-revoke all on function get_cycle_webhook_secret(uuid) from public, anon;
-revoke all on function rotate_cycle_webhook_secret(uuid) from public, anon;
-grant execute on function get_cycle_webhook_secret(uuid) to authenticated;
-grant execute on function rotate_cycle_webhook_secret(uuid) to authenticated;
+revoke all on function get_cycle_webhook_secret(uuid) from public, anon, authenticated;
+revoke all on function rotate_cycle_webhook_secret(uuid) from public, anon, authenticated;
+grant execute on function get_cycle_webhook_secret(uuid) to service_role;
+grant execute on function rotate_cycle_webhook_secret(uuid) to service_role;
 
 create or replace function email_domain_allows_staff(p_email citext) returns boolean
 language sql stable security definer set search_path = public as $$
@@ -2409,8 +2120,6 @@ begin
     where a.email = new.email;
   end if;
 
-  perform set_config('ats.bypass_users_protect', '1', true);
-
   insert into public.users (id, first_name, last_name, email, role, ucla_uid)
   values (
     new.id,
@@ -2441,7 +2150,6 @@ begin
        and cycle_id = (select id from cycles where is_active limit 1);
   end if;
 
-  perform set_config('ats.bypass_users_protect', '', true);
   return new;
 end;
 $$;
@@ -2685,9 +2393,6 @@ declare
   resid      double precision;
   mean_theta double precision;
 begin
-  if not is_staff() then
-    raise exception 'only club staff may read rankings' using errcode = '42501';
-  end if;
 
   -- Results are returned per pool rather than collected in a temp table: a
   -- STABLE function may not write, and rank partitions by pool anyway, so each
@@ -2783,8 +2488,8 @@ begin
 end;
 $$;
 
-revoke all on function application_rankings(uuid, applicant_pool) from public, anon;
-grant execute on function application_rankings(uuid, applicant_pool) to authenticated;
+revoke all on function application_rankings(uuid, applicant_pool) from public, anon, authenticated;
+grant execute on function application_rankings(uuid, applicant_pool) to service_role;
 
 -- ---------------------------------------------------------------------------
 -- Restored in migration 056: these were defined only in migrations and were
@@ -2853,9 +2558,6 @@ declare
   lambda    constant double precision := 1.0; -- reviewer-effect shrinkage
   iters     constant integer          := 100;
 begin
-  if not is_staff() then
-    raise exception 'only club staff may read scores' using errcode = '42501';
-  end if;
 
   select array_agg(distinct rs.application_id order by rs.application_id)
     into v_app_ids
@@ -2949,8 +2651,8 @@ begin
 end;
 $$;
 
-revoke all on function application_scores_adjusted(uuid, stage) from public, anon;
-grant execute on function application_scores_adjusted(uuid, stage) to authenticated;
+revoke all on function application_scores_adjusted(uuid, stage) from public, anon, authenticated;
+grant execute on function application_scores_adjusted(uuid, stage) to service_role;
 
 -- ---------------------------------------------------------------------------
 -- Round note corpus (for TF-IDF word clouds)
@@ -2966,9 +2668,6 @@ returns table (
 )
 language plpgsql stable security definer set search_path = public as $$
 begin
-  if not is_staff() then
-    raise exception 'only club staff may read notes' using errcode = '42501';
-  end if;
 
   return query
   select r.application_id, string_agg(nf.value, ' ')
@@ -2981,8 +2680,8 @@ begin
 end;
 $$;
 
-revoke all on function round_review_notes(uuid, stage) from public, anon;
-grant execute on function round_review_notes(uuid, stage) to authenticated;
+revoke all on function round_review_notes(uuid, stage) from public, anon, authenticated;
+grant execute on function round_review_notes(uuid, stage) to service_role;
 
 
 -- ---------------------------------------------------------------------------
@@ -3043,13 +2742,12 @@ language sql stable security definer set search_path = public as $$
     max(j.submitted_at)
   from joined j
   join users u on u.id = j.reviewer_id
-  where is_staff()
   group by u.id, u.full_name, u.email, u.role
   order by u.full_name;
 $$;
 
-revoke all on function reviewer_progress(uuid) from public, anon;
-grant execute on function reviewer_progress(uuid) to authenticated;
+revoke all on function reviewer_progress(uuid) from public, anon, authenticated;
+grant execute on function reviewer_progress(uuid) to service_role;
 
 -- The resume round is decided by pairwise comparison, not 1-5 scores, so
 -- reviewer_progress() has nothing to say about it. This is the pairwise
@@ -3084,13 +2782,12 @@ language sql stable security definer set search_path = public as $$
   join users u on u.id = c.reviewer_id
   where c.cycle_id = p_cycle
     and (p_pool is null or c.pool = p_pool)
-    and is_staff()
   group by u.id, u.full_name, u.email, u.role
   order by u.full_name;
 $$;
 
-revoke all on function pairwise_reviewer_progress(uuid, applicant_pool) from public, anon;
-grant execute on function pairwise_reviewer_progress(uuid, applicant_pool) to authenticated;
+revoke all on function pairwise_reviewer_progress(uuid, applicant_pool) from public, anon, authenticated;
+grant execute on function pairwise_reviewer_progress(uuid, applicant_pool) to service_role;
 
 -- Collision-safe apply for the reviewer-load rebalance. Applies a plan of
 -- {id, reviewer_id} moves in one round trip (no Worker subrequest cap, no
@@ -3133,7 +2830,7 @@ begin
 end;
 $$;
 
-grant execute on function rebalance_pairwise_comparisons(jsonb) to authenticated;
+grant execute on function rebalance_pairwise_comparisons(jsonb) to service_role;
 
 -- Prune and reviewer reassignment run here rather than in the Worker, which
 -- paged every comparison in the cycle and passed the free plan's subrequest cap
@@ -3328,34 +3025,6 @@ $$;
 
 
 -- ---------------------------------------------------------------------------
--- New cycles inherit the rubric
--- ---------------------------------------------------------------------------
-
-create or replace function copy_round_config(p_from uuid, p_to uuid) returns void
-language plpgsql security definer set search_path = public as $$
-begin
-  if not current_role_is('admin') then
-    raise exception 'only an admin may copy round configuration' using errcode = '42501';
-  end if;
-
-  insert into round_categories (cycle_id, stage, key, label, position)
-  select p_to, stage, key, label, position from round_categories where cycle_id = p_from
-  on conflict do nothing;
-
-  insert into rubric_bands (cycle_id, stage, category_key, score, title, detail)
-  select p_to, stage, category_key, score, title, detail from rubric_bands where cycle_id = p_from
-  on conflict do nothing;
-end;
-$$;
-
-revoke all on function copy_round_config(uuid, uuid) from public, anon;
-grant execute on function copy_round_config(uuid, uuid) to authenticated;
-
-comment on function copy_round_config(uuid, uuid) is
-  'Copies round categories and rubric bands from one cycle to another. Restricted to administrators.';
-
-
--- ---------------------------------------------------------------------------
 -- A new cycle inherits the rubric automatically
 -- ---------------------------------------------------------------------------
 
@@ -3384,11 +3053,9 @@ begin
     return new;
   end if;
 
-  -- Copy the sibling cycle's config inline. This trigger is itself the
-  -- authorization boundary (SECURITY DEFINER, and only an admin can insert a
-  -- cycle), so it must NOT route through copy_round_config(), whose admin gate
-  -- rejects any non-JWT insert path the comment above promises to serve — the
-  -- SQL editor, an import, a test fixture.
+  -- Copy the sibling cycle's config inline. This runs for every insert path
+  -- the comment above promises to serve — the Worker, the SQL editor, an
+  -- import, a test fixture — so it checks nothing about the caller.
   insert into round_categories (cycle_id, stage, key, label, position)
   select new.id, stage, key, label, position
   from round_categories where cycle_id = source
@@ -3437,121 +3104,9 @@ create unique index if not exists rubric_bands_unique_idx
   on rubric_bands (cycle_id, stage, coalesce(category_key, ''), score);
 
 
--- ---------------------------------------------------------------------------
--- Migration 009: Demographics Aggregation RPC (get_demographics_breakdown)
--- ---------------------------------------------------------------------------
-
-create or replace function get_demographics_breakdown(p_cycle uuid default null)
-returns jsonb
-language plpgsql stable security definer set search_path = public as $$
-declare
-  target_cycle_id uuid;
-  result          jsonb;
-begin
-  if not current_role_is('admin') then
-    raise exception 'only administrators may view demographic breakdowns' using errcode = '42501';
-  end if;
-
-  if p_cycle is not null then
-    select id into target_cycle_id from cycles where id = p_cycle;
-  else
-    select id into target_cycle_id from cycles where is_active limit 1;
-  end if;
-
-  if target_cycle_id is null then
-    return jsonb_build_object(
-      'ok', false,
-      'error', 'No cycle found',
-      'cycle_id', null,
-      'total_applicants', 0,
-      'total_demographics', 0,
-      'by_stage', '{}'::jsonb
-    );
-  end if;
-
-  select jsonb_build_object(
-    'ok', true,
-    'cycle_id', target_cycle_id,
-    'total_applicants', (
-      select count(*) from applications where cycle_id = target_cycle_id
-    ),
-    'total_demographics', (
-      select count(distinct d.application_id)
-      from demographics d
-      join applications a on a.id = d.application_id
-      where a.cycle_id = target_cycle_id
-    ),
-    'by_stage', (
-      select jsonb_object_agg(
-        st.stage_val,
-        jsonb_build_object(
-          'applicant_count', (
-            select count(*) from applications a
-            where a.cycle_id = target_cycle_id and a.stage = st.stage_val::stage
-          ),
-          'demographics_count', (
-            select count(distinct d.application_id)
-            from demographics d
-            join applications a on a.id = d.application_id
-            where a.cycle_id = target_cycle_id and a.stage = st.stage_val::stage
-          ),
-          'gender', coalesce((
-            select jsonb_object_agg(sub.g, sub.cnt)
-            from (
-              select d.gender::text as g, count(*) as cnt
-              from demographics d
-              join applications a on a.id = d.application_id
-              where a.cycle_id = target_cycle_id and a.stage = st.stage_val::stage
-              group by d.gender
-            ) sub
-          ), '{}'::jsonb),
-          'race_ethnicity', coalesce((
-            select jsonb_object_agg(sub.r, sub.cnt)
-            from (
-              select unnest(d.race_ethnicity)::text as r, count(*) as cnt
-              from demographics d
-              join applications a on a.id = d.application_id
-              where a.cycle_id = target_cycle_id and a.stage = st.stage_val::stage
-              group by 1
-            ) sub
-          ), '{}'::jsonb),
-          'first_gen', coalesce((
-            select jsonb_object_agg(sub.fg, sub.cnt)
-            from (
-              select d.first_gen::text as fg, count(*) as cnt
-              from demographics d
-              join applications a on a.id = d.application_id
-              where a.cycle_id = target_cycle_id and a.stage = st.stage_val::stage
-              group by d.first_gen
-            ) sub
-          ), '{}'::jsonb),
-          'school', coalesce((
-            select jsonb_object_agg(sub.sc, sub.cnt)
-            from (
-              select d.school::text as sc, count(*) as cnt
-              from demographics d
-              join applications a on a.id = d.application_id
-              where a.cycle_id = target_cycle_id and a.stage = st.stage_val::stage
-              group by d.school
-            ) sub
-          ), '{}'::jsonb)
-        )
-      )
-      from (
-        -- Cohort stages only: `final_round` shares Group Showcase's cohort.
-        select unnest(array[
-          'application', 'coffee_chat', 'group_showcase', 'decision'
-        ]) as stage_val
-      ) st
-    )
-  ) into result;
-
-  return result;
-end;
-$$;
-
-revoke all on function get_demographics_breakdown(uuid) from public, anon;
-grant execute on function get_demographics_breakdown(uuid) to authenticated;
+-- Demographic breakdowns are aggregated by the Worker (server/src/data/
+-- demographics.ts); get_demographics_breakdown(), which nothing called, was
+-- dropped in stage 3.
 
 -- ---------------------------------------------------------------------------
 -- Deliberation votes
@@ -3606,31 +3161,8 @@ create policy deliberation_votes_delete on deliberation_votes
     (is_staff() and user_id = auth.uid()) or current_role_is('admin')
   );
 
--- Trigger: non-admin members may only cast or modify votes during 'deliberation'
-create or replace function protect_deliberation_vote_phase() returns trigger
-language plpgsql security definer set search_path = public as $$
-declare
-  v_phase round_phase;
-begin
-  if current_role_is('admin') then return coalesce(new, old); end if;
-
-  select c.current_phase into v_phase
-  from cycles c
-  join applications a on a.cycle_id = c.id
-  where a.id = coalesce(new.application_id, old.application_id);
-
-  if v_phase is distinct from 'deliberation' then
-    raise exception 'deliberation votes can only be cast or modified during the deliberation phase' using errcode = 'P0001';
-  end if;
-
-  return coalesce(new, old);
-end;
-$$;
-
-drop trigger if exists protect_deliberation_vote_phase_trg on deliberation_votes;
-create trigger protect_deliberation_vote_phase_trg
-  before insert or update or delete on deliberation_votes
-  for each row execute function protect_deliberation_vote_phase();
+-- Members vote only during 'deliberation', admins any time: the Worker's rule
+-- (server/src/data/deliberation.ts castVote). The phase trigger is gone (3d).
 
 -- Bias-adjusted scoring engine for deliberation votes (two-way additive model:
 -- ridge-regularized alternating means over candidate and voter effects).
@@ -3668,9 +3200,6 @@ declare
   lambda      constant double precision := 1.0; -- voter-effect shrinkage
   iters       constant integer          := 100;
 begin
-  if not is_staff() then
-    raise exception 'only club staff may read scores' using errcode = '42501';
-  end if;
 
   select array_agg(distinct dv.application_id order by dv.application_id)
     into v_app_ids
@@ -3767,8 +3296,8 @@ begin
 end;
 $$;
 
-revoke all on function deliberation_scores_adjusted(uuid, stage) from public, anon;
-grant execute on function deliberation_scores_adjusted(uuid, stage) to authenticated;
+revoke all on function deliberation_scores_adjusted(uuid, stage) from public, anon, authenticated;
+grant execute on function deliberation_scores_adjusted(uuid, stage) to service_role;
 
 -- ---------------------------------------------------------------------------
 -- Deliberation High-Performance RPC & Batch Mutations
@@ -3785,12 +3314,6 @@ declare
   v_target_class  smallint;
   v_result        jsonb;
 begin
-  -- Security Gate: Admin Only
-  if not current_role_is('admin') then
-    raise exception 'only administrators can access stage deliberation data'
-      using errcode = '42501';
-  end if;
-
   -- Collapse final_round into group_showcase cohort gate
   v_cohort_stage := case when p_stage = 'final_round' then 'group_showcase'::stage else p_stage end;
 
@@ -3941,8 +3464,8 @@ begin
 end;
 $$;
 
-revoke all on function get_stage_deliberation_data(uuid, stage) from public, anon;
-grant execute on function get_stage_deliberation_data(uuid, stage) to authenticated;
+revoke all on function get_stage_deliberation_data(uuid, stage) from public, anon, authenticated;
+grant execute on function get_stage_deliberation_data(uuid, stage) to service_role;
 
 -- Returns the heavy, one-candidate-at-a-time payload: reviewer feedback, essay
 -- responses, and raw resume storage paths. Storage signed URLs are minted
@@ -3955,12 +3478,6 @@ language plpgsql stable security definer set search_path = public as $$
 declare
   v_result jsonb;
 begin
-  -- Security Gate: Admin Only (same boundary as the roster RPC)
-  if not current_role_is('admin') then
-    raise exception 'only administrators can access candidate deliberation detail'
-      using errcode = '42501';
-  end if;
-
   select jsonb_build_object(
     'reviews', coalesce(
       (
@@ -4013,8 +3530,8 @@ begin
 end;
 $$;
 
-revoke all on function get_candidate_deliberation_detail(uuid) from public, anon;
-grant execute on function get_candidate_deliberation_detail(uuid) to authenticated;
+revoke all on function get_candidate_deliberation_detail(uuid) from public, anon, authenticated;
+grant execute on function get_candidate_deliberation_detail(uuid) to service_role;
 
 
 -- The three candidate-transition RPCs share one core (migration 055), which
@@ -4023,15 +3540,11 @@ grant execute on function get_candidate_deliberation_detail(uuid) to authenticat
 -- auth.uid() is empty, and every advance and decision would lose its actor.
 --
 -- Internal, and revoked from every client role — including the service role —
--- so it is reachable only through the entry points below:
---   batch_advance_candidates / batch_set_candidate_status /
---   reset_candidate_stage_status      the caller (auth.uid()), admin check;
---                                     kept until the old Worker is retired
---   *_for_actor                       the Worker, service key only, after
---                                     checking the actor is an admin
+-- so it is reachable only through the *_for_actor entry points below: the
+-- Worker, service key only, after checking the actor is an admin.
 --
 -- `p_target_stage` null means "leave each row where it is", which is what
--- batch_set_candidate_status needs: a decided candidate sitting at
+-- batch_set_candidate_status_for_actor needs: a decided candidate sitting at
 -- group_showcase moves to 'decision', everyone else stays put. A non-null target
 -- is applied to every row, mapped through cohort_stage() so that 'final_round'
 -- lands on the 'group_showcase' cohort.
@@ -4095,31 +3608,6 @@ comment on function apply_candidate_transition(uuid[], stage, application_status
   'Internal core shared by the candidate-transition entry points; records p_actor in application_events. Not granted to any client role.';
 
 
-create or replace function batch_advance_candidates(
-  p_app_ids      uuid[],
-  p_target_stage stage
-)
-returns integer
-language plpgsql security definer set search_path = public as $$
-begin
-  if not current_role_is('admin') then
-    raise exception 'only administrators can batch advance candidates'
-      using errcode = '42501';
-  end if;
-
-  return apply_candidate_transition(
-    p_app_ids,
-    p_target_stage,
-    'in_progress',
-    'Deliberation RPC: batch advanced to ' || cohort_stage(p_target_stage)::text,
-    auth.uid()
-  );
-end;
-$$;
-
-revoke all on function batch_advance_candidates(uuid[], stage) from public, anon;
-grant execute on function batch_advance_candidates(uuid[], stage) to authenticated;
-
 create or replace function batch_advance_candidates_for_actor(
   p_app_ids      uuid[],
   p_target_stage stage,
@@ -4145,32 +3633,6 @@ $$;
 revoke all on function batch_advance_candidates_for_actor(uuid[], stage, uuid) from public, anon, authenticated;
 grant execute on function batch_advance_candidates_for_actor(uuid[], stage, uuid) to service_role;
 
-
-create or replace function batch_set_candidate_status(
-  p_app_ids uuid[],
-  p_status  application_status,
-  p_note    text default null
-)
-returns integer
-language plpgsql security definer set search_path = public as $$
-begin
-  if not current_role_is('admin') then
-    raise exception 'only administrators can modify candidate status in batch'
-      using errcode = '42501';
-  end if;
-
-  return apply_candidate_transition(
-    p_app_ids,
-    null,
-    p_status,
-    coalesce(p_note, 'Deliberation RPC: status set to ' || p_status::text),
-    auth.uid()
-  );
-end;
-$$;
-
-revoke all on function batch_set_candidate_status(uuid[], application_status, text) from public, anon;
-grant execute on function batch_set_candidate_status(uuid[], application_status, text) to authenticated;
 
 create or replace function batch_set_candidate_status_for_actor(
   p_app_ids uuid[],
@@ -4198,32 +3660,6 @@ $$;
 revoke all on function batch_set_candidate_status_for_actor(uuid[], application_status, text, uuid) from public, anon, authenticated;
 grant execute on function batch_set_candidate_status_for_actor(uuid[], application_status, text, uuid) to service_role;
 
-
-create or replace function reset_candidate_stage_status(
-  p_app_id uuid,
-  p_stage  stage
-)
-returns boolean
-language plpgsql security definer set search_path = public as $$
-begin
-  if not current_role_is('admin') then
-    raise exception 'only administrators can reset candidate status'
-      using errcode = '42501';
-  end if;
-
-  -- False when the id matched no application, as before.
-  return apply_candidate_transition(
-    array[p_app_id],
-    p_stage,
-    'in_progress',
-    'Deliberation RPC: reset to ' || cohort_stage(p_stage)::text || ' in_progress',
-    auth.uid()
-  ) > 0;
-end;
-$$;
-
-revoke all on function reset_candidate_stage_status(uuid, stage) from public, anon;
-grant execute on function reset_candidate_stage_status(uuid, stage) to authenticated;
 
 create or replace function reset_candidate_stage_status_for_actor(
   p_app_id uuid,
@@ -4260,185 +3696,17 @@ create index if not exists idx_pairwise_comparisons_winner on pairwise_compariso
 create index if not exists idx_application_responses_question on application_responses(question_id);
 
 -- ---------------------------------------------------------------------------
--- Applicant Portal Self-Service Actions (Migration 029)
+-- Applicant account deletion
 -- ---------------------------------------------------------------------------
-
-create or replace function withdraw_my_application(
-  p_cycle uuid,
-  p_reason text default null
-)
-returns jsonb
-language plpgsql
-security definer
-set search_path = public
-as $$
-declare
-  v_app_id uuid;
-  v_from_stage stage;
-  v_from_status application_status;
-begin
-  if auth.uid() is null then
-    raise exception 'not authenticated' using errcode = '42501';
-  end if;
-
-  select id, stage, status
-  into v_app_id, v_from_stage, v_from_status
-  from applications
-  where cycle_id = p_cycle and applicant_id = auth.uid();
-
-  if v_app_id is null then
-    raise exception 'application not found for this cycle' using errcode = 'P0002';
-  end if;
-
-  if v_from_status = 'withdrawn' then
-    return jsonb_build_object('ok', true, 'application_id', v_app_id, 'status', 'withdrawn', 'already_withdrawn', true);
-  end if;
-
-  update applications
-  set status = 'withdrawn',
-      updated_at = now()
-  where id = v_app_id;
-
-  insert into application_events (
-    application_id,
-    actor_id,
-    from_stage,
-    to_stage,
-    from_status,
-    to_status,
-    note
-  ) values (
-    v_app_id,
-    auth.uid(),
-    v_from_stage,
-    v_from_stage,
-    v_from_status,
-    'withdrawn',
-    coalesce(nullif(trim(p_reason), ''), 'Application withdrawn by candidate')
-  );
-
-  return jsonb_build_object(
-    'ok', true,
-    'application_id', v_app_id,
-    'status', 'withdrawn'
-  );
-end;
-$$;
-
-grant execute on function withdraw_my_application(uuid, text) to authenticated;
-
-create or replace function update_my_contact_info(
-  p_application uuid,
-  p_email citext,
-  p_phone text default null
-)
-returns jsonb
-language plpgsql
-security definer
-set search_path = public
-as $$
-declare
-  v_applicant_id uuid;
-  v_status application_status;
-begin
-  if auth.uid() is null then
-    raise exception 'not authenticated' using errcode = '42501';
-  end if;
-
-  select applicant_id, status
-  into v_applicant_id, v_status
-  from applications
-  where id = p_application;
-
-  if v_applicant_id is null then
-    raise exception 'application not found' using errcode = 'P0002';
-  end if;
-
-  if v_applicant_id <> auth.uid() and not current_role_is('admin') then
-    raise exception 'unauthorized' using errcode = '42501';
-  end if;
-
-  if v_status = 'withdrawn' then
-    raise exception 'cannot update withdrawn application' using errcode = '42501';
-  end if;
-
-  if p_email is null or length(trim(p_email)) = 0 then
-    raise exception 'email is required' using errcode = '23514';
-  end if;
-
-  update applications
-  set email = trim(p_email)::citext,
-      phone = nullif(trim(p_phone), ''),
-      updated_at = now()
-  where id = p_application;
-
-  return jsonb_build_object(
-    'ok', true,
-    'application_id', p_application,
-    'email', p_email,
-    'phone', p_phone
-  );
-end;
-$$;
-
-grant execute on function update_my_contact_info(uuid, citext, text) to authenticated;
-
--- Migration 032: Applicant Account Deletion RPC
--- Storage blobs are NOT deleted here: Supabase rejects direct DML on the storage
--- tables (42501), and an applicant lacks RLS permission to remove their own
--- submitted resume through the Storage API. So this returns the paths in
--- `storage_paths` and the caller (the Worker's DELETE /api/account) removes the
--- bytes with the service role. See db/migrations/041.
-create or replace function delete_my_account()
-returns jsonb
-language plpgsql
-security definer
-set search_path = public, auth
-as $$
-declare
-  v_user_id uuid := auth.uid();
-  v_role    role;
-  v_paths   text[];
-begin
-  if v_user_id is null then
-    raise exception 'not authenticated' using errcode = '42501';
-  end if;
-
-  -- 1. Security check: only applicants may self-delete
-  select role into v_role from public.users where id = v_user_id;
-  if v_role is distinct from 'applicant' then
-    raise exception 'staff accounts cannot be self-deleted via applicant portal' using errcode = '42501';
-  end if;
-
-  -- 2. Gather the applicant's document storage paths before their rows cascade
-  --    away; the caller removes the bytes through the Storage API.
-  select coalesce(array_agg(d.storage_path), '{}')
-    into v_paths
-    from documents d
-    join applications a on a.id = d.application_id
-   where a.applicant_id = v_user_id;
-
-  -- 3. Delete from public.users (Cascades to applications, responses, demographics, documents, etc.)
-  delete from public.users where id = v_user_id;
-
-  -- 4. Delete Supabase Auth record
-  delete from auth.users where id = v_user_id;
-
-  return jsonb_build_object(
-    'ok', true,
-    'deleted_user_id', v_user_id,
-    'storage_paths', to_jsonb(v_paths)
-  );
-end;
-$$;
-
-grant execute on function delete_my_account() to authenticated;
+-- Withdrawing and correcting contact details are the Worker's
+-- (server/src/data/applications.ts); the database functions that read auth.uid()
+-- for them were dropped in stage 3 (migration 20260914120000).
 
 -- Account self-deletion for the Worker, which calls it with the service key
 -- after establishing that the signed-in actor is this applicant. Service role
 -- only — by grant and in the body, because it deletes whatever account it is
--- handed. See migration 20260911140000. Supersedes delete_my_account() above,
--- which stays until the old Worker is retired.
+-- handed. See migration 20260911140000. Replaced delete_my_account(), which
+-- read auth.uid() and was dropped in stage 3.
 create or replace function delete_applicant_account(p_applicant uuid)
 returns jsonb
 language plpgsql
@@ -4716,3 +3984,63 @@ create policy avatars_bucket_delete on storage.objects for delete
     and public.is_staff()
     and split_part(split_part(name, '/', 2), '.', 1)::uuid = auth.uid()
   );
+
+
+-- ---------------------------------------------------------------------------
+-- Function EXECUTE lockdown (stage 3b, migration 20260914130000)
+-- ---------------------------------------------------------------------------
+-- Keep this at the very end: it applies to every function defined above.
+--
+-- Only the Worker's service key calls the database's functions. EXECUTE is
+-- taken from PUBLIC, anon and authenticated on every public function except the
+-- three that RLS policies and views call (current_role_is, is_staff,
+-- reviewer_may_see_names), which stage 4 drops with the policies. The service
+-- role keeps what it has; functions revoked from it on purpose stay revoked.
+-- Trigger functions lose EXECUTE too, which is safe: Postgres checks it when a
+-- trigger is created, not when it fires. custom_access_token_hook keeps its
+-- explicit grant to supabase_auth_admin.
+--
+-- New functions this role creates are not executable by PUBLIC, anon or
+-- authenticated either. The PUBLIC default is global (Postgres can't revoke a
+-- global default per schema); postgres only creates functions in public.
+do $$
+declare
+  fn regprocedure;
+begin
+  for fn in
+    select p.oid::regprocedure
+    from pg_proc p
+    join pg_namespace n on n.oid = p.pronamespace
+    where n.nspname = 'public'
+      and p.prokind = 'f'
+      and not exists (select 1 from pg_depend d where d.objid = p.oid and d.deptype = 'e')
+      and p.proname not in ('current_role_is', 'is_staff', 'reviewer_may_see_names')
+  loop
+    execute format('revoke execute on function %s from public, anon, authenticated', fn);
+  end loop;
+end;
+$$;
+
+alter default privileges for role postgres revoke execute on functions from public;
+alter default privileges for role postgres in schema public revoke execute on functions from anon, authenticated;
+
+
+-- ---------------------------------------------------------------------------
+-- Client write lockdown (stage 3d, migration 20260914150000)
+-- ---------------------------------------------------------------------------
+-- Keep this at the very end: it applies to every table defined above.
+--
+-- The browser has written no table since stage 2; every write goes through the
+-- Worker with the service key. anon and authenticated lose every write
+-- privilege on public tables, views and sequences, so the RLS write policies
+-- above can no longer be reached (stage 4 drops them with the read policies).
+-- Reads are unchanged until stage 4. New tables and sequences this role
+-- creates start with no client write privileges either.
+revoke insert, update, delete, truncate, references, trigger
+  on all tables in schema public from anon, authenticated;
+revoke usage, update on all sequences in schema public from anon, authenticated;
+
+alter default privileges for role postgres in schema public
+  revoke insert, update, delete, truncate, references, trigger on tables from anon, authenticated;
+alter default privileges for role postgres in schema public
+  revoke usage, update on sequences from anon, authenticated;

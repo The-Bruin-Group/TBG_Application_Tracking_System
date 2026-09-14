@@ -27,7 +27,7 @@ const REVIEW_WRITABLE = ['application_id', 'stage', 'scores'] as const
 /**
  * Save (and optionally submit) the actor's own review of one application.
  *
- * Replaces reviews_write_own + protect_review_phase:
+ * Replaces reviews_write_own + protect_review_phase (dropped in stage 3d):
  *   - staff only, and the review is always the actor's own;
  *   - non-admins only while the application's cycle is grading or deliberating
  *     (admins may correct a review in any phase);

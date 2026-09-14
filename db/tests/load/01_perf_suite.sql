@@ -122,9 +122,6 @@ begin
   perform _perf_measure('pairwise_reviewer_progress RPC',
     format('select * from pairwise_reviewer_progress(%L)', v_cycle), '{}', 8000);
 
-  perform _perf_measure('get_demographics_breakdown RPC',
-    format('select get_demographics_breakdown(%L)', v_cycle), '{}', 8000);
-
   perform _perf_measure('application_scores view (cohort aggregate)',
     format('select * from application_scores where cycle_id = %L', v_cycle), '{}', 10000);
 

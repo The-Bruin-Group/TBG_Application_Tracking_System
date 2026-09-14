@@ -64,8 +64,8 @@ apply() { # db file label
 echo "== Building $DB_SCHEMA from db/schema.sql"
 fresh_db "$DB_SCHEMA"
 apply "$DB_SCHEMA" db/tests/ci/00_auth_shim.sql "00_auth_shim.sql"
-apply "$DB_SCHEMA" db/schema.sql "db/schema.sql"
 apply "$DB_SCHEMA" db/tests/ci/01_grants.sql "01_grants.sql"
+apply "$DB_SCHEMA" db/schema.sql "db/schema.sql"
 
 echo "== Building $DB_MIGRATED from schema.sql@$BASELINE_COMMIT + later migrations"
 if ! git cat-file -e "$BASELINE_COMMIT:db/schema.sql" 2>/dev/null; then
@@ -77,6 +77,7 @@ folded="$(git ls-tree --name-only "$BASELINE_COMMIT" db/migrations/ | xargs -n1 
 
 fresh_db "$DB_MIGRATED"
 apply "$DB_MIGRATED" db/tests/ci/00_auth_shim.sql "00_auth_shim.sql"
+apply "$DB_MIGRATED" db/tests/ci/01_grants.sql "01_grants.sql"
 apply "$DB_MIGRATED" "$OUT_DIR/baseline_schema.sql" "schema.sql@$BASELINE_COMMIT"
 replayed=0
 for f in $(ls db/migrations/*.sql | LC_ALL=C sort); do
@@ -84,7 +85,6 @@ for f in $(ls db/migrations/*.sql | LC_ALL=C sort); do
   apply "$DB_MIGRATED" "$f" "$f"
   replayed=$((replayed + 1))
 done
-apply "$DB_MIGRATED" db/tests/ci/01_grants.sql "01_grants.sql"
 echo "   folded into baseline: $(echo "$folded" | wc -l | tr -d ' '), replayed: $replayed"
 
 echo "== Fingerprinting"

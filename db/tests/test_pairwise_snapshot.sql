@@ -71,6 +71,10 @@ begin
 end;
 $$;
 
+-- New functions aren't executable by client roles (stage 3b's default privileges),
+-- and the suite calls these while acting as one.
+grant execute on function _test_as(text, uuid), _test_reset() to public;
+
 do $$
 declare
   v_snap   jsonb;
