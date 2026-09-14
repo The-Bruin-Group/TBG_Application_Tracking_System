@@ -83,7 +83,8 @@ create table users (
   email       citext not null unique,
   ucla_uid    varchar(9) unique check (ucla_uid ~ '^[0-9]{9}$'),
   role        role not null default 'applicant',
-  -- Object name in the private `avatars` bucket; see update_own_avatar().
+  -- Object name in the private `avatars` bucket: staff/{id}.{png|jpg|webp},
+  -- written only by the Worker (server/src/data/avatars.ts).
   avatar_path text,
   is_active   boolean not null default true,
   created_at  timestamptz not null default now(),
@@ -928,12 +929,8 @@ $$;
 -- Claiming a group: the member becomes one of its hosts for the round and gets a
 -- review assignment for each applicant in it. The logic lives in
 -- claim_pnm_group_core, which takes the member explicitly and no client role may
--- call. Two entry points:
---   claim_pnm_group_reviews(p_group)            the caller claims (auth.uid()) —
---                                               the pre-Worker path, kept until
---                                               the old Worker is retired
---   claim_pnm_group_for_actor(p_group, p_actor) the Worker, with the service key,
---                                               after checking the actor is staff
+-- call. Its entry point is claim_pnm_group_for_actor(p_group, p_actor): the
+-- Worker, with the service key, after checking the actor is staff.
 create or replace function claim_pnm_group_core(p_group uuid, p_member uuid)
 returns jsonb
 language plpgsql
@@ -1004,20 +1001,6 @@ $$;
 
 revoke all on function claim_pnm_group_core(uuid, uuid) from public, anon, authenticated, service_role;
 
-create or replace function claim_pnm_group_reviews(p_group uuid)
-returns jsonb
-language plpgsql
-security definer
-set search_path = public
-as $$
-begin
-  if not is_staff() then
-    raise exception 'only staff can claim PNM groups';
-  end if;
-  return claim_pnm_group_core(p_group, auth.uid());
-end;
-$$;
-
 create or replace function claim_pnm_group_for_actor(p_group uuid, p_actor uuid)
 returns jsonb
 language plpgsql
@@ -1076,7 +1059,6 @@ end;
 $$;
 
 grant execute on function generate_pnm_groups(uuid, stage, integer) to authenticated;
-grant execute on function claim_pnm_group_reviews(uuid) to authenticated;
 grant execute on function reset_pnm_groups(uuid, stage) to authenticated;
 
 -- Derive a group's pool from the applicants actually in it. Groups are drawn
@@ -1129,10 +1111,9 @@ $$;
 -- applicant may currently have no group at all, which makes this the "place an
 -- ungrouped applicant" path too (candidates who advanced after the draw).
 -- Logic in move_pnm_group_member_core, which takes the actor recorded in
--- application_events explicitly and no client role may call. Entry points, as
--- for claiming: move_pnm_group_member (caller = auth.uid(), admin check; kept
--- until the old Worker is retired) and move_pnm_group_member_for_actor (the
--- Worker, service key, after checking the actor is an admin).
+-- application_events explicitly and no client role may call. Its entry point is
+-- move_pnm_group_member_for_actor: the Worker, service key, after checking the
+-- actor is an admin.
 create or replace function move_pnm_group_member_core(p_application uuid, p_to_group uuid, p_actor uuid)
 returns jsonb
 language plpgsql
@@ -1280,20 +1261,6 @@ $$;
 
 revoke all on function move_pnm_group_member_core(uuid, uuid, uuid) from public, anon, authenticated, service_role;
 
-create or replace function move_pnm_group_member(p_application uuid, p_to_group uuid)
-returns jsonb
-language plpgsql
-security definer
-set search_path = public
-as $$
-begin
-  if not current_role_is('admin') then
-    raise exception 'only admins can move applicants between PNM groups';
-  end if;
-  return move_pnm_group_member_core(p_application, p_to_group, auth.uid());
-end;
-$$;
-
 create or replace function move_pnm_group_member_for_actor(p_application uuid, p_to_group uuid, p_actor uuid)
 returns jsonb
 language plpgsql
@@ -1311,7 +1278,6 @@ $$;
 revoke all on function move_pnm_group_member_for_actor(uuid, uuid, uuid) from public, anon, authenticated;
 grant execute on function move_pnm_group_member_for_actor(uuid, uuid, uuid) to service_role;
 
-grant execute on function move_pnm_group_member(uuid, uuid) to authenticated;
 -- sync_pnm_group_pool is an internal helper of the move; callers go through it.
 revoke execute on function sync_pnm_group_pool(uuid) from public, anon, authenticated;
 
@@ -1611,82 +1577,10 @@ create policy users_admin_write on users for all
   using (current_role_is('admin'))
   with check (current_role_is('admin'));
 
--- Staff correcting their own name (Settings screen).
---
--- Deliberately NOT an RLS policy. A self-update policy on `users` would also
--- expose `email` (the allowlist join key) and `ucla_uid` (what ties an account
--- to its application row) to the same writer. This touches two columns only.
-create or replace function update_own_name(p_first text, p_last text)
-returns void
-language plpgsql security definer set search_path = public, pg_temp as $$
-declare
-  v_first text := btrim(coalesce(p_first, ''));
-  v_last  text := btrim(coalesce(p_last,  ''));
-begin
-  if auth.uid() is null then
-    raise exception 'not signed in' using errcode = '42501';
-  end if;
-
-  -- Settings is a staff screen. Applicant names come from their application and
-  -- are used to match submissions, so they are not self-editable here.
-  if not is_staff() then
-    raise exception 'only club members and admins can edit their name'
-      using errcode = '42501';
-  end if;
-
-  if v_first = '' then
-    raise exception 'first name is required' using errcode = '22023';
-  end if;
-
-  if length(v_first) > 100 or length(v_last) > 100 then
-    raise exception 'name is too long' using errcode = '22001';
-  end if;
-
-  update users
-     set first_name = v_first,
-         last_name  = v_last
-   where id = auth.uid();
-end;
-$$;
-
-revoke all on function update_own_name(text, text) from public, anon;
-grant execute on function update_own_name(text, text) to authenticated;
-
--- Staff profile photo. Same reasoning as update_own_name — one column, and the
--- path is validated to name the caller's own object so it cannot be pointed at
--- a colleague's photo. Bucket + storage policies live in the avatars migration.
-create or replace function update_own_avatar(p_path text)
-returns void
-language plpgsql security definer set search_path = public, pg_temp as $$
-declare
-  v_path text := nullif(btrim(coalesce(p_path, '')), '');
-begin
-  if auth.uid() is null then
-    raise exception 'not signed in' using errcode = '42501';
-  end if;
-
-  if not is_staff() then
-    raise exception 'only club members and admins can set a profile photo'
-      using errcode = '42501';
-  end if;
-
-  if v_path is not null then
-    if v_path !~ '^staff/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\.(png|jpg|jpeg|webp)$' then
-      raise exception 'avatar path must be staff/{your user id}.{png|jpg|jpeg|webp}'
-        using errcode = '22023';
-    end if;
-
-    if split_part(split_part(v_path, '/', 2), '.', 1)::uuid <> auth.uid() then
-      raise exception 'avatar path does not belong to you' using errcode = '42501';
-    end if;
-  end if;
-
-  update users set avatar_path = v_path where id = auth.uid();
-end;
-$$;
-
-revoke all on function update_own_avatar(text) from public, anon;
-grant execute on function update_own_avatar(text) to authenticated;
+-- Staff edit their own name and photo through the Worker (server/src/data/team.ts
+-- and avatars.ts), which writes only those columns. There is deliberately no
+-- self-update policy on users: it would also expose `email` (the allowlist join
+-- key) and `ucla_uid` (what ties an account to its application) to the writer.
 
 create policy review_assignments_read on review_assignments for select
   using (is_staff() or reviewer_id = auth.uid());
@@ -4023,15 +3917,11 @@ grant execute on function get_candidate_deliberation_detail(uuid) to authenticat
 -- auth.uid() is empty, and every advance and decision would lose its actor.
 --
 -- Internal, and revoked from every client role — including the service role —
--- so it is reachable only through the entry points below:
---   batch_advance_candidates / batch_set_candidate_status /
---   reset_candidate_stage_status      the caller (auth.uid()), admin check;
---                                     kept until the old Worker is retired
---   *_for_actor                       the Worker, service key only, after
---                                     checking the actor is an admin
+-- so it is reachable only through the *_for_actor entry points below: the
+-- Worker, service key only, after checking the actor is an admin.
 --
 -- `p_target_stage` null means "leave each row where it is", which is what
--- batch_set_candidate_status needs: a decided candidate sitting at
+-- batch_set_candidate_status_for_actor needs: a decided candidate sitting at
 -- group_showcase moves to 'decision', everyone else stays put. A non-null target
 -- is applied to every row, mapped through cohort_stage() so that 'final_round'
 -- lands on the 'group_showcase' cohort.
@@ -4095,31 +3985,6 @@ comment on function apply_candidate_transition(uuid[], stage, application_status
   'Internal core shared by the candidate-transition entry points; records p_actor in application_events. Not granted to any client role.';
 
 
-create or replace function batch_advance_candidates(
-  p_app_ids      uuid[],
-  p_target_stage stage
-)
-returns integer
-language plpgsql security definer set search_path = public as $$
-begin
-  if not current_role_is('admin') then
-    raise exception 'only administrators can batch advance candidates'
-      using errcode = '42501';
-  end if;
-
-  return apply_candidate_transition(
-    p_app_ids,
-    p_target_stage,
-    'in_progress',
-    'Deliberation RPC: batch advanced to ' || cohort_stage(p_target_stage)::text,
-    auth.uid()
-  );
-end;
-$$;
-
-revoke all on function batch_advance_candidates(uuid[], stage) from public, anon;
-grant execute on function batch_advance_candidates(uuid[], stage) to authenticated;
-
 create or replace function batch_advance_candidates_for_actor(
   p_app_ids      uuid[],
   p_target_stage stage,
@@ -4145,32 +4010,6 @@ $$;
 revoke all on function batch_advance_candidates_for_actor(uuid[], stage, uuid) from public, anon, authenticated;
 grant execute on function batch_advance_candidates_for_actor(uuid[], stage, uuid) to service_role;
 
-
-create or replace function batch_set_candidate_status(
-  p_app_ids uuid[],
-  p_status  application_status,
-  p_note    text default null
-)
-returns integer
-language plpgsql security definer set search_path = public as $$
-begin
-  if not current_role_is('admin') then
-    raise exception 'only administrators can modify candidate status in batch'
-      using errcode = '42501';
-  end if;
-
-  return apply_candidate_transition(
-    p_app_ids,
-    null,
-    p_status,
-    coalesce(p_note, 'Deliberation RPC: status set to ' || p_status::text),
-    auth.uid()
-  );
-end;
-$$;
-
-revoke all on function batch_set_candidate_status(uuid[], application_status, text) from public, anon;
-grant execute on function batch_set_candidate_status(uuid[], application_status, text) to authenticated;
 
 create or replace function batch_set_candidate_status_for_actor(
   p_app_ids uuid[],
@@ -4198,32 +4037,6 @@ $$;
 revoke all on function batch_set_candidate_status_for_actor(uuid[], application_status, text, uuid) from public, anon, authenticated;
 grant execute on function batch_set_candidate_status_for_actor(uuid[], application_status, text, uuid) to service_role;
 
-
-create or replace function reset_candidate_stage_status(
-  p_app_id uuid,
-  p_stage  stage
-)
-returns boolean
-language plpgsql security definer set search_path = public as $$
-begin
-  if not current_role_is('admin') then
-    raise exception 'only administrators can reset candidate status'
-      using errcode = '42501';
-  end if;
-
-  -- False when the id matched no application, as before.
-  return apply_candidate_transition(
-    array[p_app_id],
-    p_stage,
-    'in_progress',
-    'Deliberation RPC: reset to ' || cohort_stage(p_stage)::text || ' in_progress',
-    auth.uid()
-  ) > 0;
-end;
-$$;
-
-revoke all on function reset_candidate_stage_status(uuid, stage) from public, anon;
-grant execute on function reset_candidate_stage_status(uuid, stage) to authenticated;
 
 create or replace function reset_candidate_stage_status_for_actor(
   p_app_id uuid,
@@ -4260,185 +4073,17 @@ create index if not exists idx_pairwise_comparisons_winner on pairwise_compariso
 create index if not exists idx_application_responses_question on application_responses(question_id);
 
 -- ---------------------------------------------------------------------------
--- Applicant Portal Self-Service Actions (Migration 029)
+-- Applicant account deletion
 -- ---------------------------------------------------------------------------
-
-create or replace function withdraw_my_application(
-  p_cycle uuid,
-  p_reason text default null
-)
-returns jsonb
-language plpgsql
-security definer
-set search_path = public
-as $$
-declare
-  v_app_id uuid;
-  v_from_stage stage;
-  v_from_status application_status;
-begin
-  if auth.uid() is null then
-    raise exception 'not authenticated' using errcode = '42501';
-  end if;
-
-  select id, stage, status
-  into v_app_id, v_from_stage, v_from_status
-  from applications
-  where cycle_id = p_cycle and applicant_id = auth.uid();
-
-  if v_app_id is null then
-    raise exception 'application not found for this cycle' using errcode = 'P0002';
-  end if;
-
-  if v_from_status = 'withdrawn' then
-    return jsonb_build_object('ok', true, 'application_id', v_app_id, 'status', 'withdrawn', 'already_withdrawn', true);
-  end if;
-
-  update applications
-  set status = 'withdrawn',
-      updated_at = now()
-  where id = v_app_id;
-
-  insert into application_events (
-    application_id,
-    actor_id,
-    from_stage,
-    to_stage,
-    from_status,
-    to_status,
-    note
-  ) values (
-    v_app_id,
-    auth.uid(),
-    v_from_stage,
-    v_from_stage,
-    v_from_status,
-    'withdrawn',
-    coalesce(nullif(trim(p_reason), ''), 'Application withdrawn by candidate')
-  );
-
-  return jsonb_build_object(
-    'ok', true,
-    'application_id', v_app_id,
-    'status', 'withdrawn'
-  );
-end;
-$$;
-
-grant execute on function withdraw_my_application(uuid, text) to authenticated;
-
-create or replace function update_my_contact_info(
-  p_application uuid,
-  p_email citext,
-  p_phone text default null
-)
-returns jsonb
-language plpgsql
-security definer
-set search_path = public
-as $$
-declare
-  v_applicant_id uuid;
-  v_status application_status;
-begin
-  if auth.uid() is null then
-    raise exception 'not authenticated' using errcode = '42501';
-  end if;
-
-  select applicant_id, status
-  into v_applicant_id, v_status
-  from applications
-  where id = p_application;
-
-  if v_applicant_id is null then
-    raise exception 'application not found' using errcode = 'P0002';
-  end if;
-
-  if v_applicant_id <> auth.uid() and not current_role_is('admin') then
-    raise exception 'unauthorized' using errcode = '42501';
-  end if;
-
-  if v_status = 'withdrawn' then
-    raise exception 'cannot update withdrawn application' using errcode = '42501';
-  end if;
-
-  if p_email is null or length(trim(p_email)) = 0 then
-    raise exception 'email is required' using errcode = '23514';
-  end if;
-
-  update applications
-  set email = trim(p_email)::citext,
-      phone = nullif(trim(p_phone), ''),
-      updated_at = now()
-  where id = p_application;
-
-  return jsonb_build_object(
-    'ok', true,
-    'application_id', p_application,
-    'email', p_email,
-    'phone', p_phone
-  );
-end;
-$$;
-
-grant execute on function update_my_contact_info(uuid, citext, text) to authenticated;
-
--- Migration 032: Applicant Account Deletion RPC
--- Storage blobs are NOT deleted here: Supabase rejects direct DML on the storage
--- tables (42501), and an applicant lacks RLS permission to remove their own
--- submitted resume through the Storage API. So this returns the paths in
--- `storage_paths` and the caller (the Worker's DELETE /api/account) removes the
--- bytes with the service role. See db/migrations/041.
-create or replace function delete_my_account()
-returns jsonb
-language plpgsql
-security definer
-set search_path = public, auth
-as $$
-declare
-  v_user_id uuid := auth.uid();
-  v_role    role;
-  v_paths   text[];
-begin
-  if v_user_id is null then
-    raise exception 'not authenticated' using errcode = '42501';
-  end if;
-
-  -- 1. Security check: only applicants may self-delete
-  select role into v_role from public.users where id = v_user_id;
-  if v_role is distinct from 'applicant' then
-    raise exception 'staff accounts cannot be self-deleted via applicant portal' using errcode = '42501';
-  end if;
-
-  -- 2. Gather the applicant's document storage paths before their rows cascade
-  --    away; the caller removes the bytes through the Storage API.
-  select coalesce(array_agg(d.storage_path), '{}')
-    into v_paths
-    from documents d
-    join applications a on a.id = d.application_id
-   where a.applicant_id = v_user_id;
-
-  -- 3. Delete from public.users (Cascades to applications, responses, demographics, documents, etc.)
-  delete from public.users where id = v_user_id;
-
-  -- 4. Delete Supabase Auth record
-  delete from auth.users where id = v_user_id;
-
-  return jsonb_build_object(
-    'ok', true,
-    'deleted_user_id', v_user_id,
-    'storage_paths', to_jsonb(v_paths)
-  );
-end;
-$$;
-
-grant execute on function delete_my_account() to authenticated;
+-- Withdrawing and correcting contact details are the Worker's
+-- (server/src/data/applications.ts); the database functions that read auth.uid()
+-- for them were dropped in stage 3 (migration 20260914120000).
 
 -- Account self-deletion for the Worker, which calls it with the service key
 -- after establishing that the signed-in actor is this applicant. Service role
 -- only — by grant and in the body, because it deletes whatever account it is
--- handed. See migration 20260911140000. Supersedes delete_my_account() above,
--- which stays until the old Worker is retired.
+-- handed. See migration 20260911140000. Replaced delete_my_account(), which
+-- read auth.uid() and was dropped in stage 3.
 create or replace function delete_applicant_account(p_applicant uuid)
 returns jsonb
 language plpgsql

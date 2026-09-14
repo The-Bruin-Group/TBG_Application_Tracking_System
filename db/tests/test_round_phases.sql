@@ -76,9 +76,11 @@ begin
     'Staff can write review during grading phase'
   );
 
-  -- Claim a group in grading phase (should succeed)
+  -- Claim a group in grading phase (should succeed). The Worker claims with the
+  -- service key on the staff member's behalf.
+  perform set_config('request.jwt.claims', '{"role": "service_role"}', true);
   perform lives_ok(
-    'select claim_pnm_group_reviews(id) from pnm_groups where stage = ''coffee_chat'' limit 1',
+    'select claim_pnm_group_for_actor(id, ''00000000-0000-0000-0000-000000000002'') from pnm_groups where stage = ''coffee_chat'' limit 1',
     'Staff can claim PNM group during grading phase'
   );
 
@@ -122,8 +124,9 @@ begin
   );
 
   -- Claim a group in closed phase (should fail)
+  perform set_config('request.jwt.claims', '{"role": "service_role"}', true);
   perform throws_ok(
-    'select claim_pnm_group_reviews(id) from pnm_groups where stage = ''coffee_chat'' limit 1',
+    'select claim_pnm_group_for_actor(id, ''00000000-0000-0000-0000-000000000002'') from pnm_groups where stage = ''coffee_chat'' limit 1',
     'P0001',
     'groups can only be claimed during the setup or grading phases',
     'Staff cannot claim PNM group during closed phase'

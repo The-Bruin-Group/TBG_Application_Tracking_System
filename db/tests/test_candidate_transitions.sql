@@ -151,13 +151,17 @@ begin
 
   -- T6
   v_tests := v_tests + 1;
-  perform _test_as('authenticated', v_admin);
-  v_int := batch_advance_candidates(array[v_a1], 'group_showcase');
+  -- The auth.uid() wrappers were dropped in stage 3; _for_actor is the only way in.
+  perform _test_as('service_role');
+  v_int := batch_advance_candidates_for_actor(array[v_a1], 'group_showcase', v_admin);
   perform _test_reset();
   if v_int = 1
+     and to_regprocedure('batch_advance_candidates(uuid[], stage)') is null
+     and to_regprocedure('batch_set_candidate_status(uuid[], application_status, text)') is null
+     and to_regprocedure('reset_candidate_stage_status(uuid, stage)') is null
      and exists (select 1 from application_events
                   where application_id = v_a1 and actor_id = v_admin and to_stage = 'group_showcase') then
-    v_passed := v_passed + 1; raise notice '  [PASS] T6: the auth.uid() wrapper still records the calling admin';
+    v_passed := v_passed + 1; raise notice '  [PASS] T6: the auth.uid() wrappers are gone; _for_actor records the admin it is given';
   else
     raise exception '  [FAIL] T6: returned %', v_int;
   end if;
