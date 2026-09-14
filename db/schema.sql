@@ -3326,46 +3326,6 @@ alter table email_templates enable row level security;
 
 
 -- ---------------------------------------------------------------------------
--- Supabase Custom Access Token Hook
--- ---------------------------------------------------------------------------
-
-create or replace function public.custom_access_token_hook(event jsonb)
-returns jsonb
-language plpgsql
-stable
-security definer
-set search_path = public
-as $$
-  declare
-    claims jsonb;
-    user_role public.role;
-  begin
-    -- Fetch the user role from the public.users table
-    select role into user_role from public.users where id = (event->>'user_id')::uuid;
-    claims := event->'claims';
-
-    if claims->'app_metadata' is null then
-      claims := jsonb_set(claims, '{app_metadata}', '{}'::jsonb);
-    end if;
-
-    if user_role is not null then
-      -- Inject the role into app_metadata
-      claims := jsonb_set(claims, '{app_metadata, user_role}', to_jsonb(user_role::text));
-    else
-      claims := jsonb_set(claims, '{app_metadata, user_role}', '"applicant"');
-    end if;
-
-    event := jsonb_set(event, '{claims}', claims);
-    return event;
-  end;
-$$;
-
--- Grant permissions for Supabase Auth to execute the hook
-grant usage on schema public to supabase_auth_admin;
-grant execute on function public.custom_access_token_hook to supabase_auth_admin;
-revoke execute on function public.custom_access_token_hook from authenticated, anon, public;
-
--- ---------------------------------------------------------------------------
 -- Storage buckets
 -- ---------------------------------------------------------------------------
 --
@@ -3407,8 +3367,7 @@ on conflict (id) do nothing;
 -- service role keeps what it has; functions revoked from it on purpose stay
 -- revoked.
 -- Trigger functions lose EXECUTE too, which is safe: Postgres checks it when a
--- trigger is created, not when it fires. custom_access_token_hook keeps its
--- explicit grant to supabase_auth_admin.
+-- trigger is created, not when it fires.
 --
 -- New functions this role creates are not executable by PUBLIC, anon or
 -- authenticated either. The PUBLIC default is global (Postgres can't revoke a
@@ -3462,9 +3421,9 @@ alter default privileges for role postgres in schema public
 --
 -- anon and authenticated lose SELECT on every public table, view and sequence,
 -- and USAGE on schema public — revoked from PUBLIC too, since Postgres grants
--- it to PUBLIC by default and they would otherwise inherit it. The Worker
--- (service_role), Supabase Auth's hook (supabase_auth_admin) and the owner keep
--- USAGE by explicit grant.
+-- it to PUBLIC by default and they would otherwise inherit it. Only the owner,
+-- postgres and the Worker (service_role) keep USAGE (Supabase Auth's hook had
+-- it until 4d.2 retired the hook).
 revoke select on all tables in schema public from anon, authenticated;
 revoke select on all sequences in schema public from anon, authenticated;
 

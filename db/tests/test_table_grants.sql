@@ -19,10 +19,10 @@
 --       direct PostgREST write protect_application_stage_status used to stop.
 --       Since stage 4a the schema refuses it before the table is looked at.
 --   W7. ...or read any public table, view, sequence or column (stage 4a).
---   W8. Neither has USAGE on schema public, even through PUBLIC; the Worker's
---       service_role and Supabase Auth's supabase_auth_admin keep theirs, and
---       nobody else holds it (app_backend, the old backend's login role, was
---       dropped in stage 4d).
+--   W8. Neither has USAGE on schema public, even through PUBLIC. Only the owner,
+--       postgres and the Worker's service_role hold it: app_backend (the old
+--       backend's login role) was dropped in 4d.1, and Supabase Auth's
+--       supabase_auth_admin lost it with the access-token hook in 4d.2.
 --   W9. No view decides what it shows by who is reading (stage 4b): the
 --       scoring views give every row to a reader is_staff() would call nobody.
 --   W10. RLS is on for every public table with no policy anywhere in public,
@@ -219,14 +219,13 @@ begin
      and not exists (select 1 from pg_namespace n, aclexplode(n.nspacl) a
                      where n.nspname = 'public' and a.grantee = 0 and a.privilege_type = 'USAGE')
      and has_schema_privilege('service_role', 'public', 'USAGE')
-     and has_schema_privilege('supabase_auth_admin', 'public', 'USAGE')
+     and not has_schema_privilege('supabase_auth_admin', 'public', 'USAGE')
      and not exists (select 1 from pg_namespace n, aclexplode(n.nspacl) a
                      where n.nspname = 'public' and a.privilege_type = 'USAGE'
                        and a.grantee <> 0
-                       and pg_get_userbyid(a.grantee) not in
-                           ('pg_database_owner', 'postgres', 'service_role', 'supabase_auth_admin')) then
+                       and pg_get_userbyid(a.grantee) not in ('pg_database_owner', 'postgres', 'service_role')) then
     v_passed := v_passed + 1;
-    raise notice '  [PASS] W8: schema public is closed to anon, authenticated and PUBLIC; open to the Worker and Auth';
+    raise notice '  [PASS] W8: schema public is open to the owner, postgres and the Worker only';
   else
     raise exception '  [FAIL] W8: schema public grants are %',
       (select array_to_string(nspacl, ' ') from pg_namespace where nspname = 'public');

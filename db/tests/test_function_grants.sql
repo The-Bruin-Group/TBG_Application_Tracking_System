@@ -14,7 +14,8 @@
 --   F3. The service role cannot execute the internal cores it was revoked from.
 --   F4. A function created now is not executable by PUBLIC, anon or
 --       authenticated, and is by the service role (default privileges).
---   F5. custom_access_token_hook is Supabase Auth's alone.
+--   F5. The custom access token hook is gone (stage 4d.2): no token carries a
+--       role claim, and nothing in public is left for Supabase Auth to call.
 --   F6. A signed-in caller of a staff function is refused by a grant (42501)
 --       before its body runs — since stage 4a, the schema's: client roles have
 --       no USAGE on public at all.
@@ -111,14 +112,11 @@ begin
 
   -- F5
   v_tests := v_tests + 1;
-  if has_function_privilege('supabase_auth_admin', 'public.custom_access_token_hook(jsonb)', 'execute')
-     and not has_function_privilege('authenticated', 'public.custom_access_token_hook(jsonb)', 'execute')
-     and not has_function_privilege('anon', 'public.custom_access_token_hook(jsonb)', 'execute') then
+  if to_regprocedure('public.custom_access_token_hook(jsonb)') is null then
     v_passed := v_passed + 1;
-    raise notice '  [PASS] F5: custom_access_token_hook is executable by Supabase Auth only';
+    raise notice '  [PASS] F5: the custom access token hook is gone';
   else
-    raise exception '  [FAIL] F5: custom_access_token_hook grants are %',
-      (select proacl::text from pg_proc where proname = 'custom_access_token_hook');
+    raise exception '  [FAIL] F5: custom_access_token_hook still exists';
   end if;
 
   -- F6: as a signed-in admin, the way PostgREST would run a browser's RPC.
