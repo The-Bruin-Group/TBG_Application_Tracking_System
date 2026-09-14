@@ -21,6 +21,12 @@ venv/
 .impeccable
 .agents
 
+# Local tool state: wrangler dev's simulated storage and bundles, and the
+# Supabase CLI's per-machine files
+.wrangler/
+supabase/.branches/
+supabase/.temp/
+
 # Synthetic Generation
 synthetic/output/
 
