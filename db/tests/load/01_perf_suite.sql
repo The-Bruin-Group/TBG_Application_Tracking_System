@@ -76,7 +76,6 @@ $$;
 do $$
 declare
   v_cycle    uuid;
-  v_admin    uuid;
   v_reviewer uuid;
   v_app      uuid;
   v_apps     bigint;
@@ -91,7 +90,6 @@ begin
     raise exception 'no Perf Load Cycle found — run 00_perf_seed.sql first';
   end if;
 
-  select id into v_admin    from users where email = 'admin@perf.test';
   select id into v_reviewer from users where email = 'rev1@perf.test';
   select id into v_app      from applications where cycle_id = v_cycle order by last_name limit 1;
 
@@ -104,11 +102,10 @@ begin
   raise notice '=======================================================';
 
   -- --- Admin-context aggregations & RPCs: timed only ----------------------
-  -- Set only the JWT sub, not the DB role: the RPC/view guards key off
-  -- auth.uid() (current_role_is / is_staff), so the session stays postgres —
-  -- which keeps access to the temp results table and, for the point-lookups
-  -- below, bypasses RLS so the raw index behavior is what's measured.
-  perform set_config('request.jwt.claim.sub', v_admin::text, true);
+  -- The session stays postgres, as the Worker's service role would be for these:
+  -- no function or view checks the caller any more (stages 3c-4c), and postgres
+  -- keeps access to the temp results table and bypasses RLS, so the raw index
+  -- behavior is what's measured.
 
   perform _perf_measure('deliberation RPC (all candidates + scores)',
     format('select get_stage_deliberation_data(%L, %L)', v_cycle, 'application'), '{}', 10000);
@@ -125,7 +122,6 @@ begin
   perform _perf_measure('application_scores view (cohort aggregate)',
     format('select * from application_scores where cycle_id = %L', v_cycle), '{}', 10000);
 
-  perform set_config('request.jwt.claim.sub', '', true);
 
   -- --- Point-lookup access paths: must use an index (no Seq Scan) ----------
   perform _perf_measure('member queue: reviews by reviewer_id',

@@ -93,8 +93,9 @@ restore() {
   admin_psql -f "$DIR/auth.sql" > /dev/null
 
   step "3. what the public dump assumes exists"
-  # Prod keeps citext in schema public; app_backend (migration 034) is named in
-  # prod's grants. Locally it only needs to exist, so it can't log in.
+  # Prod keeps citext in schema public. app_backend (migration 034) is named in
+  # the grants of dumps taken before migration 20260914200000 dropped it; locally
+  # it only needs to exist for those, so it can't log in.
   local_psql -c 'create extension if not exists citext with schema public'
   admin_psql -c "do \$\$ begin
     if not exists (select 1 from pg_roles where rolname = 'app_backend') then create role app_backend nologin; end if;

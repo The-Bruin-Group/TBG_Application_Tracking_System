@@ -3306,30 +3306,6 @@ $$;
 revoke all on function delete_applicant_account(uuid) from public, anon, authenticated;
 grant execute on function delete_applicant_account(uuid) to service_role;
 
--- ---------------------------------------------------------------------------
--- Backend service role (Slice 1.5 — see db/migrations/034_backend_auth_context.sql)
--- ---------------------------------------------------------------------------
--- The backend connects as this dedicated login role. It is NOT the table
--- owner, is NOBYPASSRLS (RLS always applies), and NOINHERIT (holds no privileges
--- of its own) — per request it does `SET LOCAL ROLE authenticated` with the
--- verified JWT claims, exactly like PostgREST's authenticator. Every backend write
--- is therefore subject to the same RLS policies and stage/status triggers as a
--- browser-authenticated user.
-do $$
-begin
-  if not exists (select 1 from pg_roles where rolname = 'app_backend') then
-    create role app_backend login noinherit nobypassrls;
-  else
-    alter role app_backend noinherit nobypassrls;
-  end if;
-end$$;
-
-grant authenticated to app_backend;
-grant usage on schema public to app_backend;
--- CONNECT is database-specific; grant at deploy time:
---   grant connect on database <database> to app_backend;
--- and set a password: ALTER ROLE app_backend PASSWORD '...';
-
 create table if not exists email_templates (
   id uuid primary key default gen_random_uuid(),
   cycle_id uuid references cycles(id) on delete cascade,

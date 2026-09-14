@@ -152,18 +152,14 @@ async function verifyAndDecodeJwt(token: string, env: AppContext['Bindings']): P
     throw new Error('Invalid signature')
   }
 
-  // The custom access token hook mints the application role into
-  // app_metadata.user_role. Keep it distinct from the Postgres `role` claim:
-  // conflating them makes 'authenticated' look like an app role.
-  const appMetadata =
-    typeof payload.app_metadata === 'object' && payload.app_metadata !== null
-      ? (payload.app_metadata as Record<string, unknown>)
-      : {}
-
+  // The token says who the caller is, not what they may do: the app role
+  // (admin / member / applicant) is read from public.users on every request
+  // (authz/actor.ts), so a role change or deactivation applies at once rather
+  // than when the token expires. `role` here is Postgres's claim
+  // ('authenticated'), not the app role.
   return {
     id: payload.sub,
     role: typeof payload.role === 'string' ? payload.role : undefined,
-    appRole: typeof appMetadata.user_role === 'string' ? appMetadata.user_role : undefined,
     email: typeof payload.email === 'string' ? payload.email : undefined,
     aud: typeof payload.aud === 'string' ? payload.aud : 'authenticated',
     exp: typeof payload.exp === 'number' ? payload.exp : undefined,

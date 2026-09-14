@@ -47,14 +47,11 @@ export interface DocSyncMessage {
 
 export interface User {
   id: string
-  /** The raw Postgres role claim ('authenticated' / 'anon'), not the app role. */
-  role?: string
   /**
-   * The application role ('admin' / 'member' / 'applicant') as minted into
-   * app_metadata.user_role by the custom access token hook. Absent on tokens
-   * issued before the hook shipped, so callers must handle undefined.
+   * The raw Postgres role claim ('authenticated' / 'anon'), not the app role —
+   * that comes from public.users on every request (authz/actor.ts).
    */
-  appRole?: string
+  role?: string
   email?: string
   aud?: string
   exp?: number
