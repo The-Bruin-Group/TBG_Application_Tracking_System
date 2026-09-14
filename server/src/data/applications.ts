@@ -458,22 +458,17 @@ export async function withdrawMyApplication(env: Bindings, actor: Actor, cycleId
   if (!app) throw notFound('application not found for this cycle')
   if (app.status === 'withdrawn') return { application_id: app.id as string, already_withdrawn: true }
 
-  const { error: updateError } = await db
-    .from('applications')
-    .update({ status: 'withdrawn', updated_at: new Date().toISOString() })
-    .eq('id', app.id)
-  if (updateError) throw new Error(`withdraw failed: ${updateError.message}`)
-
-  const { error: eventError } = await db.from('application_events').insert({
-    application_id: app.id,
-    actor_id: actor.id,
-    from_stage: app.stage,
-    to_stage: app.stage,
-    from_status: app.status,
-    to_status: 'withdrawn',
-    note: reason?.trim() || 'Application withdrawn by candidate',
+  // One RPC sets the status and records the event, so they commit or fail
+  // together. 'withdrawn' is not a decision, so the round is left as it is.
+  const { data: changed, error: withdrawError } = await db.rpc('batch_set_candidate_status_for_actor', {
+    p_app_ids: [app.id],
+    p_status: 'withdrawn',
+    p_note: reason?.trim() || 'Application withdrawn by candidate',
+    p_actor: actor.id,
   })
-  if (eventError) console.error('withdraw: failed to record the event', app.id, eventError.message)
+  if (withdrawError) throw new Error(`withdraw failed: ${withdrawError.message}`)
+  // Deleted between the lookup and the change.
+  if (changed === 0) throw notFound('application not found for this cycle')
 
   return { application_id: app.id as string, already_withdrawn: false }
 }

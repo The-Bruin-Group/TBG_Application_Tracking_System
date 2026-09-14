@@ -58,9 +58,11 @@ function installStub() {
       }
       // Remember an inserted application, so the read-back finds it.
       if (table === 'applications' && method === 'POST') state.app = writes.at(-1)!.body
-      // The transition RPC answers with the number of applications it moved.
+      // The transition RPCs answer with the number of applications they changed.
       // PostgREST sends a scalar result as bare JSON, not wrapped in an array.
-      if (table === 'rpc/batch_advance_candidates_for_actor') return Response.json(state.app ? 1 : 0)
+      if (table === 'rpc/batch_advance_candidates_for_actor' || table === 'rpc/batch_set_candidate_status_for_actor') {
+        return Response.json(state.app ? 1 : 0)
+      }
       return pgrst(init, null)
     }
 
@@ -415,19 +417,32 @@ describe('applications: the applicant\'s own', () => {
     assert.equal(await res.json(), null)
   })
 
-  it('withdraw changes only the status, keeps the round, and records the applicant', async () => {
+  it('withdraw sets the status and records the applicant in one RPC', async () => {
     const res = await call('POST', '/api/applications/withdraw', APPLICANT.id, { cycle_id: CYCLE_ID, reason: '  ' })
     assert.equal(res.status, 200)
-    const [update] = writesTo('applications', 'PATCH')
-    assert.equal(update.body.status, 'withdrawn')
-    assert.equal('stage' in update.body, false)
-    const [event] = writesTo('application_events', 'POST')
-    assert.equal(event.body.actor_id, APPLICANT.id)
-    assert.equal(event.body.from_stage, 'coffee_chat')
-    assert.equal(event.body.to_stage, 'coffee_chat')
-    assert.equal(event.body.note, 'Application withdrawn by candidate')
+    // No target stage: the RPC leaves the round as it is (the database suite
+    // pins that). A blank reason falls back to the default note.
+    assert.deepEqual(writes.map((w) => [w.table, w.method, w.body]), [
+      [
+        'rpc/batch_set_candidate_status_for_actor',
+        'POST',
+        { p_app_ids: [APP_ID], p_status: 'withdrawn', p_note: 'Application withdrawn by candidate', p_actor: APPLICANT.id },
+      ],
+    ])
     const lookup = new URL(gets[0])
     assert.equal(lookup.searchParams.get('applicant_id'), `eq.${APPLICANT.id}`)
+  })
+
+  it('the applicant\'s reason is the event note', async () => {
+    await call('POST', '/api/applications/withdraw', APPLICANT.id, { cycle_id: CYCLE_ID, reason: '  Took another offer ' })
+    assert.equal(writes[0].body.p_note, 'Took another offer')
+  })
+
+  it('a failed withdraw is a 500 and nothing else is written', async () => {
+    state.fail = { table: 'rpc/batch_set_candidate_status_for_actor', method: 'POST', error: { code: '42501', message: 'nope' } }
+    const res = await call('POST', '/api/applications/withdraw', APPLICANT.id, { cycle_id: CYCLE_ID })
+    assert.equal(res.status, 500)
+    assert.deepEqual(writes.map((w) => w.table), ['rpc/batch_set_candidate_status_for_actor'])
   })
 
   it('withdrawing twice changes nothing the second time', async () => {
