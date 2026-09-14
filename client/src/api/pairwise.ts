@@ -1,15 +1,9 @@
-import { supabase } from '../lib/supabase'
-import { apiPost } from '../lib/api'
-import { getSignedDocumentUrls } from '../lib/documents'
+import { apiGet, apiPost } from '../lib/api'
 import { getPairwiseReviewerProgress } from './scoring'
 import type {
   ApplicantPool,
-  DocumentSyncStatus,
-  EssayResponse,
   GradeCohort,
-  PairwiseApplicationSummary,
   PairwiseAssignmentSummary,
-  PairwiseComparison,
   PairwiseComparisonQueueItem,
   PairwiseComparisonReason,
   Role,
@@ -22,7 +16,6 @@ import {
   computeGraphConnectivity,
   type PairwisePlanResult,
 } from '../lib/pairwiseMatching'
-import { fetchAllRows } from '../lib/pagination'
 
 /**
  * Pairwise comparison reads and writes for the application (resume) round.
@@ -36,125 +29,19 @@ function connectedComponents(
 }
 
 /**
- * Loads the name-blind comparison queue for a reviewer.
- * Reads through reviewer_applications view to guarantee name-blinding during Round 1.
+ * The name-blind comparison queue. A member always gets their own; an admin
+ * gets one reviewer's (`filterReviewerId`) or everyone's (null). The Worker
+ * masks every name and picks the resume each candidate shows.
  */
 export async function listPairwiseQueue(
   cycleId: string,
-  reviewerId: string,
+  _reviewerId: string,
   role: Role,
   filterReviewerId?: string | null,
 ): Promise<PairwiseComparisonQueueItem[]> {
-  let query = supabase
-    .from('pairwise_comparisons')
-    .select('id, cycle_id, reviewer_id, pool, application_a_id, application_b_id, winner_application_id, reason_tags, notes, assigned_at, submitted_at')
-    .eq('cycle_id', cycleId)
-
-  const targetReviewer = role !== 'admin' ? reviewerId : filterReviewerId
-  if (targetReviewer) {
-    query = query.eq('reviewer_id', targetReviewer)
-  }
-
-  const { data: comparisons, error: compErr } = await query
-  if (compErr) throw new Error(compErr.message)
-  if (!comparisons || comparisons.length === 0) return []
-
-  const appIds = Array.from(
-    new Set(comparisons.flatMap((c) => [c.application_a_id, c.application_b_id])),
-  )
-
-  // Query reviewer_applications (name-masked view)
-  const { data: appRows, error: appErr } = await supabase
-    .from('reviewer_applications')
-    .select('id, display_code, cohort, pool, grad_year, standing, majors, gpa, submitted_at')
-    .in('id', appIds)
-  if (appErr) throw new Error(appErr.message)
-
-  // Query redacted resume documents
-  const { data: docRows } = await supabase
-    .from('documents')
-    .select('application_id, kind, storage_path, sync_status')
-    .in('application_id', appIds)
-
-  const docPaths = (docRows ?? []).map((d) => d.storage_path).filter(Boolean)
-  const signedUrlMap = await getSignedDocumentUrls(docPaths)
-
-  const docsByApp = new Map<string, string>()
-  const statusByApp = new Map<string, DocumentSyncStatus>()
-  for (const doc of docRows ?? []) {
-    if (doc.kind === 'name_blocked_resume' || doc.kind === 'resume') {
-      if (!docsByApp.has(doc.application_id) || doc.kind === 'name_blocked_resume') {
-        const resolved = signedUrlMap.get(doc.storage_path) ?? doc.storage_path
-        docsByApp.set(doc.application_id, resolved)
-        statusByApp.set(doc.application_id, doc.sync_status as DocumentSyncStatus)
-      }
-    }
-  }
-
-  // Query written responses
-  const { data: respRows, error: respErr } = await supabase
-    .from('application_responses')
-    .select('application_id, answer, question:questions(id, prompt, position)')
-    .in('application_id', appIds)
-  if (respErr) throw new Error(respErr.message)
-
-  const responsesByApp = new Map<string, EssayResponse[]>()
-  for (const r of (respRows ?? []) as any[]) {
-    const list = responsesByApp.get(r.application_id) ?? []
-    list.push({
-      prompt_id: r.question.id,
-      prompt: r.question.prompt,
-      answer: r.answer,
-    })
-    responsesByApp.set(r.application_id, list)
-  }
-
-  const appSummaries = new Map<string, PairwiseApplicationSummary>()
-  for (const row of appRows ?? []) {
-    const cohort = row.cohort as GradeCohort
-    appSummaries.set(row.id, {
-      id: row.id,
-      display_code: row.display_code || `Candidate ${row.id.slice(-4).toUpperCase()}`,
-      applicant_pool: row.pool as ApplicantPool,
-      standing: row.standing as Standing | undefined,
-      cohort,
-      grad_year: row.grad_year,
-      major: row.majors || 'Undeclared',
-      gpa: Number(row.gpa),
-      name_blocked_resume_url: docsByApp.get(row.id) ?? '#',
-      name_blocked_resume_sync_status: statusByApp.get(row.id),
-      responses: responsesByApp.get(row.id) ?? [],
-      submitted_at: row.submitted_at,
-    })
-  }
-
-  const items: PairwiseComparisonQueueItem[] = []
-  for (const c of comparisons) {
-    const appA = appSummaries.get(c.application_a_id)
-    const appB = appSummaries.get(c.application_b_id)
-    if (!appA || !appB) continue
-
-    const comparison: PairwiseComparison = {
-      id: c.id,
-      reviewer_id: c.reviewer_id,
-      stage: 'application',
-      pool: c.pool as ApplicantPool,
-      application_a_id: c.application_a_id,
-      application_b_id: c.application_b_id,
-      winner_application_id: c.winner_application_id ?? null,
-      reason_tags: (c.reason_tags ?? []) as PairwiseComparisonReason[],
-      notes: c.notes ?? '',
-      submitted_at: c.submitted_at ?? null,
-    }
-
-    items.push({
-      comparison,
-      application_a: appA,
-      application_b: appB,
-    })
-  }
-
-  return items
+  const params = new URLSearchParams({ cycle_id: cycleId })
+  if (role === 'admin' && filterReviewerId) params.set('reviewer_id', filterReviewerId)
+  return apiGet<PairwiseComparisonQueueItem[]>(`/api/pairwise/queue?${params}`)
 }
 
 /**
@@ -178,53 +65,99 @@ export async function submitPairwiseComparison(input: {
 }
 
 /**
+ * Everything the admin pairwise tools plan from, in one request: the cycle's
+ * comparisons, its applications and every staff account. The Worker streams it
+ * straight from one database function (it used to be ~60 paginated reads on a
+ * large cycle). Calls within a few seconds share one request, so a screen
+ * that asks three questions of it downloads it once; a write passes `fresh`.
+ */
+interface PairwiseSnapshot {
+  comparisons: {
+    id: string
+    pool: ApplicantPool
+    reviewer_id: string
+    application_a_id: string
+    application_b_id: string
+    submitted_at: string | null
+  }[]
+  applications: {
+    id: string
+    pool: ApplicantPool
+    cohort: GradeCohort
+    standing: Standing | null
+    grad_year: number
+    stage: string
+    status: string
+  }[]
+  reviewers: { id: string; full_name: string; email: string; role: Role; is_active: boolean }[]
+}
+
+/**
+ * On the wire each table is its column names once plus one array per row —
+ * about a third smaller than an object per row repeating every key.
+ */
+interface WireTable {
+  columns: string[]
+  rows: unknown[][]
+}
+
+/** Rows back into objects, keyed by the column names the server sent. */
+function fromRows<T>(table: WireTable): T[] {
+  return table.rows.map((row) => {
+    const obj: Record<string, unknown> = {}
+    table.columns.forEach((column, i) => {
+      obj[column] = row[i]
+    })
+    return obj as T
+  })
+}
+
+const SNAPSHOT_TTL_MS = 5_000
+const snapshots = new Map<string, { at: number; value: Promise<PairwiseSnapshot> }>()
+
+function loadPairwiseSnapshot(cycleId: string, fresh = false): Promise<PairwiseSnapshot> {
+  const hit = snapshots.get(cycleId)
+  if (!fresh && hit && Date.now() - hit.at < SNAPSHOT_TTL_MS) return hit.value
+  const value = apiGet<Record<'comparisons' | 'applications' | 'reviewers', WireTable>>(
+    `/api/pairwise/snapshot?cycle_id=${encodeURIComponent(cycleId)}`,
+  ).then((wire) => ({
+    comparisons: fromRows<PairwiseSnapshot['comparisons'][number]>(wire.comparisons),
+    applications: fromRows<PairwiseSnapshot['applications'][number]>(wire.applications),
+    reviewers: fromRows<PairwiseSnapshot['reviewers'][number]>(wire.reviewers),
+  }))
+  snapshots.set(cycleId, { at: Date.now(), value })
+  value.catch(() => snapshots.delete(cycleId))
+  return value
+}
+
+const inPool = (pool: ApplicantPool | 'all') => (row: { pool: ApplicantPool }) =>
+  pool === 'all' || row.pool === pool
+
+/** Applications still in the resume round and not withdrawn — who gets compared. */
+const eligible = (snap: PairwiseSnapshot, pool: ApplicantPool | 'all') =>
+  snap.applications.filter((a) => a.stage === 'application' && a.status !== 'withdrawn' && inPool(pool)(a))
+
+/**
  * Builds the graph connectivity and coverage summary for admin rankings.
  */
 export async function getPairwiseSummary(
   cycleId: string,
   pool: ApplicantPool | 'all',
   targetCoverage: number,
+  fresh = false,
 ): Promise<PairwiseAssignmentSummary> {
-  const comparisons = await fetchAllRows<{
-    id: string
-    pool: ApplicantPool
-    application_a_id: string
-    application_b_id: string
-    reviewer_id: string
-    submitted_at: string | null
-  }>(() => {
-    let q = supabase
-      .from('pairwise_comparisons')
-      .select('id, pool, application_a_id, application_b_id, reviewer_id, submitted_at')
-      .eq('cycle_id', cycleId)
-    if (pool !== 'all') q = q.eq('pool', pool)
-    return q.order('id')
-  })
+  const [snap, progress] = await Promise.all([
+    loadPairwiseSnapshot(cycleId, fresh),
+    // Per-reviewer progress comes from the same pairwise_reviewer_progress() RPC
+    // the Graders and Team screens read, scoped to the same pool, so the three
+    // screens cannot disagree about who has judged how many. (Coverage and
+    // connectivity below are computed from the raw comparison graph — they
+    // have no second consumer to drift against.)
+    getPairwiseReviewerProgress(cycleId, pool === 'all' ? undefined : pool),
+  ])
 
-  const apps = await fetchAllRows<{ id: string; pool: ApplicantPool }>(() => {
-    let q = supabase
-      .from('applications')
-      .select('id, pool')
-      .eq('cycle_id', cycleId)
-      .eq('stage', 'application')
-      .neq('status', 'withdrawn')
-    if (pool !== 'all') q = q.eq('pool', pool)
-    return q.order('id')
-  })
-
-  // Per-reviewer progress comes from the same pairwise_reviewer_progress() RPC
-  // the Graders and Team screens read, scoped to the same pool, so the three
-  // screens cannot disagree about who has judged how many. (Coverage and
-  // connectivity below are still computed here from the raw comparison graph —
-  // they have no second consumer to drift against.)
-  const progress = await getPairwiseReviewerProgress(
-    cycleId,
-    pool === 'all' ? undefined : pool,
-  )
-
-  const compList = comparisons
-  const appList = apps
-  const appIds = appList.map((a) => a.id)
+  const compList = snap.comparisons.filter(inPool(pool))
+  const appIds = eligible(snap, pool).map((a) => a.id)
 
   const coverage = new Map<string, number>(appIds.map((id) => [id, 0]))
   for (const c of compList) {
@@ -277,17 +210,9 @@ export async function getAssignedComparisonCounts(
   cycleId: string,
   pool: ApplicantPool | 'all',
 ): Promise<Map<string, number>> {
-  const data = await fetchAllRows<{ application_a_id: string; application_b_id: string }>(() => {
-    let q = supabase
-      .from('pairwise_comparisons')
-      .select('id, application_a_id, application_b_id')
-      .eq('cycle_id', cycleId)
-    if (pool !== 'all') q = q.eq('pool', pool)
-    return q.order('id')
-  })
-
+  const snap = await loadPairwiseSnapshot(cycleId)
   const counts = new Map<string, number>()
-  for (const c of data) {
+  for (const c of snap.comparisons.filter(inPool(pool))) {
     counts.set(c.application_a_id, (counts.get(c.application_a_id) ?? 0) + 1)
     counts.set(c.application_b_id, (counts.get(c.application_b_id) ?? 0) + 1)
   }
@@ -303,15 +228,8 @@ export async function getPoolComparisonCount(
   cycleId: string,
   pool: ApplicantPool | 'all',
 ): Promise<number> {
-  let query = supabase
-    .from('pairwise_comparisons')
-    .select('*', { count: 'exact', head: true })
-    .eq('cycle_id', cycleId)
-  if (pool !== 'all') query = query.eq('pool', pool)
-
-  const { count, error } = await query
-  if (error) throw new Error(error.message)
-  return count ?? 0
+  const snap = await loadPairwiseSnapshot(cycleId)
+  return snap.comparisons.filter(inPool(pool)).length
 }
 
 const GRADE_RANK: Record<GradeCohort, number> = {
@@ -347,52 +265,16 @@ export async function generatePairwiseAssignments(input: {
 }): Promise<PairwiseAssignmentSummary> {
   const { cycleId, pool, targetComparisonsPerApplicant, activeReviewerIds, mode = 'full' } = input
 
-  // Fetch eligible candidates with standing and graduation year
-  const apps = await fetchAllRows<{
-    id: string
-    pool: ApplicantPool
-    standing: Standing | null
-    grad_year: number
-    cohort: GradeCohort
-  }>(() => {
-    let q = supabase
-      .from('applications')
-      .select('id, pool, standing, grad_year, cohort')
-      .eq('cycle_id', cycleId)
-      .eq('stage', 'application')
-      .neq('status', 'withdrawn')
-    if (pool !== 'all') q = q.eq('pool', pool)
-    return q.order('id')
-  })
+  const snap = await loadPairwiseSnapshot(cycleId, true)
+  const apps = eligible(snap, pool)
   if (apps.length < 2) {
     throw new Error('At least 2 candidates in this pool are required to generate comparisons.')
   }
-
-  // Fetch staff reviewers
-  const members = await fetchAllRows<{ id: string; full_name: string; email: string; role: Role }>(
-    () =>
-      supabase
-        .from('users')
-        .select('id, full_name, email, role')
-        .in('role', ['admin', 'member'])
-        .order('id'),
-  )
+  const members = snap.reviewers
   if (members.length === 0) {
     throw new Error('No club members found to assign comparisons to.')
   }
-
-  // Fetch existing comparisons
-  const existing = await fetchAllRows<{
-    reviewer_id: string
-    application_a_id: string
-    application_b_id: string
-  }>(() =>
-    supabase
-      .from('pairwise_comparisons')
-      .select('id, reviewer_id, application_a_id, application_b_id')
-      .eq('cycle_id', cycleId)
-      .order('id'),
-  )
+  const existing = snap.comparisons
 
   const plan = generatePairwisePlan({
     cycleId,
@@ -408,7 +290,7 @@ export async function generatePairwiseAssignments(input: {
     await apiPost('/api/pairwise/assignments', { assignments: plan.newPairs })
   }
 
-  const summary = await getPairwiseSummary(cycleId, pool, targetComparisonsPerApplicant)
+  const summary = await getPairwiseSummary(cycleId, pool, targetComparisonsPerApplicant, true)
   summary.created = plan.newPairs.length
   return summary
 }
@@ -425,43 +307,10 @@ export async function previewPairwiseAssignments(input: {
 }): Promise<PairwisePlanResult> {
   const { cycleId, pool, targetComparisonsPerApplicant, activeReviewerIds, mode = 'full' } = input
 
-  const apps = await fetchAllRows<{
-    id: string
-    pool: ApplicantPool
-    standing: Standing | null
-    grad_year: number
-    cohort: GradeCohort
-  }>(() => {
-    let q = supabase
-      .from('applications')
-      .select('id, pool, standing, grad_year, cohort')
-      .eq('cycle_id', cycleId)
-      .eq('stage', 'application')
-      .neq('status', 'withdrawn')
-    if (pool !== 'all') q = q.eq('pool', pool)
-    return q.order('id')
-  })
-
-  const members = await fetchAllRows<{ id: string; full_name: string; email: string; role: Role }>(
-    () =>
-      supabase
-        .from('users')
-        .select('id, full_name, email, role')
-        .in('role', ['admin', 'member'])
-        .order('id'),
-  )
-
-  const existing = await fetchAllRows<{
-    reviewer_id: string
-    application_a_id: string
-    application_b_id: string
-  }>(() =>
-    supabase
-      .from('pairwise_comparisons')
-      .select('id, reviewer_id, application_a_id, application_b_id')
-      .eq('cycle_id', cycleId)
-      .order('id'),
-  )
+  const snap = await loadPairwiseSnapshot(cycleId, true)
+  const apps = eligible(snap, pool)
+  const members = snap.reviewers
+  const existing = snap.comparisons
 
   return generatePairwisePlan({
     cycleId,
@@ -509,27 +358,13 @@ export async function rebalancePairwiseAssignments(input: {
   const { cycleId, targetComparisonsPerApplicant } = input
 
   // Migration 054 moved the rebalance APPLY into the database because the plan
-  // could not be trusted at scale. The plan itself is still computed here, so
-  // these reads must be paginated too — a truncated read balances load across a
-  // partial view of the cycle and silently leaves reviewers uneven.
-  const rows = await fetchAllRows<RebalanceRow>(() =>
-    supabase
-      .from('pairwise_comparisons')
-      .select('id, reviewer_id, application_a_id, application_b_id, submitted_at')
-      .eq('cycle_id', cycleId)
-      .order('id'),
-  )
-
-  // Each candidate's cohort, so comparisons can be balanced cohort by cohort.
-  const apps = await fetchAllRows<{ id: string; cohort: GradeCohort }>(() =>
-    supabase.from('applications').select('id, cohort').eq('cycle_id', cycleId).order('id'),
-  )
-  const cohortById = new Map<string, GradeCohort>(apps.map((a) => [a.id, a.cohort]))
-
-  const members = await fetchAllRows<{ id: string }>(() =>
-    supabase.from('users').select('id').in('role', ['admin', 'member']).order('id'),
-  )
-  const memberIds = members.map((m) => m.id)
+  // could not be trusted at scale. The plan itself is still computed here, from
+  // the whole cycle in one snapshot — a partial view would balance load across
+  // part of the cycle and silently leave reviewers uneven.
+  const snap = await loadPairwiseSnapshot(cycleId, true)
+  const rows: RebalanceRow[] = snap.comparisons
+  const cohortById = new Map<string, GradeCohort>(snap.applications.map((a) => [a.id, a.cohort]))
+  const memberIds = snap.reviewers.map((m) => m.id)
 
   // Bucket every comparison by its cohort. Pairs are normally cohort-homogeneous;
   // a mixed pair (cohort fallback at generation time) is assigned to the MORE
@@ -565,7 +400,7 @@ export async function rebalancePairwiseAssignments(input: {
     moved = res?.moved ?? reassignments.length
   }
 
-  const summary = await getPairwiseSummary(cycleId, 'all', targetComparisonsPerApplicant)
+  const summary = await getPairwiseSummary(cycleId, 'all', targetComparisonsPerApplicant, true)
   summary.moved = moved
   return summary
 }

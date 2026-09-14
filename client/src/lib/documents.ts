@@ -1,4 +1,5 @@
-import { supabase } from './supabase'
+import { uploadToSignedUrl } from './supabase'
+import { apiPost } from './api'
 import type { DocumentKind } from '../types'
 
 export interface UploadedDocumentResult {
@@ -13,11 +14,15 @@ const MAX_PDF_SIZE = 10 * 1024 * 1024 // 10MB
 const MAX_IMAGE_SIZE = 5 * 1024 * 1024 // 5MB
 
 /**
- * Validates and uploads an applicant document (resume, blind resume, or headshot)
- * directly to the Supabase Storage `documents` bucket under `{applicationId}/{kind}.{ext}`.
+ * Validates and uploads an applicant document (resume, blind resume, or headshot).
+ *
+ * The Worker decides where it may go — the application's folder, or the
+ * applicant's own folder before the application exists (`applicationId` null) —
+ * and answers with a URL signed for that one object. The bytes then go straight
+ * to Storage; the Worker never carries the file.
  */
 export async function uploadApplicationDocument(
-  applicationId: string,
+  applicationId: string | null,
   kind: DocumentKind,
   file: File,
 ): Promise<UploadedDocumentResult> {
@@ -42,24 +47,23 @@ export async function uploadApplicationDocument(
   }
 
   const normalizedExt = isPdf ? 'pdf' : ext === 'jpeg' ? 'jpg' : ext
-  const storagePath = `${applicationId}/${kind}.${normalizedExt}`
   const contentType = file.type || (isPdf ? 'application/pdf' : 'image/jpeg')
 
-  try {
-    const { error: uploadError } = await supabase.storage
-      .from('documents')
-      .upload(storagePath, file, {
-        cacheControl: '3600',
-        upsert: true,
-        contentType,
-      })
+  const target = await apiPost<{ path: string; token: string }>('/api/documents/upload-url', {
+    kind,
+    ext: normalizedExt,
+    ...(applicationId ? { application_id: applicationId } : {}),
+  })
+  const storagePath = target.path
 
-    if (uploadError) {
-      console.warn('Supabase storage upload error:', uploadError.message)
-    }
-  } catch (err) {
-    console.warn('Storage service upload attempt failed:', err)
-  }
+  // The one storage call left in the browser, and it cannot choose its object:
+  // the token is signed for exactly `storagePath`. A failed upload is an error —
+  // this used to log and carry on, so the form recorded a file that was not there.
+  const { error: uploadError } = await uploadToSignedUrl('documents', storagePath, target.token, file, {
+    contentType,
+    cacheControl: '3600',
+  })
+  if (uploadError) throw new Error(`Upload failed: ${uploadError.message}`)
 
   const signedUrl = await getSignedDocumentUrl(storagePath)
 
@@ -72,30 +76,15 @@ export async function uploadApplicationDocument(
   }
 }
 
-/**
- * Permanently removes document blobs from the Supabase Storage `documents`
- * bucket. Server-side RPCs (e.g. delete_cycle) delete the DB rows and hand back
- * the storage paths; the bytes must be removed here through the Storage API,
- * because Supabase rejects direct SQL deletes on the storage tables. Blank paths
- * are ignored. Returns an error message if the removal failed, else null.
- */
-export async function removeDocuments(
-  paths: (string | null | undefined)[],
-): Promise<{ error: string | null }> {
-  const clean = paths.filter((p): p is string => !!p && p.trim() !== '')
-  if (clean.length === 0) return { error: null }
-
-  const { error } = await supabase.storage.from('documents').remove(clean)
-  return { error: error?.message ?? null }
-}
+const SAFE_URL = /^(https:\/\/|blob:|http:\/\/(localhost|127\.0\.0\.1)(:\d+)?\/|\/[^/])/i
 
 /**
- * Resolves a batch of document storage paths into signed URLs from Supabase Storage.
+ * Signed URLs for a batch of document paths, from the Worker.
  *
- * - If a path is already an external URL (http://, https://, blob:, data:), it is returned as-is.
- * - If a path is in Supabase Storage (`documents` bucket), creates signed URLs with 1 hour expiry.
- * - If signed URL creation fails or path is not found in storage, the original path is returned
- *   so resolveDocumentUrl can handle local fallbacks.
+ * - A value that is already a safe URL (https, blob, local dev, a public
+ *   `/asset`) is returned as-is.
+ * - Bucket paths are signed by the Worker for the ones the caller may open;
+ *   the rest are simply absent from the map, and callers fall back as before.
  */
 export async function getSignedDocumentUrls(
   paths: (string | null | undefined)[],
@@ -106,64 +95,32 @@ export async function getSignedDocumentUrls(
   for (const path of paths) {
     if (!path || path === '#' || path.trim() === '') continue
     const trimmed = path.trim()
-
-    // Safe URL schemes or local public paths (explicitly exclude data: and javascript:)
-    if (/^(https:\/\/|blob:|http:\/\/(localhost|127\.0\.0\.1)(:\d+)?\/|\/[^/])/i.test(trimmed)) {
-      urlMap.set(trimmed, trimmed)
-    } else {
-      storagePaths.push(trimmed)
-    }
+    if (SAFE_URL.test(trimmed)) urlMap.set(trimmed, trimmed)
+    else storagePaths.push(trimmed)
   }
 
-  if (storagePaths.length === 0) {
-    return urlMap
-  }
+  if (storagePaths.length === 0) return urlMap
 
   try {
-    const { data, error } = await supabase.storage
-      .from('documents')
-      .createSignedUrls(storagePaths, 3600)
-
-    if (!error && data) {
-      for (const item of data) {
-        if (item.path && item.signedUrl && !item.error) {
-          urlMap.set(item.path, item.signedUrl)
-        }
-      }
-    }
+    const signed = await apiPost<Record<string, string>>('/api/documents/signed-urls', {
+      paths: [...new Set(storagePaths)],
+    })
+    for (const [path, url] of Object.entries(signed)) urlMap.set(path, url)
   } catch {
-    // Graceful fallback if storage service is offline or unconfigured
+    // Unsigned paths fall back to resolveDocumentUrl's placeholder, as before.
   }
 
   return urlMap
 }
 
-/**
- * Resolves a single document storage path into a signed URL from Supabase Storage.
- */
+/** A signed URL for one document path, or its safe fallback. */
 export async function getSignedDocumentUrl(
   path?: string | null,
 ): Promise<string | null> {
   if (!path || path === '#' || path.trim() === '') return null
   const trimmed = path.trim()
-
-  if (/^(https:\/\/|blob:|http:\/\/(localhost|127\.0\.0\.1)(:\d+)?\/|\/[^/])/i.test(trimmed)) {
-    return trimmed
-  }
-
-  try {
-    const { data, error } = await supabase.storage
-      .from('documents')
-      .createSignedUrl(trimmed, 3600)
-
-    if (!error && data?.signedUrl) {
-      return data.signedUrl
-    }
-  } catch {
-    // Fallback below
-  }
-
-  return resolveDocumentUrl(trimmed)
+  const signed = (await getSignedDocumentUrls([trimmed])).get(trimmed)
+  return signed ?? resolveDocumentUrl(trimmed)
 }
 
 /**

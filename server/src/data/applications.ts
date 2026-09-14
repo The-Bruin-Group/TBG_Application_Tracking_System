@@ -7,10 +7,12 @@ import type {
 } from '../types'
 import type { Actor } from '../authz/actor'
 import type { RoundPhase } from '../authz/phase'
-import { HttpError, forbidden, notFound } from '../authz/errors'
+import { HttpError, conflict, forbidden, notFound } from '../authz/errors'
 import {
   applicantCanEdit,
   canEditApplication,
+  demographicsVisibleTo,
+  isAdmin,
   isStaff,
   ownsApplication,
   requireAdmin,
@@ -348,7 +350,7 @@ async function loadApplicationView(env: Bindings, appId: string) {
       .eq('application_id', appId),
     db
       .from('documents')
-      .select('kind, storage_path, filename')
+      .select('kind, storage_path, filename, sync_status')
       .eq('application_id', appId),
   ])
 
@@ -367,7 +369,7 @@ async function loadApplicationView(env: Bindings, appId: string) {
     .sort((a, b) => a.position - b.position)
     .map(({ position: _position, ...rest }) => rest)
 
-  const byKind: Record<string, { storage_path: string; filename: string }> = {}
+  const byKind: Record<string, { storage_path: string; filename: string; sync_status: string }> = {}
   for (const d of docs || []) byKind[d.kind] = d
 
   return {
@@ -392,13 +394,113 @@ async function loadApplicationView(env: Bindings, appId: string) {
     status: app.status,
     resume_url: byKind['resume']?.storage_path || '',
     resume_filename: byKind['resume']?.filename || '',
+    resume_sync_status: byKind['resume']?.sync_status,
     name_blocked_resume_url: byKind['name_blocked_resume']?.storage_path || '',
     name_blocked_resume_filename: byKind['name_blocked_resume']?.filename || '',
+    name_blocked_resume_sync_status: byKind['name_blocked_resume']?.sync_status,
     headshot_filename: byKind['headshot']?.filename || '',
     headshot_url: byKind['headshot']?.storage_path || undefined,
     responses: formattedResponses,
     assigned_reviewer_ids: [],
   }
+}
+
+// ---------------------------------------------------------------------------
+// The applicant's own application: read, withdraw, correct contact details
+// ---------------------------------------------------------------------------
+
+/**
+ * The caller's own application in `cycleId` (or their latest), or null. Scoped
+ * by applicant_id = the verified caller, so it can only ever find their own —
+ * the applications_self policy's first branch.
+ */
+export async function findMyApplication(env: Bindings, actor: Actor, cycleId?: string) {
+  let query = serviceClient(env).from('applications').select('id').eq('applicant_id', actor.id)
+  if (cycleId) query = query.eq('cycle_id', cycleId)
+  const { data, error } = await query.order('created_at', { ascending: false }).limit(1)
+  if (error) throw new Error(`application lookup failed: ${error.message}`)
+  const id = data?.[0]?.id as string | undefined
+  if (!id) return null
+
+  const [view, demographics] = await Promise.all([
+    loadApplicationView(env, id),
+    // Scoped to the caller above, so this is always their own; the policy
+    // is asked anyway so the rule has one home.
+    demographicsVisibleTo(actor, { applicant_id: actor.id }) ? loadDemographics(env, id) : null,
+  ])
+  return { ...view, demographics: demographics ?? undefined }
+}
+
+async function loadDemographics(env: Bindings, appId: string) {
+  const { data, error } = await serviceClient(env)
+    .from('demographics')
+    .select('gender, race_ethnicity, first_gen, school')
+    .eq('application_id', appId)
+    .maybeSingle()
+  if (error) throw new Error(`demographics read failed: ${error.message}`)
+  return data
+}
+
+/**
+ * Withdraw the caller's own application in `cycleId` — the TypeScript
+ * successor to withdraw_my_application, which read auth.uid() and so found
+ * nothing under the service key. Idempotent. The event records the applicant.
+ */
+export async function withdrawMyApplication(env: Bindings, actor: Actor, cycleId: string, reason?: string | null) {
+  const db = serviceClient(env)
+  const { data: app, error } = await db
+    .from('applications')
+    .select('id, stage, status')
+    .eq('cycle_id', cycleId)
+    .eq('applicant_id', actor.id)
+    .maybeSingle()
+  if (error) throw new Error(`application lookup failed: ${error.message}`)
+  if (!app) throw notFound('application not found for this cycle')
+  if (app.status === 'withdrawn') return { application_id: app.id as string, already_withdrawn: true }
+
+  // One RPC sets the status and records the event, so they commit or fail
+  // together. 'withdrawn' is not a decision, so the round is left as it is.
+  const { data: changed, error: withdrawError } = await db.rpc('batch_set_candidate_status_for_actor', {
+    p_app_ids: [app.id],
+    p_status: 'withdrawn',
+    p_note: reason?.trim() || 'Application withdrawn by candidate',
+    p_actor: actor.id,
+  })
+  if (withdrawError) throw new Error(`withdraw failed: ${withdrawError.message}`)
+  // Deleted between the lookup and the change.
+  if (changed === 0) throw notFound('application not found for this cycle')
+
+  return { application_id: app.id as string, already_withdrawn: false }
+}
+
+/**
+ * Correct the email and phone on an application — the successor to
+ * update_my_contact_info. The applicant or an admin; not after the deadline
+ * check, on purpose: this is how an applicant fixes a typo'd address after
+ * applications close. A withdrawn application is left alone.
+ */
+export async function updateContactInfo(
+  env: Bindings,
+  actor: Actor,
+  appId: string,
+  input: { email: string; phone?: string | null },
+) {
+  const db = serviceClient(env)
+  const { data: app, error } = await db
+    .from('applications')
+    .select('id, applicant_id, status')
+    .eq('id', appId)
+    .maybeSingle()
+  if (error) throw new Error(`application lookup failed: ${error.message}`)
+  if (!app || !(ownsApplication(actor, app) || isStaff(actor))) throw notFound('application not found')
+  if (!ownsApplication(actor, app) && !isAdmin(actor)) throw forbidden('admin only')
+  if (app.status === 'withdrawn') throw conflict('a withdrawn application cannot be changed')
+
+  const { error: updateError } = await db
+    .from('applications')
+    .update({ email: input.email, phone: input.phone || null, updated_at: new Date().toISOString() })
+    .eq('id', appId)
+  if (updateError) throw formRefusal('contact update', updateError)
 }
 
 // ---------------------------------------------------------------------------
@@ -410,7 +512,9 @@ const COHORT: Stage[] = ['application', 'coffee_chat', 'group_showcase', 'decisi
 /**
  * Advance one application to the next cohort round and reset it to in_progress
  * (admin only). A candidate already in the last round is left where they are.
- * The event names the admin, which under the service key only this code knows.
+ * The move and its application_events row are written by one RPC, so they
+ * commit or fail together; the event names the admin, which under the service
+ * key only this code knows.
  */
 export async function advanceApplication(env: Bindings, actor: Actor, appId: string) {
   requireAdmin(actor)
@@ -430,21 +534,14 @@ export async function advanceApplication(env: Bindings, actor: Actor, appId: str
   }
   const nextStage = COHORT[index + 1]
 
-  const { error: updateError } = await db
-    .from('applications')
-    .update({ stage: nextStage, status: 'in_progress' })
-    .eq('id', appId)
-  if (updateError) throw new Error(`advance failed: ${updateError.message}`)
-
-  const { error: eventError } = await db.from('application_events').insert({
-    application_id: appId,
-    actor_id: actor.id,
-    from_stage: current.stage,
-    to_stage: nextStage,
-    from_status: current.status,
-    to_status: 'in_progress',
+  const { data: moved, error: advanceError } = await db.rpc('batch_advance_candidates_for_actor', {
+    p_app_ids: [appId],
+    p_target_stage: nextStage,
+    p_actor: actor.id,
   })
-  if (eventError) console.error('advance: failed to record the event', appId, eventError.message)
+  if (advanceError) throw new Error(`advance failed: ${advanceError.message}`)
+  // Deleted between the lookup and the move.
+  if (moved === 0) throw notFound('Application not found')
 
   return { stage: nextStage, status: 'in_progress' }
 }

@@ -162,3 +162,33 @@ export async function submitComparison(
 
   return { id: comparisonId, winner_application_id: input.winner_application_id, submitted_at: submittedAt }
 }
+
+/**
+ * The admin pairwise tools' planning snapshot (admin only): the cycle's
+ * comparisons, applications and staff as one JSON value built by
+ * pairwise_admin_snapshot (migration 20260912120000).
+ *
+ * Returned as the database's own response body, unparsed. A large cycle's
+ * snapshot is several megabytes, and parsing it here would spend far more than
+ * the free plan's 10 ms of CPU for nothing — the browser parses it anyway. So
+ * this is a raw PostgREST call rather than supabase-js, whose rpc() parses.
+ */
+export async function pairwiseSnapshotBody(env: Bindings, actor: Actor, cycleId: string): Promise<ReadableStream | null> {
+  requireAdmin(actor)
+  const url = (env.SUPABASE_URL || '').trim().replace(/\/+$/, '')
+  const key = (env.SUPABASE_SERVICE_ROLE_KEY || '').trim()
+  const res = await fetch(`${url}/rest/v1/rpc/pairwise_admin_snapshot`, {
+    method: 'POST',
+    headers: {
+      apikey: key,
+      Authorization: `Bearer ${key}`,
+      'Content-Type': 'application/json',
+      Accept: 'application/json',
+    },
+    body: JSON.stringify({ p_cycle: cycleId }),
+  })
+  if (!res.ok) {
+    throw new Error(`pairwise snapshot failed: ${res.status} ${(await res.text()).slice(0, 300)}`)
+  }
+  return res.body
+}

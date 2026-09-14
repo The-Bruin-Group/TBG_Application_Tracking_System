@@ -254,6 +254,33 @@ Afterwards, Database → Tables should show 17, and Enumerated Types should show
 Development and test data no longer live in `seed.sql` — it is intentionally cleared (see
 [seed.sql](#seedsql) below). The project now uses the synthetic dataset under `synthetic/`.
 
+## Testing a branch against a copy of prod
+
+`db/scripts/prod_copy.sh` loads prod's data into the local Supabase stack and applies the
+branch's pending migrations on top, so a branch can be tried against real data before its
+migrations reach prod.
+
+```bash
+npx supabase start
+PROD_DB_URL="postgresql://postgres.[PROJECT_REF]:[PASSWORD]@aws-1-us-east-2.pooler.supabase.com:5432/postgres" \
+  db/scripts/prod_copy.sh dump
+db/scripts/prod_copy.sh restore
+db/scripts/prod_copy.sh env
+npm run build:worker && npx wrangler dev --port 8787 --env-file .env.localdb
+npm run dev --workspace=client -- --mode localdb
+```
+
+- **Only `dump` touches prod, and it only reads.** `pg_dump` runs in a read-only
+  transaction. `restore` and `env` work only on the local stack at `127.0.0.1`.
+- **Signing in:** accounts keep their prod passwords, since the password hashes are copied.
+  Auth emails go to the local inbox at http://127.0.0.1:54324, and the local env has no
+  Google or Resend keys, so nothing reaches applicants or Drive.
+- **Storage:** only the bucket settings are copied, not the files, so document links
+  return 404.
+- **Real data:** the dump holds applicant data and password hashes. It is written outside
+  the repo (`~/.tbg-prodcopy`). When you're done, run `db/scripts/prod_copy.sh clean` and
+  `npx supabase stop --no-backup`.
+
 ## seed.sql
 
 `db/seed.sql` is **intentionally cleared** — applying it (or `npm run db:seed`) inserts

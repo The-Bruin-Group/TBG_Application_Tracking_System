@@ -1,7 +1,7 @@
 import type { AttendanceCheckInPayload, AttendanceUndoPayload, Bindings } from '../types'
 import type { Actor } from '../authz/actor'
 import { HttpError } from '../authz/errors'
-import { requireAdmin } from '../authz/policies'
+import { requireAdmin, requireStaff } from '../authz/policies'
 import { findApplicationContext } from './applications'
 import { serviceClient } from './client'
 import { pick } from './shape'
@@ -62,4 +62,16 @@ export async function undoCheckIn(env: Bindings, actor: Actor, input: Attendance
     .eq('stage', input.stage)
 
   if (error) throw new HttpError(422, error.message)
+}
+
+/** Who has checked in to a round (staff — the old round_attendance_staff_read policy). */
+export async function listAttendance(env: Bindings, actor: Actor, cycleId: string, stage: string) {
+  requireStaff(actor)
+  const { data, error } = await serviceClient(env)
+    .from('round_attendance')
+    .select('application_id, stage, checked_in_at')
+    .eq('cycle_id', cycleId)
+    .eq('stage', stage)
+  if (error) throw new Error(`attendance read failed: ${error.message}`)
+  return data ?? []
 }

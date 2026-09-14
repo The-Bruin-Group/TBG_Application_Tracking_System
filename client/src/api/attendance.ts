@@ -1,4 +1,4 @@
-import { supabase } from '../lib/supabase'
+import { apiDelete, apiGet, apiPost } from '../lib/api'
 import type { Stage } from '../types'
 
 /**
@@ -23,16 +23,10 @@ export async function listAttendance(
   cycleId: string,
   stage: Stage,
 ): Promise<AttendanceRecord[]> {
-  const { data, error } = await supabase
-    .from('round_attendance')
-    .select('application_id, stage, checked_in_at')
-    .eq('cycle_id', cycleId)
-    .eq('stage', stage)
-  if (error) throw new Error(error.message)
-  return (data ?? []) as AttendanceRecord[]
+  const params = new URLSearchParams({ cycle_id: cycleId, stage })
+  return apiGet<AttendanceRecord[]>(`/api/attendance?${params}`)
 }
 
-import { apiPost, apiDelete } from '../lib/api'
 
 /**
  * Record an arrival. Upserts on (application_id, stage) so a repeat tap is a

@@ -1,0 +1,132 @@
+import type { Bindings } from '../types'
+import type { Actor } from '../authz/actor'
+import { notFound } from '../authz/errors'
+import { isAdmin, isStaff, ownsApplication, requireStaff, storagePathBelongsTo } from '../authz/policies'
+import { serviceClient } from './client'
+import { signObjects } from './documents'
+import { chunks } from './shape'
+
+/**
+ * The Applicants screen and the applicant drawer.
+ *
+ * Staff see every application in full here, names included — the Applicants
+ * screen shows names to members by design (grading and deliberation are where
+ * names are blinded, and they don't read this). What a member does NOT get is
+ * anyone else's reviews: reviews_own let a member read only their own.
+ */
+
+const APPLICATION_COLUMNS =
+  'id, applicant_id, full_name, first_name, middle_name, last_name, email, phone, grad_year, standing, cohort, pool, majors, minor, gpa, gpa_type, hear_about, stage, status, submitted_at'
+
+/**
+ * Every application in a cycle with its assigned reviewers and a signed
+ * headshot (staff). Essays and resumes load per applicant when the drawer opens.
+ */
+export async function listApplications(env: Bindings, actor: Actor, cycleId: string) {
+  requireStaff(actor)
+  const db = serviceClient(env)
+  const { data: rows, error } = await db
+    .from('applications')
+    .select(APPLICATION_COLUMNS)
+    .eq('cycle_id', cycleId)
+    .order('full_name')
+  if (error) throw new Error(`applications read failed: ${error.message}`)
+  const apps = rows ?? []
+  if (apps.length === 0) return []
+
+  const ids = apps.map((a) => a.id as string)
+  const batches = chunks(ids)
+  const [assignments, headshots] = await Promise.all([
+    Promise.all(batches.map((b) => db.from('review_assignments').select('application_id, reviewer_id').in('application_id', b))),
+    Promise.all(
+      batches.map((b) =>
+        db.from('documents').select('application_id, storage_path').eq('kind', 'headshot').eq('sync_status', 'ready').in('application_id', b),
+      ),
+    ),
+  ])
+
+  // A Set: review_assignments is keyed by (application, reviewer, stage), so a
+  // reviewer carried across two rounds is two rows and would appear twice.
+  const assigned = new Map<string, Set<string>>()
+  for (const { data, error: e } of assignments) {
+    if (e) throw new Error(`assignments read failed: ${e.message}`)
+    for (const a of data ?? []) {
+      assigned.set(a.application_id, (assigned.get(a.application_id) ?? new Set()).add(a.reviewer_id))
+    }
+  }
+
+  const byId = new Map(apps.map((a) => [a.id as string, a]))
+  const usable: { application_id: string; storage_path: string }[] = []
+  for (const { data, error: e } of headshots) {
+    if (e) throw new Error(`headshots read failed: ${e.message}`)
+    for (const d of data ?? []) {
+      const app = byId.get(d.application_id)
+      if (app && storagePathBelongsTo(d.storage_path, 'headshot', { id: app.id as string, applicant_id: app.applicant_id as string | null })) {
+        usable.push(d)
+      }
+    }
+  }
+  const signed = await signObjects(env, usable.map((d) => d.storage_path))
+  const headshotOf = new Map(usable.map((d) => [d.application_id, signed[d.storage_path]]))
+
+  return apps.map((r) => ({
+    ...r,
+    major: r.majors,
+    gpa: Number(r.gpa),
+    hear_about: r.hear_about ?? [],
+    resume_url: '',
+    responses: [],
+    headshot_url: headshotOf.get(r.id as string),
+    assigned_reviewer_ids: [...(assigned.get(r.id as string) ?? [])],
+  }))
+}
+
+/** Staff accounts, for resolving reviewer ids to names (staff). */
+export async function listStaffUsers(env: Bindings, actor: Actor) {
+  requireStaff(actor)
+  const { data, error } = await serviceClient(env)
+    .from('users')
+    .select('id, full_name, email, role')
+    .in('role', ['admin', 'member'])
+    .order('full_name')
+  if (error) throw new Error(`staff read failed: ${error.message}`)
+  return data ?? []
+}
+
+/**
+ * One application's written answers, in form order — for staff, or the
+ * applicant who wrote them (responses_read). Anyone else gets 404.
+ */
+export async function applicationResponses(env: Bindings, actor: Actor, appId: string) {
+  const db = serviceClient(env)
+  const { data: app, error: appErr } = await db.from('applications').select('id, applicant_id').eq('id', appId).maybeSingle()
+  if (appErr) throw new Error(`application lookup failed: ${appErr.message}`)
+  if (!app || !(isStaff(actor) || ownsApplication(actor, app))) throw notFound('application not found')
+
+  const { data, error } = await db
+    .from('application_responses')
+    .select('answer, question:questions(id, prompt, position)')
+    .eq('application_id', appId)
+  if (error) throw new Error(`responses read failed: ${error.message}`)
+  return ((data ?? []) as unknown as { answer: unknown; question: { id: string; prompt: string; position: number } | null }[])
+    .filter((r) => r.question)
+    .map((r) => ({ prompt_id: r.question!.id, prompt: r.question!.prompt, answer: r.answer, position: r.question!.position }))
+    .sort((a, b) => a.position - b.position)
+    .map(({ position: _p, ...rest }) => rest)
+}
+
+/**
+ * The reviews written about one application: all of them for an admin, only
+ * the caller's own for a member (the old reviews_own policy). Staff only.
+ */
+export async function applicationReviews(env: Bindings, actor: Actor, appId: string) {
+  requireStaff(actor)
+  let query = serviceClient(env)
+    .from('reviews')
+    .select('id, application_id, reviewer_id, stage, scores, note_fields, submitted_at')
+    .eq('application_id', appId)
+  if (!isAdmin(actor)) query = query.eq('reviewer_id', actor.id)
+  const { data, error } = await query
+  if (error) throw new Error(`reviews read failed: ${error.message}`)
+  return data ?? []
+}

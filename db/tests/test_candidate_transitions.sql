@@ -12,6 +12,8 @@
 --   T5. A member calling the core directly — with EXECUTE, as CI's
 --       01_grants.sql grants it — changes nothing (SECURITY INVOKER).
 --   T6. The auth.uid() wrappers still record the calling admin.
+--   T7. A withdrawal (status_for_actor, 'withdrawn') keeps the round — even
+--       group_showcase, which a decision would move to 'decision'.
 -- ===========================================================================
 
 begin;
@@ -158,6 +160,22 @@ begin
     v_passed := v_passed + 1; raise notice '  [PASS] T6: the auth.uid() wrapper still records the calling admin';
   else
     raise exception '  [FAIL] T6: returned %', v_int;
+  end if;
+
+  -- T7 (a1 is at group_showcase after T6)
+  v_tests := v_tests + 1;
+  perform _test_as('service_role');
+  v_int := batch_set_candidate_status_for_actor(array[v_a1], 'withdrawn', 'Took another offer', v_member);
+  perform _test_reset();
+  if v_int = 1
+     and (select stage::text || '/' || status::text from applications where id = v_a1) = 'group_showcase/withdrawn'
+     and exists (select 1 from application_events
+                  where application_id = v_a1 and actor_id = v_member and note = 'Took another offer'
+                    and from_stage = 'group_showcase' and to_stage = 'group_showcase'
+                    and to_status = 'withdrawn') then
+    v_passed := v_passed + 1; raise notice '  [PASS] T7: a withdrawal keeps the round and records the actor and reason';
+  else
+    raise exception '  [FAIL] T7: returned %', v_int;
   end if;
 
   raise notice '=======================================================';

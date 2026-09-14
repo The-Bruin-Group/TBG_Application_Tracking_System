@@ -114,7 +114,7 @@ export default function ApplicationForm() {
   const navigate = useNavigate()
 
   const { data: existingApp, loading: appLoading } = useAsync<Application | null>(
-    () => getMyApplication(user.id, cycle?.id),
+    () => getMyApplication(cycle?.id),
     [user.id, cycle?.id],
   )
 
@@ -314,8 +314,8 @@ export default function ApplicationForm() {
     setError(null)
     setUploadingKind(kind)
     try {
-      const appId = existingApp?.id || user.id
-      const res = await uploadApplicationDocument(appId, kind, file)
+      // No application yet: the Worker puts the file in the applicant's own folder.
+      const res = await uploadApplicationDocument(existingApp?.id ?? null, kind, file)
       if (kind === 'resume') {
         setForm((prev) => ({
           ...prev,

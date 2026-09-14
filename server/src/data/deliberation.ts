@@ -3,11 +3,15 @@ import type {
   DeliberationAdvancePayload,
   DeliberationResetPayload,
   DeliberationStatusPayload,
+  Stage,
 } from '../types'
 import type { Actor } from '../authz/actor'
-import { HttpError } from '../authz/errors'
-import { requireAdmin } from '../authz/policies'
+import { HttpError, notFound } from '../authz/errors'
+import { requirePhase, type RoundPhase } from '../authz/phase'
+import { isAdmin, requireAdmin, requireStaff, storagePathBelongsTo } from '../authz/policies'
 import { serviceClient } from './client'
+import { signObjects } from './documents'
+import { chunks } from './shape'
 
 /**
  * The transition functions refuse bad input with their own P0001 messages,
@@ -111,4 +115,166 @@ export async function recordNotified(
     sent.map((s) => ({ application_id: s.appId, actor_id: actor.id, note: s.note })),
   )
   if (eventErr) console.error('Failed to insert audit events:', eventErr.message)
+}
+
+// ---------------------------------------------------------------------------
+// Reads for the deliberation screen (admin)
+// ---------------------------------------------------------------------------
+
+/** Final round shares the group-showcase cohort gate. */
+const cohortStage = (stage: Stage): Stage => (stage === 'final_round' ? 'group_showcase' : stage)
+
+const COHORT: Stage[] = ['application', 'coffee_chat', 'group_showcase', 'decision']
+
+/**
+ * The deliberation roster for a round (admin only): get_stage_deliberation_data,
+ * which the browser already preferred, plus each candidate's headshot as a
+ * signed URL. The browser's fallback that rebuilt the roster from five direct
+ * reads when the function "wasn't there" is gone — it is always there now.
+ */
+export async function stageDeliberation(env: Bindings, actor: Actor, cycleId: string, stage: Stage) {
+  requireAdmin(actor)
+  const db = serviceClient(env)
+  const { data, error } = await db.rpc('get_stage_deliberation_data', { p_cycle: cycleId, p_stage: cohortStage(stage) })
+  if (error) throw new Error(`stage deliberation read failed: ${error.message}`)
+  const roster = data as { candidates?: { application: { id: string; headshot_url?: string } }[] } | null
+  const candidates = roster?.candidates ?? []
+  if (candidates.length === 0) return roster
+
+  // Headshots, one batch. A row still importing has no object to sign and
+  // falls through to initials, as before; a row outside its application's
+  // folders is never signed.
+  const rows: { application_id: string; kind: 'headshot'; storage_path: string; application: { id: string; applicant_id: string | null } | null }[] = []
+  for (const batch of chunks(candidates.map((c) => c.application.id))) {
+    const { data: docs, error: docErr } = await db
+      .from('documents')
+      .select('application_id, kind, storage_path, application:applications(id, applicant_id)')
+      .eq('kind', 'headshot')
+      .eq('sync_status', 'ready')
+      .in('application_id', batch)
+    if (docErr) throw new Error(`headshot read failed: ${docErr.message}`)
+    rows.push(...((docs ?? []) as any[]))
+  }
+  const usable = rows.filter((d) => d.application && storagePathBelongsTo(d.storage_path, 'headshot', d.application))
+  const signed = await signObjects(env, usable.map((d) => d.storage_path))
+  const byApp = new Map(usable.map((d) => [d.application_id, signed[d.storage_path]]))
+  for (const c of candidates) c.application.headshot_url = byApp.get(c.application.id)
+  return roster
+}
+
+/**
+ * One candidate's reviews, answers and resume links (admin only), from
+ * get_candidate_deliberation_detail; the resume paths are signed here because
+ * Postgres can't mint Storage URLs.
+ */
+export async function candidateDeliberationDetail(env: Bindings, actor: Actor, appId: string) {
+  requireAdmin(actor)
+  const db = serviceClient(env)
+  const [{ data, error }, { data: app, error: appErr }] = await Promise.all([
+    db.rpc('get_candidate_deliberation_detail', { p_app: appId }),
+    db.from('applications').select('id, applicant_id').eq('id', appId).maybeSingle(),
+  ])
+  if (error) throw new Error(`candidate detail read failed: ${error.message}`)
+  if (appErr) throw new Error(`application lookup failed: ${appErr.message}`)
+  if (!app) throw notFound('application not found')
+
+  const d = (data ?? {}) as { reviews?: unknown[]; responses?: unknown[]; resumePath?: string | null; nameBlockedResumePath?: string | null }
+  const resume = d.resumePath && storagePathBelongsTo(d.resumePath, 'resume', app) ? d.resumePath : null
+  const blind =
+    d.nameBlockedResumePath && storagePathBelongsTo(d.nameBlockedResumePath, 'name_blocked_resume', app)
+      ? d.nameBlockedResumePath
+      : null
+  const signed = await signObjects(env, [resume, blind].filter((p): p is string => !!p))
+  return {
+    reviews: d.reviews ?? [],
+    responses: d.responses ?? [],
+    resumeUrl: resume ? signed[resume] ?? null : null,
+    nameBlockedResumeUrl: blind ? signed[blind] ?? null : null,
+  }
+}
+
+/** Reviewer-bias-adjusted deliberation scores (staff, as its is_staff() guard). */
+export async function deliberationAdjustedScores(env: Bindings, actor: Actor, cycleId: string, stage: Stage) {
+  requireStaff(actor)
+  const { data, error } = await serviceClient(env).rpc('deliberation_scores_adjusted', { p_cycle: cycleId, p_stage: stage })
+  if (error) throw new Error(`deliberation scores read failed: ${error.message}`)
+  return data ?? []
+}
+
+/**
+ * Move one candidate to the next cohort round (admin only), through the same
+ * recorded transition as a batch advance. The browser used to read the stage
+ * itself and then ask for the advance; now one request does both.
+ */
+export async function advanceToNextRound(env: Bindings, actor: Actor, appId: string): Promise<Stage | null> {
+  requireAdmin(actor)
+  const { data: app, error } = await serviceClient(env).from('applications').select('stage').eq('id', appId).maybeSingle()
+  if (error) throw new Error(`application lookup failed: ${error.message}`)
+  if (!app) throw notFound('application not found')
+  const next = COHORT[COHORT.indexOf(cohortStage(app.stage as Stage)) + 1]
+  if (!next) return null
+  await advanceCandidates(env, actor, { app_ids: [appId], target_stage: next } as DeliberationAdvancePayload)
+  return next
+}
+
+// ---------------------------------------------------------------------------
+// Deliberation votes
+// ---------------------------------------------------------------------------
+
+/**
+ * Cast or change the caller's own 1-5 vote on a candidate for a round (staff).
+ *
+ * The TypeScript successor to the deliberation_votes policies and the
+ * protect_deliberation_vote_phase trigger — which the service key passes, so
+ * these checks are now the ones that hold:
+ *   - the voter is always the caller (the browser used to send user_id);
+ *   - the cycle is the application's own, never taken from the request;
+ *   - members vote only during the deliberation phase; admins any time.
+ */
+export async function castVote(
+  env: Bindings,
+  actor: Actor,
+  input: { application_id: string; stage: Stage; score: number },
+) {
+  requireStaff(actor)
+  const db = serviceClient(env)
+  const { data: app, error } = await db
+    .from('applications')
+    .select('id, cycle_id, cycle:cycles(current_phase)')
+    .eq('id', input.application_id)
+    .maybeSingle()
+  if (error) throw new Error(`application lookup failed: ${error.message}`)
+  if (!app) throw notFound('application not found')
+  const cycle = (app as unknown as { cycle: { current_phase: RoundPhase } }).cycle
+  if (!isAdmin(actor)) requirePhase(cycle, ['deliberation'], 'deliberation votes')
+
+  const { data: vote, error: voteErr } = await db
+    .from('deliberation_votes')
+    .upsert(
+      {
+        cycle_id: app.cycle_id,
+        application_id: input.application_id,
+        user_id: actor.id,
+        stage: input.stage,
+        score: input.score,
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: 'application_id,user_id,stage' },
+    )
+    .select('id, cycle_id, application_id, user_id, stage, score, created_at, updated_at')
+    .single()
+  if (voteErr) throw new Error(`vote failed: ${voteErr.message}`)
+  return vote
+}
+
+/** The caller's own votes in a cycle (staff) — votes are secret from other members. */
+export async function myVotes(env: Bindings, actor: Actor, cycleId: string) {
+  requireStaff(actor)
+  const { data, error } = await serviceClient(env)
+    .from('deliberation_votes')
+    .select('id, cycle_id, application_id, user_id, stage, score, created_at, updated_at')
+    .eq('cycle_id', cycleId)
+    .eq('user_id', actor.id)
+  if (error) throw new Error(`votes read failed: ${error.message}`)
+  return data ?? []
 }

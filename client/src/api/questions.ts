@@ -1,4 +1,4 @@
-import { supabase } from '../lib/supabase'
+import { apiPut } from '../lib/api'
 import type { Question } from './applications'
 
 export type { Question }
@@ -44,18 +44,9 @@ export async function saveCycleQuestions(
     options: q.options,
   }))
 
-  const { data, error } = await supabase.rpc('save_cycle_questions', {
-    p_cycle: cycleId,
-    p_questions: payload,
-  })
-  if (error) throw new Error(error.message)
-  return (data ?? []) as Question[]
+  return apiPut<Question[]>(`/api/cycles/${cycleId}/questions`, { questions: payload })
 }
 
 export async function updateCycleFieldConfig(cycleId: string, config: Record<string, any>): Promise<void> {
-  const { error } = await supabase.rpc('update_cycle_field_config', {
-    p_cycle: cycleId,
-    p_config: config,
-  })
-  if (error) throw new Error(error.message)
+  await apiPut(`/api/cycles/${cycleId}/field-config`, { config })
 }

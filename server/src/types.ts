@@ -125,6 +125,104 @@ export type ApplicationStatus = z.infer<typeof ApplicationStatusEnum>
 export const RoleEnum = z.enum(['admin', 'member', 'applicant'])
 export type Role = z.infer<typeof RoleEnum>
 
+export const SeasonEnum = z.enum(['fall', 'winter', 'spring'])
+export const RoundPhaseEnum = z.enum(['setup', 'grading', 'deliberation', 'closed'])
+
+export const CycleCreateSchema = z.object({
+  name: z.string().max(200),
+  season: SeasonEnum,
+  year: z.number().int().min(2000).max(2100),
+  applications_open_at: z.string().datetime({ offset: true }),
+  applications_close_at: z.string().datetime({ offset: true }),
+  decisions_release_at: z.string().datetime({ offset: true }).nullable().optional(),
+  target_class_size: z.number().int(),
+  activate: z.boolean().default(false),
+  copy_questions_from: z.string().uuid().nullable().optional(),
+})
+export type CycleCreatePayload = z.infer<typeof CycleCreateSchema>
+
+/** The two round controls an admin changes on a live cycle; nothing else is writable here. */
+export const CycleUpdateSchema = z
+  .object({
+    current_stage: StageEnum.optional(),
+    current_phase: RoundPhaseEnum.optional(),
+  })
+  .refine((v) => v.current_stage !== undefined || v.current_phase !== undefined, {
+    message: 'Nothing to change.',
+  })
+export type CycleUpdatePayload = z.infer<typeof CycleUpdateSchema>
+
+export const WithdrawSchema = z.object({
+  cycle_id: z.string().uuid(),
+  reason: z.string().max(1000).nullable().optional(),
+})
+
+export const ContactInfoSchema = z.object({
+  email: z.string().trim().toLowerCase().email().max(254),
+  phone: z.string().max(40).nullable().optional().transform((v) => (v?.trim() ? v.trim() : null)),
+})
+
+export const UploadUrlSchema = z.object({
+  kind: DocumentKindEnum,
+  ext: z.string().max(8).transform((v) => v.toLowerCase()),
+  /** Omitted for a first submission: the file goes in the applicant's own folder. */
+  application_id: z.string().uuid().optional(),
+})
+export type UploadUrlPayload = z.infer<typeof UploadUrlSchema>
+
+export const SignedUrlsSchema = z.object({
+  paths: z.array(z.string().max(300)).max(500),
+})
+
+export const GradingQueueQuerySchema = z.object({
+  cycle_id: z.string().uuid(),
+  stage: StageEnum,
+  group_id: z.string().uuid().optional(),
+})
+
+export const PairwiseQueueQuerySchema = z.object({
+  cycle_id: z.string().uuid(),
+  /** Admins only: one reviewer's queue. Ignored for members, who always get their own. */
+  reviewer_id: z.string().uuid().optional(),
+})
+
+export const DeliberationVoteSchema = z.object({
+  application_id: z.string().uuid(),
+  stage: StageEnum,
+  score: z.number().int().min(1).max(5),
+})
+
+export const CycleStageQuerySchema = z.object({
+  cycle_id: z.string().uuid(),
+  stage: StageEnum,
+})
+
+export const CycleQuerySchema = z.object({ cycle_id: z.string().uuid() })
+
+export const CycleOptionalQuerySchema = z.object({ cycle_id: z.string().uuid().optional() })
+
+export const QuestionsSaveSchema = z.object({
+  questions: z.array(z.record(z.string(), z.unknown())).max(200),
+})
+
+export const FieldConfigSchema = z.object({
+  config: z.record(z.string(), z.unknown()),
+})
+
+export const NameSchema = z.object({
+  first_name: z.string().max(200),
+  last_name: z.string().max(200).default(''),
+})
+
+export const TeamQuerySchema = z.object({
+  cycle_id: z.string().uuid().optional(),
+  stage: StageEnum.optional(),
+})
+
+export const AvatarExtSchema = z.object({ ext: z.string().max(8) })
+
+export const StageQuerySchema = z.object({ stage: StageEnum.optional() })
+
 export const StaffRoleEnum = z.enum(['admin', 'member'])
 export type StaffRole = z.infer<typeof StaffRoleEnum>
 

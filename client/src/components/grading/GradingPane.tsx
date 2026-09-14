@@ -183,7 +183,7 @@ export function GradingPane({
     stage === 'application' ? (
       <ResumeDocument app={app} isMember={isMember} />
     ) : (
-      <InterviewContext app={app} isMember={isMember} />
+      <InterviewContext app={app} />
     )
 
   const notesCard = (

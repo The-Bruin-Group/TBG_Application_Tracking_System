@@ -89,3 +89,18 @@ export async function deleteReferral(env: Bindings, actor: Actor, referralId: st
   const { error } = await del
   if (error) throw new HttpError(422, error.message)
 }
+
+/**
+ * Every referral written in a cycle, newest first, with author names (staff —
+ * the old referrals_read_staff policy; the "who referred this candidate" view).
+ */
+export async function listReferrals(env: Bindings, actor: Actor, cycleId: string) {
+  requireStaff(actor)
+  const { data, error } = await serviceClient(env)
+    .from('referrals')
+    .select('id, cycle_id, application_id, author_id, body, created_at, author:users(full_name)')
+    .eq('cycle_id', cycleId)
+    .order('created_at', { ascending: false })
+  if (error) throw new Error(`referrals read failed: ${error.message}`)
+  return data ?? []
+}

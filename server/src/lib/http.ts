@@ -29,3 +29,18 @@ export async function readBody<S extends z.ZodTypeAny>(
 
   return [result.data, null]
 }
+
+/**
+ * Validate a request's query string against a Zod schema — readBody's
+ * counterpart for GET routes. Empty parameters count as absent, so an optional
+ * `?group_id=` sent blank does not fail a uuid check.
+ */
+export function readQuery<S extends z.ZodTypeAny>(
+  c: Context,
+  schema: S,
+): [z.infer<S>, null] | [null, Response] {
+  const raw = Object.fromEntries(Object.entries(c.req.query()).filter(([, v]) => v !== ''))
+  const result = schema.safeParse(raw)
+  if (!result.success) return [null, c.json({ detail: result.error.issues }, 422)]
+  return [result.data, null]
+}

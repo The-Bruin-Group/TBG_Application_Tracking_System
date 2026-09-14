@@ -7,8 +7,7 @@ import {
   useState,
   type ReactNode,
 } from 'react'
-import { supabase } from '../lib/supabase'
-import { removeDocuments } from '../lib/documents'
+import { apiDelete, apiGet, apiPatch, apiPost } from '../lib/api'
 import { useSession } from './SessionContext'
 import type { Cycle, Season, Stage, RoundPhase } from '../types'
 import { STAGE_ORDER } from '../types'
@@ -66,9 +65,6 @@ const CycleContext = createContext<CycleValue | null>(null)
 
 const SELECTED_KEY = 'tbg.selectedCycleId'
 
-const CYCLE_COLUMNS =
-  'id, name, season, year, is_active, current_stage, current_phase, applications_open_at, applications_close_at, round_started_at, round_ends_at, decisions_release_at, target_class_size, field_config'
-
 export function CycleProvider({ children }: { children: ReactNode }) {
   const { user } = useSession()
   const [cycles, setCycles] = useState<Cycle[]>([])
@@ -79,18 +75,12 @@ export function CycleProvider({ children }: { children: ReactNode }) {
   const [error, setError] = useState<string | null>(null)
 
   const refetch = useCallback(async () => {
-    const { data, error } = await supabase
-      .from('cycles')
-      .select(CYCLE_COLUMNS)
-      .order('year', { ascending: false })
-      .order('season', { ascending: false })
-
-    if (error) {
-      setError(error.message)
-      setCycles([])
-    } else {
+    try {
+      setCycles(await apiGet<Cycle[]>('/api/cycles'))
       setError(null)
-      setCycles((data ?? []) as Cycle[])
+    } catch (err) {
+      setError(message(err))
+      setCycles([])
     }
     setLoading(false)
   }, [])
@@ -115,6 +105,20 @@ export function CycleProvider({ children }: { children: ReactNode }) {
     return cycles.find((c) => c.id === selectedId) ?? activeCycle ?? cycles[0]
   }, [cycles, selectedId, activeCycle])
 
+  /** Run one admin action, then reload the list; the result is what the screens expect. */
+  const act = useCallback(
+    async (call: () => Promise<unknown>): Promise<{ error: string | null }> => {
+      try {
+        await call()
+      } catch (err) {
+        return { error: message(err) }
+      }
+      await refetch()
+      return { error: null }
+    },
+    [refetch],
+  )
+
   const selectCycle = useCallback((id: string) => {
     setSelectedId(id)
     localStorage.setItem(SELECTED_KEY, id)
@@ -130,107 +134,63 @@ export function CycleProvider({ children }: { children: ReactNode }) {
       selectCycle,
 
       createCycle: async (input) => {
-        const { data, error } = await supabase.rpc('create_cycle', {
-          p_name: input.name,
-          p_season: input.season,
-          p_year: input.year,
-          p_applications_open_at: input.applications_open_at,
-          p_applications_close_at: input.applications_close_at,
-          p_decisions_release_at: input.decisions_release_at,
-          p_target_class_size: input.target_class_size,
-          p_activate: input.activate,
-        })
-        if (error) return { error: error.message }
-        await refetch()
-        // Land the admin in what they just made.
-        if (data?.id) selectCycle(data.id as string)
-        return { error: null }
-      },
-
-      activateCycle: async (id) => {
-        const { error } = await supabase.rpc('activate_cycle', { p_cycle: id })
-        if (error) return { error: error.message }
-        await refetch()
-        return { error: null }
-      },
-
-      closeCycle: async (id) => {
         try {
-          const { error: rpcErr } = await supabase.rpc('close_cycle', { p_cycle: id })
-          if (!rpcErr) {
-            await refetch()
-            return { error: null }
-          }
-        } catch (_err) {
-          // Fall back to direct table update
+          const created = await apiPost<{ id: string }>('/api/cycles', input)
+          await refetch()
+          // Land the admin in what they just made.
+          if (created?.id) selectCycle(created.id)
+          return { error: null }
+        } catch (err) {
+          return { error: message(err) }
         }
-        const { error } = await supabase
-          .from('cycles')
-          .update({ is_active: false })
-          .eq('id', id)
-        if (error) return { error: error.message }
-        await refetch()
-        return { error: null }
       },
 
-      // Hard delete. Always through the RPC — it also purges storage and orders
-      // the cascade safely — so there is no direct-table fallback like closeCycle.
+      activateCycle: (id) => act(() => apiPost(`/api/cycles/${id}/activate`)),
+
+      closeCycle: (id) => act(() => apiPost(`/api/cycles/${id}/close`)),
+
+      // Hard delete. The Worker deletes the rows and then the cohort's document
+      // files, so closing the tab mid-way can no longer orphan them.
       deleteCycle: async (id) => {
-        const { data, error } = await supabase.rpc('delete_cycle', { p_cycle: id })
-        if (error) return { error: error.message }
-        // The RPC deleted the DB rows and returned the cohort's document paths.
-        // The blobs themselves must be removed through the Storage API — Supabase
-        // rejects direct SQL deletes on storage.objects.
-        const paths = (data as { storage_paths?: string[] } | null)?.storage_paths ?? []
-        const { error: rmError } = await removeDocuments(paths)
-        await refetch()
-        if (rmError) {
-          return { error: `Cycle deleted, but some document files could not be removed: ${rmError}` }
+        try {
+          const { unremoved_files } = await apiDelete<{ unremoved_files: number }>(`/api/cycles/${id}`)
+          await refetch()
+          if (unremoved_files > 0) {
+            return { error: `Cycle deleted, but ${unremoved_files} document file(s) could not be removed.` }
+          }
+          return { error: null }
+        } catch (err) {
+          return { error: message(err) }
         }
-        return { error: null }
       },
 
-      setStage: async (stage) => {
-        if (!cycle) return { error: 'No cycle selected.' }
-        const { error } = await supabase
-          .from('cycles')
-          .update({ current_stage: stage })
-          .eq('id', cycle.id)
-        if (error) return { error: error.message }
-        await refetch()
-        return { error: null }
+      setStage: (stage) => {
+        if (!cycle) return Promise.resolve({ error: 'No cycle selected.' })
+        return act(() => apiPatch(`/api/cycles/${cycle.id}`, { current_stage: stage }))
       },
 
       advance: async () => {
         if (!cycle) return { error: 'No cycle selected.' }
         const next = STAGE_ORDER[STAGE_ORDER.indexOf(cycle.current_stage) + 1]
         if (!next) return { error: null }
-        const { error } = await supabase
-          .from('cycles')
-          .update({ current_stage: next })
-          .eq('id', cycle.id)
-        if (error) return { error: error.message }
-        await refetch()
-        return { error: null }
+        return act(() => apiPatch(`/api/cycles/${cycle.id}`, { current_stage: next }))
       },
 
-      setPhase: async (phase) => {
-        if (!cycle) return { error: 'No cycle selected.' }
-        const { error } = await supabase
-          .from('cycles')
-          .update({ current_phase: phase })
-          .eq('id', cycle.id)
-        if (error) return { error: error.message }
-        await refetch()
-        return { error: null }
+      setPhase: (phase) => {
+        if (!cycle) return Promise.resolve({ error: 'No cycle selected.' })
+        return act(() => apiPatch(`/api/cycles/${cycle.id}`, { current_phase: phase }))
       },
 
       refetch,
     }),
-    [cycle, activeCycle, cycles, loading, error, selectCycle, refetch],
+    [cycle, activeCycle, cycles, loading, error, selectCycle, refetch, act],
   )
 
   return <CycleContext.Provider value={value}>{children}</CycleContext.Provider>
+}
+
+function message(err: unknown): string {
+  return err instanceof Error ? err.message : 'Something went wrong.'
 }
 
 export function useCycle(): CycleValue {

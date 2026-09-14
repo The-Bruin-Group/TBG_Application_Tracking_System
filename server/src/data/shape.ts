@@ -21,3 +21,14 @@ export function pick<T extends object, K extends keyof T>(
   }
   return out
 }
+
+/**
+ * Split `items` into runs of at most `size`. Every `in` filter over a list of
+ * ids goes through this: 150 UUIDs is about 5.5 KB of URL, comfortably inside
+ * what PostgREST and the gateway accept, where a whole cycle's worth is not.
+ */
+export function chunks<T>(items: readonly T[], size = 150): T[][] {
+  const out: T[][] = []
+  for (let i = 0; i < items.length; i += size) out.push(items.slice(i, i + size))
+  return out
+}

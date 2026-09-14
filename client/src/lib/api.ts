@@ -9,37 +9,90 @@ import { supabase } from './supabase'
  * through here; everything else still uses supabase-js directly for now.
  */
 
-const rawBase = (import.meta.env.VITE_API_URL as string | undefined) ?? ''
+// Vite provides `import.meta.env`; under the plain Node test runner it is
+// undefined, and the session now imports this module (see lib/supabase.ts).
+const viteEnv = (import.meta as unknown as { env?: Record<string, string | undefined> }).env
+const rawBase = viteEnv?.VITE_API_URL ?? ''
 
 // No trailing slash, so `${API_BASE}${path}` with a leading-slash path is clean.
 const API_BASE = rawBase.replace(/\/+$/, '')
 
-async function authHeader(): Promise<Record<string, string>> {
-  const { data } = await supabase.auth.getSession()
-  const token = data.session?.access_token
+/**
+ * A failed Worker call, carrying the HTTP status so a screen can tell "not
+ * allowed" (403) from "wrong phase" (409) from "server broke" (500), and so the
+ * query client can skip retrying a 4xx. It is still an Error, so every catch
+ * that only reads `err.message` keeps working.
+ */
+export class ApiError extends Error {
+  readonly status: number
+
+  constructor(status: number, message: string) {
+    super(message)
+    this.name = 'ApiError'
+    this.status = status
+  }
+}
+
+/** Whether retrying could help: network failures and 5xx, never a 4xx. */
+export function isRetryable(err: unknown): boolean {
+  return !(err instanceof ApiError && err.status < 500)
+}
+
+export interface RequestOptions {
+  /**
+   * Use this access token instead of asking supabase-js for the session.
+   * Required inside an onAuthStateChange callback: getSession() waits on the
+   * same auth lock that callback runs under, and would deadlock.
+   */
+  token?: string
+}
+
+async function authHeader(options?: RequestOptions): Promise<Record<string, string>> {
+  let token = options?.token
+  if (token === undefined) {
+    const { data } = await supabase.auth.getSession()
+    token = data.session?.access_token
+  }
   return token ? { Authorization: `Bearer ${token}` } : {}
 }
 
-async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+/**
+ * The server's `{ detail }` as one readable line. A validation failure's detail
+ * is Zod's list of issues; joined, it says which field was wrong instead of
+ * falling back to "422 Unprocessable Entity".
+ */
+function detailMessage(detail: unknown): string | null {
+  if (typeof detail === 'string') return detail
+  if (Array.isArray(detail) && detail.length > 0) {
+    return detail
+      .map((issue: { path?: (string | number)[]; message?: string }) => {
+        const field = issue.path?.length ? `${issue.path.join('.')}: ` : ''
+        return `${field}${issue.message ?? 'invalid'}`
+      })
+      .join('; ')
+  }
+  return null
+}
+
+async function request<T>(method: string, path: string, body?: unknown, options?: RequestOptions): Promise<T> {
   const resp = await fetch(`${API_BASE}${path}`, {
     method,
     headers: {
       'Content-Type': 'application/json',
-      ...(await authHeader()),
+      ...(await authHeader(options)),
     },
     body: body === undefined ? undefined : JSON.stringify(body),
   })
 
   if (!resp.ok) {
-    // The server puts the message under `detail`; fall back to text/status.
+    // The server puts the message under `detail`; fall back to the status line.
     let message = `${resp.status} ${resp.statusText}`
     try {
-      const data = await resp.json()
-      if (data?.detail) message = typeof data.detail === 'string' ? data.detail : message
+      message = detailMessage((await resp.json())?.detail) ?? message
     } catch {
       // non-JSON error body — keep the status line
     }
-    throw new Error(message)
+    throw new ApiError(resp.status, message)
   }
 
   if (resp.status === 204) return undefined as T
@@ -63,6 +116,6 @@ export function apiDelete<T>(path: string, body?: unknown): Promise<T> {
 }
 
 
-export function apiGet<T>(path: string): Promise<T> {
-  return request<T>('GET', path)
+export function apiGet<T>(path: string, options?: RequestOptions): Promise<T> {
+  return request<T>('GET', path, undefined, options)
 }
