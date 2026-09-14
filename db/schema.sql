@@ -3422,8 +3422,9 @@ alter default privileges for role postgres in schema public
 -- anon and authenticated lose SELECT on every public table, view and sequence,
 -- and USAGE on schema public — revoked from PUBLIC too, since Postgres grants
 -- it to PUBLIC by default and they would otherwise inherit it. Only the owner,
--- postgres and the Worker (service_role) keep USAGE (Supabase Auth's hook had
--- it until 4d.2 retired the hook).
+-- postgres and the Worker (service_role) keep USAGE. (supabase_auth_admin had it
+-- for custom_access_token_hook, which was never registered as a hook; 4d.2
+-- dropped both.)
 revoke select on all tables in schema public from anon, authenticated;
 revoke select on all sequences in schema public from anon, authenticated;
 

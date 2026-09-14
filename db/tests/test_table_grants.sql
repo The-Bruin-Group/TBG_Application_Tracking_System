@@ -22,7 +22,8 @@
 --   W8. Neither has USAGE on schema public, even through PUBLIC. Only the owner,
 --       postgres and the Worker's service_role hold it: app_backend (the old
 --       backend's login role) was dropped in 4d.1, and Supabase Auth's
---       supabase_auth_admin lost it with the access-token hook in 4d.2.
+--       supabase_auth_admin lost it with the unused access-token hook function
+--       in 4d.2.
 --   W9. No view decides what it shows by who is reading (stage 4b): the
 --       scoring views give every row to a reader is_staff() would call nobody.
 --   W10. RLS is on for every public table with no policy anywhere in public,

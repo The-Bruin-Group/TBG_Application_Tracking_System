@@ -14,8 +14,8 @@
 --   F3. The service role cannot execute the internal cores it was revoked from.
 --   F4. A function created now is not executable by PUBLIC, anon or
 --       authenticated, and is by the service role (default privileges).
---   F5. The custom access token hook is gone (stage 4d.2): no token carries a
---       role claim, and nothing in public is left for Supabase Auth to call.
+--   F5. custom_access_token_hook is gone (stage 4d.2). It was never registered
+--       as an Auth hook; nothing in public is left for Supabase Auth to call.
 --   F6. A signed-in caller of a staff function is refused by a grant (42501)
 --       before its body runs — since stage 4a, the schema's: client roles have
 --       no USAGE on public at all.
