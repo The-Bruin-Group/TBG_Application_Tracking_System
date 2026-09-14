@@ -8,9 +8,9 @@
 --   G1. claim_for_actor makes the actor a host and assigns them the group.
 --   G2. The host must be an active staff member.
 --   G3. claim_for_actor refuses a non-service caller.
---   G4. A member calling claim_pnm_group_core directly — with EXECUTE, as CI's
---       01_grants.sql grants it — is stopped by their own rights (the core is
---       SECURITY INVOKER), so a mis-grant cannot assign hosts.
+--   G4. A member calling claim_pnm_group_core directly is stopped: no client
+--       role has EXECUTE on it, and the core is SECURITY INVOKER besides, so
+--       even a mis-grant could not assign hosts.
 --   G5. move_for_actor moves the applicant and records the actor.
 --   G6. Same as G4 for move_pnm_group_member_core: a member cannot move anyone.
 --   G7. The auth.uid() wrappers are gone (stage 3).
@@ -37,6 +37,10 @@ begin
   perform set_config('role', 'postgres', true);
 end;
 $$;
+
+-- New functions aren't executable by client roles (stage 3b's default privileges),
+-- and the suite calls these while acting as one.
+grant execute on function _test_as(text, uuid), _test_reset() to public;
 
 insert into staff_allowlist (email, role, full_name) values
   ('grp.admin@bruingroup.org',    'admin',  'Grp Admin'),

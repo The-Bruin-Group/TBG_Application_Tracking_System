@@ -4361,3 +4361,42 @@ create policy avatars_bucket_delete on storage.objects for delete
     and public.is_staff()
     and split_part(split_part(name, '/', 2), '.', 1)::uuid = auth.uid()
   );
+
+
+-- ---------------------------------------------------------------------------
+-- Function EXECUTE lockdown (stage 3b, migration 20260914130000)
+-- ---------------------------------------------------------------------------
+-- Keep this at the very end: it applies to every function defined above.
+--
+-- Only the Worker's service key calls the database's functions. EXECUTE is
+-- taken from PUBLIC, anon and authenticated on every public function except the
+-- three that RLS policies and views call (current_role_is, is_staff,
+-- reviewer_may_see_names), which stage 4 drops with the policies. The service
+-- role keeps what it has; functions revoked from it on purpose stay revoked.
+-- Trigger functions lose EXECUTE too, which is safe: Postgres checks it when a
+-- trigger is created, not when it fires. custom_access_token_hook keeps its
+-- explicit grant to supabase_auth_admin.
+--
+-- New functions this role creates are not executable by PUBLIC, anon or
+-- authenticated either. The PUBLIC default is global (Postgres can't revoke a
+-- global default per schema); postgres only creates functions in public.
+do $$
+declare
+  fn regprocedure;
+begin
+  for fn in
+    select p.oid::regprocedure
+    from pg_proc p
+    join pg_namespace n on n.oid = p.pronamespace
+    where n.nspname = 'public'
+      and p.prokind = 'f'
+      and not exists (select 1 from pg_depend d where d.objid = p.oid and d.deptype = 'e')
+      and p.proname not in ('current_role_is', 'is_staff', 'reviewer_may_see_names')
+  loop
+    execute format('revoke execute on function %s from public, anon, authenticated', fn);
+  end loop;
+end;
+$$;
+
+alter default privileges for role postgres revoke execute on functions from public;
+alter default privileges for role postgres in schema public revoke execute on functions from anon, authenticated;

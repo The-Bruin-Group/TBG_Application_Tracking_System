@@ -48,9 +48,12 @@ DATABASE_URL="postgresql://postgres:password@localhost:5432/tbg_ats_test" npm ru
 > schema assumes — the `auth`/`storage` schemas, PostgREST roles, and base grants:
 > ```bash
 > psql "$DATABASE_URL" -f db/tests/ci/00_auth_shim.sql   # before schema.sql
+> psql "$DATABASE_URL" -f db/tests/ci/01_grants.sql      # before schema.sql too
 > npm run db:schema
-> psql "$DATABASE_URL" -f db/tests/ci/01_grants.sql      # after schema.sql
 > ```
+> The grants file sets up the default privileges a Supabase project starts with,
+> so it must run *before* the schema: run after it, it grants nothing to the
+> tables and functions that already exist.
 > This mirrors exactly what `.github/workflows/ci.yml` does.
 
 ---

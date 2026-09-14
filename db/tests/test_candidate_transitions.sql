@@ -9,9 +9,10 @@
 --   T2. status_for_actor records the actor and its note.
 --   T3. reset_for_actor records the actor; an unknown id returns false.
 --   T4. The *_for_actor functions refuse a non-service caller.
---   T5. A member calling the core directly — with EXECUTE, as CI's
---       01_grants.sql grants it — changes nothing (SECURITY INVOKER).
---   T6. The auth.uid() wrappers still record the calling admin.
+--   T5. A member calling the core directly changes nothing: no client role
+--       has EXECUTE on it, and it is SECURITY INVOKER besides.
+--   T6. The auth.uid() wrappers are gone (stage 3); _for_actor records the
+--       admin it is given.
 --   T7. A withdrawal (status_for_actor, 'withdrawn') keeps the round — even
 --       group_showcase, which a decision would move to 'decision'.
 -- ===========================================================================
@@ -57,6 +58,10 @@ begin
   perform set_config('role', 'postgres', true);
 end;
 $$;
+
+-- New functions aren't executable by client roles (stage 3b's default privileges),
+-- and the suite calls these while acting as one.
+grant execute on function _test_as(text, uuid), _test_reset() to public;
 
 do $$
 declare

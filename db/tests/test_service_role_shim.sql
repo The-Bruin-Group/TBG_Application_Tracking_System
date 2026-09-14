@@ -35,6 +35,16 @@ begin
 end;
 $$;
 
+-- New functions aren't executable by client roles (stage 3b's default privileges),
+-- and the suite calls these while acting as one.
+grant execute on function _test_set_auth_context(uuid, text), _test_reset_auth_context() to public;
+
+-- is_service_role() is internal since stage 3b: only the definer helpers
+-- current_role_is() and is_staff() call it, so no client role may. This suite
+-- inspects it directly while acting as those roles, so it re-grants it for the
+-- length of its transaction. test_function_grants.sql checks the real grants.
+grant execute on function is_service_role() to anon, authenticated;
+
 -- Fixtures: one admin, one member, one applicant with an application.
 insert into staff_allowlist (email, role, full_name) values
   ('shim.admin@bruingroup.org',  'admin',  'Shim Admin'),

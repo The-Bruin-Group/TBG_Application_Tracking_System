@@ -3,7 +3,9 @@
 -- File: db/tests/test_delete_cycle.sql
 --
 -- Verifies the delete_cycle(uuid) security-definer RPC (migration 020):
---   - Authorization: only an admin may delete a cycle (member/applicant → 42501)
+--   - Authorization: only the Worker's service key may call it (stage 3b); a
+--     signed-in member or applicant is refused by the grant (42501). The
+--     Worker checks the actor is an admin before calling.
 --   - Guard: the live (is_active) cycle cannot be deleted, must be closed first
 --   - Guard: deleting a non-existent cycle raises "No such cycle."
 --   - Happy path: a non-live cycle and its ENTIRE public-schema subtree are
@@ -43,6 +45,10 @@ begin
   perform set_config('role', 'postgres', true);
 end;
 $$;
+
+-- New functions aren't executable by client roles (stage 3b's default privileges),
+-- and the suite calls these while acting as one.
+grant execute on function _test_set_auth_context(uuid, text), _test_reset_auth_context() to public;
 
 -- ---------------------------------------------------------------------------
 -- Test Fixtures
@@ -99,6 +105,7 @@ declare
   v_pass_count     integer := 0;
   v_count          bigint;
   v_err_raised     boolean;
+  v_err_msg        text;
   v_json_val       jsonb;
 begin
   raise notice '=======================================================';
@@ -186,22 +193,24 @@ begin
   end if;
 
   -- -------------------------------------------------------------------------
-  -- TEST 3: Admin deleting a non-existent cycle raises "No such cycle."
+  -- TEST 3: Deleting a non-existent cycle raises "No such cycle." (as the
+  -- Worker calls it: the service role, for an admin). The message is checked so
+  -- a permission error can't pass for the guard.
   -- -------------------------------------------------------------------------
   v_test_count := v_test_count + 1;
-  perform _test_set_auth_context(v_admin_id);
-  v_err_raised := false;
+  perform _test_set_auth_context(v_admin_id, 'service_role');
+  v_err_raised := false; v_err_msg := null;
   begin
     v_json_val := delete_cycle(gen_random_uuid());
   exception when others then
-    v_err_raised := true;
+    v_err_raised := true; v_err_msg := sqlerrm;
   end;
   perform _test_reset_auth_context();
-  if v_err_raised then
+  if v_err_raised and v_err_msg = 'No such cycle.' then
     v_pass_count := v_pass_count + 1;
     raise notice '  [PASS] Test 3: Admin delete of a non-existent cycle is rejected';
   else
-    raise exception '  [FAIL] Test 3: delete_cycle accepted a non-existent cycle id!';
+    raise exception '  [FAIL] Test 3: expected "No such cycle.", got %', coalesce(v_err_msg, 'no error');
   end if;
 
   -- -------------------------------------------------------------------------
@@ -212,15 +221,16 @@ begin
   select id into v_live_cycle_id from cycles where is_active limit 1;
   if v_live_cycle_id is not null then
     v_test_count := v_test_count + 1;
-    perform _test_set_auth_context(v_admin_id);
-    v_err_raised := false;
+    perform _test_set_auth_context(v_admin_id, 'service_role');
+    v_err_raised := false; v_err_msg := null;
     begin
       v_json_val := delete_cycle(v_live_cycle_id);
     exception when others then
-      v_err_raised := true;
+      v_err_raised := true; v_err_msg := sqlerrm;
     end;
     perform _test_reset_auth_context();
-    if v_err_raised and exists (select 1 from cycles where id = v_live_cycle_id) then
+    if v_err_raised and v_err_msg = 'Close the cycle before deleting it.'
+       and exists (select 1 from cycles where id = v_live_cycle_id) then
       v_pass_count := v_pass_count + 1;
       raise notice '  [PASS] Test 4: Admin cannot delete the live cycle; it survives';
     else
@@ -234,7 +244,7 @@ begin
   -- TEST 5: Admin hard-deletes the non-live fixture cycle and its whole subtree.
   -- -------------------------------------------------------------------------
   v_test_count := v_test_count + 1;
-  perform _test_set_auth_context(v_admin_id);
+  perform _test_set_auth_context(v_admin_id, 'service_role');
   v_json_val := delete_cycle(v_cycle_id);
   perform _test_reset_auth_context();
 

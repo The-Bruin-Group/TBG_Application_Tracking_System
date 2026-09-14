@@ -60,11 +60,12 @@ jobs:
       - name: Apply Supabase Compatibility Shim
         run: psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f db/tests/ci/00_auth_shim.sql
 
-      - name: Apply Database Schema
-        run: npm run db:schema
-
+      # Before the schema, as on a real project (see db/tests/ci/01_grants.sql).
       - name: Grant Supabase Base Privileges
         run: psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f db/tests/ci/01_grants.sql
+
+      - name: Apply Database Schema
+        run: npm run db:schema
 
       - name: Seed Load Dataset (${{ env.TIER }})
         id: seed

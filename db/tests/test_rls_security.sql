@@ -47,6 +47,10 @@ begin
 end;
 $$;
 
+-- New functions aren't executable by client roles (stage 3b's default privileges),
+-- and the suite calls these while acting as one.
+grant execute on function _test_set_auth_context(uuid, text), _test_reset_auth_context() to public;
+
 -- ---------------------------------------------------------------------------
 -- Test Fixtures
 --
@@ -529,7 +533,8 @@ begin
 
   -- Test 7.3: Admin calling get_demographics_breakdown (must succeed with breakdown JSON)
   v_test_count := v_test_count + 1;
-  perform _test_set_auth_context(v_admin_id);
+  -- As the Worker calls it: the service role, after checking the actor is an admin.
+  perform _test_set_auth_context(v_admin_id, 'service_role');
   begin
     v_json_val := get_demographics_breakdown(v_cycle_id);
     if (v_json_val ->> 'ok')::boolean = true and (v_json_val ? 'by_stage') then
@@ -584,7 +589,8 @@ begin
 
   -- Test 8.3: Admin calling get_stage_deliberation_data (must succeed with JSON object)
   v_test_count := v_test_count + 1;
-  perform _test_set_auth_context(v_admin_id);
+  -- As the Worker calls it: the service role, after checking the actor is an admin.
+  perform _test_set_auth_context(v_admin_id, 'service_role');
   begin
     v_json_val := get_stage_deliberation_data(v_cycle_id, 'application'::stage);
     if (v_json_val ? 'candidates') and (v_json_val ? 'stage') then
