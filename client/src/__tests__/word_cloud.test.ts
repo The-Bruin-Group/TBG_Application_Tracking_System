@@ -1,58 +1,38 @@
 import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
-import { tokenizeText, extractKeywords } from '../lib/wordCloud.ts'
+import { extractKeywords } from '../lib/wordCloud.ts'
 
-describe('Word Cloud & NLP Keyword Extraction', () => {
-  describe('Suite 1: Text Tokenization & Cleaning', () => {
-    it('handles empty, null, or whitespace-only strings gracefully', () => {
-      assert.deepEqual(tokenizeText(''), [])
-      assert.deepEqual(tokenizeText('   \n\t  '), [])
-      assert.deepEqual(tokenizeText(null as unknown as string), [])
+describe('extractKeywords', () => {
+  describe('Which words can become keywords', () => {
+    const words = (notes: (string | null | undefined)[]) =>
+      extractKeywords(notes, { phrases: false, topN: 100 }).map((k) => k.word)
+
+    it('returns nothing for empty, blank or missing notes', () => {
+      assert.deepEqual(extractKeywords(['', '   \n\t  ', null, undefined]), [])
     })
 
-    it('cleans zero-width characters, accents, and punctuation', () => {
-      const text = 'Zero\u200Bwidth \u200Cspaces\u200D! Very articulate, and highly motivated.'
-      const tokens = tokenizeText(text)
-      assert.ok(tokens.includes('articulate'))
-      assert.ok(tokens.includes('motivated'))
-      assert.ok(!tokens.includes('very')) // stop word
-      assert.ok(!tokens.includes('and')) // stop word
+    it('never surfaces filler, stop words, numbers or short fragments', () => {
+      const found = words([
+        'The candidate seems really great and I feel like they talked very well about TBG',
+        'Candidate scored 100 on 2 cases and had 5 great ideas',
+      ])
+      for (const w of ['the', 'candidate', 'seems', 'really', 'feel', 'talked', 'tbg', 'very', 'and', '100', '2', '5', 'on']) {
+        assert.ok(!found.includes(w), `"${w}" should not be a keyword`)
+      }
     })
 
-    it('filters out pure numbers and words shorter than 3 characters', () => {
-      const text = 'Candidate scored 100 on 2 cases and had 5 great ideas'
-      const tokens = tokenizeText(text)
-      assert.ok(!tokens.includes('100'))
-      assert.ok(!tokens.includes('2'))
-      assert.ok(!tokens.includes('5'))
-      assert.ok(!tokens.includes('on'))
-      assert.ok(tokens.includes('ideas'))
-    })
-  })
-
-  describe('Suite 2: Stop Words & Filler Elimination', () => {
-    it('eliminates conversational ATS filler words', () => {
-      const text = 'The candidate seems really great and I feel like they talked very well about TBG'
-      const tokens = tokenizeText(text)
-      assert.ok(!tokens.includes('candidate'))
-      assert.ok(!tokens.includes('seems'))
-      assert.ok(!tokens.includes('really'))
-      assert.ok(!tokens.includes('feel'))
-      assert.ok(!tokens.includes('talked'))
-      assert.ok(!tokens.includes('tbg'))
-    })
-
-    it('preserves meaningful domain adjectives, nouns, and verbs', () => {
-      const text = 'Super structured case approach, clear communicator, natural leader with genuine humility.'
-      const tokens = tokenizeText(text)
-      assert.ok(tokens.includes('structured'))
-      assert.ok(tokens.includes('communicator'))
-      assert.ok(tokens.includes('leader'))
-      assert.ok(tokens.includes('humility'))
+    it('keeps meaningful words through zero-width characters and punctuation', () => {
+      const found = words([
+        'Super structured case approach, clear communicator, natural leader with genuine humility.',
+        'Zero\u200Bwidth \u200Cspaces\u200D! Very articulate, and highly motivated.',
+      ])
+      for (const w of ['structured', 'communicator', 'leader', 'humility', 'articulate', 'motivated']) {
+        assert.ok(found.includes(w), `"${w}" should be a keyword (got ${found.join(', ')})`)
+      }
     })
   })
 
-  describe('Suite 3: Keyword Frequency & Weight Normalization', () => {
+  describe('Frequency and weight', () => {
     it('aggregates word counts accurately across multiple notes', () => {
       const notes = [
         'Extremely articulate and structured in the coffee chat.',
@@ -80,7 +60,7 @@ describe('Word Cloud & NLP Keyword Extraction', () => {
     })
   })
 
-  describe('Suite 4: Contextual Sentiment', () => {
+  describe('Contextual sentiment', () => {
     const find = (kw: ReturnType<typeof extractKeywords>, word: string) =>
       kw.find((k) => k.word === word)
 

@@ -130,27 +130,6 @@ function isContentToken(w: string): boolean {
 }
 
 /**
- * Strips zero-width characters, punctuation, and splits into clean lowercase tokens.
- * Returns surface (un-stemmed) content tokens.
- */
-export function tokenizeText(text: string): string[] {
-  if (!text) return []
-
-  // Remove zero-width characters and normalize
-  const cleaned = text
-    .replace(/[\u200B-\u200D\uFEFF]/g, '')
-    .normalize('NFKD')
-
-  // Replace punctuation/hyphens/quotes with whitespace while preserving letters & numbers
-  return cleaned
-    .replace(/['’]/g, '') // strip apostrophes inside contractions (e.g. don't -> dont)
-    .replace(/[^a-zA-Z0-9\s]/g, ' ')
-    .toLowerCase()
-    .split(/\s+/)
-    .filter(isContentToken)
-}
-
-/**
  * Porter stemmer (Martin Porter, 1980). Collapses inflections so
  * "communicate/communicated/communication" share one stem key.
  */

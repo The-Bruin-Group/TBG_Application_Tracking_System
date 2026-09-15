@@ -80,14 +80,3 @@ export function buildMoveTargets(
       return a.label.localeCompare(b.label, undefined, { numeric: true })
     })
 }
-
-/**
- * The pool a group's badge will read once `applicantPool` joins it — used to
- * warn before a cross-pool move, not to write anything.
- */
-export function poolAfterAdding(
-  group: MoveTargetGroup,
-  applicantPool: ApplicantPool,
-): GroupPoolLike {
-  return derivePoolFromMembers([...group.memberPools, applicantPool], group.pool)
-}

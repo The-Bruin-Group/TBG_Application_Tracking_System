@@ -403,22 +403,6 @@ export interface PairwiseAssignmentSummary {
 }
 
 /**
- * Admin-facing application ranking row. `score` is a pool-relative
- * Bradley-Terry strength estimate. Uncertainty lets admins see which candidates
- * need more comparisons.
- */
-export interface CalibratedRanking {
-  application_id: string
-  pool: ApplicantPool
-  rank: number
-  score: number
-  wins: number
-  losses: number
-  comparison_count: number
-  uncertainty: number
-}
-
-/**
  * One reviewer's pass over one application, at one round.
  *
  * `scores` is keyed by category id — and the categories depend on the round: a
@@ -593,13 +577,6 @@ export interface DemographicBreakdown {
   categories: { key: string; label: string }[]
   /** stage → category key → count of applicants who reached that stage. */
   by_stage: Record<Stage, Record<string, number>>
-}
-
-/** A club account plus the workload attached to it, for the team screen. */
-export interface TeamMember {
-  user: User
-  assigned: number
-  submitted: number
 }
 
 // ---------------------------------------------------------------------------
