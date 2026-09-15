@@ -458,24 +458,6 @@ $$;
 create trigger reviews_score_range before insert or update on reviews
   for each row execute function check_review_scores();
 
--- One-off backup written by migration 20260915000000_coalesce_round_notes, which
--- merged each interview round's note fields into one `notes` field: every
--- review it changed, exactly as it stood. Here because schema.sql mirrors the
--- migrations; a fresh database simply starts with it empty. Drop it (here and
--- in a migration) once the merged notes are confirmed.
-create table reviews_note_fields_pre_coalesce (
-  review_id    uuid primary key references reviews(id) on delete cascade,
-  stage        stage not null,
-  note_fields  jsonb not null,
-  backed_up_at timestamptz not null default now()
-);
-
-revoke all on table reviews_note_fields_pre_coalesce from public, anon, authenticated;
-alter table reviews_note_fields_pre_coalesce enable row level security;
-
-comment on table reviews_note_fields_pre_coalesce is
-  'One-off backup of reviews.note_fields from before 20260915000000_coalesce_round_notes. Drop once the merged notes are confirmed.';
-
 -- A staff member's written endorsement of one candidate. Each staff member may
 -- refer any number of candidates, one referral per candidate (the unique
 -- constraint below — migration 038 lifted 018's one-per-cycle cap); surfaced on
