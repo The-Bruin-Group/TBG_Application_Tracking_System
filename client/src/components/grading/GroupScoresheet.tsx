@@ -1,0 +1,335 @@
+import { useState } from 'react'
+import type { Application, Review, RubricBand, Stage } from '../../types'
+import { NOTE_MAX_LENGTH } from '../../types'
+import { Avatar, Card, Drawer } from '../ui'
+import { CheckIcon } from '../icons'
+import { useMediaQuery } from '../useMediaQuery'
+import { InterviewContext } from './GradingDocuments'
+import { NoteCounter, saveStatusText, type GradeCategory, type NoteField } from './GradingPane'
+import type { QueueRow } from './QueuePanel'
+import { RubricReference, ScoreScale } from './ScoreScale'
+import { useReviewDrafts, type Draft } from './useReviewDrafts'
+
+function StatusPill({ draft }: { draft: Draft }) {
+  if (draft.submittedAt && draft.ready) {
+    return (
+      <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-success-bg px-2 py-0.5 text-[11px] font-semibold text-success-fg">
+        <CheckIcon className="h-3 w-3" /> Submitted
+      </span>
+    )
+  }
+  if (draft.started || draft.status !== 'idle') {
+    return (
+      <span className="shrink-0 rounded-full bg-warning-bg px-2 py-0.5 text-[11px] font-semibold text-warning-fg">
+        Draft
+      </span>
+    )
+  }
+  return (
+    <span className="shrink-0 rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-500">
+      Not started
+    </span>
+  )
+}
+
+/** One candidate: who they are, their score(s), one notes box, and Submit. */
+function CandidateScoreCard({
+  app,
+  draft,
+  categories,
+  bands,
+  noteFields,
+  disabled,
+  onScore,
+  onNote,
+  onNotesBlur,
+  onSubmit,
+  onRetry,
+  onOpenBackground,
+}: {
+  app: Application
+  draft: Draft
+  categories: GradeCategory[]
+  bands: RubricBand[]
+  noteFields: NoteField[]
+  disabled: boolean
+  onScore: (categoryId: string, score: number | null) => void
+  onNote: (fieldId: string, text: string) => void
+  onNotesBlur: () => void
+  onSubmit: () => void
+  onRetry: () => void
+  onOpenBackground: () => void
+}) {
+  const submitted = Boolean(draft.submittedAt) && draft.ready
+  const meta = [app.major, app.grad_year ? `Class of ${app.grad_year}` : null].filter(Boolean).join(' · ')
+  const errored = draft.status === 'error' || draft.tooLong
+
+  return (
+    <Card className="flex min-w-0 flex-col">
+      <div className="flex items-center gap-3 border-b border-slate-100 px-4 py-3">
+        <Avatar name={app.full_name} headshotUrl={app.headshot_url} />
+        <div className="min-w-0 flex-1">
+          <h3 className="truncate text-sm font-semibold text-slate-900">{app.full_name}</h3>
+          {meta && <p className="truncate text-xs text-slate-500">{meta}</p>}
+        </div>
+        <StatusPill draft={draft} />
+      </div>
+
+      <div className="flex-1 space-y-4 px-4 py-4">
+        {categories.map((category) => (
+          <ScoreScale
+            key={category.id}
+            label={category.label}
+            bands={bands}
+            value={draft.scores[category.id] ?? null}
+            onChange={(score) => onScore(category.id, score)}
+            // A submitted grade stays complete: change a score, don't empty it.
+            onClear={submitted ? undefined : () => onScore(category.id, null)}
+            disabled={disabled}
+          />
+        ))}
+
+        {noteFields.map((field) => {
+          const id = `note-${app.id}-${field.id}`
+          const text = draft.notes[field.id] ?? ''
+          return (
+            <div key={field.id}>
+              <div className="flex items-baseline justify-between gap-2">
+                <label htmlFor={id} className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+                  {field.label}
+                </label>
+                <NoteCounter length={text.length} id={`${id}-count`} />
+              </div>
+              <textarea
+                id={id}
+                value={text}
+                onChange={(e) => onNote(field.id, e.target.value)}
+                onBlur={onNotesBlur}
+                disabled={disabled}
+                maxLength={NOTE_MAX_LENGTH}
+                aria-describedby={`${id}-count`}
+                rows={4}
+                placeholder={field.placeholder}
+                // Grows with the text (where supported) up to a cap, then scrolls.
+                className={`mt-1.5 block max-h-80 min-h-24 w-full resize-y rounded-lg border px-3 py-2 text-sm outline-none [field-sizing:content] placeholder:text-slate-400 focus:ring-1 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-500 ${
+                  text.length > NOTE_MAX_LENGTH
+                    ? 'border-danger focus:border-danger focus:ring-danger'
+                    : 'border-slate-300 focus:border-bruin-500 focus:ring-bruin-500'
+                }`}
+              />
+            </div>
+          )
+        })}
+      </div>
+
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-slate-100 px-4 py-3">
+        <button
+          type="button"
+          onClick={onOpenBackground}
+          className="min-h-9 rounded-lg px-2 text-xs font-semibold text-bruin-700 hover:bg-bruin-50"
+        >
+          Background
+        </button>
+        <p
+          aria-live="polite"
+          className={`min-w-0 flex-1 text-xs ${errored ? 'text-danger-fg' : 'text-slate-500'}`}
+        >
+          {saveStatusText(draft)}
+          {draft.status === 'error' && !draft.tooLong && (
+            <button type="button" onClick={onRetry} className="ml-1.5 font-semibold underline underline-offset-2">
+              Retry
+            </button>
+          )}
+        </p>
+        {!submitted && (
+          <button
+            type="button"
+            onClick={onSubmit}
+            disabled={!draft.ready || draft.tooLong || draft.status === 'submitting' || disabled}
+            className="min-h-9 rounded-lg bg-bruin-600 px-3.5 text-sm font-medium text-white hover:bg-bruin-700 disabled:cursor-not-allowed disabled:bg-slate-300"
+          >
+            {draft.status === 'submitting' ? 'Submitting…' : 'Submit'}
+          </button>
+        )}
+      </div>
+    </Card>
+  )
+}
+
+/**
+ * Every candidate in a group on one screen, graded side by side — the way a
+ * coffee chat or showcase actually runs, with the whole group in the room.
+ *
+ * Cards save themselves as the grader goes; each has its own Submit, and the bar
+ * pinned to the bottom submits every card that is ready at once. The rubric is
+ * shown once: a column beside the cards on wide screens, a sheet elsewhere.
+ *
+ * Key it by group: drafts are seeded from `rows` when it mounts.
+ */
+export function GroupScoresheet({
+  rows,
+  stage,
+  reviewerId,
+  groupLabel,
+  categories,
+  bands,
+  rubricTitle,
+  noteFields,
+  disabled,
+  onSaved,
+}: {
+  rows: QueueRow[]
+  stage: Stage
+  reviewerId: string
+  groupLabel: string
+  categories: GradeCategory[]
+  bands: RubricBand[]
+  rubricTitle: string
+  noteFields: NoteField[]
+  disabled: boolean
+  onSaved: (review: Review) => void
+}) {
+  const drafts = useReviewDrafts({
+    rows,
+    stage,
+    reviewerId,
+    categoryIds: categories.map((c) => c.id),
+    disabled,
+    onSaved,
+  })
+  const rubricBeside = useMediaQuery('(min-width: 1280px)')
+  const sheetFromSide = useMediaQuery('(min-width: 640px)')
+  const [rubricOpen, setRubricOpen] = useState(false)
+  const [background, setBackground] = useState<Application | null>(null)
+  const [bulk, setBulk] = useState<{ busy: boolean; failed: number }>({ busy: false, failed: 0 })
+
+  const cards = rows.map((row) => ({ row, draft: drafts.draft(row.app.id) }))
+  const submittedCount = cards.filter(({ draft }) => draft.submittedAt && draft.ready).length
+  const readyIds = cards
+    .filter(({ draft }) => draft.ready && !draft.submittedAt && !draft.tooLong)
+    .map(({ row }) => row.app.id)
+
+  async function submitReady() {
+    setBulk({ busy: true, failed: 0 })
+    const results = await Promise.all(readyIds.map((id) => drafts.submit(id)))
+    setBulk({ busy: false, failed: results.filter((ok) => !ok).length })
+  }
+
+  const rubric = <RubricReference title={rubricTitle} bands={bands} />
+  const sheetSide = sheetFromSide ? 'right' : 'bottom'
+
+  return (
+    <div className="space-y-4">
+      <div className="flex items-center justify-between gap-3">
+        <h2 className="font-display text-lg font-semibold tracking-tight text-slate-900">
+          {groupLabel}
+          <span className="ml-2 font-sans text-sm font-normal text-slate-500">
+            {rows.length} candidate{rows.length === 1 ? '' : 's'}
+          </span>
+        </h2>
+        <button
+          type="button"
+          onClick={() => setRubricOpen(true)}
+          className="min-h-9 rounded-lg border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-700 shadow-sm hover:bg-slate-50 xl:hidden"
+        >
+          Rubric
+        </button>
+      </div>
+
+      {/* grid-cols-1, not an implicit column: an implicit track grows to its
+          widest content, and one long unbroken line in a notes box (which sizes
+          to its text) pushed every card off the side of a phone. */}
+      <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-[minmax(0,1fr)_20rem]">
+        <div className="grid grid-cols-1 items-start gap-4 md:grid-cols-2">
+          {cards.map(({ row, draft }) => (
+            <CandidateScoreCard
+              key={row.app.id}
+              app={row.app}
+              draft={draft}
+              categories={categories}
+              bands={bands}
+              noteFields={noteFields}
+              disabled={disabled}
+              onScore={(categoryId, score) => drafts.setScore(row.app.id, categoryId, score)}
+              onNote={(fieldId, text) => drafts.setNote(row.app.id, fieldId, text)}
+              onNotesBlur={() => drafts.flush(row.app.id)}
+              onSubmit={() => void drafts.submit(row.app.id)}
+              onRetry={() => drafts.retry(row.app.id)}
+              onOpenBackground={() => setBackground(row.app)}
+            />
+          ))}
+        </div>
+        {rubricBeside && <Card className="sticky top-0 overflow-hidden">{rubric}</Card>}
+      </div>
+
+      {/*
+        Pinned to the bottom of the page while the cards scroll. Sticky offsets
+        are measured inside <main>'s padding, so the negative bottom pulls it
+        down onto the edge: full-bleed and clear of the iPhone home bar on a
+        phone, a floating bar from md up.
+      */}
+      <div className="sticky -bottom-[calc(1.5rem+env(safe-area-inset-bottom))] z-20 -mx-4 flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-slate-200 bg-white/95 px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] shadow-[0_-4px_12px_rgba(15,23,42,0.06)] backdrop-blur-sm md:-bottom-2 md:mx-0 md:rounded-xl md:border md:pb-3 md:shadow-lg">
+        <p className="min-w-0 flex-1 text-sm text-slate-700">
+          <span className="tabular font-semibold">{submittedCount}</span> of {rows.length} submitted
+          {bulk.failed > 0 && (
+            <span className="ml-2 text-xs font-medium text-danger-fg">
+              {bulk.failed} didn&apos;t submit — see {bulk.failed === 1 ? 'its card' : 'their cards'}.
+            </span>
+          )}
+        </p>
+        {submittedCount < rows.length && (
+          <button
+            type="button"
+            onClick={submitReady}
+            disabled={readyIds.length === 0 || bulk.busy || disabled}
+            className="min-h-10 rounded-lg bg-bruin-600 px-4 text-sm font-semibold text-white hover:bg-bruin-700 disabled:cursor-not-allowed disabled:bg-slate-300"
+          >
+            {bulk.busy
+              ? 'Submitting…'
+              : readyIds.length > 0
+                ? `Submit ${readyIds.length} ready`
+                : 'Score a card to submit'}
+          </button>
+        )}
+      </div>
+
+      {rubricOpen && !rubricBeside && (
+        <Drawer side={sheetSide} label="Rubric" onClose={() => setRubricOpen(false)} className="sm:max-w-sm">
+          <div className="flex items-center justify-end border-b border-slate-200 px-4 py-2">
+            <button
+              type="button"
+              onClick={() => setRubricOpen(false)}
+              className="rounded-md px-2 py-1 text-sm text-slate-500 hover:bg-slate-100"
+            >
+              Close
+            </button>
+          </div>
+          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">{rubric}</div>
+        </Drawer>
+      )}
+
+      {background && (
+        <Drawer
+          side={sheetSide}
+          label={`${background.full_name} — background`}
+          onClose={() => setBackground(null)}
+          className="sm:max-w-xl"
+        >
+          <div className="flex items-center justify-between border-b border-slate-200 px-4 py-3">
+            <h2 className="truncate text-sm font-semibold text-slate-900">{background.full_name}</h2>
+            <button
+              type="button"
+              onClick={() => setBackground(null)}
+              className="rounded-md px-2 py-1 text-sm text-slate-500 hover:bg-slate-100"
+            >
+              Close
+            </button>
+          </div>
+          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain bg-bruin-50 p-4">
+            <InterviewContext app={background} />
+          </div>
+        </Drawer>
+      )}
+    </div>
+  )
+}

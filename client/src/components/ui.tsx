@@ -311,6 +311,9 @@ const FOCUSABLE = [
  * `className` sizes the panel (the callers differ: max-w-sm through max-w-xl);
  * everything else is fixed, because the parts that varied were the parts that
  * were wrong.
+ *
+ * `side="bottom"` is a phone bottom sheet: full width, content-height up to 80%
+ * of the screen, and padded clear of the iPhone home indicator.
  */
 export function Drawer({
   side = 'right',
@@ -319,7 +322,7 @@ export function Drawer({
   className = 'max-w-md',
   children,
 }: {
-  side?: 'left' | 'right'
+  side?: 'left' | 'right' | 'bottom'
   /** Accessible name for the dialog. */
   label: string
   onClose: () => void
@@ -375,7 +378,11 @@ export function Drawer({
   }, [onClose])
 
   return (
-    <div className={`fixed inset-0 z-50 flex ${side === 'left' ? 'justify-start' : 'justify-end'}`}>
+    <div
+      className={`fixed inset-0 z-50 flex ${
+        side === 'bottom' ? 'items-end' : side === 'left' ? 'justify-start' : 'justify-end'
+      }`}
+    >
       <button
         type="button"
         className="absolute inset-0 bg-slate-900/40 backdrop-blur-xs"
@@ -390,7 +397,11 @@ export function Drawer({
         aria-modal="true"
         aria-label={label}
         tabIndex={-1}
-        className={`relative flex h-full w-full flex-col bg-white shadow-2xl outline-none ${className}`}
+        className={`relative flex w-full flex-col bg-white shadow-2xl outline-none ${
+          side === 'bottom'
+            ? 'max-h-[80vh] rounded-t-2xl pb-[env(safe-area-inset-bottom)]'
+            : 'h-full'
+        } ${className}`}
       >
         {children}
       </div>

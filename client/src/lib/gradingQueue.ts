@@ -11,7 +11,12 @@
 export interface GroupMembership {
   id: string
   label: string
-  members: { application_id: string }[]
+  members: { application_id: string; status?: string }[]
+}
+
+/** A group plus who is hosting it — enough to say where the reviewer sits. */
+export interface HostedGroup extends GroupMembership {
+  hosts: { member_id: string }[]
 }
 
 /** Anything queue-row-shaped: the grading screen's rows, or a test stub. */
@@ -61,6 +66,66 @@ export function orderQueueByGroups<T extends HasAppId>(
   if (!groups) return rows
   const seen = new Set(groups.flatMap((g) => g.rows.map((r) => r.app.id)))
   return [...groups.flatMap((g) => g.rows), ...rows.filter((row) => !seen.has(row.app.id))]
+}
+
+/** One group's standing for the signed-in reviewer, as the group picker shows it. */
+export interface GroupProgress {
+  id: string
+  label: string
+  /** Gradeable members: the server drops withdrawn and rejected from the queue. */
+  total: number
+  /** Members this reviewer has submitted a complete grade for. */
+  done: number
+  /** Whether this reviewer is a host of the group (claimed it). */
+  hosting: boolean
+}
+
+const GRADEABLE = (status?: string) => status !== 'withdrawn' && status !== 'rejected'
+
+/**
+ * Every group in the round with this reviewer's progress through it. Computed
+ * from the full group list rather than the loaded queue, which only ever holds
+ * the one selected group.
+ */
+export function groupProgress(
+  groups: HostedGroup[] | null | undefined,
+  isDone: (applicationId: string) => boolean,
+  userId: string,
+): GroupProgress[] {
+  return (groups ?? []).map((group) => {
+    const members = group.members.filter((m) => GRADEABLE(m.status))
+    return {
+      id: group.id,
+      label: group.label,
+      total: members.length,
+      done: members.filter((m) => isDone(m.application_id)).length,
+      hosting: group.hosts.some((h) => h.member_id === userId),
+    }
+  })
+}
+
+/**
+ * Where "Next group" goes once the reviewer has finished the group they are on.
+ *
+ * Graders pick the group they start at and work forward from there, so this
+ * walks the draw order from the group after the current one, wrapping past the
+ * end, and stops at the first group with someone left to grade. Returns null
+ * when every group is finished (or empty) — there is nowhere useful to go.
+ *
+ * A current group that is missing from the list (null, or redrawn away) has no
+ * position to walk forward from, so the walk starts at the top.
+ */
+export function pickNextGroup(
+  groups: GroupProgress[],
+  currentGroupId: string | null,
+): string | null {
+  const current = groups.findIndex((g) => g.id === currentGroupId)
+  // current === -1 makes the first candidate index 0: start from the top.
+  for (let step = 1; step <= groups.length; step++) {
+    const group = groups[(current + step) % groups.length]
+    if (group.id !== currentGroupId && group.done < group.total) return group.id
+  }
+  return null
 }
 
 /** The slice of the ordered queue that prev/next may move within. */

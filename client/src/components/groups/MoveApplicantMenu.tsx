@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useRef, useState } from 'react'
 import {
   buildMoveTargets,
   type MoveTargetGroup,
 } from '../../lib/groupMoves'
 import type { ApplicantPool } from '../../types'
 import { ArrowRightIcon } from '../icons'
+import { useDismiss } from '../useDismiss'
 
 const POOL_LABELS: Record<string, string> = {
   freshman: 'Freshman',
@@ -42,24 +43,8 @@ export function MoveApplicantMenu({
 }) {
   const [open, setOpen] = useState(false)
   const containerRef = useRef<HTMLDivElement>(null)
-
-  useEffect(() => {
-    if (!open) return
-
-    function onPointerDown(event: MouseEvent) {
-      if (!containerRef.current?.contains(event.target as Node)) setOpen(false)
-    }
-    function onKeyDown(event: KeyboardEvent) {
-      if (event.key === 'Escape') setOpen(false)
-    }
-
-    document.addEventListener('mousedown', onPointerDown)
-    document.addEventListener('keydown', onKeyDown)
-    return () => {
-      document.removeEventListener('mousedown', onPointerDown)
-      document.removeEventListener('keydown', onKeyDown)
-    }
-  }, [open])
+  const close = useCallback(() => setOpen(false), [])
+  useDismiss(containerRef, open, close)
 
   const targets = buildMoveTargets(applicantPool, currentGroupId, groups)
 

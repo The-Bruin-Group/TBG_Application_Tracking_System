@@ -25,6 +25,54 @@ export interface Review {
 const REVIEW_WRITABLE = ['application_id', 'stage', 'scores'] as const
 
 /**
+ * The note fields each interview round used to have, in the order they were
+ * shown, with the heading each one keeps once merged. Migration
+ * 20260915000000_coalesce_round_notes.sql folds existing reviews with this same
+ * table; keep the two in step.
+ */
+export const LEGACY_NOTE_FIELDS: Record<string, [key: string, heading: string][]> = {
+  coffee_chat: [
+    ['cc_topics', 'What you talked about'],
+    ['general', 'What you talked about'],
+    ['cc_impressions', 'Impressions & fit'],
+    ['fit', 'Impressions & fit'],
+    ['cc_flags', 'Concerns / follow-ups'],
+  ],
+  group_showcase: [
+    ['gi_contribution', 'What they did in the group'],
+    ['collaboration', 'What they did in the group'],
+    ['gi_impressions', 'Impressions'],
+    ['problem_solving', 'Impressions'],
+    ['gi_flags', 'Concerns / follow-ups'],
+  ],
+  final_round: [
+    ['case_notes', 'Case notes'],
+    ['behavioral', 'Behavioral'],
+  ],
+}
+
+/**
+ * Fold a round's old note fields into its one `notes` field. Anything already
+ * in `notes` comes first; each old field follows under its heading; empty ones
+ * are dropped. Only a tab left open from before the merge still sends the old
+ * keys — without this its saves would quietly bring them back, where no screen
+ * shows them any more.
+ */
+export function coalesceNoteFields(stage: string, fields: Record<string, string>): Record<string, string> {
+  const legacy = LEGACY_NOTE_FIELDS[stage]
+  if (!legacy || !legacy.some(([key]) => key in fields)) return fields
+
+  const out = { ...fields }
+  const parts = out.notes ? [out.notes] : []
+  for (const [key, heading] of legacy) {
+    if (out[key]) parts.push(`${heading}\n${out[key]}`)
+    delete out[key]
+  }
+  out.notes = parts.join('\n\n')
+  return out
+}
+
+/**
  * Save (and optionally submit) the actor's own review of one application.
  *
  * Replaces reviews_write_own + protect_review_phase (dropped in stage 3d):
@@ -45,10 +93,13 @@ export async function saveReview(
     requirePhase(app.cycle, ['grading', 'deliberation'], 'reviews')
   }
 
-  const noteFields: Record<string, string> = {}
+  const trimmed: Record<string, string> = {}
   for (const [key, value] of Object.entries(input.note_fields || {})) {
-    noteFields[key] = String(value || '').trim()
+    trimmed[key] = String(value || '').trim()
   }
+  // Folded after validation, so a stale tab's merged note may run past
+  // NOTE_MAX_LENGTH; better that than refusing the save and losing the text.
+  const noteFields = coalesceNoteFields(input.stage, trimmed)
 
   const now = new Date().toISOString()
   const row = {

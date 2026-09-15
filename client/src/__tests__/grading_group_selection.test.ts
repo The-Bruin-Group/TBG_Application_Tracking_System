@@ -2,9 +2,12 @@ import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   buildQueueGroups,
+  groupProgress,
   groupWindow,
   orderQueueByGroups,
+  pickNextGroup,
   type GroupMembership,
+  type GroupProgress,
 } from '../lib/gradingQueue.ts'
 
 type Row = { app: { id: string }; done: boolean }
@@ -131,6 +134,89 @@ describe('Grading queue — real PNM group selection', () => {
       const win = groupWindow(groups, ordered, 'late-1')
       assert.equal(win.group, null)
       assert.deepEqual([win.start, win.end], [0, 3], 'an ungrouped candidate may reach the queue')
+    })
+  })
+
+  describe('Group picker progress', () => {
+    const hosted = (g: GroupMembership, ...hostIds: string[]) => ({
+      ...g,
+      hosts: hostIds.map((member_id) => ({ member_id })),
+    })
+
+    it('counts the reviewer’s graded members in every group, not just the loaded one', () => {
+      const a = group('g-a', 'Alpha', 3)
+      const b = group('g-b', 'Bravo', 4)
+      const graded = new Set(['g-a-a1', 'g-a-a2', 'g-b-a4'])
+
+      const progress = groupProgress([hosted(a), hosted(b)], (id) => graded.has(id), 'me')
+
+      assert.deepEqual(
+        progress.map((g) => [g.label, g.done, g.total]),
+        [['Alpha', 2, 3], ['Bravo', 1, 4]],
+      )
+    })
+
+    it('leaves withdrawn and rejected members out of the total, as the queue does', () => {
+      const a = group('g-a', 'Alpha', 4)
+      a.members[1].status = 'withdrawn'
+      a.members[2].status = 'rejected'
+
+      const [progress] = groupProgress([hosted(a)], (id) => id === 'g-a-a2', 'me')
+
+      assert.equal(progress.total, 2, 'only the two active members can be graded')
+      assert.equal(progress.done, 0, 'a withdrawn member’s old grade does not count')
+    })
+
+    it('marks only the groups this reviewer hosts', () => {
+      const a = group('g-a', 'Alpha', 2)
+      const b = group('g-b', 'Bravo', 2)
+
+      const progress = groupProgress([hosted(a, 'someone-else'), hosted(b, 'someone-else', 'me')], () => false, 'me')
+
+      assert.deepEqual(progress.map((g) => g.hosting), [false, true])
+    })
+
+    it('is empty when the round has no groups', () => {
+      assert.deepEqual(groupProgress(null, () => true, 'me'), [])
+    })
+  })
+
+  describe('Next group', () => {
+    const p = (id: string, done: number, total: number): GroupProgress => ({
+      id, label: id, done, total, hosting: false,
+    })
+
+    it('moves forward in draw order to the next unfinished group', () => {
+      const groups = [p('g1', 5, 5), p('g2', 5, 5), p('g3', 0, 5), p('g4', 0, 5)]
+      assert.equal(pickNextGroup(groups, 'g2'), 'g3')
+    })
+
+    it('skips finished groups on the way', () => {
+      const groups = [p('g1', 0, 5), p('g2', 5, 5), p('g3', 5, 5), p('g4', 1, 5)]
+      assert.equal(pickNextGroup(groups, 'g1'), 'g4')
+    })
+
+    it('wraps past the end back to the start', () => {
+      const groups = [p('g1', 2, 5), p('g2', 5, 5), p('g3', 5, 5)]
+      assert.equal(pickNextGroup(groups, 'g3'), 'g1')
+    })
+
+    it('never offers the group you are already on', () => {
+      // Current group still has work (e.g. a candidate added after you finished).
+      const groups = [p('g1', 5, 5), p('g2', 3, 5)]
+      assert.equal(pickNextGroup(groups, 'g2'), null)
+    })
+
+    it('skips empty groups and returns null when everything is done', () => {
+      const groups = [p('g1', 5, 5), p('g2', 0, 0), p('g3', 4, 4)]
+      assert.equal(pickNextGroup(groups, 'g1'), null)
+    })
+
+    it('starts from the top when the current group is gone or unset', () => {
+      const groups = [p('g1', 5, 5), p('g2', 0, 5)]
+      assert.equal(pickNextGroup(groups, 'redrawn-away'), 'g2')
+      assert.equal(pickNextGroup(groups, null), 'g2')
+      assert.equal(pickNextGroup([], null), null)
     })
   })
 

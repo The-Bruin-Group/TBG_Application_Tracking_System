@@ -347,6 +347,9 @@ export interface ApplicationImportResult {
 }
 
 
+/** The most one note field may hold. The grading screen's notes box enforces the same. */
+export const NOTE_MAX_LENGTH = 5000
+
 export const ReviewSaveSchema = z.object({
   applicationId: z.string().uuid().optional(),
   application_id: z.string().uuid().optional(),
@@ -354,8 +357,8 @@ export const ReviewSaveSchema = z.object({
   reviewer_id: z.string().uuid().optional(),
   stage: StageEnum,
   scores: z.record(z.string().max(100), z.number().int().min(1).max(5).nullable()).default({}),
-  noteFields: z.record(z.string().max(100), z.string().max(5000)).default({}),
-  note_fields: z.record(z.string().max(100), z.string().max(5000)).optional(),
+  noteFields: z.record(z.string().max(100), z.string().max(NOTE_MAX_LENGTH)).default({}),
+  note_fields: z.record(z.string().max(100), z.string().max(NOTE_MAX_LENGTH)).optional(),
   submit: z.boolean().default(false),
 }).transform((data) => {
   const applicationId = data.applicationId || data.application_id
