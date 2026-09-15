@@ -2,20 +2,13 @@ import type { Bindings, Stage } from '../types'
 import type { Actor } from '../authz/actor'
 import { requireAdmin } from '../authz/policies'
 import { serviceClient } from './client'
+import { STAGE_LABELS } from '../lib/labels'
 
 /** The database client, typed from the one data/client.ts builds. */
 type Db = ReturnType<typeof serviceClient>
 
 /** The cycle columns the overview shows — never webhook_secret. */
 type Cycle = Record<string, unknown> & { id: string; current_stage: Stage }
-
-const STAGE_LABELS: Record<Stage, string> = {
-  application: 'Application',
-  coffee_chat: 'Coffee Chat',
-  group_showcase: 'Group Showcase',
-  final_round: 'Final Round',
-  decision: 'Decision',
-}
 
 /** Where an admin grades each round (client/src/types reviewRouteForStage, admin branch). */
 const ADMIN_REVIEW_ROUTE: Record<Stage, string> = {

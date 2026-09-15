@@ -658,14 +658,7 @@ export const MoveGroupMemberSchema = z.object({
 export type MoveGroupMemberPayload = z.infer<typeof MoveGroupMemberSchema>
 
 export const NotifyCandidatesSchema = z.object({
-  appIds: z.array(z.string().uuid()).max(2000).optional(),
-  app_ids: z.array(z.string().uuid()).max(2000).optional(),
-}).transform((data) => {
-  const appIds = data.appIds || data.app_ids
-  if (!appIds) throw new Error('Missing appIds')
-  return {
-    app_ids: appIds,
-  }
+  app_ids: z.array(z.string().uuid()).max(2000),
 })
 
 const TemplateOverrideSchema = z.object({
@@ -676,33 +669,18 @@ const TemplateOverrideSchema = z.object({
 
 export const NotifyRoundCandidatesSchema = z.object({
   cycle_id: z.string().uuid().optional(),
-  cycleId: z.string().uuid().optional(),
   stage: z.enum(['application', 'coffee_chat', 'group_showcase', 'final_round', 'decision']),
   advancing_app_ids: z.array(z.string().uuid()).max(2000).default([]),
-  advancingAppIds: z.array(z.string().uuid()).max(2000).optional(),
   rejected_app_ids: z.array(z.string().uuid()).max(2000).default([]),
-  rejectedAppIds: z.array(z.string().uuid()).max(2000).optional(),
   advancing_template_override: TemplateOverrideSchema.optional(),
-  advancingTemplateOverride: TemplateOverrideSchema.optional(),
   rejected_template_override: TemplateOverrideSchema.optional(),
-  rejectedTemplateOverride: TemplateOverrideSchema.optional(),
   skip_already_notified: z.boolean().default(true),
-  skipAlreadyNotified: z.boolean().optional(),
 }).refine((data) => {
-  const adv = new Set(data.advancing_app_ids.length > 0 ? data.advancing_app_ids : (data.advancingAppIds || []))
-  const rej = data.rejected_app_ids.length > 0 ? data.rejected_app_ids : (data.rejectedAppIds || [])
-  return !rej.some((id) => adv.has(id))
+  const advancing = new Set(data.advancing_app_ids)
+  return !data.rejected_app_ids.some((id) => advancing.has(id))
 }, {
   message: 'An application cannot be in both advancing and rejected lists',
-}).transform((data) => ({
-  cycle_id: data.cycle_id || data.cycleId,
-  stage: data.stage,
-  advancing_app_ids: data.advancing_app_ids.length > 0 ? data.advancing_app_ids : (data.advancingAppIds || []),
-  rejected_app_ids: data.rejected_app_ids.length > 0 ? data.rejected_app_ids : (data.rejectedAppIds || []),
-  advancing_template_override: data.advancing_template_override || data.advancingTemplateOverride,
-  rejected_template_override: data.rejected_template_override || data.rejectedTemplateOverride,
-  skip_already_notified: data.skipAlreadyNotified !== undefined ? data.skipAlreadyNotified : data.skip_already_notified,
-}))
+})
 export type NotifyRoundCandidatesPayload = z.infer<typeof NotifyRoundCandidatesSchema>
 
 export const EmailTemplateSchema = z.object({

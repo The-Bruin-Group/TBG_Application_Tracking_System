@@ -137,7 +137,7 @@ export async function notifyCandidates(applicationIds: string[]): Promise<{ sent
   if (applicationIds.length === 0) return { sent: 0, skipped: 0, errors: 0 }
   
   return await apiPost('/api/deliberation/notify', {
-    appIds: applicationIds,
+    app_ids: applicationIds,
   }) as { sent: number; skipped: number; errors: number }
 }
 
