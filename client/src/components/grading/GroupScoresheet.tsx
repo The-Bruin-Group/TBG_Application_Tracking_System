@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { groupSubmission } from '../../lib/gradingQueue'
 import type { Application, Review, RubricBand, Stage } from '../../types'
 import { NOTE_MAX_LENGTH } from '../../types'
 import { Avatar, Card, Drawer } from '../ui'
@@ -43,6 +44,7 @@ function CandidateScoreCard({
   onScore,
   onNote,
   onNotesBlur,
+  groupReady,
   onSubmit,
   onRetry,
   onOpenBackground,
@@ -56,6 +58,8 @@ function CandidateScoreCard({
   onScore: (categoryId: string, score: number | null) => void
   onNote: (fieldId: string, text: string) => void
   onNotesBlur: () => void
+  /** Everyone in the group is scored, so any card may be submitted. */
+  groupReady: boolean
   onSubmit: () => void
   onRetry: () => void
   onOpenBackground: () => void
@@ -145,7 +149,8 @@ function CandidateScoreCard({
           <button
             type="button"
             onClick={onSubmit}
-            disabled={!draft.ready || draft.tooLong || draft.status === 'submitting' || disabled}
+            disabled={!groupReady || draft.status === 'submitting' || disabled}
+            title={groupReady ? undefined : 'Score everyone in the group before submitting.'}
             className="min-h-9 rounded-lg bg-bruin-600 px-3.5 text-sm font-medium text-white hover:bg-bruin-700 disabled:cursor-not-allowed disabled:bg-slate-300"
           >
             {draft.status === 'submitting' ? 'Submitting…' : 'Submit'}
@@ -160,8 +165,9 @@ function CandidateScoreCard({
  * Every candidate in a group on one screen, graded side by side — the way a
  * coffee chat or showcase actually runs, with the whole group in the room.
  *
- * Cards save themselves as the grader goes; each has its own Submit, and the bar
- * pinned to the bottom submits every card that is ready at once. The rubric is
+ * Cards save themselves as the grader goes. Nothing is submitted until everyone
+ * in the group is scored (groupSubmission); then the bar pinned to the bottom
+ * submits the whole group, and each card's own Submit works too. The rubric is
  * shown once: a column beside the cards on wide screens, a sheet elsewhere.
  *
  * Key it by group: drafts are seeded from `rows` when it mounts.
@@ -205,15 +211,29 @@ export function GroupScoresheet({
 
   const cards = rows.map((row) => ({ row, draft: drafts.draft(row.app.id) }))
   const submittedCount = cards.filter(({ draft }) => draft.submittedAt && draft.ready).length
-  const readyIds = cards
-    .filter(({ draft }) => draft.ready && !draft.submittedAt && !draft.tooLong)
-    .map(({ row }) => row.app.id)
+  // Nobody is submitted until everybody is scored — see groupSubmission.
+  const group = groupSubmission(
+    cards.map(({ row, draft }) => ({
+      id: row.app.id,
+      ready: draft.ready,
+      submitted: Boolean(draft.submittedAt) && draft.ready,
+      tooLong: draft.tooLong,
+    })),
+  )
 
-  async function submitReady() {
+  async function submitGroup() {
     setBulk({ busy: true, failed: 0 })
-    const results = await Promise.all(readyIds.map((id) => drafts.submit(id)))
+    const results = await Promise.all(group.toSubmit.map((id) => drafts.submit(id)))
     setBulk({ busy: false, failed: results.filter((ok) => !ok).length })
   }
+
+  const submitLabel = bulk.busy
+    ? 'Submitting…'
+    : group.canSubmit
+      ? `Submit all ${group.toSubmit.length}`
+      : group.unscored > 0
+        ? `Score ${group.unscored} more to submit`
+        : `Shorten ${group.tooLong === 1 ? 'a note' : `${group.tooLong} notes`} to submit`
 
   const rubric = <RubricReference title={rubricTitle} bands={bands} />
   const sheetSide = sheetFromSide ? 'right' : 'bottom'
@@ -253,6 +273,7 @@ export function GroupScoresheet({
               onScore={(categoryId, score) => drafts.setScore(row.app.id, categoryId, score)}
               onNote={(fieldId, text) => drafts.setNote(row.app.id, fieldId, text)}
               onNotesBlur={() => drafts.flush(row.app.id)}
+              groupReady={group.canSubmit}
               onSubmit={() => void drafts.submit(row.app.id)}
               onRetry={() => drafts.retry(row.app.id)}
               onOpenBackground={() => setBackground(row.app)}
@@ -280,15 +301,11 @@ export function GroupScoresheet({
         {submittedCount < rows.length && (
           <button
             type="button"
-            onClick={submitReady}
-            disabled={readyIds.length === 0 || bulk.busy || disabled}
+            onClick={submitGroup}
+            disabled={!group.canSubmit || bulk.busy || disabled}
             className="min-h-10 rounded-lg bg-bruin-600 px-4 text-sm font-semibold text-white hover:bg-bruin-700 disabled:cursor-not-allowed disabled:bg-slate-300"
           >
-            {bulk.busy
-              ? 'Submitting…'
-              : readyIds.length > 0
-                ? `Submit ${readyIds.length} ready`
-                : 'Score a card to submit'}
+            {submitLabel}
           </button>
         )}
       </div>

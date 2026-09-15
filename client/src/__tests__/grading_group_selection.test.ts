@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import {
   buildQueueGroups,
   groupProgress,
+  groupSubmission,
   groupWindow,
   orderQueueByGroups,
   pickNextGroup,
@@ -217,6 +218,38 @@ describe('Grading queue — real PNM group selection', () => {
       assert.equal(pickNextGroup(groups, 'redrawn-away'), 'g2')
       assert.equal(pickNextGroup(groups, null), 'g2')
       assert.equal(pickNextGroup([], null), null)
+    })
+  })
+
+  describe('Submitting a group', () => {
+    const card = (id: string, ready: boolean, submitted = false, tooLong = false) => ({
+      id, ready, submitted, tooLong,
+    })
+
+    it('holds the whole group while anyone is unscored', () => {
+      const state = groupSubmission([card('a', true), card('b', false), card('c', true)])
+      assert.equal(state.canSubmit, false, 'one scored card is not enough')
+      assert.deepEqual(state.toSubmit, [], 'nobody may be submitted early')
+      assert.equal(state.unscored, 1)
+    })
+
+    it('submits everyone still unsubmitted once all are scored', () => {
+      const state = groupSubmission([card('a', true, true), card('b', true), card('c', true)])
+      assert.equal(state.canSubmit, true)
+      assert.deepEqual(state.toSubmit, ['b', 'c'], 'already-submitted cards are not sent again')
+    })
+
+    it('holds the group while a scored card has a note over the limit', () => {
+      const state = groupSubmission([card('a', true), card('b', true, false, true)])
+      assert.equal(state.canSubmit, false)
+      assert.equal(state.tooLong, 1)
+      assert.equal(state.unscored, 0)
+    })
+
+    it('has nothing to submit when everyone already is', () => {
+      const state = groupSubmission([card('a', true, true), card('b', true, true)])
+      assert.equal(state.canSubmit, false)
+      assert.deepEqual(state.toSubmit, [])
     })
   })
 
