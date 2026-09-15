@@ -3,16 +3,8 @@ import assert from 'node:assert/strict'
 import { summarizeMemberQueue } from '../lib/memberQueue.ts'
 import type { Application, Review } from '../types/index.ts'
 
-// =============================================================================
-// TEST SUITE: Empirical Adversarial Stress Testing
-// =============================================================================
-
-describe('Milestone 2 Stress Testing: Overview & Dashboards', () => {
-
-  describe('Admin Overview: Edge Cases & Query Fallbacks', () => {
-  })
-
-  describe('Member Home: Stage Routing & Progress Tracking', () => {
+describe('summarizeMemberQueue', () => {
+  describe('what the member home counts as done', () => {
     it('tracks pairwise comparisons during application stage (0%, 50%, 100%)', async () => {
       const dummyApp = (id: string, code: string) => ({
         id,
@@ -50,7 +42,7 @@ describe('Milestone 2 Stress Testing: Overview & Dashboards', () => {
         makeQueueItem('p3', null),
         makeQueueItem('p4', null),
       ]
-      const stats0 = await summarizeMemberQueue('application', { pairwiseItems: queue0, apps: [], reviews: [], categoryKeys: ([]).map((c) => c.key) })
+      const stats0 = await summarizeMemberQueue('application', { pairwiseItems: queue0, apps: [], reviews: [], categoryKeys: [] })
       assert.strictEqual(stats0.mode, 'pairwise')
       assert.strictEqual(stats0.assigned, 4)
       assert.strictEqual(stats0.done, 0)
@@ -64,7 +56,7 @@ describe('Milestone 2 Stress Testing: Overview & Dashboards', () => {
         makeQueueItem('p3', null),
         makeQueueItem('p4', null),
       ]
-      const stats50 = await summarizeMemberQueue('application', { pairwiseItems: queue50, apps: [], reviews: [], categoryKeys: ([]).map((c) => c.key) })
+      const stats50 = await summarizeMemberQueue('application', { pairwiseItems: queue50, apps: [], reviews: [], categoryKeys: [] })
       assert.strictEqual(stats50.assigned, 4)
       assert.strictEqual(stats50.done, 2)
       assert.strictEqual(stats50.remaining, 2)
@@ -77,7 +69,7 @@ describe('Milestone 2 Stress Testing: Overview & Dashboards', () => {
         makeQueueItem('p3', '2026-08-20T10:10:00Z'),
         makeQueueItem('p4', '2026-08-20T10:15:00Z'),
       ]
-      const stats100 = await summarizeMemberQueue('application', { pairwiseItems: queue100, apps: [], reviews: [], categoryKeys: ([]).map((c) => c.key) })
+      const stats100 = await summarizeMemberQueue('application', { pairwiseItems: queue100, apps: [], reviews: [], categoryKeys: [] })
       assert.strictEqual(stats100.assigned, 4)
       assert.strictEqual(stats100.done, 4)
       assert.strictEqual(stats100.remaining, 0)
@@ -172,29 +164,12 @@ describe('Milestone 2 Stress Testing: Overview & Dashboards', () => {
         },
       ]
 
-      const stats = await summarizeMemberQueue('coffee_chat', { pairwiseItems: [], apps: assignedApps, reviews: reviews, categoryKeys: (categories).map((c) => c.key) })
+      const stats = await summarizeMemberQueue('coffee_chat', { pairwiseItems: [], apps: assignedApps, reviews: reviews, categoryKeys: categories.map((c) => c.key) })
 
       assert.strictEqual(stats.mode, 'rubric')
       assert.strictEqual(stats.assigned, 3)
       assert.strictEqual(stats.done, 1, 'Only App 1 is both submitted and has all rubric categories scored')
       assert.strictEqual(stats.remaining, 2)
-    })
-
-  })
-
-  describe('Member Home: Edge Cases', () => {
-    it('handles member with no full_name or single name', () => {
-      const user1 = { full_name: '' }
-      const firstName1 = user1.full_name ? user1.full_name.split(' ')[0] : 'Member'
-      assert.strictEqual(firstName1, 'Member')
-
-      const user2 = { full_name: 'Hayden' }
-      const firstName2 = user2.full_name ? user2.full_name.split(' ')[0] : 'Member'
-      assert.strictEqual(firstName2, 'Hayden')
-
-      const user3 = { full_name: 'Hayden Samala' }
-      const firstName3 = user3.full_name ? user3.full_name.split(' ')[0] : 'Member'
-      assert.strictEqual(firstName3, 'Hayden')
     })
   })
 })

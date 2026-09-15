@@ -124,6 +124,21 @@ describe('Pairwise Generator Revamp — TDD Suite', () => {
       }
     })
 
+    it('leaves a lone candidate in its pool unpaired rather than spending a judgment that cannot count', () => {
+      const plan = generatePairwisePlan({
+        candidates: [
+          { id: 'fr-1', pool: 'freshman', cohort: 'freshman' },
+          { id: 'soph-1', pool: 'sophomore_plus', cohort: 'sophomore' },
+          { id: 'soph-2', pool: 'sophomore_plus', cohort: 'sophomore' },
+        ],
+        reviewers: sampleReviewers,
+        targetComparisons: 2,
+      })
+
+      assert.ok(plan.newPairs.length > 0)
+      assert.ok(plan.newPairs.every((p) => p.application_a_id !== 'fr-1' && p.application_b_id !== 'fr-1'))
+    })
+
     it('evaluates connectivity per pool so multi-pool cycles do not trigger false fragmentation warnings', () => {
       const candidates: PairwiseCandidate[] = [
         { id: 'fr-1', pool: 'freshman', cohort: 'freshman' },

@@ -11,6 +11,7 @@ import {
   type Question,
 } from '../api/applications'
 import { uploadApplicationDocument } from '../lib/documents'
+import { countWords } from '../lib/applicationForm'
 import { UCLA_MAJORS, UCLA_MINORS } from '../lib/uclaData'
 import { useAsync } from '../components/useAsync'
 import { Card, EmptyState, SectionHeading, Skeleton } from '../components/ui'
@@ -85,11 +86,6 @@ const STEPS = [
   { id: 3, title: 'Document Uploads', desc: 'Resumes & headshot' },
   { id: 4, title: 'Review & Submit', desc: 'Demographics & confirmation' },
 ]
-
-export function countWords(text: string): number {
-  const cleaned = text.normalize('NFC').replace(/[\u200B-\u200D\uFEFF]/g, '')
-  return (cleaned.match(/[\p{L}\p{N}][\p{L}\p{N}'’.-]*/gu) ?? []).length
-}
 
 /**
  * What to tell an applicant about a document on their submitted application.

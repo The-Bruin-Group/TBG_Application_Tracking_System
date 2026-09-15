@@ -20,7 +20,6 @@
 ## Test Architecture
 - **SQL Security Suite**: `db/tests/test_rls_security.sql` — acting as each browser role, checks the database refuses every direct read, write and call (`npm run db:test`); `test_table_grants.sql` and `test_function_grants.sql` pin the grants. Who may do what is tested in the Worker (`npm run test:worker`).
 - **Client & Logic Suite**: `npm run test:client` (node test runner across `client/src/__tests__/*.test.ts`).
-- **Adversarial Security Suite**: `npm run test:adversarial` (`db/tests/adversarial/*.mjs`).
 - **Unified Test Command**: `npm test` or `npm run test:all`.
 - **Build & Integrity**: `npm run build` (tsc -b + vite build).
 - **Static Mock Reference Check**: `grep -rn "mock" client/src`.

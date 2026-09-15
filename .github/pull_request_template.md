@@ -27,7 +27,7 @@ Closes #
 <!-- Verify all automated gates pass locally before submitting -->
 - [ ] `npm run lint` passes
 - [ ] `npm run build` (Typecheck & Vite packaging) passes
-- [ ] `npm test` (Unit, integration, and adversarial suites) passes
+- [ ] `npm test` (client and Worker suites) passes
 - [ ] `npm run db:test` (PostgreSQL security suite) passes against local database
 
 ## Notes for reviewers

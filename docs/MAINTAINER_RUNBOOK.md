@@ -34,7 +34,7 @@ npm run dev        # Vite dev server running at http://localhost:5173
 # 1. Typecheck and build verification
 npm run build
 
-# 2. Frontend unit/integration & adversarial penetration suites (150+ tests)
+# 2. Client and Worker suites
 npm test
 
 # 3. SQL RLS & Security assertions against a live test database

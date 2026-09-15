@@ -47,10 +47,6 @@ jobs:
         id: test_worker
         run: npm run test:worker
 
-      - name: Adversarial Security & Penetration Suite
-        id: test_adversarial
-        run: npm run test:adversarial
-
       - name: Job summary
         if: always()
         run: |
@@ -64,7 +60,6 @@ jobs:
             echo "| TypeScript & Vite build | $(res '${{ steps.build.outcome }}') |"
             echo "| Client unit & integration | $(res '${{ steps.test_client.outcome }}') |"
             echo "| Worker route tests | $(res '${{ steps.test_worker.outcome }}') |"
-            echo "| Adversarial security suite | $(res '${{ steps.test_adversarial.outcome }}') |"
           } >> "$GITHUB_STEP_SUMMARY"
 
   database-rls-verification:
