@@ -1,9 +1,8 @@
-import { useEffect, useState, type ComponentType, type ReactNode } from 'react'
+import { useEffect, useState, type ComponentType } from 'react'
 import { NavLink, Outlet, useLocation } from 'react-router-dom'
 import { useSession } from '../context/SessionContext'
 import { useCycle } from '../context/CycleContext'
 import type { Cycle, Role, Stage } from '../types'
-import { TopBarContext } from './topbar'
 import { Avatar, Drawer } from './ui'
 import { getSignedAvatarUrl } from '../lib/avatars'
 import { MOBILE_QUERY, useMediaQuery } from '../lib/useMediaQuery'
@@ -323,7 +322,6 @@ function Sidebar({ cycle }: { cycle: Cycle | null }) {
 
 export default function AppLayout() {
   const { role } = useSession()
-  const [actions, setActions] = useState<ReactNode>(null)
   const { cycle } = useCycle()
   const location = useLocation()
   const isMobile = useMediaQuery(MOBILE_QUERY)
@@ -345,7 +343,6 @@ export default function AppLayout() {
   // The bar exists for the hamburger and for whatever the current screen pushes
   // into it. On desktop the hamburger is hidden, so a screen that injects
   // nothing leaves the bar with no reason to occupy any height at all.
-  const showBar = isMobile || actions !== null
 
   // Data-heavy pages that need to stretch to the edges of wide monitors
   const isWidePage = [
@@ -366,12 +363,12 @@ export default function AppLayout() {
 
       <div className="flex min-w-0 flex-1 flex-col bg-bruin-50 relative">
         {/*
-          What used to be a permanent 64px white bar across every screen. It is
-          now transparent, sized by its contents, and rendered only when it has
-          any — which on a desktop viewing a screen that injects nothing is
-          never, so the grading surfaces get the whole height back.
+          Phones only: the menu button, since the sidebar is hidden there. It
+          was once a 64px bar on every screen, then a slot screens could put
+          controls in; the grading screens moved theirs into the page, so on a
+          laptop or desktop nothing sits above the page at all.
         */}
-        {showBar && (
+        {isMobile && (
           <div className="flex shrink-0 items-center gap-3 px-4 pt-4 md:px-6">
             <button
               type="button"
@@ -382,7 +379,6 @@ export default function AppLayout() {
             >
               <MenuIcon className="h-5 w-5" />
             </button>
-            {actions && <div className="ml-auto flex items-center gap-3">{actions}</div>}
           </div>
         )}
 
@@ -391,9 +387,7 @@ export default function AppLayout() {
             defined anywhere and compiled to nothing. */}
         <main className="force-scrollbar min-h-0 flex-1 overflow-auto bg-bruin-50 px-4 py-6 pb-[calc(1.5rem+env(safe-area-inset-bottom))] md:px-6 md:pb-6">
           <div className={containerClass}>
-            <TopBarContext.Provider value={setActions}>
-              <Outlet />
-            </TopBarContext.Provider>
+            <Outlet />
           </div>
         </main>
       </div>

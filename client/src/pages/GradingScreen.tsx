@@ -15,7 +15,6 @@ import { useCycle } from '../context/CycleContext'
 import type { Application, Review, RubricBand } from '../types'
 import { ROUND_CONFIG, STAGE_LABELS, isComplete } from '../types'
 import { useAsync } from '../components/useAsync'
-import { useTopBarActions } from '../components/topbar'
 import { Button, Card, EmptyState, Spinner } from '../components/ui'
 import { ArrowRightIcon } from '../components/icons'
 import {
@@ -24,7 +23,6 @@ import {
   GroupPicker,
   GroupScoresheet,
   QueuePanel,
-  isLiveRound,
   type GradeCategory,
   type NoteField,
   type QueueGroup,
@@ -253,49 +251,6 @@ export default function GradingScreen() {
 
   const isMember = role === 'member'
 
-  useTopBarActions(
-    // The final round has nothing up here: no group picker, no Queue button (an
-    // interview round), and no done counter — its candidate bar, with "Pick
-    // Candidate", is at the top of the grading pane.
-    () => stage === 'final_round' ? null : (
-      <>
-        {isGroupStage && selectedGroupId && groups.length > 0 && (
-          <GroupPicker
-            groups={groups}
-            selectedGroupId={selectedGroupId}
-            onChoose={chooseGroup}
-            showManageLink={role === 'admin'}
-          />
-        )}
-        {queue.length > 0 && (
-          <>
-            {!isLiveRound(stage) && (
-              <button
-                onClick={() => setQueueOpen(true)}
-                className="flex items-center gap-1.5 rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-50"
-              >
-                <span>Queue</span>
-                <span className="rounded bg-slate-100 px-1.5 py-0.2 text-xs font-semibold text-slate-600">
-                  {queue.length}
-                </span>
-              </button>
-            )}
-            <span
-              className="flex h-11 w-11 shrink-0 flex-col items-center justify-center rounded-full border-2 border-bruin-600 text-bruin-700"
-              title={`${doneCount} of ${queue.length} submitted`}
-            >
-              <span className="text-sm font-bold leading-none">{doneCount}</span>
-              <span className="text-[8px] font-semibold uppercase tracking-wide">done</span>
-            </span>
-          </>
-        )}
-      </>
-    ),
-    // The picker's list and chooseGroup close over these — leave one out and
-    // the top bar keeps showing the progress and hosting of an older render.
-    [doneCount, queue.length, isMember, stage, isGroupStage, selectedGroupId, groups, role, cycle?.current_phase],
-  )
-
   if (loading || reviewsLoading || !cycle || !stage) {
     return (
       <Card>
@@ -453,6 +408,15 @@ export default function GradingScreen() {
           noteFields={noteFields}
           disabled={cycle.current_phase !== 'grading'}
           onSaved={patchReview}
+          renderGroupPicker={(stretch) => (
+            <GroupPicker
+              groups={groups}
+              selectedGroupId={selectedGroupId}
+              onChoose={chooseGroup}
+              showManageLink={role === 'admin'}
+              stretch={stretch}
+            />
+          )}
         />
       </div>
     )

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { groupSubmission } from '../../lib/gradingQueue'
 import type { Application, Review, RubricBand, Stage } from '../../types'
 import { NOTE_MAX_LENGTH } from '../../types'
@@ -183,6 +183,7 @@ export function GroupScoresheet({
   noteFields,
   disabled,
   onSaved,
+  renderGroupPicker,
 }: {
   rows: QueueRow[]
   stage: Stage
@@ -194,6 +195,12 @@ export function GroupScoresheet({
   noteFields: NoteField[]
   disabled: boolean
   onSaved: (review: Review) => void
+  /**
+   * The group switcher. It sits with the rubric: at the top of the rubric
+   * column on wide screens (stretched to the column), and beside the Rubric
+   * button where the rubric is a sheet — only one is mounted at a time.
+   */
+  renderGroupPicker?: (stretch: boolean) => ReactNode
 }) {
   const drafts = useReviewDrafts({
     rows,
@@ -243,17 +250,25 @@ export function GroupScoresheet({
       <div className="flex items-center justify-between gap-3">
         <h2 className="font-display text-lg font-semibold tracking-tight text-slate-900">
           {groupLabel}
+          {/* A real separator: the gap is only a margin, so without it a screen
+              reader read "Group 34 candidates". */}
+          <span className="sr-only">, </span>
           <span className="ml-2 font-sans text-sm font-normal text-slate-500">
             {rows.length} candidate{rows.length === 1 ? '' : 's'}
           </span>
         </h2>
-        <button
-          type="button"
-          onClick={() => setRubricOpen(true)}
-          className="min-h-9 rounded-lg border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-700 shadow-sm hover:bg-slate-50 xl:hidden"
-        >
-          Rubric
-        </button>
+        {!rubricBeside && (
+          <div className="flex items-center gap-2">
+            {renderGroupPicker?.(false)}
+            <button
+              type="button"
+              onClick={() => setRubricOpen(true)}
+              className="min-h-10 rounded-lg border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-700 shadow-sm hover:bg-slate-50"
+            >
+              Rubric
+            </button>
+          </div>
+        )}
       </div>
 
       {/* grid-cols-1, not an implicit column: an implicit track grows to its
@@ -280,7 +295,15 @@ export function GroupScoresheet({
             />
           ))}
         </div>
-        {rubricBeside && <Card className="sticky top-0 overflow-hidden">{rubric}</Card>}
+        {rubricBeside && (
+          // The picker sits above the rubric card, not inside it: the card
+          // clips its contents (overflow-hidden), which would cut off the
+          // picker's list. z-10 keeps that list over the cards beside it.
+          <div className="sticky top-0 z-10 space-y-3">
+            {renderGroupPicker?.(true)}
+            <Card className="overflow-hidden">{rubric}</Card>
+          </div>
+        )}
       </div>
 
       {/*

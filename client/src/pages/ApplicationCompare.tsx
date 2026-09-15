@@ -15,7 +15,6 @@ import type {
 } from '../types'
 import { GRADE_COHORT_LABELS, type Cycle } from '../types'
 import { useAsync } from '../components/useAsync'
-import { useTopBarActions } from '../components/topbar'
 import { Button, Card, Drawer, EmptyState, SectionHeading, Spinner, formatDate } from '../components/ui'
 import { ArrowRightIcon, CheckIcon, ExternalLinkIcon } from '../components/icons'
 import PdfViewer from '../components/PdfViewer'
@@ -171,24 +170,6 @@ export default function ApplicationCompare() {
     }
   }
 
-  // TopBar progress indicator (single clean progress counter badge)
-  useTopBarActions(
-    () => (
-      <>
-        {queue.length > 0 && (
-          <span
-            className="flex h-10 w-10 shrink-0 flex-col items-center justify-center rounded-full border-2 border-bruin-600 bg-white text-bruin-700 shadow-xs"
-            title={`${completed} of ${queue.length} submitted`}
-          >
-            <span className="text-xs font-bold leading-none">{completed}</span>
-            <span className="text-[7px] font-semibold uppercase tracking-wide text-slate-500">done</span>
-          </span>
-        )}
-      </>
-    ),
-    [completed, queue.length],
-  )
-
   if (loading) {
     return (
       <Card>
@@ -278,7 +259,8 @@ export default function ApplicationCompare() {
               </div>
             )}
 
-            {/* View Queue Button */}
+            {/* View Queue Button — its badge is the round's progress count (the
+                top bar's "done" circle used to repeat it). */}
             <button
               type="button"
               onClick={() => setQueueOpen(true)}

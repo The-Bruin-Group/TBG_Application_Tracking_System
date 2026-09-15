@@ -237,6 +237,18 @@ export function GradingPane({
             <span className="rounded-full bg-gold-500 px-3 py-1.5 text-xs font-semibold uppercase tracking-wide text-bruin-900">
               Applied {formatDate(app.submitted_at)}
             </span>
+            {/* Lived in the app's top bar until the grading screens stopped
+                using it; the member banner above has its own. */}
+            {queueLength > 0 && (
+              <button
+                type="button"
+                onClick={onOpenQueue}
+                className="rounded-lg border border-white/25 px-3 py-1.5 text-sm font-medium text-white transition-colors hover:bg-white/10"
+              >
+                Queue
+                <span className="ml-1.5 text-bruin-200">{queueLength}</span>
+              </button>
+            )}
           </div>
         </div>
       )}
