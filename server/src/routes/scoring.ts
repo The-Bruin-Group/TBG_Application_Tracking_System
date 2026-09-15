@@ -10,7 +10,6 @@ import {
   applicationRankings,
   applicationScores,
   pairwiseReviewerProgress,
-  reviewerProgress,
   roundReviewNotes,
 } from '../data/scoring'
 
@@ -35,12 +34,6 @@ router.get('/rankings', async (c) => {
   const [q, err] = readQuery(c, CyclePool)
   if (err) return err
   return c.json(await applicationRankings(c.env, c.get('actor'), q.cycle_id, q.pool))
-})
-
-router.get('/reviewer-progress', async (c) => {
-  const [q, err] = readQuery(c, Cycle)
-  if (err) return err
-  return c.json(await reviewerProgress(c.env, c.get('actor'), q.cycle_id))
 })
 
 router.get('/pairwise-progress', async (c) => {

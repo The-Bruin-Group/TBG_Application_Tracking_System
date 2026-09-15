@@ -290,6 +290,15 @@ describe('Sign In Page & Auth Redesign Tests', () => {
       assert.equal(scoreboardItem.label, 'Grader Progress')
     })
 
+    it('drops Grader Progress past the resume round, where it has no workload to count', () => {
+      for (const stage of ['coffee_chat', 'group_showcase', 'final_round', 'decision'] as const) {
+        const hasScoreboard = getNavGroups('admin', stage).some((g) =>
+          g.items.some((i) => i.to === '/scoreboard'),
+        )
+        assert.equal(hasScoreboard, false, `Grader Progress must not be listed during ${stage}`)
+      }
+    })
+
     it('places the dynamic Pairwise Generator / Applicant Rankings (/rankings) under Results in sidebar', () => {
       const adminNav = getNavGroups('admin', 'application')
       const resultsGroup = adminNav.find((g) => g.heading === 'Results')

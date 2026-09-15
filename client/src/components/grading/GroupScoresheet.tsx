@@ -1,9 +1,10 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
+import { groupSubmission } from '../../lib/gradingQueue'
 import type { Application, Review, RubricBand, Stage } from '../../types'
 import { NOTE_MAX_LENGTH } from '../../types'
 import { Avatar, Card, Drawer } from '../ui'
 import { CheckIcon } from '../icons'
-import { useMediaQuery } from '../useMediaQuery'
+import { MOBILE_QUERY, useMediaQuery } from '../../lib/useMediaQuery'
 import { InterviewContext } from './GradingDocuments'
 import { NoteCounter, saveStatusText, type GradeCategory, type NoteField } from './GradingPane'
 import type { QueueRow } from './QueuePanel'
@@ -43,6 +44,7 @@ function CandidateScoreCard({
   onScore,
   onNote,
   onNotesBlur,
+  groupReady,
   onSubmit,
   onRetry,
   onOpenBackground,
@@ -56,6 +58,8 @@ function CandidateScoreCard({
   onScore: (categoryId: string, score: number | null) => void
   onNote: (fieldId: string, text: string) => void
   onNotesBlur: () => void
+  /** Everyone in the group is scored, so any card may be submitted. */
+  groupReady: boolean
   onSubmit: () => void
   onRetry: () => void
   onOpenBackground: () => void
@@ -145,7 +149,8 @@ function CandidateScoreCard({
           <button
             type="button"
             onClick={onSubmit}
-            disabled={!draft.ready || draft.tooLong || draft.status === 'submitting' || disabled}
+            disabled={!groupReady || draft.status === 'submitting' || disabled}
+            title={groupReady ? undefined : 'Score everyone in the group before submitting.'}
             className="min-h-9 rounded-lg bg-bruin-600 px-3.5 text-sm font-medium text-white hover:bg-bruin-700 disabled:cursor-not-allowed disabled:bg-slate-300"
           >
             {draft.status === 'submitting' ? 'Submitting…' : 'Submit'}
@@ -160,8 +165,9 @@ function CandidateScoreCard({
  * Every candidate in a group on one screen, graded side by side — the way a
  * coffee chat or showcase actually runs, with the whole group in the room.
  *
- * Cards save themselves as the grader goes; each has its own Submit, and the bar
- * pinned to the bottom submits every card that is ready at once. The rubric is
+ * Cards save themselves as the grader goes. Nothing is submitted until everyone
+ * in the group is scored (groupSubmission); then the bar pinned to the bottom
+ * submits the whole group, and each card's own Submit works too. The rubric is
  * shown once: a column beside the cards on wide screens, a sheet elsewhere.
  *
  * Key it by group: drafts are seeded from `rows` when it mounts.
@@ -177,6 +183,7 @@ export function GroupScoresheet({
   noteFields,
   disabled,
   onSaved,
+  renderGroupPicker,
 }: {
   rows: QueueRow[]
   stage: Stage
@@ -188,6 +195,12 @@ export function GroupScoresheet({
   noteFields: NoteField[]
   disabled: boolean
   onSaved: (review: Review) => void
+  /**
+   * The group switcher. It sits with the rubric: at the top of the rubric
+   * column on wide screens (stretched to the column), and beside the Rubric
+   * button where the rubric is a sheet — only one is mounted at a time.
+   */
+  renderGroupPicker?: (stretch: boolean) => ReactNode
 }) {
   const drafts = useReviewDrafts({
     rows,
@@ -198,6 +211,7 @@ export function GroupScoresheet({
     onSaved,
   })
   const rubricBeside = useMediaQuery('(min-width: 1280px)')
+  const phone = useMediaQuery(MOBILE_QUERY)
   const sheetFromSide = useMediaQuery('(min-width: 640px)')
   const [rubricOpen, setRubricOpen] = useState(false)
   const [background, setBackground] = useState<Application | null>(null)
@@ -205,15 +219,29 @@ export function GroupScoresheet({
 
   const cards = rows.map((row) => ({ row, draft: drafts.draft(row.app.id) }))
   const submittedCount = cards.filter(({ draft }) => draft.submittedAt && draft.ready).length
-  const readyIds = cards
-    .filter(({ draft }) => draft.ready && !draft.submittedAt && !draft.tooLong)
-    .map(({ row }) => row.app.id)
+  // Nobody is submitted until everybody is scored — see groupSubmission.
+  const group = groupSubmission(
+    cards.map(({ row, draft }) => ({
+      id: row.app.id,
+      ready: draft.ready,
+      submitted: Boolean(draft.submittedAt) && draft.ready,
+      tooLong: draft.tooLong,
+    })),
+  )
 
-  async function submitReady() {
+  async function submitGroup() {
     setBulk({ busy: true, failed: 0 })
-    const results = await Promise.all(readyIds.map((id) => drafts.submit(id)))
+    const results = await Promise.all(group.toSubmit.map((id) => drafts.submit(id)))
     setBulk({ busy: false, failed: results.filter((ok) => !ok).length })
   }
+
+  const submitLabel = bulk.busy
+    ? 'Submitting…'
+    : group.canSubmit
+      ? `Submit all ${group.toSubmit.length}`
+      : group.unscored > 0
+        ? `Score ${group.unscored} more to submit`
+        : `Shorten ${group.tooLong === 1 ? 'a note' : `${group.tooLong} notes`} to submit`
 
   const rubric = <RubricReference title={rubricTitle} bands={bands} />
   const sheetSide = sheetFromSide ? 'right' : 'bottom'
@@ -221,19 +249,40 @@ export function GroupScoresheet({
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between gap-3">
-        <h2 className="font-display text-lg font-semibold tracking-tight text-slate-900">
+        {/* On phones the group selector stands in for the heading: it names the
+            group too, and three things in one 375px row didn't fit. The heading
+            stays for screen readers. */}
+        <h2
+          className={
+            phone && renderGroupPicker
+              ? 'sr-only'
+              : 'font-display text-lg font-semibold tracking-tight text-slate-900'
+          }
+        >
           {groupLabel}
+          {/* A real separator: the gap is only a margin, so without it a screen
+              reader read "Group 34 candidates". */}
+          <span className="sr-only">, </span>
           <span className="ml-2 font-sans text-sm font-normal text-slate-500">
             {rows.length} candidate{rows.length === 1 ? '' : 's'}
           </span>
         </h2>
-        <button
-          type="button"
-          onClick={() => setRubricOpen(true)}
-          className="min-h-9 rounded-lg border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-700 shadow-sm hover:bg-slate-50 xl:hidden"
-        >
-          Rubric
-        </button>
+        {!rubricBeside && (
+          <div className={`flex items-center gap-2 ${phone ? 'min-w-0 flex-1' : ''}`}>
+            {phone ? (
+              <div className="min-w-0 flex-1">{renderGroupPicker?.(true)}</div>
+            ) : (
+              renderGroupPicker?.(false)
+            )}
+            <button
+              type="button"
+              onClick={() => setRubricOpen(true)}
+              className="min-h-10 shrink-0 rounded-lg border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-700 shadow-sm hover:bg-slate-50"
+            >
+              Rubric
+            </button>
+          </div>
+        )}
       </div>
 
       {/* grid-cols-1, not an implicit column: an implicit track grows to its
@@ -253,13 +302,22 @@ export function GroupScoresheet({
               onScore={(categoryId, score) => drafts.setScore(row.app.id, categoryId, score)}
               onNote={(fieldId, text) => drafts.setNote(row.app.id, fieldId, text)}
               onNotesBlur={() => drafts.flush(row.app.id)}
+              groupReady={group.canSubmit}
               onSubmit={() => void drafts.submit(row.app.id)}
               onRetry={() => drafts.retry(row.app.id)}
               onOpenBackground={() => setBackground(row.app)}
             />
           ))}
         </div>
-        {rubricBeside && <Card className="sticky top-0 overflow-hidden">{rubric}</Card>}
+        {rubricBeside && (
+          // The picker sits above the rubric card, not inside it: the card
+          // clips its contents (overflow-hidden), which would cut off the
+          // picker's list. z-10 keeps that list over the cards beside it.
+          <div className="sticky top-0 z-10 space-y-3">
+            {renderGroupPicker?.(true)}
+            <Card className="overflow-hidden">{rubric}</Card>
+          </div>
+        )}
       </div>
 
       {/*
@@ -280,15 +338,11 @@ export function GroupScoresheet({
         {submittedCount < rows.length && (
           <button
             type="button"
-            onClick={submitReady}
-            disabled={readyIds.length === 0 || bulk.busy || disabled}
+            onClick={submitGroup}
+            disabled={!group.canSubmit || bulk.busy || disabled}
             className="min-h-10 rounded-lg bg-bruin-600 px-4 text-sm font-semibold text-white hover:bg-bruin-700 disabled:cursor-not-allowed disabled:bg-slate-300"
           >
-            {bulk.busy
-              ? 'Submitting…'
-              : readyIds.length > 0
-                ? `Submit ${readyIds.length} ready`
-                : 'Score a card to submit'}
+            {submitLabel}
           </button>
         )}
       </div>

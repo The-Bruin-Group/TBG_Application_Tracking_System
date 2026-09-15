@@ -1,10 +1,10 @@
-import { useEffect, useState, type ComponentType, type ReactNode } from 'react'
+import { useEffect, useState, type ComponentType } from 'react'
 import { NavLink, Outlet, useLocation } from 'react-router-dom'
 import { useSession } from '../context/SessionContext'
 import { useCycle } from '../context/CycleContext'
 import type { Cycle, Role, Stage } from '../types'
-import { TopBarContext } from './topbar'
 import { Avatar, Drawer } from './ui'
+import { FloatingMenuButton, useHideOnScroll } from './FloatingMenuButton'
 import { getSignedAvatarUrl } from '../lib/avatars'
 import { MOBILE_QUERY, useMediaQuery } from '../lib/useMediaQuery'
 import {
@@ -21,7 +21,6 @@ import {
   UsersIcon,
   GearIcon,
   HelpIcon,
-  MenuIcon,
 } from './icons'
 
 export type NavItem = { 
@@ -97,7 +96,10 @@ export const NAV_BY_ROLE: Record<Role, NavGroup[]> = {
           to: '/scoreboard',
           label: 'Grader Progress',
           icon: BoardIcon,
-          stages: ['application', 'coffee_chat', 'group_showcase', 'final_round', 'decision'],
+          // Only the resume round hands out work it can count (pairwise
+          // assignments). Past it, grading is claimed a group at a time and the
+          // assignment table no longer describes who owes what.
+          stages: ['application'],
         },
         { to: '/demographics', label: 'Demographics', icon: ChartIcon },
       ],
@@ -320,7 +322,6 @@ function Sidebar({ cycle }: { cycle: Cycle | null }) {
 
 export default function AppLayout() {
   const { role } = useSession()
-  const [actions, setActions] = useState<ReactNode>(null)
   const { cycle } = useCycle()
   const location = useLocation()
   const isMobile = useMediaQuery(MOBILE_QUERY)
@@ -337,12 +338,10 @@ export default function AppLayout() {
   const openMenu = () => setMenu({ open: true, path: location.pathname })
   const closeMenu = () => setMenu((prev) => ({ ...prev, open: false }))
 
-  if (!role) return null
+  // Phones: the floating menu button slides away while the page scrolls down.
+  const menuButton = useHideOnScroll(isMobile, location.pathname)
 
-  // The bar exists for the hamburger and for whatever the current screen pushes
-  // into it. On desktop the hamburger is hidden, so a screen that injects
-  // nothing leaves the bar with no reason to occupy any height at all.
-  const showBar = isMobile || actions !== null
+  if (!role) return null
 
   // Data-heavy pages that need to stretch to the edges of wide monitors
   const isWidePage = [
@@ -352,7 +351,8 @@ export default function AppLayout() {
     '/scoreboard',
     '/check-in',
     '/demographics',
-    '/groups'
+    '/groups',
+    '/templates',
   ].some((path) => location.pathname.startsWith(path))
 
   const containerClass = isWidePage ? '' : 'mx-auto w-full max-w-7xl'
@@ -362,35 +362,26 @@ export default function AppLayout() {
       <Sidebar cycle={cycle} />
 
       <div className="flex min-w-0 flex-1 flex-col bg-bruin-50 relative">
-        {/*
-          What used to be a permanent 64px white bar across every screen. It is
-          now transparent, sized by its contents, and rendered only when it has
-          any — which on a desktop viewing a screen that injects nothing is
-          never, so the grading surfaces get the whole height back.
-        */}
-        {showBar && (
-          <div className="flex shrink-0 items-center gap-3 px-4 pt-4 md:px-6">
-            <button
-              type="button"
-              onClick={openMenu}
-              aria-label="Open navigation"
-              aria-expanded={menuOpen}
-              className="-ml-1 flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900 md:hidden"
-            >
-              <MenuIcon className="h-5 w-5" />
-            </button>
-            {actions && <div className="ml-auto flex items-center gap-3">{actions}</div>}
-          </div>
+        {isMobile && (
+          <FloatingMenuButton
+            hidden={menuButton.hidden}
+            expanded={menuOpen}
+            onClick={openMenu}
+            onReveal={menuButton.reveal}
+          />
         )}
 
-        {/* The bottom padding carries the iPhone home indicator's inset, which
-            the deleted bottom bar claimed with a `pb-safe` class that was never
-            defined anywhere and compiled to nothing. */}
-        <main className="force-scrollbar min-h-0 flex-1 overflow-auto bg-bruin-50 px-4 py-6 pb-[calc(1.5rem+env(safe-area-inset-bottom))] md:px-6 md:pb-6">
+        {/* On phones the top padding is the strip the menu button floats in
+            (0.75rem inset + 2.75rem button + a little air). The bottom padding
+            carries the iPhone home indicator's inset, which the deleted bottom
+            bar claimed with a `pb-safe` class that was never defined anywhere
+            and compiled to nothing. */}
+        <main
+          onScroll={menuButton.onScroll}
+          className="force-scrollbar min-h-0 flex-1 overflow-auto bg-bruin-50 px-4 pt-[calc(4rem+env(safe-area-inset-top))] pb-[calc(1.5rem+env(safe-area-inset-bottom))] md:px-6 md:pt-6 md:pb-6"
+        >
           <div className={containerClass}>
-            <TopBarContext.Provider value={setActions}>
-              <Outlet />
-            </TopBarContext.Provider>
+            <Outlet />
           </div>
         </main>
       </div>

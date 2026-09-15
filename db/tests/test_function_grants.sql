@@ -44,7 +44,7 @@ declare
     'get_stage_deliberation_data', 'move_pnm_group_member_for_actor',
     'pairwise_admin_snapshot', 'pairwise_reviewer_progress', 'prune_pairwise_comparisons',
     'reassign_pairwise_reviewer', 'rebalance_pairwise_comparisons',
-    'reset_candidate_stage_status_for_actor', 'reset_pnm_groups', 'reviewer_progress',
+    'reset_candidate_stage_status_for_actor', 'reset_pnm_groups',
     'rotate_cycle_webhook_secret', 'round_review_notes', 'save_cycle_questions',
     'update_cycle_field_config'
   ];

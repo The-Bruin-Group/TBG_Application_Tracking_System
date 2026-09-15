@@ -228,57 +228,80 @@ export default function AdminHome() {
         <div className="flex flex-col justify-between rounded-2xl border border-slate-200/80 bg-white p-6 shadow-sm">
           <div>
             <SectionLabel className="mb-2">Graders</SectionLabel>
-            {/* One cohort-level line: the rows below only cover the first few, so
-                this says what they cannot. Per-grader state is read off the rows. */}
-            <div className="flex items-center justify-between">
-              <span className="text-sm font-semibold text-slate-900">
-                {overview.graders_active} of {overview.graders_total} started
-              </span>
-              {overview.graders_not_started > 0 && (
-                <span className="text-xs font-bold text-warning-fg">
-                  {overview.graders_not_started} not started
-                </span>
-              )}
-            </div>
+            {/* Per-grader rows are resume-round only: later rounds are claimed a
+                group at a time, so there is no per-grader workload to show. */}
+            {currentStage === 'application' ? (
+              <>
+                {/* One cohort-level line: the rows below only cover the first few, so
+                    this says what they cannot. Per-grader state is read off the rows. */}
+                <div className="flex items-center justify-between">
+                  <span className="text-sm font-semibold text-slate-900">
+                    {overview.graders_active} of {overview.graders_total} started
+                  </span>
+                  {overview.graders_not_started > 0 && (
+                    <span className="text-xs font-bold text-warning-fg">
+                      {overview.graders_not_started} not started
+                    </span>
+                  )}
+                </div>
 
-            {reviewers.length > 0 ? (
-              <div className="mt-5 space-y-3.5">
-                {reviewers.slice(0, 4).map((r) => {
-                  const pct = r.assigned > 0 ? Math.round((r.completed / r.assigned) * 100) : 100
-                  return (
-                    <div key={r.id} className="space-y-1">
-                      <div className="flex items-center justify-between text-xs">
-                        <span className="font-medium text-slate-800 truncate pr-2">{r.name}</span>
-                        <span className="tabular text-slate-600 shrink-0">
-                          {r.completed} / {r.assigned}
-                        </span>
-                      </div>
-                      <div className="h-2 w-full overflow-hidden rounded-full bg-slate-100">
-                        <div
-                          className="h-full rounded-full bg-bruin-800 transition-all duration-300"
-                          style={{ width: `${Math.min(100, pct)}%` }}
-                        />
-                      </div>
-                    </div>
-                  )
-                })}
-              </div>
+                {reviewers.length > 0 ? (
+                  <div className="mt-5 space-y-3.5">
+                    {reviewers.slice(0, 4).map((r) => {
+                      const pct = r.assigned > 0 ? Math.round((r.completed / r.assigned) * 100) : 100
+                      return (
+                        <div key={r.id} className="space-y-1">
+                          <div className="flex items-center justify-between text-xs">
+                            <span className="font-medium text-slate-800 truncate pr-2">{r.name}</span>
+                            <span className="tabular text-slate-600 shrink-0">
+                              {r.completed} / {r.assigned}
+                            </span>
+                          </div>
+                          <div className="h-2 w-full overflow-hidden rounded-full bg-slate-100">
+                            <div
+                              className="h-full rounded-full bg-bruin-800 transition-all duration-300"
+                              style={{ width: `${Math.min(100, pct)}%` }}
+                            />
+                          </div>
+                        </div>
+                      )
+                    })}
+                  </div>
+                ) : (
+                  <div className="flex flex-col items-center justify-center py-6 text-center text-xs text-slate-400">
+                    <p className="font-medium text-slate-600">No assignments in this round yet.</p>
+                  </div>
+                )}
+              </>
             ) : (
-              <div className="flex flex-col items-center justify-center py-6 text-center text-xs text-slate-400">
-                <p className="font-medium text-slate-600">No assignments in this round yet.</p>
+              <div className="mt-1 space-y-2">
+                {currentStage !== 'decision' && (
+                  <p className="text-sm font-semibold text-slate-900">
+                    <span className="tabular">{overview.total_reviews}</span> review
+                    {overview.total_reviews === 1 ? '' : 's'} submitted this round
+                  </p>
+                )}
+                <p className="text-xs leading-relaxed text-slate-500">
+                  Per-grader progress is tracked for the resume round only. From coffee chat on,
+                  graders claim a group at a time, and each one&apos;s progress through their group
+                  shows on the grading screen.
+                </p>
               </div>
             )}
           </div>
 
-          <div className="mt-4 pt-3 border-t border-slate-100 flex justify-end">
-            <Link
-              to="/scoreboard"
-              className="inline-flex items-center gap-1 text-xs font-semibold text-bruin-800 hover:text-bruin-900 transition hover:underline"
-            >
-              Open graders
-              <ArrowRightIcon />
-            </Link>
-          </div>
+          {/* Grader Progress only exists for the resume round (see Scoreboard). */}
+          {currentStage === 'application' && (
+            <div className="mt-4 pt-3 border-t border-slate-100 flex justify-end">
+              <Link
+                to="/scoreboard"
+                className="inline-flex items-center gap-1 text-xs font-semibold text-bruin-800 hover:text-bruin-900 transition hover:underline"
+              >
+                Open graders
+                <ArrowRightIcon />
+              </Link>
+            </div>
+          )}
         </div>
       </div>
 

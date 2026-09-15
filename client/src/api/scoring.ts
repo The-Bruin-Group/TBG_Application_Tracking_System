@@ -1,12 +1,12 @@
 import { apiGet } from '../lib/api'
-import type { ApplicantPool, ReviewerProgress, Stage } from '../types'
+import type { ApplicantPool, Stage } from '../types'
 
 /**
  * Scoring reads.
  *
  * Nothing in here computes a score. Every number is produced by Postgres —
  * `review_scores`, `application_scores`, `application_rankings()`,
- * `reviewer_progress()` — so a SQL query, an export, and the UI cannot disagree
+ * `pairwise_reviewer_progress()` — so a SQL query, an export, and the UI cannot disagree
  * about who ranks where. These functions only fetch and type the results.
  */
 
@@ -30,19 +30,6 @@ export interface RankingRow {
   losses: number
   comparison_count: number
   uncertainty: number
-}
-
-export interface ReviewerProgressRow {
-  reviewer_id: string
-  full_name: string
-  email: string
-  role: 'admin' | 'member' | 'applicant'
-  assigned: number
-  complete: number
-  in_progress: number
-  not_started: number
-  mean_score: number | null
-  last_activity_at: string | null
 }
 
 export interface PairwiseProgressRow {
@@ -125,28 +112,6 @@ export async function getApplicationRankings(
         uncertainty: Number(r.uncertainty),
       }) as RankingRow,
   )
-}
-
-/**
- * Returned in the existing `ReviewerProgress` shape — nested `reviewer` and all —
- * so the scoreboard needed only its import swapped, not a rewrite.
- */
-export async function getReviewerProgress(cycleId: string): Promise<ReviewerProgress[]> {
-  const data = await apiGet<ReviewerProgressRow[]>(`/api/scoring/reviewer-progress?${qs({ cycle_id: cycleId })}`)
-  return data.map((r) => ({
-    reviewer: {
-      id: r.reviewer_id,
-      full_name: r.full_name,
-      email: r.email,
-      role: r.role,
-    },
-    assigned: r.assigned,
-    complete: r.complete,
-    in_progress: r.in_progress,
-    not_started: r.not_started,
-    mean_score: num(r.mean_score),
-    last_activity_at: r.last_activity_at,
-  }))
 }
 
 /**

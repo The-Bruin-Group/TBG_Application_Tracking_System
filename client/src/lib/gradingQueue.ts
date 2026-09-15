@@ -128,6 +128,39 @@ export function pickNextGroup(
   return null
 }
 
+/** Where one candidate's card stands, as far as submitting the group goes. */
+export interface CardSubmitState {
+  id: string
+  /** Every category is scored. */
+  ready: boolean
+  /** Already submitted (and still fully scored). */
+  submitted: boolean
+  /** A note is over the length limit, so the server would refuse it. */
+  tooLong: boolean
+}
+
+/**
+ * A group is submitted whole: nobody in it can be submitted until everyone
+ * still unsubmitted has a score (and every note is within the limit). Graders
+ * sit with the whole group at once, so a lone early submit is almost always a
+ * grade given before the others were weighed against it.
+ *
+ * `toSubmit` is everyone still unsubmitted once the group qualifies, and empty
+ * until then; `unscored` and `tooLong` say what is holding it up.
+ */
+export function groupSubmission(cards: CardSubmitState[]): {
+  canSubmit: boolean
+  toSubmit: string[]
+  unscored: number
+  tooLong: number
+} {
+  const pending = cards.filter((c) => !c.submitted)
+  const unscored = pending.filter((c) => !c.ready).length
+  const tooLong = pending.filter((c) => c.ready && c.tooLong).length
+  const canSubmit = pending.length > 0 && unscored === 0 && tooLong === 0
+  return { canSubmit, toSubmit: canSubmit ? pending.map((c) => c.id) : [], unscored, tooLong }
+}
+
 /** The slice of the ordered queue that prev/next may move within. */
 export function groupWindow<T extends HasAppId>(
   groups: QueueGroupOf<T>[] | null,

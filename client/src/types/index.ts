@@ -539,7 +539,7 @@ export const ROUND_CONFIG: Record<Stage, RoundConfig> = {
     ],
     guidance: INTERVIEW_RUBRIC,
     noteFields: [
-      { id: 'notes', label: 'Notes', placeholder: 'What you talked about, your read on them, and anything to follow up on.' },
+      { id: 'notes', label: 'Notes', placeholder: 'Your Notes big bro' },
     ],
   },
   group_showcase: {
@@ -550,7 +550,7 @@ export const ROUND_CONFIG: Record<Stage, RoundConfig> = {
     ],
     guidance: INTERVIEW_RUBRIC,
     noteFields: [
-      { id: 'notes', label: 'Notes', placeholder: 'What they did in the group, your read on them, and anything to probe in the final round.' },
+      { id: 'notes', label: 'Notes', placeholder: 'Your notes big bro' },
     ],
   },
   final_round: {
@@ -560,7 +560,7 @@ export const ROUND_CONFIG: Record<Stage, RoundConfig> = {
       { id: 'overall', label: 'Overall Rating' },
     ],
     guidance: INTERVIEW_RUBRIC,
-    noteFields: [{ id: 'notes', label: 'Notes', placeholder: 'What stood out in the case.' }],
+    noteFields: [{ id: 'notes', label: 'Notes', placeholder: 'Your Notes big bro.' }],
   },
   decision: {
     title: 'Decision',
@@ -593,18 +593,6 @@ export interface DemographicBreakdown {
   categories: { key: string; label: string }[]
   /** stage → category key → count of applicants who reached that stage. */
   by_stage: Record<Stage, Record<string, number>>
-}
-
-/** A reviewer's grading progress, for the admin progress screen. */
-export interface ReviewerProgress {
-  reviewer: User
-  assigned: number
-  complete: number
-  in_progress: number
-  not_started: number
-  /** Mean overall score this reviewer gives — surfaces harsh/lenient graders. */
-  mean_score: number | null
-  last_activity_at: string | null
 }
 
 /** A club account plus the workload attached to it, for the team screen. */

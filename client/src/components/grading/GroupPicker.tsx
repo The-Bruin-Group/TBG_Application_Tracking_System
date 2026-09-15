@@ -4,7 +4,7 @@ import type { GroupProgress } from '../../lib/gradingQueue'
 import { Drawer } from '../ui'
 import { ArrowRightIcon, CheckIcon, UsersIcon } from '../icons'
 import { useDismiss } from '../useDismiss'
-import { useMediaQuery } from '../useMediaQuery'
+import { useMediaQuery } from '../../lib/useMediaQuery'
 
 /**
  * The round's groups as a list of buttons, with the reviewer's progress through
@@ -112,20 +112,25 @@ export function GroupList({
 }
 
 /**
- * The top-bar group switcher: a popover from `sm` up, a bottom sheet on phones,
- * where a list anchored to the top-right corner is out of a thumb's reach.
+ * The group switcher, on the grading screen above the rubric: a popover from
+ * `sm` up, a bottom sheet on phones, where an anchored list is out of a thumb's
+ * reach. `stretch` fills its container (the rubric column) instead of sizing to
+ * its label.
  */
 export function GroupPicker({
   groups,
   selectedGroupId,
   onChoose,
   showManageLink,
+  stretch = false,
 }: {
   groups: GroupProgress[]
   selectedGroupId: string | null
   onChoose: (groupId: string) => Promise<void>
   /** Admins keep a way to the Groups page, where groups are drawn and moved. */
   showManageLink: boolean
+  /** Fill the container's width, label at the left and chevron at the right. */
+  stretch?: boolean
 }) {
   const [open, setOpen] = useState(false)
   const wide = useMediaQuery('(min-width: 640px)')
@@ -158,15 +163,17 @@ export function GroupPicker({
   )
 
   return (
-    <div ref={containerRef} className="relative">
+    <div ref={containerRef} className={`relative ${stretch ? 'w-full' : ''}`}>
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
         aria-expanded={open}
-        className="flex h-10 max-w-[45vw] items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-700 shadow-sm transition hover:bg-slate-50 sm:max-w-none"
+        className={`flex h-10 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-700 shadow-sm transition hover:bg-slate-50 ${
+          stretch ? 'w-full' : 'max-w-[45vw] sm:max-w-none'
+        }`}
       >
         <UsersIcon className="h-4 w-4 shrink-0 text-slate-500" />
-        <span className="truncate">{current?.label ?? 'Choose group'}</span>
+        <span className={`truncate ${stretch ? 'flex-1 text-left' : ''}`}>{current?.label ?? 'Choose group'}</span>
         {current && (
           <span className="tabular shrink-0 rounded bg-slate-100 px-1.5 py-0.5 text-[11px] text-slate-600">
             {current.done}/{current.total}

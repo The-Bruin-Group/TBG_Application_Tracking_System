@@ -15,7 +15,6 @@ import type {
 } from '../types'
 import { GRADE_COHORT_LABELS, type Cycle } from '../types'
 import { useAsync } from '../components/useAsync'
-import { useTopBarActions } from '../components/topbar'
 import { Button, Card, Drawer, EmptyState, SectionHeading, Spinner, formatDate } from '../components/ui'
 import { ArrowRightIcon, CheckIcon, ExternalLinkIcon } from '../components/icons'
 import PdfViewer from '../components/PdfViewer'
@@ -171,24 +170,6 @@ export default function ApplicationCompare() {
     }
   }
 
-  // TopBar progress indicator (single clean progress counter badge)
-  useTopBarActions(
-    () => (
-      <>
-        {queue.length > 0 && (
-          <span
-            className="flex h-10 w-10 shrink-0 flex-col items-center justify-center rounded-full border-2 border-bruin-600 bg-white text-bruin-700 shadow-xs"
-            title={`${completed} of ${queue.length} submitted`}
-          >
-            <span className="text-xs font-bold leading-none">{completed}</span>
-            <span className="text-[7px] font-semibold uppercase tracking-wide text-slate-500">done</span>
-          </span>
-        )}
-      </>
-    ),
-    [completed, queue.length],
-  )
-
   if (loading) {
     return (
       <Card>
@@ -278,7 +259,8 @@ export default function ApplicationCompare() {
               </div>
             )}
 
-            {/* View Queue Button */}
+            {/* View Queue Button — its badge is the round's progress count (the
+                top bar's "done" circle used to repeat it). */}
             <button
               type="button"
               onClick={() => setQueueOpen(true)}
@@ -526,12 +508,16 @@ function ComparisonPane({
         )}
       </div>
 
-      {/* Mobile Tab Bar */}
+      {/* Mobile Tab Bar. Sticky offsets are measured inside <main>'s padding,
+          and on phones that top padding is the strip the floating menu button
+          sits in (AppLayout) — so the negative top pins the bar flush to the
+          screen's top edge instead of 4rem down with the page showing above it.
+          The menu button slides away as you scroll down, leaving it clear. */}
       {isMobile && (
         <div
           role="tablist"
           aria-label="Candidate"
-          className="flex sticky top-0 z-20 bg-white border-b border-slate-200 shadow-sm"
+          className="flex sticky -top-[calc(4rem+env(safe-area-inset-top))] z-20 bg-white border-b border-slate-200 shadow-sm"
         >
           <button
             role="tab"

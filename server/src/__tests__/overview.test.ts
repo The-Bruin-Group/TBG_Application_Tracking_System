@@ -17,7 +17,6 @@ interface MockDbState {
   review_assignments: any[]
   round_categories: any[]
   rpc_pairwise_reviewer_progress?: any[] | Error
-  rpc_reviewer_progress?: any[] | Error
 }
 
 function createMockSupabase(db: MockDbState) {
@@ -74,12 +73,6 @@ function createMockSupabase(db: MockDbState) {
           throw db.rpc_pairwise_reviewer_progress
         }
         return { data: db.rpc_pairwise_reviewer_progress ?? [], error: null }
-      }
-      if (fnName === 'reviewer_progress') {
-        if (db.rpc_reviewer_progress instanceof Error) {
-          throw db.rpc_reviewer_progress
-        }
-        return { data: db.rpc_reviewer_progress ?? [], error: null }
       }
       return { data: [], error: null }
     },
@@ -435,11 +428,6 @@ describe('Milestone 2 Stress Testing: Overview & Dashboards', () => {
           // app4 is unassigned
         ],
         round_categories: [],
-        rpc_reviewer_progress: [
-          { reviewer_id: 'rev1', assigned: 1, complete: 1, in_progress: 0, not_started: 0 },
-          { reviewer_id: 'rev2', assigned: 1, complete: 0, in_progress: 1, not_started: 0 },
-          { reviewer_id: 'rev3', assigned: 1, complete: 0, in_progress: 0, not_started: 1 },
-        ],
       })
 
       const res = await computeAdminOverview('c1', mockSupa as any)
@@ -448,10 +436,18 @@ describe('Milestone 2 Stress Testing: Overview & Dashboards', () => {
       assert.strictEqual(res.reviewed, 1) // app1
       assert.strictEqual(res.awaiting_review, 3) // app2, app3, app4
       assert.strictEqual(res.drafts, 1) // r2
-      assert.strictEqual(res.graders_total, 3)
-      assert.strictEqual(res.graders_not_started, 2) // rev2 and rev3 have complete === 0
-      assert.strictEqual(res.graders_behind, 2) // rev2, rev3
-      assert.strictEqual(res.total_reviews, 1)
+      // Grader counts are resume-round only: nothing past it hands out work
+      // that can be counted per grader.
+      assert.strictEqual(res.graders_total, 0)
+      assert.strictEqual(res.graders_not_started, 0)
+      assert.strictEqual(res.graders_behind, 0)
+      assert.deepStrictEqual(res.reviewer_breakdown, [])
+      assert.strictEqual(res.total_reviews, 1) // r1, counted from review_scores
+      assert.ok(
+        res.attention.every((a) => a.to !== '/scoreboard'),
+        'no attention item may link to Grader Progress past the resume round',
+      )
+      assert.strictEqual(res.attention.find((a) => a.key === 'drafts'), undefined)
 
       // Check attention item for unassigned candidate app4
       const unassignedItem = res.attention.find((a) => a.key === 'unassigned')
