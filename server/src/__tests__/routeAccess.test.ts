@@ -4,8 +4,9 @@ import crypto from 'node:crypto'
 import { clearActorCache } from '../authz/actor'
 import { SERVICE_KEY, answerUsers, call, user } from './support/worker'
 
-// Stage 2e: the remaining screens' reads and admin functions, each behind the
-// same line its policy or function guard drew.
+// The access matrix: every staff read and admin-only function, called as each
+// role, so a route that loses its guard shows up here even if its own suite
+// only exercises the happy path.
 
 const ADMIN = user('admin')
 const MEMBER = user('member')
@@ -78,7 +79,7 @@ const ADMIN_ONLY: Route[] = [
   ['PATCH', `/api/team/users/${crypto.randomUUID()}/name`, { first_name: 'Jo', last_name: 'Bruin' }],
 ]
 
-describe('stage 2e reads and admin functions', () => {
+describe('route access by role', () => {
   beforeEach(() => {
     clearActorCache()
     installStub()

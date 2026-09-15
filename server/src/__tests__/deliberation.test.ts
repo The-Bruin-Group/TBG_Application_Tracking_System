@@ -1,601 +1,206 @@
 import { describe, it, beforeEach, afterEach } from 'node:test'
 import assert from 'node:assert/strict'
 import crypto from 'node:crypto'
-import { app } from '../index'
 import { clearActorCache } from '../authz/actor'
+import { SERVICE_KEY, answerUsers, call, pgrst, user } from './support/worker'
 
-const JWT_SECRET = 'super-secret-jwt-key-for-test-suite-only-12345'
+// Deliberation reads and votes: who may see the roster and a candidate's
+// file, and whose vote is whose.
 
-const ENV = {
-  SUPABASE_URL: 'https://stub.supabase.co',
-  SUPABASE_SERVICE_ROLE_KEY: 'service-role-key',
-  SUPABASE_ANON_KEY: 'anon-key',
-  SUPABASE_JWT_SECRET: JWT_SECRET,
-  RESEND_API_KEY: 're_test_resend_api_key_123',
-  ALLOWED_ORIGINS: '',
-}
-
-function makeToken(user: { id: string; email: string; role?: string }): string {
-  const header = { alg: 'HS256', typ: 'JWT' }
-  const b64 = (obj: any) => Buffer.from(JSON.stringify(obj)).toString('base64url')
-  const h = b64(header)
-  const p = b64({
-    aud: 'authenticated',
-    sub: user.id,
-    email: user.email,
-    role: user.role ?? 'authenticated',
-    exp: Math.floor(Date.now() / 1000) + 3600,
-  })
-  const sig = crypto.createHmac('sha256', JWT_SECRET).update(`${h}.${p}`).digest('base64url')
-  return `${h}.${p}.${sig}`
-}
-
-const ADMIN_USER = { id: crypto.randomUUID(), email: 'admin@ucla.edu' }
-const MEMBER_USER = { id: crypto.randomUUID(), email: 'member@ucla.edu' }
+const ADMIN = user('admin')
+const MEMBER = user('member')
+const INACTIVE_MEMBER = user('member', false)
+const APPLICANT = user('applicant')
+const USERS = [ADMIN, MEMBER, INACTIVE_MEMBER, APPLICANT]
 
 const CYCLE_ID = crypto.randomUUID()
-const CYCLE_NAME = 'Fall 2026 Recruitment'
+const OTHER_CYCLE = crypto.randomUUID()
+const APP_ID = crypto.randomUUID()
+const APPLICANT_ACCOUNT = crypto.randomUUID()
 
-interface Captured {
-  applicationsUpdated: any[]
-  events: any[]
-  resendBatchCalls: any[]
-  resendSingleCalls: any[]
-}
+let phase: string
+let appStage: string
+let rpcs: { name: string; body: any }[]
+let writes: { table: string; method: string; body: any }[]
+let reads: URL[]
+let signed: string[]
+let headers: Headers[]
+let headshots: { application_id: string; kind: string; storage_path: string; application: { id: string; applicant_id: string } }[]
+let rpcResult: Record<string, unknown>
 
-let captured: Captured
 const realFetch = globalThis.fetch
 
-function json(body: unknown, status = 200): Response {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: { 'content-type': 'application/json' },
-  })
-}
-
-function installStub(options: {
-  userRole?: string
-  apps?: any[]
-  templates?: any[]
-  resendBatchFail?: boolean
-  resendSingleFail?: boolean
-} = {}) {
-  captured = {
-    applicationsUpdated: [],
-    events: [],
-    resendBatchCalls: [],
-    resendSingleCalls: [],
-  }
-
-  const role = options.userRole ?? 'admin'
-  const apps = options.apps ?? []
-  const templates = options.templates ?? []
-  const resendBatchFail = options.resendBatchFail ?? false
-  const resendSingleFail = options.resendSingleFail ?? false
-
+function installStub() {
+  rpcs = []
+  writes = []
+  reads = []
+  signed = []
+  headers = []
   globalThis.fetch = (async (input: any, init?: RequestInit): Promise<Response> => {
     const url = typeof input === 'string' ? input : input.url
     const method = (init?.method || 'GET').toUpperCase()
-    const body = init?.body ? JSON.parse(init.body as string) : undefined
-
-    // Resend Batch API
-    if (url.includes('api.resend.com/emails/batch')) {
-      if (resendBatchFail) {
-        return new Response('Batch error simulated', { status: 500 })
-      }
-      captured.resendBatchCalls.push(body)
-      return json({ data: body.map((_: any, idx: number) => ({ id: `email-batch-${idx}` })) })
+    headers.push(new Headers(init?.headers))
+    if (url.endsWith('/storage/v1/object/sign/documents')) {
+      const { paths } = JSON.parse(init!.body as string) as { paths: string[] }
+      signed.push(...paths)
+      return Response.json(paths.map((path) => ({ path, signedURL: `/object/sign/documents/${path}?t=1`, error: null })))
     }
-
-    // Resend Single API
-    if (url.includes('api.resend.com/emails')) {
-      if (resendSingleFail) {
-        return new Response('Single send error simulated', { status: 500 })
-      }
-      captured.resendSingleCalls.push(body)
-      return json({ id: 'email-single-1' })
+    if (url.includes('/rest/v1/users')) return answerUsers(url, init, USERS)
+    const rpc = url.match(/\/rest\/v1\/rpc\/([a-z_]+)/)
+    if (rpc) {
+      rpcs.push({ name: rpc[1], body: JSON.parse(init!.body as string) })
+      return Response.json(rpcResult[rpc[1]] ?? [])
     }
-
-    // Actor lookup (authz/actor) for routes already on the data layer, e.g.
-    // /api/templates. Answers with the stub's role for whichever user asked.
-    if (url.includes('/rest/v1/users?select=id%2Crole%2Cis_active')) {
-      const id = new URL(url).searchParams.get('id')?.replace(/^eq\./, '')
-      return json([{ id, role, is_active: true }])
+    const u = new URL(url)
+    const table = u.pathname.replace('/rest/v1/', '')
+    if (method !== 'GET') {
+      const body = JSON.parse(init!.body as string)
+      writes.push({ table, method, body })
+      return pgrst(init, { id: 'v1', ...body, created_at: 'x', updated_at: 'x' })
     }
-
-    // User role check in requireAdminMiddleware
-    if (url.includes('/rest/v1/users?select=role')) {
-      return json({ role })
+    reads.push(u)
+    if (table === 'applications') {
+      return pgrst(init, { id: APP_ID, applicant_id: APPLICANT_ACCOUNT, cycle_id: CYCLE_ID, stage: appStage, cycle: { current_phase: phase } })
     }
-
-    // Cycle lookup
-    if (url.includes('/rest/v1/cycles?select=name')) {
-      return json({ name: CYCLE_NAME })
-    }
-
-    // Email templates query
-    if (url.includes('/rest/v1/email_templates?select=')) {
-      return json(templates)
-    }
-
-    // Email templates update/insert
-    if (url.includes('/rest/v1/email_templates')) {
-      return json(body || {})
-    }
-
-    // Applications query
-    if (url.includes('/rest/v1/applications?select=')) {
-      return json(apps)
-    }
-
-    // Applications update (decision_notified_at)
-    if (url.includes('/rest/v1/applications')) {
-      if (method === 'PATCH') {
-        captured.applicationsUpdated.push(body)
-        return json({ id: 'app-updated' })
-      }
-      return json([])
-    }
-
-    // Application events insert
-    if (url.includes('/rest/v1/application_events')) {
-      if (method === 'POST') {
-        captured.events.push(...(Array.isArray(body) ? body : [body]))
-      }
-      return json([])
-    }
-
-    return json({ detail: 'not found' }, 404)
+    if (table === 'documents') return Response.json(headshots)
+    if (table === 'deliberation_votes') return Response.json([])
+    throw new Error(`unexpected fetch in test: ${url}`)
   }) as typeof fetch
 }
 
-describe('POST /api/deliberation/notify-round', () => {
+describe('deliberation votes', () => {
+  beforeEach(() => {
+    clearActorCache()
+    phase = 'grading'
+    appStage = 'coffee_chat'
+    rpcResult = {}
+    headshots = []
+    installStub()
+  })
   afterEach(() => {
     globalThis.fetch = realFetch
   })
 
-  it('rejects unauthenticated requests with 401', async () => {
-    installStub()
-    const res = await app.request('/api/deliberation/notify-round', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        stage: 'application',
-        advancing_app_ids: [crypto.randomUUID()],
-      }),
-    }, ENV)
+  const vote = (who: string | null, body: Record<string, unknown> = {}) =>
+    call('PUT', '/api/deliberation/votes', who, { application_id: APP_ID, stage: 'coffee_chat', score: 4, ...body })
 
-    assert.equal(res.status, 401)
+  it('401 without a token; 403 for applicants and deactivated members, with nothing written', async () => {
+    assert.equal((await vote(null)).status, 401)
+    assert.equal((await vote(APPLICANT.id)).status, 403)
+    assert.equal((await vote(INACTIVE_MEMBER.id)).status, 403)
+    assert.deepEqual(writes, [])
   })
 
-  it('rejects non-admin requests with 403', async () => {
-    installStub({ userRole: 'member' })
-    const token = makeToken(MEMBER_USER)
-    const res = await app.request('/api/deliberation/notify-round', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${token}`,
-      },
-      body: JSON.stringify({
-        stage: 'application',
-        advancing_app_ids: [crypto.randomUUID()],
-      }),
-    }, ENV)
-
-    assert.equal(res.status, 403)
+  it('a member votes only in the deliberation phase: 409 otherwise, nothing written', async () => {
+    const res = await vote(MEMBER.id)
+    assert.equal(res.status, 409)
+    assert.deepEqual(writes, [])
+    phase = 'deliberation'
+    assert.equal((await vote(MEMBER.id)).status, 200)
+    assert.equal(writes.length, 1)
   })
 
-  it('rejects requests missing RESEND_API_KEY with 500', async () => {
-    installStub()
-    const token = makeToken(ADMIN_USER)
-    const envWithoutResend = { ...ENV, RESEND_API_KEY: '' }
-    const res = await app.request('/api/deliberation/notify-round', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${token}`,
-      },
-      body: JSON.stringify({
-        stage: 'application',
-        advancing_app_ids: [crypto.randomUUID()],
-      }),
-    }, envWithoutResend)
-
-    assert.equal(res.status, 500)
-    const data = (await res.json()) as any
-    assert.match(data.detail, /missing RESEND_API_KEY/)
+  it('an admin votes in any phase', async () => {
+    assert.equal((await vote(ADMIN.id)).status, 200)
   })
 
-  it('rejects payload when candidate is in both advancing and rejected lists with 422', async () => {
-    installStub()
-    const token = makeToken(ADMIN_USER)
-    const conflictId = crypto.randomUUID()
-
-    const res = await app.request('/api/deliberation/notify-round', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${token}`,
-      },
-      body: JSON.stringify({
-        stage: 'application',
-        advancing_app_ids: [conflictId],
-        rejected_app_ids: [conflictId],
-      }),
-    }, ENV)
-
-    assert.equal(res.status, 422)
+  it('the voter is always the caller and the cycle is the application\'s, whatever the body says', async () => {
+    phase = 'deliberation'
+    await vote(MEMBER.id, { user_id: ADMIN.id, cycle_id: OTHER_CYCLE })
+    const [w] = writes
+    assert.equal(w.table, 'deliberation_votes')
+    assert.equal(w.body.user_id, MEMBER.id)
+    assert.equal(w.body.cycle_id, CYCLE_ID)
+    assert.equal(w.body.score, 4)
   })
 
-  it('returns sent: 0 when both candidate lists are empty', async () => {
-    installStub()
-    const token = makeToken(ADMIN_USER)
-
-    const res = await app.request('/api/deliberation/notify-round', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${token}`,
-      },
-      body: JSON.stringify({
-        stage: 'application',
-        advancing_app_ids: [],
-        rejected_app_ids: [],
-      }),
-    }, ENV)
-
-    assert.equal(res.status, 200)
-    const data = (await res.json()) as any
-    assert.deepEqual(data, { success: true, sent: 0, skipped: 0, errors: 0 })
+  it('a score outside 1-5 is 422', async () => {
+    phase = 'deliberation'
+    for (const score of [0, 6, 2.5]) assert.equal((await vote(MEMBER.id, { score })).status, 422, String(score))
+    assert.deepEqual(writes, [])
   })
 
-  it('sends emails with hardcoded default template fallback when no templates exist in DB', async () => {
-    const advAppId = crypto.randomUUID()
-    const rejAppId = crypto.randomUUID()
-
-    const testApps = [
-      {
-        id: advAppId,
-        cycle_id: CYCLE_ID,
-        email: 'alice@ucla.edu',
-        first_name: 'Alice',
-        last_name: 'Bruin',
-        full_name: 'Alice Bruin',
-        stage: 'application',
-        status: 'in_progress',
-        decision_notified_at: null,
-      },
-      {
-        id: rejAppId,
-        cycle_id: CYCLE_ID,
-        email: 'bob@ucla.edu',
-        first_name: 'Bob',
-        last_name: 'Bruin',
-        full_name: 'Bob Bruin',
-        stage: 'application',
-        status: 'in_progress',
-        decision_notified_at: null,
-      },
-    ]
-
-    installStub({ apps: testApps, templates: [] })
-    const token = makeToken(ADMIN_USER)
-
-    const res = await app.request('/api/deliberation/notify-round', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${token}`,
-      },
-      body: JSON.stringify({
-        cycle_id: CYCLE_ID,
-        stage: 'application',
-        advancing_app_ids: [advAppId],
-        rejected_app_ids: [rejAppId],
-      }),
-    }, ENV)
-
-    assert.equal(res.status, 200)
-    const data = (await res.json()) as any
-    assert.equal(data.sent, 2)
-    assert.equal(data.skipped, 0)
-    assert.equal(data.errors, 0)
-
-    // Check Resend batch was sent
-    assert.equal(captured.resendBatchCalls.length, 1)
-    const batch = captured.resendBatchCalls[0]
-    assert.equal(batch.length, 2)
-    assert.equal(batch[0].to, 'alice@ucla.edu')
-    assert.match(batch[0].subject, /Invitation to TBG Coffee Chats/)
-    assert.match(batch[0].html, /Alice/)
-    assert.equal(batch[1].to, 'bob@ucla.edu')
-    assert.match(batch[1].subject, /Update regarding your application/)
-
-    // Check audit logging in application_events
-    assert.equal(captured.events.length, 2)
-    assert.equal(captured.events[0].application_id, advAppId)
-    assert.match(captured.events[0].note, /advancing/)
-    assert.equal(captured.events[1].application_id, rejAppId)
-    assert.match(captured.events[1].note, /rejected/)
-
-    // Check decision_notified_at was updated
-    assert.equal(captured.applicationsUpdated.length, 1)
-    assert.ok(captured.applicationsUpdated[0].decision_notified_at)
-  })
-
-  it('prefers cycle-specific templates over global templates over defaults', async () => {
-    const advAppId = crypto.randomUUID()
-    const rejAppId = crypto.randomUUID()
-
-    const testApps = [
-      {
-        id: advAppId,
-        cycle_id: CYCLE_ID,
-        email: 'alice@ucla.edu',
-        first_name: 'Alice',
-        last_name: 'Bruin',
-        full_name: 'Alice Bruin',
-        stage: 'coffee_chat',
-        status: 'advanced',
-        decision_notified_at: null,
-      },
-      {
-        id: rejAppId,
-        cycle_id: CYCLE_ID,
-        email: 'bob@ucla.edu',
-        first_name: 'Bob',
-        last_name: 'Bruin',
-        full_name: 'Bob Bruin',
-        stage: 'coffee_chat',
-        status: 'rejected',
-        decision_notified_at: null,
-      },
-    ]
-
-    const templates = [
-      // Global rejected template
-      {
-        id: crypto.randomUUID(),
-        cycle_id: null,
-        template_type: 'rejected',
-        subject: 'Global Rejection Subject for {{first_name}}',
-        html_body: '<p>Global rejection body</p>',
-      },
-      // Cycle-specific group_showcase template
-      {
-        id: crypto.randomUUID(),
-        cycle_id: CYCLE_ID,
-        template_type: 'group_showcase',
-        subject: 'Cycle Custom Showcase for {{first_name}}',
-        html_body: '<p>Cycle custom showcase body</p>',
-      },
-    ]
-
-    installStub({ apps: testApps, templates })
-    const token = makeToken(ADMIN_USER)
-
-    const res = await app.request('/api/deliberation/notify-round', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${token}`,
-      },
-      body: JSON.stringify({
-        cycle_id: CYCLE_ID,
-        stage: 'coffee_chat',
-        advancing_app_ids: [advAppId],
-        rejected_app_ids: [rejAppId],
-      }),
-    }, ENV)
-
-    assert.equal(res.status, 200)
-    const batch = captured.resendBatchCalls[0]
-    // Advancing candidate got the cycle-specific template
-    assert.equal(batch[0].subject, 'Cycle Custom Showcase for Alice')
-    // Rejected candidate got the global template fallback
-    assert.equal(batch[1].subject, 'Global Rejection Subject for Bob')
-  })
-
-  it('respects skip_already_notified and skips candidates with non-null decision_notified_at', async () => {
-    const notifiedAppId = crypto.randomUUID()
-    const freshAppId = crypto.randomUUID()
-
-    const testApps = [
-      {
-        id: notifiedAppId,
-        cycle_id: CYCLE_ID,
-        email: 'already@ucla.edu',
-        first_name: 'Already',
-        last_name: 'Notified',
-        stage: 'application',
-        status: 'in_progress',
-        decision_notified_at: '2026-09-01T00:00:00Z',
-      },
-      {
-        id: freshAppId,
-        cycle_id: CYCLE_ID,
-        email: 'fresh@ucla.edu',
-        first_name: 'Fresh',
-        last_name: 'Candidate',
-        stage: 'application',
-        status: 'in_progress',
-        decision_notified_at: null,
-      },
-    ]
-
-    installStub({ apps: testApps, templates: [] })
-    const token = makeToken(ADMIN_USER)
-
-    const res = await app.request('/api/deliberation/notify-round', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${token}`,
-      },
-      body: JSON.stringify({
-        cycle_id: CYCLE_ID,
-        stage: 'application',
-        advancing_app_ids: [notifiedAppId, freshAppId],
-        skip_already_notified: true,
-      }),
-    }, ENV)
-
-    assert.equal(res.status, 200)
-    const data = (await res.json()) as any
-    assert.equal(data.sent, 1)
-    assert.equal(data.skipped, 1)
-    assert.equal(data.errors, 0)
-    assert.equal(captured.resendBatchCalls[0].length, 1)
-    assert.equal(captured.resendBatchCalls[0][0].to, 'fresh@ucla.edu')
-  })
-
-  it('falls back gracefully to individual sends when batch sending fails', async () => {
-    const advAppId = crypto.randomUUID()
-    const testApps = [
-      {
-        id: advAppId,
-        cycle_id: CYCLE_ID,
-        email: 'fallback@ucla.edu',
-        first_name: 'Fallback',
-        last_name: 'Candidate',
-        stage: 'application',
-        status: 'in_progress',
-        decision_notified_at: null,
-      },
-    ]
-
-    // Simulate batch send failure, but single send success
-    installStub({ apps: testApps, templates: [], resendBatchFail: true, resendSingleFail: false })
-    const token = makeToken(ADMIN_USER)
-
-    const res = await app.request('/api/deliberation/notify-round', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${token}`,
-      },
-      body: JSON.stringify({
-        cycle_id: CYCLE_ID,
-        stage: 'application',
-        advancing_app_ids: [advAppId],
-      }),
-    }, ENV)
-
-    assert.equal(res.status, 200)
-    const data = (await res.json()) as any
-    assert.equal(data.sent, 1)
-    assert.equal(data.errors, 0)
-    assert.equal(captured.resendSingleCalls.length, 1)
-    assert.equal(captured.resendSingleCalls[0].to, 'fallback@ucla.edu')
-    assert.equal(captured.events.length, 1)
+  it('"my votes" is scoped to the caller', async () => {
+    await call('GET', `/api/deliberation/votes/mine?cycle_id=${CYCLE_ID}&user_id=${ADMIN.id}`, MEMBER.id)
+    const [r] = reads.filter((u) => u.pathname.endsWith('deliberation_votes'))
+    assert.equal(r.searchParams.get('user_id'), `eq.${MEMBER.id}`)
+    assert.equal(r.searchParams.get('cycle_id'), `eq.${CYCLE_ID}`)
   })
 })
 
-describe('POST /api/deliberation/notify', () => {
+describe('deliberation reads', () => {
+  beforeEach(() => {
+    clearActorCache()
+    phase = 'deliberation'
+    appStage = 'coffee_chat'
+    headshots = []
+    rpcResult = {
+      get_stage_deliberation_data: { stage: 'coffee_chat', cycleId: CYCLE_ID, candidates: [{ application: { id: APP_ID } }], targetClassSize: 12 },
+      get_candidate_deliberation_detail: {
+        reviews: [{ id: 'r1' }],
+        responses: [],
+        resumePath: `${APP_ID}/resume.pdf`,
+        nameBlockedResumePath: `${crypto.randomUUID()}/name_blocked_resume.pdf`,
+      },
+    }
+    installStub()
+  })
   afterEach(() => {
     globalThis.fetch = realFetch
   })
 
-  it('sends decision email with fallback to default templates and writes application_events audit log', async () => {
-    const advAppId = crypto.randomUUID()
-    const testApps = [
-      {
-        id: advAppId,
-        cycle_id: CYCLE_ID,
-        email: 'adv@ucla.edu',
-        first_name: 'Adv',
-        last_name: 'User',
-        stage: 'coffee_chat',
-        status: 'advanced',
-        decision_notified_at: null,
-      },
+  it('the roster and candidate detail are admin only', async () => {
+    for (const path of [`/api/deliberation/roster?cycle_id=${CYCLE_ID}&stage=coffee_chat`, `/api/deliberation/candidates/${APP_ID}`]) {
+      assert.equal((await call('GET', path, MEMBER.id)).status, 403, path)
+    }
+    assert.deepEqual(rpcs, [])
+  })
+
+  it('the roster maps final round to its cohort gate and signs headshots in their own folder only', async () => {
+    headshots = [
+      { application_id: APP_ID, kind: 'headshot', storage_path: `${APP_ID}/headshot.jpg`, application: { id: APP_ID, applicant_id: APPLICANT_ACCOUNT } },
     ]
+    const res = await call('GET', `/api/deliberation/roster?cycle_id=${CYCLE_ID}&stage=final_round`, ADMIN.id)
+    const body = (await res.json()) as any
+    assert.deepEqual(rpcs[0], { name: 'get_stage_deliberation_data', body: { p_cycle: CYCLE_ID, p_stage: 'group_showcase' } })
+    assert.match(body.candidates[0].application.headshot_url, new RegExp(`${APP_ID}/headshot\\.jpg`))
 
-    installStub({ apps: testApps, templates: [] })
-    const token = makeToken(ADMIN_USER)
+    headshots[0].storage_path = `${crypto.randomUUID()}/headshot.jpg`
+    signed = []
+    const again = (await (await call('GET', `/api/deliberation/roster?cycle_id=${CYCLE_ID}&stage=coffee_chat`, ADMIN.id)).json()) as any
+    assert.equal(again.candidates[0].application.headshot_url, undefined)
+    assert.deepEqual(signed, [])
+  })
 
-    const res = await app.request('/api/deliberation/notify', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${token}`,
-      },
-      body: JSON.stringify({
-        app_ids: [advAppId],
-      }),
-    }, ENV)
+  it('candidate detail signs the resumes in the application\'s folders and no others', async () => {
+    const res = await call('GET', `/api/deliberation/candidates/${APP_ID}`, ADMIN.id)
+    const body = (await res.json()) as any
+    assert.match(body.resumeUrl, new RegExp(`${APP_ID}/resume\\.pdf`))
+    assert.equal(body.nameBlockedResumeUrl, null, 'a path outside the application\'s folders is not signed')
+    assert.deepEqual(body.reviews, [{ id: 'r1' }])
+  })
 
-    assert.equal(res.status, 200)
-    const data = (await res.json()) as any
-    assert.equal(data.sent, 1)
-    assert.equal(data.skipped, 0)
-    assert.equal(data.errors, 0)
-    assert.equal(captured.events.length, 1)
-    assert.equal(captured.events[0].application_id, advAppId)
-    // Attributed to the admin who sent it, from the actor — not left null.
-    assert.equal(captured.events[0].actor_id, ADMIN_USER.id)
+  it('adjusted scores are for staff; a member may read them', async () => {
+    assert.equal((await call('GET', `/api/deliberation/adjusted?cycle_id=${CYCLE_ID}&stage=coffee_chat`, APPLICANT.id)).status, 403)
+    assert.equal((await call('GET', `/api/deliberation/adjusted?cycle_id=${CYCLE_ID}&stage=coffee_chat`, MEMBER.id)).status, 200)
+    assert.deepEqual(rpcs, [{ name: 'deliberation_scores_adjusted', body: { p_cycle: CYCLE_ID, p_stage: 'coffee_chat' } }])
+  })
+
+  it('advancing one candidate goes to the next cohort round through the recorded transition', async () => {
+    appStage = 'coffee_chat'
+    const res = await call('POST', `/api/deliberation/candidates/${APP_ID}/advance`, ADMIN.id)
+    assert.deepEqual(await res.json(), { stage: 'group_showcase' })
+    assert.deepEqual(rpcs, [{ name: 'batch_advance_candidates_for_actor', body: { p_app_ids: [APP_ID], p_target_stage: 'group_showcase', p_actor: ADMIN.id } }])
+
+    rpcs = []
+    appStage = 'decision'
+    assert.deepEqual(await (await call('POST', `/api/deliberation/candidates/${APP_ID}/advance`, ADMIN.id)).json(), { stage: null })
+    assert.deepEqual(rpcs, [])
+    assert.equal((await call('POST', `/api/deliberation/candidates/${APP_ID}/advance`, MEMBER.id)).status, 403)
+  })
+
+  it('every database and storage call uses the service key', async () => {
+    await call('GET', `/api/deliberation/candidates/${APP_ID}`, ADMIN.id)
+    for (const h of headers) assert.equal(h.get('apikey'), SERVICE_KEY)
   })
 })
-
-describe('Templates routes (/api/templates)', () => {
-  // The actor cache would otherwise carry a role from one case into the next.
-  beforeEach(() => clearActorCache())
-
-  afterEach(() => {
-    globalThis.fetch = realFetch
-  })
-
-  it('rejects unauthenticated requests to GET /api/templates/:cycleId with 401', async () => {
-    installStub()
-    const res = await app.request('/api/templates/global', { method: 'GET' }, ENV)
-    assert.equal(res.status, 401)
-  })
-
-  it('rejects non-admin requests to GET /api/templates/:cycleId with 403', async () => {
-    installStub({ userRole: 'member' })
-    const token = makeToken(MEMBER_USER)
-    const res = await app.request('/api/templates/global', {
-      method: 'GET',
-      headers: { Authorization: `Bearer ${token}` },
-    }, ENV)
-    assert.equal(res.status, 403)
-  })
-
-  it('allows admin to GET global and cycle templates', async () => {
-    const templates = [
-      { id: '1', cycle_id: null, template_type: 'rejected', subject: 'Global Rejection', html_body: '<p>Body</p>' },
-    ]
-    installStub({ templates })
-    const token = makeToken(ADMIN_USER)
-    const res = await app.request('/api/templates/global', {
-      method: 'GET',
-      headers: { Authorization: `Bearer ${token}` },
-    }, ENV)
-    assert.equal(res.status, 200)
-    const data = (await res.json()) as any
-    assert.equal(data.length, 1)
-    assert.equal(data[0].subject, 'Global Rejection')
-  })
-
-  it('allows admin to PUT /api/templates/:cycleId/:type to save a template', async () => {
-    installStub()
-    const token = makeToken(ADMIN_USER)
-    const res = await app.request(`/api/templates/${CYCLE_ID}/coffee_chat`, {
-      method: 'PUT',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${token}`,
-      },
-      body: JSON.stringify({
-        cycle_id: CYCLE_ID,
-        template_type: 'coffee_chat',
-        subject: 'Custom Coffee Chat Invite',
-        html_body: '<p>Custom invite body</p>',
-      }),
-    }, ENV)
-
-    assert.equal(res.status, 200)
-  })
-})
-

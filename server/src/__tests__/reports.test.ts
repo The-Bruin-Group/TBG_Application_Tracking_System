@@ -4,11 +4,14 @@ import crypto from 'node:crypto'
 import { clearActorCache } from '../authz/actor'
 import { answerUsers, call, user } from './support/worker'
 
-// The funnel math behind /api/reports/demographics: who reached each round,
-// what share of the cohort that is, and how the self-reported answers split.
+// /api/reports: the admin's overview and demographics. Who may read them, and
+// the funnel math behind the demographics report — who reached each round, what
+// share of the cohort that is, and how the self-reported answers split.
 
 const ADMIN = user('admin')
-const USERS = [ADMIN]
+const MEMBER = user('member')
+const APPLICANT = user('applicant')
+const USERS = [ADMIN, MEMBER, APPLICANT]
 const CYCLE_ID = crypto.randomUUID()
 
 type AppRow = { id: string; stage: string; status: string; cycle_id: string }
@@ -17,6 +20,7 @@ type DemoRow = { application_id: string; gender: string; race_ethnicity: string[
 let applications: AppRow[]
 let demographics: DemoRow[]
 let demographicsRead: boolean
+let reads: string[]
 
 const realFetch = globalThis.fetch
 
@@ -26,10 +30,12 @@ function app(id: string, stage: string, status = 'in_progress'): AppRow {
 
 function installStub() {
   demographicsRead = false
+  reads = []
   globalThis.fetch = (async (input: any, init?: RequestInit): Promise<Response> => {
     const url = typeof input === 'string' ? input : input.url
     if (url.includes('/rest/v1/users')) return answerUsers(url, init, USERS)
     const table = new URL(url).pathname.replace('/rest/v1/', '')
+    reads.push(table)
     if (table === 'applications') return Response.json(applications)
     if (table === 'demographics') {
       demographicsRead = true
@@ -46,6 +52,45 @@ async function report() {
 }
 
 const dimension = (body: any, name: string) => body.breakdowns.find((b: any) => b.dimension === name)
+
+describe('/api/reports access', () => {
+  beforeEach(() => {
+    clearActorCache()
+    installStub()
+    applications = [app('x1', 'coffee_chat'), app('x2', 'application', 'rejected'), app('x3', 'application')]
+    demographics = [
+      { application_id: 'x1', gender: 'woman', race_ethnicity: ['asian', 'white'], first_gen: 'yes', school: 'engineering' },
+      { application_id: 'x2', gender: 'man', race_ethnicity: [], first_gen: 'no', school: 'music' },
+    ]
+  })
+  afterEach(() => {
+    globalThis.fetch = realFetch
+  })
+
+  it('overview and demographics are admin only, and read nothing for anyone else', async () => {
+    for (const who of [MEMBER, APPLICANT]) {
+      for (const path of [`/api/reports/overview?cycle_id=${CYCLE_ID}`, `/api/reports/demographics?cycle_id=${CYCLE_ID}`]) {
+        assert.equal((await call('GET', path, who.id)).status, 403, `${who.role} ${path}`)
+      }
+    }
+    assert.deepEqual(reads, [])
+  })
+
+  it('the demographics report is counts only — no applicant id or row leaves the Worker', async () => {
+    const res = await call('GET', `/api/reports/demographics?cycle_id=${CYCLE_ID}`, ADMIN.id)
+    assert.equal(res.status, 200)
+    const text = await res.text()
+    assert.doesNotMatch(text, /x1|x2|x3|application_id/)
+    const body = JSON.parse(text)
+    assert.equal(body.totalApplicants, 3)
+    assert.equal(body.totalDemographicsSubmitted, 2)
+    const gender = dimension(body, 'Gender identity')
+    assert.deepEqual(gender.by_stage.application, { woman: 1, man: 1 })
+    assert.deepEqual(gender.by_stage.coffee_chat, { woman: 1 })
+    const race = dimension(body, 'Race / ethnicity')
+    assert.deepEqual(race.by_stage.application, { asian: 1, white: 1, undisclosed: 1 })
+  })
+})
 
 describe('demographics report', () => {
   beforeEach(() => {

@@ -3,32 +3,7 @@ import assert from 'node:assert/strict'
 import crypto from 'node:crypto'
 import { app } from '../index'
 import { clearActorCache } from '../authz/actor'
-import { eqFilter } from './support/worker'
-
-const JWT_SECRET = 'super-secret-jwt-key-for-test-suite-only-12345'
-
-const ENV = {
-  SUPABASE_URL: 'https://stub.supabase.co',
-  SUPABASE_SERVICE_ROLE_KEY: 'service-role-key',
-  SUPABASE_ANON_KEY: 'anon-key',
-  SUPABASE_JWT_SECRET: JWT_SECRET,
-  ALLOWED_ORIGINS: '',
-}
-
-function makeToken(user: { id: string; email: string; role?: string }): string {
-  const header = { alg: 'HS256', typ: 'JWT' }
-  const b64 = (obj: any) => Buffer.from(JSON.stringify(obj)).toString('base64url')
-  const h = b64(header)
-  const p = b64({
-    aud: 'authenticated',
-    sub: user.id,
-    email: user.email,
-    role: user.role ?? 'authenticated',
-    exp: Math.floor(Date.now() / 1000) + 3600,
-  })
-  const sig = crypto.createHmac('sha256', JWT_SECRET).update(`${h}.${p}`).digest('base64url')
-  return `${h}.${p}.${sig}`
-}
+import { ENV, eqFilter, makeToken } from './support/worker'
 
 const ADMIN_USER = { id: crypto.randomUUID(), email: 'admin@ucla.edu' }
 const MEMBER_USER = { id: crypto.randomUUID(), email: 'member@ucla.edu' }
@@ -196,7 +171,7 @@ describe('POST /api/applications/import', () => {
 
   it('rejects non-admin requests with 403', async () => {
     installStub({ userRole: 'member' })
-    const token = makeToken(MEMBER_USER)
+    const token = makeToken(MEMBER_USER.id)
     const res = await app.request(
       '/api/applications/import',
       {
@@ -213,7 +188,7 @@ describe('POST /api/applications/import', () => {
   })
 
   it('rejects invalid payloads with 400 (missing required documents)', async () => {
-    const token = makeToken(ADMIN_USER)
+    const token = makeToken(ADMIN_USER.id)
     const invalidRow = { ...VALID_ROW, resume_url: '' }
     const res = await app.request(
       '/api/applications/import',
@@ -233,7 +208,7 @@ describe('POST /api/applications/import', () => {
   })
 
   it('rejects rows with invalid 8-digit UCLA UID with 422', async () => {
-    const token = makeToken(ADMIN_USER)
+    const token = makeToken(ADMIN_USER.id)
     const invalidRow = { ...VALID_ROW, ucla_uid: '12345678' }
     const res = await app.request(
       '/api/applications/import',
@@ -251,7 +226,7 @@ describe('POST /api/applications/import', () => {
   })
 
   it('successfully imports valid row, derives standing/gpa_type, and enqueues DOC_SYNC', async () => {
-    const token = makeToken(ADMIN_USER)
+    const token = makeToken(ADMIN_USER.id)
     const queue = queueStub()
     const res = await app.request(
       '/api/applications/import',
@@ -318,7 +293,7 @@ describe('POST /api/applications/import', () => {
     installStub({
       existingApps: [{ id: 'existing-app-1', ucla_uid: '123456789', email: 'jane@ucla.edu' }],
     })
-    const token = makeToken(ADMIN_USER)
+    const token = makeToken(ADMIN_USER.id)
     const res = await app.request(
       '/api/applications/import',
       {
@@ -349,7 +324,7 @@ describe('POST /api/applications/import', () => {
     installStub({
       existingApps: [{ id: 'existing-app-1', ucla_uid: '123456789', email: 'jane@ucla.edu' }],
     })
-    const token = makeToken(ADMIN_USER)
+    const token = makeToken(ADMIN_USER.id)
     const res = await app.request(
       '/api/applications/import',
       {
@@ -393,7 +368,7 @@ describe('POST /api/applications/import', () => {
         applicant_id: 'linked-user-1',
       }],
     })
-    const token = makeToken(ADMIN_USER)
+    const token = makeToken(ADMIN_USER.id)
     const res = await app.request(
       '/api/applications/import',
       {
@@ -417,7 +392,7 @@ describe('POST /api/applications/import', () => {
   })
 
   it('marks non-Drive links as failed with readable error and does not queue them', async () => {
-    const token = makeToken(ADMIN_USER)
+    const token = makeToken(ADMIN_USER.id)
     const queue = queueStub()
     const nonDriveRow = {
       ...VALID_ROW,
@@ -452,7 +427,7 @@ describe('POST /api/applications/import', () => {
 
   it('rejects with 404 when target cycle is not found', async () => {
     installStub({ cycleFound: false })
-    const token = makeToken(ADMIN_USER)
+    const token = makeToken(ADMIN_USER.id)
     const res = await app.request(
       '/api/applications/import',
       {
@@ -478,7 +453,7 @@ describe('POST /api/applications/import', () => {
   })
 
   it('skips duplicate applicants within the same spreadsheet batch and reports descriptive errors', async () => {
-    const token = makeToken(ADMIN_USER)
+    const token = makeToken(ADMIN_USER.id)
     const duplicateBatch = [
       VALID_ROW,
       { ...VALID_ROW, first_name: 'Second Jane' },
@@ -510,7 +485,7 @@ describe('POST /api/applications/import', () => {
   })
 
   it('chunks queue messages into batches of 100 when handling large imports', async () => {
-    const token = makeToken(ADMIN_USER)
+    const token = makeToken(ADMIN_USER.id)
     const queue = queueStub()
 
     // 60 applicants with resume + blind resume = 120 messages total -> should chunk into 100 + 20
