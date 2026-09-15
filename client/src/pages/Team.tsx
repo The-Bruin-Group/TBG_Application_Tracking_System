@@ -36,6 +36,10 @@ export default function Team() {
   const { user: me } = useAuthedSession()
   const { cycle } = useCycle()
 
+  // Workload is the resume round's pairwise queue. Later rounds are claimed a
+  // group at a time, so there is no per-grader load to show.
+  const showWorkload = cycle?.current_stage === 'application'
+
   const {
     data: team,
     loading,
@@ -141,7 +145,7 @@ export default function Team() {
           <h3 className="text-base font-semibold text-slate-900">Roster</h3>
           <p className="text-sm text-slate-500">
             People with an account and a club role
-            {cycle ? `, and their workload in ${cycle.name}` : ''}.
+            {showWorkload && cycle ? `, and their comparisons in ${cycle.name}` : ''}.
           </p>
         </div>
 
@@ -223,12 +227,14 @@ export default function Team() {
                     <p className="truncate text-sm text-slate-500">{row.user.email}</p>
                   </div>
 
-                  <div className="text-right text-sm text-slate-600">
-                    <div className="tabular text-slate-800">
-                      {row.complete}/{row.assigned}
+                  {showWorkload && (
+                    <div className="text-right text-sm text-slate-600">
+                      <div className="tabular text-slate-800">
+                        {row.complete}/{row.assigned}
+                      </div>
+                      <div className="text-xs text-slate-500">comparisons done</div>
                     </div>
-                    <div className="text-xs text-slate-500">reviews done</div>
-                  </div>
+                  )}
 
                   <div className="flex flex-col items-end gap-1">
                     <select

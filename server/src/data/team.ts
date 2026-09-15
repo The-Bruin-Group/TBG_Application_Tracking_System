@@ -96,9 +96,10 @@ function lastAdminRefusal(error: { code?: string; message?: string }): HttpError
 // ---------------------------------------------------------------------------
 
 /**
- * Every staff account with its grading load for the viewed round (staff):
- * pairwise comparisons in the resume round, rubric assignments after it —
- * from the same progress functions the scoreboard reads.
+ * Every staff account, with its pairwise load when the viewed round is the
+ * resume round (staff) — the same count Grader Progress reads. Later rounds
+ * carry no load: graders claim groups rather than hold assignments, so there is
+ * no per-grader workload to count (see 20260915000200_drop_reviewer_progress).
  */
 export async function listTeamMembers(env: Bindings, actor: Actor, cycleId?: string, stage?: string) {
   requireStaff(actor)
@@ -111,16 +112,15 @@ export async function listTeamMembers(env: Bindings, actor: Actor, cycleId?: str
   if (error) throw new Error(`team read failed: ${error.message}`)
 
   const load = new Map<string, { assigned: number; complete: number }>()
-  if (cycleId) {
-    const pairwise = stage === 'application'
-    const { data, error: progressErr } = await db.rpc(pairwise ? 'pairwise_reviewer_progress' : 'reviewer_progress', {
+  if (cycleId && stage === 'application') {
+    const { data, error: progressErr } = await db.rpc('pairwise_reviewer_progress', {
       p_cycle: cycleId,
-      ...(pairwise ? { p_pool: null } : {}),
+      p_pool: null,
     })
     // The roster still renders without load numbers, as it did before.
     if (progressErr) console.error('team: progress read failed', progressErr.message)
-    for (const p of (data ?? []) as { reviewer_id: string; assigned: number; submitted?: number; complete?: number }[]) {
-      load.set(p.reviewer_id, { assigned: p.assigned, complete: (pairwise ? p.submitted : p.complete) ?? 0 })
+    for (const p of (data ?? []) as { reviewer_id: string; assigned: number; submitted: number }[]) {
+      load.set(p.reviewer_id, { assigned: p.assigned, complete: p.submitted ?? 0 })
     }
   }
 

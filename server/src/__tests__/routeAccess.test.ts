@@ -161,9 +161,13 @@ describe('route access by role', () => {
     assert.equal(writes[0].url.searchParams.get('id'), `eq.${MEMBER.id}`)
   })
 
-  it('the team roster takes pairwise progress in the resume round, rubric progress after', async () => {
+  it('the team roster reads pairwise progress in the resume round, and no progress after', async () => {
     await call('GET', `/api/team/members?cycle_id=${CYCLE_ID}&stage=application`, MEMBER.id)
-    await call('GET', `/api/team/members?cycle_id=${CYCLE_ID}&stage=coffee_chat`, MEMBER.id)
-    assert.deepEqual(rpcs.map((r) => r.name), ['pairwise_reviewer_progress', 'reviewer_progress'])
+    for (const stage of ['coffee_chat', 'group_showcase', 'final_round', 'decision']) {
+      const res = await call('GET', `/api/team/members?cycle_id=${CYCLE_ID}&stage=${stage}`, MEMBER.id)
+      assert.equal(res.status, 200, stage)
+    }
+    // reviewer_progress() was dropped in 20260915000200; nothing may call it.
+    assert.deepEqual(rpcs, [{ name: 'pairwise_reviewer_progress', body: { p_cycle: CYCLE_ID, p_pool: null } }])
   })
 })
