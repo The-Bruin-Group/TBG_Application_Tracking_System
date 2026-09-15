@@ -89,55 +89,23 @@ export function isLiveRound(stage: Stage | null): boolean {
   return stage === 'coffee_chat' || stage === 'group_showcase' || stage === 'final_round'
 }
 
-export function LiveRoundBanner({
-  app,
-  stage,
-  onOpenQueue,
-  onQueuePrev,
-  onQueueNext,
-  hasPrev,
-  hasNext,
-  queuePosition,
-  queueLength,
-}: {
-  app: Application
-  stage: Stage
-  onOpenQueue: () => void
-  onQueuePrev: () => void
-  onQueueNext: () => void
-  hasPrev: boolean
-  hasNext: boolean
-  queuePosition: number
-  queueLength: number
-}) {
-  // Group rounds switch groups from the top-bar picker and people from the
-  // roster under this banner, so only the final round keeps a list button.
-  const isFinal = stage === 'final_round'
-
+/**
+ * The final round's candidate bar, at the top of the grading pane: the
+ * candidate's name and face at full size, and "Pick Candidate" to open the
+ * list. No prev/next arrows — graders move with the list or "Submit & next",
+ * which already goes to the next ungraded candidate — and no count.
+ */
+export function FinalRoundBar({ app, onPick }: { app: Application; onPick: () => void }) {
   return (
     <div className="flex flex-wrap items-center gap-3 rounded-xl bg-bruin-800 px-6 py-4 text-white">
       <CandidateIdentity app={app} size="sm" />
-
-      <div className="ml-auto flex items-center gap-2">
-        <NavArrows
-          onPrev={onQueuePrev}
-          onNext={onQueueNext}
-          hasPrev={hasPrev}
-          hasNext={hasNext}
-        />
-        {isFinal && (
-          <button
-            type="button"
-            onClick={onOpenQueue}
-            className="flex items-center gap-1.5 rounded-lg border border-white/25 px-3.5 py-1.5 text-sm font-medium text-white transition-colors hover:bg-white/10"
-          >
-            <span>Candidates</span>
-            <span className="rounded bg-white/20 px-1.5 py-0.5 text-xs font-semibold text-bruin-100">
-              {queuePosition} / {queueLength}
-            </span>
-          </button>
-        )}
-      </div>
+      <button
+        type="button"
+        onClick={onPick}
+        className="ml-auto shrink-0 rounded-lg border border-white/25 px-3.5 py-1.5 text-sm font-medium text-white transition-colors hover:bg-white/10"
+      >
+        Pick Candidate
+      </button>
     </div>
   )
 }

@@ -1,7 +1,7 @@
 import type { Application, Review, RubricBand, Stage } from '../../types'
 import { NOTE_MAX_LENGTH, STAGE_LABELS } from '../../types'
 import { Card, formatDate } from '../ui'
-import { CandidateIdentity, LiveRoundBanner, NavArrows, isLiveRound } from './GradingNav'
+import { CandidateIdentity, FinalRoundBar, NavArrows, isLiveRound } from './GradingNav'
 import { InterviewContext, ResumeDocument } from './GradingDocuments'
 import { bandSelected } from './ScoreScale'
 import { useReviewDrafts, type Draft } from './useReviewDrafts'
@@ -193,17 +193,7 @@ export function GradingPane({
   return (
     <div className="space-y-5">
       {isLiveRound(stage) ? (
-        <LiveRoundBanner
-          app={app}
-          stage={stage}
-          onOpenQueue={onOpenQueue}
-          onQueuePrev={onQueuePrev}
-          onQueueNext={onQueueNext}
-          hasPrev={hasPrev}
-          hasNext={hasNext}
-          queuePosition={queuePosition}
-          queueLength={queueLength}
-        />
+        <FinalRoundBar app={app} onPick={onOpenQueue} />
       ) : isMember ? (
         <div className="flex flex-wrap items-center gap-3 rounded-xl bg-bruin-800 px-6 py-4 text-white">
           {queueLength > 0 && (

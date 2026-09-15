@@ -254,7 +254,10 @@ export default function GradingScreen() {
   const isMember = role === 'member'
 
   useTopBarActions(
-    () => (
+    // The final round has nothing up here: no group picker, no Queue button (an
+    // interview round), and no done counter — its candidate bar, with "Pick
+    // Candidate", is at the top of the grading pane.
+    () => stage === 'final_round' ? null : (
       <>
         {isGroupStage && selectedGroupId && groups.length > 0 && (
           <GroupPicker

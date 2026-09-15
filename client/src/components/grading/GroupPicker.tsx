@@ -4,7 +4,7 @@ import type { GroupProgress } from '../../lib/gradingQueue'
 import { Drawer } from '../ui'
 import { ArrowRightIcon, CheckIcon, UsersIcon } from '../icons'
 import { useDismiss } from '../useDismiss'
-import { useMediaQuery } from '../useMediaQuery'
+import { useMediaQuery } from '../../lib/useMediaQuery'
 
 /**
  * The round's groups as a list of buttons, with the reviewer's progress through
