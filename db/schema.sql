@@ -2266,73 +2266,14 @@ grant execute on function round_review_notes(uuid, stage) to service_role;
 
 
 -- ---------------------------------------------------------------------------
--- Reviewer calibration
+-- Reviewer progress
 -- ---------------------------------------------------------------------------
 
--- Assigned work versus finished work, plus the mean score each reviewer gives —
--- which is what makes a harsh or lenient grader visible on the scoreboard.
-create or replace function reviewer_progress(p_cycle uuid)
-returns table (
-  reviewer_id      uuid,
-  full_name        text,
-  email            text,
-  role             role,
-  assigned         integer,
-  complete         integer,
-  in_progress      integer,
-  not_started      integer,
-  mean_score       numeric,
-  last_activity_at timestamptz
-)
-language sql stable security definer set search_path = public as $$
-  with assignments as (
-    -- Filter by the round the club is currently running, not the candidate's
-    -- cohort stage. During the Final Round event the cohort sits at
-    -- `group_showcase` while assignments carry `final_round`, so `ra.stage`
-    -- must be reconciled against `cycles.current_stage`, not `a.stage`.
-    select ra.reviewer_id, ra.application_id, ra.stage
-    from review_assignments ra
-    join applications a on a.id = ra.application_id
-    join cycles c on c.id = a.cycle_id
-    where a.cycle_id = p_cycle and ra.stage = c.current_stage
-  ),
-  joined as (
-    select
-      asg.reviewer_id,
-      asg.application_id,
-      rs.submitted_at,
-      rs.is_complete,
-      rs.overall_score
-    from assignments asg
-    left join review_scores rs
-      on rs.application_id = asg.application_id
-     and rs.reviewer_id = asg.reviewer_id
-     and rs.stage = asg.stage
-  )
-  select
-    u.id,
-    u.full_name,
-    u.email::text,
-    u.role,
-    count(j.application_id)::integer,
-    count(*) filter (where j.submitted_at is not null and j.is_complete)::integer,
-    count(*) filter (where j.submitted_at is null and j.overall_score is not null
-                        or (j.submitted_at is not null and not j.is_complete))::integer,
-    count(*) filter (where j.submitted_at is null and j.overall_score is null)::integer,
-    avg(j.overall_score) filter (where j.submitted_at is not null and j.is_complete),
-    max(j.submitted_at)
-  from joined j
-  join users u on u.id = j.reviewer_id
-  group by u.id, u.full_name, u.email, u.role
-  order by u.full_name;
-$$;
-
-revoke all on function reviewer_progress(uuid) from public, anon, authenticated;
-grant execute on function reviewer_progress(uuid) to service_role;
-
--- The resume round is decided by pairwise comparison, not 1-5 scores, so
--- reviewer_progress() has nothing to say about it. This is the pairwise
--- equivalent: comparisons assigned, submitted, and still open per reviewer.
+-- Per-reviewer progress for the resume round, the one round whose work is
+-- handed out as countable assignments: comparisons assigned, submitted, and
+-- still open per reviewer. (Later rounds had reviewer_progress(), counted from
+-- review_assignments; it was dropped in 20260915000200 because group claims and
+-- the final round's everyone-grades-everyone queue don't live there.)
 -- A row in pairwise_comparisons is an assignment (assigned_at) that becomes a
 -- submission once submitted_at is set. No mean score — none exists this round.
 create or replace function pairwise_reviewer_progress(

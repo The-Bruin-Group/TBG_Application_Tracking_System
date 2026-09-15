@@ -41,7 +41,6 @@ const STAFF_ROUTES: [string, string | null, Record<string, unknown> | null][] = 
   [`/api/scoring/application-scores?cycle_id=${CYCLE_ID}&stage=coffee_chat`, null, null],
   [`/api/scoring/rankings?cycle_id=${CYCLE_ID}&pool=freshman`, 'application_rankings', { p_cycle: CYCLE_ID, p_pool: 'freshman' }],
   [`/api/scoring/rankings?cycle_id=${CYCLE_ID}`, 'application_rankings', { p_cycle: CYCLE_ID, p_pool: null }],
-  [`/api/scoring/reviewer-progress?cycle_id=${CYCLE_ID}`, 'reviewer_progress', { p_cycle: CYCLE_ID }],
   [`/api/scoring/pairwise-progress?cycle_id=${CYCLE_ID}`, 'pairwise_reviewer_progress', { p_cycle: CYCLE_ID, p_pool: null }],
   [`/api/scoring/adjusted?cycle_id=${CYCLE_ID}&stage=coffee_chat`, 'application_scores_adjusted', { p_cycle: CYCLE_ID, p_stage: 'coffee_chat' }],
   [`/api/scoring/notes?cycle_id=${CYCLE_ID}&stage=coffee_chat`, 'round_review_notes', { p_cycle: CYCLE_ID, p_stage: 'coffee_chat' }],
@@ -80,7 +79,7 @@ describe('/api/scoring', () => {
 
   it('422 for a missing cycle or an unknown stage or pool', async () => {
     for (const path of [
-      '/api/scoring/reviewer-progress',
+      '/api/scoring/pairwise-progress',
       `/api/scoring/adjusted?cycle_id=${CYCLE_ID}`,
       `/api/scoring/notes?cycle_id=${CYCLE_ID}&stage=lunch`,
       `/api/scoring/rankings?cycle_id=${CYCLE_ID}&pool=everyone`,

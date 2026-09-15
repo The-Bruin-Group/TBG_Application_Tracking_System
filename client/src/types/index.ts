@@ -595,18 +595,6 @@ export interface DemographicBreakdown {
   by_stage: Record<Stage, Record<string, number>>
 }
 
-/** A reviewer's grading progress, for the admin progress screen. */
-export interface ReviewerProgress {
-  reviewer: User
-  assigned: number
-  complete: number
-  in_progress: number
-  not_started: number
-  /** Mean overall score this reviewer gives — surfaces harsh/lenient graders. */
-  mean_score: number | null
-  last_activity_at: string | null
-}
-
 /** A club account plus the workload attached to it, for the team screen. */
 export interface TeamMember {
   user: User

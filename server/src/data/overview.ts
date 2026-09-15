@@ -221,8 +221,12 @@ export async function computeAdminOverview(cycleId: string, db: Db): Promise<Adm
   let reviewed = 0
   let awaiting_review = 0
   let unassignedCount = 0
+  // Grader counts (graders_*, reviewer_breakdown) are resume-round only. That
+  // round hands out work that can be counted — pairwise assignments. Later
+  // rounds are claimed a group at a time (claims pile up as graders switch) and
+  // the final round gives every grader everyone with no assignment at all, so
+  // per-grader "assigned" numbers there read wrong or blank. They stay zero.
   let pwProg: any[] = []
-  let revProg: any[] = []
 
   if (currentStage === 'application') {
     // -------------------------------------------------------------------------
@@ -274,32 +278,8 @@ export async function computeAdminOverview(cycleId: string, db: Db): Promise<Adm
     currentStage === 'final_round'
   ) {
     // -------------------------------------------------------------------------
-    // Interview Rounds: 1-5 Rubric Reviews & Assignments
+    // Interview Rounds: 1-5 Rubric Reviews
     // -------------------------------------------------------------------------
-    try {
-      const { data, error: revErr } = await db.rpc(
-        'reviewer_progress',
-        { p_cycle: cycleId },
-      )
-      if (!revErr && data) {
-        revProg = data
-        graders_total = revProg.length
-        graders_active = revProg.filter((p: any) => (p.complete || 0) > 0).length
-        graders_not_started = revProg.filter(
-          (p: any) => (p.assigned || 0) > 0 && (p.complete || 0) === 0,
-        ).length
-        graders_behind = revProg.filter(
-          (p: any) => ((p.in_progress || 0) + (p.not_started || 0)) > 0,
-        ).length
-        total_reviews = revProg.reduce(
-          (acc: number, p: any) => acc + (p.complete || 0),
-          0,
-        )
-      }
-    } catch {
-      // Graceful RPC fallback
-    }
-
     let reviews: any[] = []
     let reviewScores: any[] = []
     let assignments: any[] = []
@@ -329,6 +309,8 @@ export async function computeAdminOverview(cycleId: string, db: Db): Promise<Adm
     }
 
     drafts = reviews.filter((r) => r.submitted_at === null).length
+    // Counted from the reviews themselves, not from who was assigned what.
+    total_reviews = reviewScores.filter((s) => s.is_complete && s.submitted_at !== null).length
     const completedAppIds = new Set<string>()
 
     for (const s of reviewScores) {
@@ -396,7 +378,10 @@ export async function computeAdminOverview(cycleId: string, db: Db): Promise<Adm
     })
   }
 
-  if (drafts > 0) {
+  // Resume round only, like the Grader Progress page it links to: in the rounds
+  // after it, drafts are simply grading in progress (the grading screen saves
+  // as graders type), and there is no scoreboard to send anyone to.
+  if (currentStage === 'application' && drafts > 0) {
     attention.push({
       id: 'draft-reviews',
       key: 'drafts',
@@ -479,15 +464,6 @@ export async function computeAdminOverview(cycleId: string, db: Db): Promise<Adm
         name: p.full_name || p.reviewer?.full_name || 'Reviewer',
         assigned: p.assigned || 0,
         completed: p.submitted || 0,
-      })
-    }
-  } else if (revProg && Array.isArray(revProg)) {
-    for (const p of revProg) {
-      reviewer_breakdown.push({
-        id: p.reviewer_id || p.reviewer?.id || String(Math.random()),
-        name: p.full_name || p.reviewer?.full_name || 'Reviewer',
-        assigned: p.assigned || 0,
-        completed: p.complete || 0,
       })
     }
   }

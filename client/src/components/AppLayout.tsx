@@ -97,7 +97,10 @@ export const NAV_BY_ROLE: Record<Role, NavGroup[]> = {
           to: '/scoreboard',
           label: 'Grader Progress',
           icon: BoardIcon,
-          stages: ['application', 'coffee_chat', 'group_showcase', 'final_round', 'decision'],
+          // Only the resume round hands out work it can count (pairwise
+          // assignments). Past it, grading is claimed a group at a time and the
+          // assignment table no longer describes who owes what.
+          stages: ['application'],
         },
         { to: '/demographics', label: 'Demographics', icon: ChartIcon },
       ],

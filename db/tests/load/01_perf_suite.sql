@@ -113,9 +113,6 @@ begin
   perform _perf_measure('application_rankings RPC (Bradley-Terry)',
     format('select * from application_rankings(%L, %L)', v_cycle, 'sophomore_plus'), '{}', 20000);
 
-  perform _perf_measure('reviewer_progress RPC (scoreboard)',
-    format('select * from reviewer_progress(%L)', v_cycle), '{}', 8000);
-
   perform _perf_measure('pairwise_reviewer_progress RPC',
     format('select * from pairwise_reviewer_progress(%L)', v_cycle), '{}', 8000);
 

@@ -5,7 +5,7 @@ import { serviceClient } from './client'
 
 /**
  * Scoring reads. Nothing here computes a score: every number comes from
- * Postgres (application_scores, application_rankings(), reviewer_progress(),
+ * Postgres (application_scores, application_rankings(), pairwise_reviewer_progress(),
  * …) so the UI and an export can never disagree. These only decide who may
  * ask — staff, as each function's own is_staff() guard and the views'
  * `where is_staff()` did — and pass the rows through untouched (numerics stay
@@ -33,9 +33,6 @@ export async function applicationScores(env: Bindings, actor: Actor, cycleId: st
 
 export const applicationRankings = (env: Bindings, actor: Actor, cycleId: string, pool?: ApplicantPool) =>
   staffRpc(env, actor, 'application_rankings', { p_cycle: cycleId, p_pool: pool ?? null })
-
-export const reviewerProgress = (env: Bindings, actor: Actor, cycleId: string) =>
-  staffRpc(env, actor, 'reviewer_progress', { p_cycle: cycleId })
 
 export const pairwiseReviewerProgress = (env: Bindings, actor: Actor, cycleId: string, pool?: ApplicantPool) =>
   staffRpc(env, actor, 'pairwise_reviewer_progress', { p_cycle: cycleId, p_pool: pool ?? null })
