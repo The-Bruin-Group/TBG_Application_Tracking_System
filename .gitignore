@@ -21,6 +21,11 @@ venv/
 .impeccable
 .agents
 
+# Claude Code per-machine state: the desktop app's launch.json, local
+# settings, worktrees. settings.json is the one file meant to be shared.
+.claude/*
+!.claude/settings.json
+
 # Local tool state: wrangler dev's simulated storage and bundles, and the
 # Supabase CLI's per-machine files
 .wrangler/
