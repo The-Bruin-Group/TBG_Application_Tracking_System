@@ -351,7 +351,8 @@ export default function AppLayout() {
     '/scoreboard',
     '/check-in',
     '/demographics',
-    '/groups'
+    '/groups',
+    '/templates',
   ].some((path) => location.pathname.startsWith(path))
 
   const containerClass = isWidePage ? '' : 'mx-auto w-full max-w-7xl'

@@ -328,9 +328,12 @@ export default function EmailManagement() {
   }
 
   return (
-    <div className="flex h-full flex-col space-y-4">
+    // No padding of its own: <main> pads every page. This screen used to add
+    // px-6/pt-4 on top (and an inner scroll area that never took effect), so it
+    // sat 24px further in and 16px lower than every other page.
+    <div className="space-y-6">
       {/* Header & Top-Right Action Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-4 px-6 pt-4">
+      <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <SectionHeading
             title="Email"
@@ -363,7 +366,7 @@ export default function EmailManagement() {
       </div>
 
       {/* Resend Daily Limit Notice */}
-      <div className="mx-6">
+      <div>
         <div
           className={`rounded-xl border p-3 text-xs flex items-start gap-2.5 ${
             currentStage === 'application' && candidates.length > 100
@@ -389,7 +392,7 @@ export default function EmailManagement() {
       </div>
 
       {/* Main Split Layout: Left Editor + Cheat Sheet, Right Candidate Roster */}
-      <div className="flex-1 overflow-auto px-6 pb-6">
+      <div>
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           
           {/* Left Column: Template Editor + Cheat Sheet (7 Cols) */}
