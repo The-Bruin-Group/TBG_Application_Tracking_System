@@ -4,7 +4,7 @@ import type { Application, Review, RubricBand, Stage } from '../../types'
 import { NOTE_MAX_LENGTH } from '../../types'
 import { Avatar, Card, Drawer } from '../ui'
 import { CheckIcon } from '../icons'
-import { useMediaQuery } from '../../lib/useMediaQuery'
+import { MOBILE_QUERY, useMediaQuery } from '../../lib/useMediaQuery'
 import { InterviewContext } from './GradingDocuments'
 import { NoteCounter, saveStatusText, type GradeCategory, type NoteField } from './GradingPane'
 import type { QueueRow } from './QueuePanel'
@@ -211,6 +211,7 @@ export function GroupScoresheet({
     onSaved,
   })
   const rubricBeside = useMediaQuery('(min-width: 1280px)')
+  const phone = useMediaQuery(MOBILE_QUERY)
   const sheetFromSide = useMediaQuery('(min-width: 640px)')
   const [rubricOpen, setRubricOpen] = useState(false)
   const [background, setBackground] = useState<Application | null>(null)
@@ -248,7 +249,16 @@ export function GroupScoresheet({
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between gap-3">
-        <h2 className="font-display text-lg font-semibold tracking-tight text-slate-900">
+        {/* On phones the group selector stands in for the heading: it names the
+            group too, and three things in one 375px row didn't fit. The heading
+            stays for screen readers. */}
+        <h2
+          className={
+            phone && renderGroupPicker
+              ? 'sr-only'
+              : 'font-display text-lg font-semibold tracking-tight text-slate-900'
+          }
+        >
           {groupLabel}
           {/* A real separator: the gap is only a margin, so without it a screen
               reader read "Group 34 candidates". */}
@@ -258,12 +268,16 @@ export function GroupScoresheet({
           </span>
         </h2>
         {!rubricBeside && (
-          <div className="flex items-center gap-2">
-            {renderGroupPicker?.(false)}
+          <div className={`flex items-center gap-2 ${phone ? 'min-w-0 flex-1' : ''}`}>
+            {phone ? (
+              <div className="min-w-0 flex-1">{renderGroupPicker?.(true)}</div>
+            ) : (
+              renderGroupPicker?.(false)
+            )}
             <button
               type="button"
               onClick={() => setRubricOpen(true)}
-              className="min-h-10 rounded-lg border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-700 shadow-sm hover:bg-slate-50"
+              className="min-h-10 shrink-0 rounded-lg border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-700 shadow-sm hover:bg-slate-50"
             >
               Rubric
             </button>

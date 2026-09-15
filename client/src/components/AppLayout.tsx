@@ -4,6 +4,7 @@ import { useSession } from '../context/SessionContext'
 import { useCycle } from '../context/CycleContext'
 import type { Cycle, Role, Stage } from '../types'
 import { Avatar, Drawer } from './ui'
+import { FloatingMenuButton, useHideOnScroll } from './FloatingMenuButton'
 import { getSignedAvatarUrl } from '../lib/avatars'
 import { MOBILE_QUERY, useMediaQuery } from '../lib/useMediaQuery'
 import {
@@ -20,7 +21,6 @@ import {
   UsersIcon,
   GearIcon,
   HelpIcon,
-  MenuIcon,
 } from './icons'
 
 export type NavItem = { 
@@ -338,11 +338,10 @@ export default function AppLayout() {
   const openMenu = () => setMenu({ open: true, path: location.pathname })
   const closeMenu = () => setMenu((prev) => ({ ...prev, open: false }))
 
-  if (!role) return null
+  // Phones: the floating menu button slides away while the page scrolls down.
+  const menuButton = useHideOnScroll(isMobile, location.pathname)
 
-  // The bar exists for the hamburger and for whatever the current screen pushes
-  // into it. On desktop the hamburger is hidden, so a screen that injects
-  // nothing leaves the bar with no reason to occupy any height at all.
+  if (!role) return null
 
   // Data-heavy pages that need to stretch to the edges of wide monitors
   const isWidePage = [
@@ -362,30 +361,24 @@ export default function AppLayout() {
       <Sidebar cycle={cycle} />
 
       <div className="flex min-w-0 flex-1 flex-col bg-bruin-50 relative">
-        {/*
-          Phones only: the menu button, since the sidebar is hidden there. It
-          was once a 64px bar on every screen, then a slot screens could put
-          controls in; the grading screens moved theirs into the page, so on a
-          laptop or desktop nothing sits above the page at all.
-        */}
         {isMobile && (
-          <div className="flex shrink-0 items-center gap-3 px-4 pt-4 md:px-6">
-            <button
-              type="button"
-              onClick={openMenu}
-              aria-label="Open navigation"
-              aria-expanded={menuOpen}
-              className="-ml-1 flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900 md:hidden"
-            >
-              <MenuIcon className="h-5 w-5" />
-            </button>
-          </div>
+          <FloatingMenuButton
+            hidden={menuButton.hidden}
+            expanded={menuOpen}
+            onClick={openMenu}
+            onReveal={menuButton.reveal}
+          />
         )}
 
-        {/* The bottom padding carries the iPhone home indicator's inset, which
-            the deleted bottom bar claimed with a `pb-safe` class that was never
-            defined anywhere and compiled to nothing. */}
-        <main className="force-scrollbar min-h-0 flex-1 overflow-auto bg-bruin-50 px-4 py-6 pb-[calc(1.5rem+env(safe-area-inset-bottom))] md:px-6 md:pb-6">
+        {/* On phones the top padding is the strip the menu button floats in
+            (0.75rem inset + 2.75rem button + a little air). The bottom padding
+            carries the iPhone home indicator's inset, which the deleted bottom
+            bar claimed with a `pb-safe` class that was never defined anywhere
+            and compiled to nothing. */}
+        <main
+          onScroll={menuButton.onScroll}
+          className="force-scrollbar min-h-0 flex-1 overflow-auto bg-bruin-50 px-4 pt-[calc(4rem+env(safe-area-inset-top))] pb-[calc(1.5rem+env(safe-area-inset-bottom))] md:px-6 md:pt-6 md:pb-6"
+        >
           <div className={containerClass}>
             <Outlet />
           </div>
