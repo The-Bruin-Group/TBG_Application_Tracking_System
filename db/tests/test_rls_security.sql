@@ -217,7 +217,7 @@ begin
   -- suites 2-4 used to test through RLS — names blinded in the resume round,
   -- demographics for admins only, scores for staff only, documents per round —
   -- are the Worker's (server/src/authz/policies.ts), tested in
-  -- server/src/__tests__/authz.test.ts and deliberationReads.test.ts.
+  -- server/src/__tests__/authz.test.ts and deliberation.test.ts.
   -- Each read is schema-qualified, as PostgREST sends it.
   -- -------------------------------------------------------------------------
   raise notice '--- TEST SUITE 2: Client roles read nothing ---';
