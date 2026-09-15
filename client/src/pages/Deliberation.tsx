@@ -186,7 +186,9 @@ export default function Deliberation() {
     })
   }
 
-  const candidates = stageData?.candidates ?? []
+  // Memoized so "no data yet" is one stable empty list, not a new [] per render
+  // that re-runs the selection effect and every memo below it.
+  const candidates = useMemo(() => stageData?.candidates ?? [], [stageData])
 
   // Ensure an initial candidate is selected
   useEffect(() => {

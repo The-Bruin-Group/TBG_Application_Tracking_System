@@ -228,7 +228,7 @@ export default function ApplicationRankings() {
         if (aVal !== bVal) return bVal - aVal
         return a.app.full_name.localeCompare(b.app.full_name)
       })
-  }, [apps, appScores, cohortFilter])
+  }, [apps, appScores, coffeeChatAdjusted, cohortFilter])
 
   // Showcase & Final Round Combined Rows
   const finalRoundRows = useMemo(() => {

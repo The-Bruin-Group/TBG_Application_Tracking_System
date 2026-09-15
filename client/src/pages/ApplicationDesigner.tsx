@@ -123,6 +123,10 @@ export default function ApplicationDesigner() {
     return () => {
       cancelled = true
     }
+    // Keyed on the cycle alone: this seeds the editable copy when the admin
+    // switches cycles. Re-seeding whenever cycle.field_config refreshes would
+    // throw away edits they haven't saved yet.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cycle?.id])
 
   function patch(uid: string, changes: Partial<Row>) {
