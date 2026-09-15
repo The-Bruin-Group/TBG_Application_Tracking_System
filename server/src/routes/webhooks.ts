@@ -6,7 +6,8 @@ import { rotateWebhookSecret, webhookConfig } from '../data/cycles'
 import { authMiddleware } from '../middleware/auth'
 import { actorMiddleware } from '../authz/actor'
 import { requireAdmin } from '../authz/policies'
-import { driveAccessToken, driveFileIdFromUrl } from '../lib/drive'
+import { driveAccessToken } from '../lib/drive'
+import { createFormReader, readApplicant, readDocuments, type FormPayload } from '../lib/formSubmission'
 import {
   cycleQuestions,
   driveDocumentRow,
@@ -19,13 +20,12 @@ import {
 const webhooksRouter = new Hono<AppContext>()
 
 webhooksRouter.post('/google-form', async (c) => {
-  // 1. Verify webhook secret
   const secret = c.req.header('x-webhook-secret') || new URL(c.req.url).searchParams.get('secret')
   if (!secret) {
     return c.json({ ok: false, error: 'Missing webhook secret' }, 401)
   }
 
-  // Find active cycle and check secret
+  // The form feeds the live cycle, and only with that cycle's secret.
   const cycle = await findActiveCycle(c.env)
   if (!cycle) {
     return c.json({ ok: false, error: 'No active cycle found' }, 404)
@@ -35,123 +35,23 @@ webhooksRouter.post('/google-form', async (c) => {
     return c.json({ ok: false, error: 'Invalid webhook secret' }, 403)
   }
 
-  // 2. Parse Payload
-  let payload: Record<string, any>
+  let payload: FormPayload
   try {
     payload = await c.req.json()
-  } catch (e) {
+  } catch {
     return c.json({ ok: false, error: 'Invalid JSON payload' }, 400)
   }
 
-  // Fuzzy match function. Skips `file:` keys — those are File upload answers
-  // carrying a bare Drive file ID, resolved by findDocument below, and a bare ID
-  // is never a meaningful value for a scalar field.
-  const findValue = (keywords: string[]): string | undefined => {
-    for (const [key, val] of Object.entries(payload)) {
-      if (key.toLowerCase().startsWith('file:')) continue
-      const normKey = key.toLowerCase().trim()
-      if (keywords.some((kw) => normKey.includes(kw))) {
-        if (typeof val === 'string' && val.trim() !== '') return val.trim()
-        if (typeof val === 'number') return String(val)
-      }
-    }
-    return undefined
-  }
-
-  // Document questions matched so far. Every document question title contains
-  // the word "resume", so without consuming matches the plain resume lookup can
-  // re-match the name-blocked question (or vice versa, depending on the order
-  // Apps Script happened to serialize the payload in) and one of the two
-  // resumes goes missing. Resolve the blind variant first, then the plain one.
-  const consumed = new Set<string>()
-
-  /**
-   * Resolves one document question to either a Drive file ID or a pasted URL.
-   *
-   * A File upload question answers with an array of Drive file IDs; the Apps
-   * Script sends the first under a `file:` prefix. A text question answers with
-   * whatever the applicant typed. Keeping the two in separate namespaces means
-   * we never have to guess which one a value is.
-   */
-  const findDocument = (keywords: string[]): { fileId?: string; url?: string } | null => {
-    for (const [key, val] of Object.entries(payload)) {
-      if (consumed.has(key)) continue
-      const isFile = key.toLowerCase().startsWith('file:')
-      const title = (isFile ? key.slice(5) : key).toLowerCase().trim()
-      if (!keywords.some((kw) => title.includes(kw))) continue
-      if (typeof val !== 'string' || val.trim() === '') continue
-      consumed.add(key)
-      return isFile ? { fileId: val.trim() } : { url: val.trim() }
-    }
-    return null
-  }
-
-  // Extract fields
-  const email = findValue(['email', 'e-mail'])?.toLowerCase()
-  const uclaUid = findValue(['ucla id', 'uid', 'student id'])
-  
-  if (!email || !uclaUid) {
-    return c.json({ ok: false, error: 'Email and UCLA UID are required' }, 400)
-  }
-  
-  if (!/^[0-9]{9}$/.test(uclaUid)) {
-    return c.json({ ok: false, error: 'Invalid UCLA UID format (must be 9 digits)' }, 400)
-  }
-
-  const firstName = findValue(['first name', 'first']) || email.split('@')[0]
-  const lastName = findValue(['last name', 'last', 'surname']) || 'Applicant'
-  const middleName = findValue(['middle name', 'middle']) || null
-  const phone = findValue(['phone', 'mobile', 'cell']) || null
-  
-  let gradYearStr = findValue(['grad year', 'graduation', 'class of'])
-  const gradYearMatch = gradYearStr?.match(/[0-9]{4}/)
-  const gradYear = gradYearMatch ? parseInt(gradYearMatch[0], 10) : cycle.year + 4
-
-  const standingStr = findValue(['standing', 'year in school'])?.toLowerCase() || ''
-  let standing = 'freshman'
-  if (gradYear - cycle.year >= 4) standing = 'freshman'
-  else if (gradYear - cycle.year === 3) standing = 'sophomore'
-  else if (gradYear - cycle.year === 2) standing = 'junior'
-  else standing = 'senior'
-  
-  if (standingStr.includes('sophomore') || standingStr.includes('2nd')) standing = 'sophomore'
-  if (standingStr.includes('junior') || standingStr.includes('3rd')) standing = 'junior'
-  if (standingStr.includes('senior') || standingStr.includes('4th')) standing = 'senior'
-
-  const majors = findValue(['major', 'field of study', 'course of study']) || 'Undeclared'
-  const minor = findValue(['minor']) || null
-
-  const gpaStr = findValue(['gpa', 'grade point'])
-  const gpaMatch = gpaStr?.match(/[0-9]+\.?[0-9]*/)
-  let gpa = gpaMatch ? parseFloat(gpaMatch[0]) : 3.50
-  if (isNaN(gpa) || gpa < 0 || gpa > 4.3) gpa = 4.00
-
-  const gpaTypeStr = findValue(['gpa type'])?.toLowerCase() || ''
-  const gpaType = (standing === 'freshman' && cycle.season === 'fall') ? 'high_school' : 'college'
-  
-  // Blind first — see the note on `consumed`.
-  const nameBlockedDoc = findDocument(['blind', 'block', 'redact'])
-  const resumeDoc = findDocument(['resume', 'cv'])
-  const headshotDoc = findDocument(['headshot', 'photo', 'picture'])
+  const form = createFormReader(payload)
+  const parsed = readApplicant(form, cycle)
+  if (!parsed.ok) return c.json({ ok: false, error: parsed.error }, 400)
+  const { applicant } = parsed
 
   // Upsert application. A resubmission updates the row in place, so this
   // carries only what the form owns — never stage or status (see data/intake).
   let appId: string
   try {
-    appId = await upsertFormApplication(c.env, cycle, {
-      first_name: firstName,
-      middle_name: middleName,
-      last_name: lastName,
-      email,
-      phone,
-      ucla_uid: uclaUid,
-      grad_year: gradYear,
-      standing,
-      majors,
-      minor,
-      gpa,
-      gpa_type: gpaType,
-    })
+    appId = await upsertFormApplication(c.env, cycle, applicant)
   } catch (err) {
     console.error('webhook:', err)
     return c.json({ ok: false, error: 'Failed to upsert application' }, 500)
@@ -160,27 +60,11 @@ webhooksRouter.post('/google-form', async (c) => {
   // Documents (batched). Rows are written 'pending' carrying the final object
   // path and the Drive file to fetch; the doc-sync consumer lands the bytes in
   // the documents bucket and flips them to 'ready' (see driveDocumentRow).
-  const documents = [
-    { kind: 'resume', doc: resumeDoc },
-    { kind: 'name_blocked_resume', doc: nameBlockedDoc },
-    { kind: 'headshot', doc: headshotDoc },
-  ] as const
-
-  const docsToUpsert = []
-  const toEnqueue: DocSyncMessage[] = []
-
-  for (const { kind, doc } of documents) {
-    if (!doc) continue
-
-    // A file upload hands us the id directly; a pasted link has to be parsed.
-    // Anything that is neither is not a document answer at all — ignore it.
-    const isUrl = !!doc.url && /^https?:\/\//i.test(doc.url)
-    if (!doc.fileId && !isUrl) continue
-
-    const fileId = doc.fileId ?? driveFileIdFromUrl(doc.url)
-    docsToUpsert.push(driveDocumentRow(appId, kind, fileId))
-    if (fileId) toEnqueue.push({ application_id: appId, kind })
-  }
+  const documents = readDocuments(form)
+  const docsToUpsert = documents.map((d) => driveDocumentRow(appId, d.kind, d.fileId))
+  const toEnqueue: DocSyncMessage[] = documents
+    .filter((d) => d.fileId)
+    .map((d) => ({ application_id: appId, kind: d.kind }))
 
   await upsertFormDocuments(c.env, docsToUpsert)
 
@@ -200,21 +84,16 @@ webhooksRouter.post('/google-form', async (c) => {
   // Responses (batched): match each of the cycle's questions by key or prompt.
   const responsesToUpsert = []
   for (const q of await cycleQuestions(c.env, cycle.id)) {
-    let ans = payload[q.key]
-    if (!ans || typeof ans !== 'string' || ans.trim() === '') {
-      ans = findValue([q.key.toLowerCase(), q.prompt.toLowerCase().substring(0, 15)])
-    }
-    if (ans && typeof ans === 'string' && ans.trim() !== '') {
-      responsesToUpsert.push({ application_id: appId, question_id: q.id, answer: ans.trim() })
-    }
+    const answer = form.answer(q)
+    if (answer) responsesToUpsert.push({ application_id: appId, question_id: q.id, answer })
   }
   await upsertFormResponses(c.env, responsesToUpsert)
 
   return c.json({
     ok: true,
     application_id: appId,
-    email,
-    ucla_uid: uclaUid
+    email: applicant.email,
+    ucla_uid: applicant.ucla_uid,
   })
 })
 
