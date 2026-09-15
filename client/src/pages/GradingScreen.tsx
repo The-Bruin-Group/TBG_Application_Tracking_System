@@ -427,7 +427,7 @@ export default function GradingScreen() {
       )}
       {cycle && cycle.current_phase !== 'grading' && (
         <div className="mb-4 flex items-center gap-2 rounded-xl border border-warning/30 bg-warning-bg px-5 py-3 text-sm font-medium text-warning-fg shadow-sm">
-          <span>Grading is locked for this round (phase: {cycle.current_phase}).</span>
+          <span>Grading is locked for this round (Phase: {cycle.current_phase}).</span>
         </div>
       )}
     </>
