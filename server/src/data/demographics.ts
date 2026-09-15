@@ -75,99 +75,114 @@ export interface DemographicAnalytics {
   breakdowns: DemographicBreakdown[]
 }
 
-function emptyByStage(): Record<Stage, Record<string, number>> {
+type AppRow = { id: string; stage: string }
+type DemoRow = { application_id: string; gender: string; race_ethnicity: string[]; first_gen: string; school: string }
+
+const zeroByStage = (): Record<Stage, number> => ({
+  application: 0,
+  coffee_chat: 0,
+  group_showcase: 0,
+  final_round: 0,
+  decision: 0,
+})
+
+function breakdown<K extends string>(dimension: string, labels: Record<K, string>, keys: readonly K[]): DemographicBreakdown {
   return {
-    application: {},
-    coffee_chat: {},
-    group_showcase: {},
-    final_round: {},
-    decision: {},
+    dimension,
+    categories: keys.map((key) => ({ key, label: labels[key] })),
+    by_stage: { application: {}, coffee_chat: {}, group_showcase: {}, final_round: {}, decision: {} },
   }
 }
 
+/** `part` as a percentage of `whole`, or 0 when there is no whole. */
+const pct = (part: number, whole: number) => (whole > 0 ? (part / whole) * 100 : 0)
+
 /**
- * Builds empty demographic analytics structure for initial/empty states.
+ * The funnel and its demographic split, from the cycle's applications and the
+ * answers given. Someone counts at every round up to the one they reached;
+ * Final Round shares Group Showcase's cohort, so it carries the same numbers.
  */
-function buildEmptyAnalytics(cycleId: string): DemographicAnalytics {
-  const zeroStageCounts: Record<Stage, number> = {
-    application: 0,
-    coffee_chat: 0,
-    group_showcase: 0,
-    final_round: 0,
-    decision: 0,
+export function computeDemographics(cycleId: string, applications: AppRow[], demographics: DemoRow[]): DemographicAnalytics {
+  // A stage off the cohort axis (the schema forbids applications at final_round)
+  // reaches no round, rather than being counted as an early one.
+  const reached = (stage: string, round: Stage) =>
+    COHORT_STAGES.indexOf(stage as Stage) >= COHORT_STAGES.indexOf(round)
+
+  const stageById = new Map(applications.map((a) => [a.id, a.stage]))
+  const stageCounts = zeroByStage()
+  for (const app of applications) {
+    for (const round of COHORT_STAGES) if (reached(app.stage, round)) stageCounts[round]++
+  }
+  stageCounts.final_round = stageCounts.group_showcase
+
+  const gender = breakdown('Gender identity', GENDER_LABELS, ['woman', 'man', 'nonbinary', 'self_described', 'undisclosed'])
+  const race = breakdown('Race / ethnicity', RACE_LABELS, [
+    'asian',
+    'black',
+    'hispanic_latino',
+    'mena',
+    'native_american',
+    'pacific_islander',
+    'white',
+    'undisclosed',
+  ])
+  const firstGen = breakdown('First-generation status', FIRST_GEN_LABELS, ['yes', 'no', 'undisclosed'])
+  const school = breakdown('School', SCHOOL_LABELS, [
+    'letters_science',
+    'engineering',
+    'arts_architecture',
+    'music',
+    'theater_film',
+    'nursing',
+  ])
+  const breakdowns = [gender, race, firstGen, school]
+  const bump = (b: DemographicBreakdown, round: Stage, key: string) => {
+    b.by_stage[round][key] = (b.by_stage[round][key] ?? 0) + 1
   }
 
-  const genderBreakdown: DemographicBreakdown = {
-    dimension: 'Gender identity',
-    categories: (['woman', 'man', 'nonbinary', 'self_described', 'undisclosed'] as const).map(
-      (key) => ({ key, label: GENDER_LABELS[key] }),
-    ),
-    by_stage: emptyByStage(),
+  const stageDemographicCounts = zeroByStage()
+  for (const demo of demographics) {
+    const stage = stageById.get(demo.application_id)
+    if (!stage) continue
+    for (const round of COHORT_STAGES) {
+      if (!reached(stage, round)) continue
+      stageDemographicCounts[round]++
+      bump(gender, round, demo.gender || 'undisclosed')
+      bump(firstGen, round, demo.first_gen || 'undisclosed')
+      if (demo.school) bump(school, round, demo.school)
+      // Multi-select: one count per group chosen; none chosen reads as undisclosed.
+      const races = Array.isArray(demo.race_ethnicity) && demo.race_ethnicity.length > 0 ? demo.race_ethnicity : ['undisclosed']
+      for (const r of races) bump(race, round, r)
+    }
   }
+  stageDemographicCounts.final_round = stageDemographicCounts.group_showcase
+  for (const b of breakdowns) b.by_stage.final_round = { ...b.by_stage.group_showcase }
 
-  const raceBreakdown: DemographicBreakdown = {
-    dimension: 'Race / ethnicity',
-    categories: (
-      [
-        'asian',
-        'black',
-        'hispanic_latino',
-        'mena',
-        'native_american',
-        'pacific_islander',
-        'white',
-        'undisclosed',
-      ] as const
-    ).map((key) => ({ key, label: RACE_LABELS[key] })),
-    by_stage: emptyByStage(),
-  }
-
-  const firstGenBreakdown: DemographicBreakdown = {
-    dimension: 'First-generation status',
-    categories: (['yes', 'no', 'undisclosed'] as const).map((key) => ({
-      key,
-      label: FIRST_GEN_LABELS[key],
-    })),
-    by_stage: emptyByStage(),
-  }
-
-  const schoolBreakdown: DemographicBreakdown = {
-    dimension: 'School',
-    categories: (
-      [
-        'letters_science',
-        'engineering',
-        'arts_architecture',
-        'music',
-        'theater_film',
-        'nursing',
-      ] as const
-    ).map((key) => ({ key, label: SCHOOL_LABELS[key] })),
-    by_stage: emptyByStage(),
-  }
-
+  const { application, coffee_chat, group_showcase, final_round, decision } = stageCounts
   return {
     cycleId,
-    totalApplicants: 0,
-    totalDemographicsSubmitted: 0,
-    responseRatePercentage: 0,
-    stageCounts: { ...zeroStageCounts },
-    stageDemographicCounts: { ...zeroStageCounts },
+    totalApplicants: applications.length,
+    totalDemographicsSubmitted: demographics.length,
+    responseRatePercentage: pct(demographics.length, applications.length),
+    stageCounts,
+    stageDemographicCounts,
+    // Share of everyone who applied.
     retentionRates: {
-      application: 0,
-      coffee_chat: 0,
-      group_showcase: 0,
-      final_round: 0,
-      decision: 0,
+      application: application > 0 ? 100 : 0,
+      coffee_chat: pct(coffee_chat, application),
+      group_showcase: pct(group_showcase, application),
+      final_round: pct(final_round, application),
+      decision: pct(decision, application),
     },
+    // Share of the round before.
     passThroughRates: {
-      application: 0,
-      coffee_chat: 0,
-      group_showcase: 0,
-      final_round: 0,
-      decision: 0,
+      application: application > 0 ? 100 : 0,
+      coffee_chat: pct(coffee_chat, application),
+      group_showcase: pct(group_showcase, coffee_chat),
+      final_round: pct(final_round, group_showcase),
+      decision: pct(decision, final_round),
     },
-    breakdowns: [genderBreakdown, raceBreakdown, firstGenBreakdown, schoolBreakdown],
+    breakdowns,
   }
 }
 
@@ -178,219 +193,22 @@ export async function demographicBreakdown(env: Bindings, actor: Actor, cycleId:
   requireAdmin(actor)
   const db = serviceClient(env)
 
-  // Fetch all applications for the cycle to compute cohort funnel stages
-  const { data: applicationRows, error: appError } = await db
+  const { data: applications, error: appError } = await db
     .from('applications')
-    .select('id, stage, status, cycle_id')
+    .select('id, stage')
     .eq('cycle_id', cycleId)
+  if (appError) throw new Error('Failed to load cycle applications: ' + appError.message)
+  if (!applications || applications.length === 0) return computeDemographics(cycleId, [], [])
 
-  if (appError) {
-    throw new Error('Failed to load cycle applications: ' + appError.message)
-  }
-
-  const applications = applicationRows ?? []
-  if (applications.length === 0) {
-    return buildEmptyAnalytics(cycleId)
-  }
-
-  const appMap = new Map<string, { id: string; stage: Stage; status: string }>()
-  const stageCounts: Record<Stage, number> = {
-    application: 0,
-    coffee_chat: 0,
-    group_showcase: 0,
-    final_round: 0,
-    decision: 0,
-  }
-
-  for (const app of applications) {
-    const stage = app.stage as Stage
-    appMap.set(app.id, { id: app.id, stage, status: app.status })
-    // Cumulative "reached each stage" over the cohort axis. Group Showcase and
-    // Final Round are one gate, so we count over COHORT_STAGES and mirror the
-    // Final Round value onto Group Showcase below.
-    for (const s of COHORT_STAGES) {
-      if (COHORT_STAGES.indexOf(stage) >= COHORT_STAGES.indexOf(s)) {
-        stageCounts[s]++
-      }
-    }
-  }
-  // Final Round shares Group Showcase's cohort -- same people, same number.
-  stageCounts.final_round = stageCounts.group_showcase
-
-  // 3. Query demographics table for applications belonging to this cycle
-  const appIds = Array.from(appMap.keys())
-  const demographics: { application_id: string; gender: string; race_ethnicity: string[]; first_gen: string; school: string }[] = []
-  for (const batch of chunks(appIds)) {
-    const { data: demoRows, error: demoError } = await db
+  const demographics: DemoRow[] = []
+  for (const batch of chunks(applications.map((a) => a.id))) {
+    const { data, error } = await db
       .from('demographics')
       .select('application_id, gender, race_ethnicity, first_gen, school')
       .in('application_id', batch)
-    if (demoError) {
-      throw new Error('Failed to load demographic records: ' + demoError.message)
-    }
-    demographics.push(...(demoRows ?? []))
+    if (error) throw new Error('Failed to load demographic records: ' + error.message)
+    demographics.push(...(data ?? []))
   }
 
-  // 4. Initialize breakdowns
-  const genderBreakdown: DemographicBreakdown = {
-    dimension: 'Gender identity',
-    categories: (['woman', 'man', 'nonbinary', 'self_described', 'undisclosed'] as const).map(
-      (key) => ({ key, label: GENDER_LABELS[key] }),
-    ),
-    by_stage: emptyByStage(),
-  }
-
-  const raceBreakdown: DemographicBreakdown = {
-    dimension: 'Race / ethnicity',
-    categories: (
-      [
-        'asian',
-        'black',
-        'hispanic_latino',
-        'mena',
-        'native_american',
-        'pacific_islander',
-        'white',
-        'undisclosed',
-      ] as const
-    ).map((key) => ({ key, label: RACE_LABELS[key] })),
-    by_stage: emptyByStage(),
-  }
-
-  const firstGenBreakdown: DemographicBreakdown = {
-    dimension: 'First-generation status',
-    categories: (['yes', 'no', 'undisclosed'] as const).map((key) => ({
-      key,
-      label: FIRST_GEN_LABELS[key],
-    })),
-    by_stage: emptyByStage(),
-  }
-
-  const schoolBreakdown: DemographicBreakdown = {
-    dimension: 'School',
-    categories: (
-      [
-        'letters_science',
-        'engineering',
-        'arts_architecture',
-        'music',
-        'theater_film',
-        'nursing',
-      ] as const
-    ).map((key) => ({ key, label: SCHOOL_LABELS[key] })),
-    by_stage: emptyByStage(),
-  }
-
-  const stageDemographicCounts: Record<Stage, number> = {
-    application: 0,
-    coffee_chat: 0,
-    group_showcase: 0,
-    final_round: 0,
-    decision: 0,
-  }
-
-  // 5. Aggregate demographic dimensions per funnel stage
-  for (const demo of demographics) {
-    const app = appMap.get(demo.application_id)
-    if (!app) continue
-    const appStage = app.stage
-
-    for (const stage of COHORT_STAGES) {
-      if (COHORT_STAGES.indexOf(appStage) >= COHORT_STAGES.indexOf(stage)) {
-        stageDemographicCounts[stage]++
-
-        // Gender identity
-        const gKey = (demo.gender as Gender) || 'undisclosed'
-        genderBreakdown.by_stage[stage][gKey] =
-          (genderBreakdown.by_stage[stage][gKey] ?? 0) + 1
-
-        // First-generation status
-        const fgKey = (demo.first_gen as FirstGen) || 'undisclosed'
-        firstGenBreakdown.by_stage[stage][fgKey] =
-          (firstGenBreakdown.by_stage[stage][fgKey] ?? 0) + 1
-
-        // School
-        const schKey = demo.school as School
-        if (schKey) {
-          schoolBreakdown.by_stage[stage][schKey] =
-            (schoolBreakdown.by_stage[stage][schKey] ?? 0) + 1
-        }
-
-        // Race / ethnicity (multi-select / array handling)
-        const raceList =
-          Array.isArray(demo.race_ethnicity) && demo.race_ethnicity.length > 0
-            ? (demo.race_ethnicity as RaceEthnicity[])
-            : (['undisclosed'] as RaceEthnicity[])
-
-        for (const rKey of raceList) {
-          raceBreakdown.by_stage[stage][rKey] =
-            (raceBreakdown.by_stage[stage][rKey] ?? 0) + 1
-        }
-      }
-    }
-  }
-
-  // Final Round mirrors Group Showcase everywhere -- one cohort, one value.
-  stageDemographicCounts.final_round = stageDemographicCounts.group_showcase
-  for (const breakdown of [genderBreakdown, raceBreakdown, firstGenBreakdown, schoolBreakdown]) {
-    breakdown.by_stage.final_round = { ...breakdown.by_stage.group_showcase }
-  }
-
-  // 6. Compute retention and stage-over-stage pass-through rates
-  const totalApps = applications.length
-  const totalDemos = demographics.length
-  const responseRate = totalApps > 0 ? (totalDemos / totalApps) * 100 : 0
-
-  const retentionRates: Record<Stage, number> = {
-    application: stageCounts.application > 0 ? 100 : 0,
-    coffee_chat:
-      stageCounts.application > 0
-        ? (stageCounts.coffee_chat / stageCounts.application) * 100
-        : 0,
-    group_showcase:
-      stageCounts.application > 0
-        ? (stageCounts.group_showcase / stageCounts.application) * 100
-        : 0,
-    final_round:
-      stageCounts.application > 0
-        ? (stageCounts.final_round / stageCounts.application) * 100
-        : 0,
-    decision:
-      stageCounts.application > 0
-        ? (stageCounts.decision / stageCounts.application) * 100
-        : 0,
-  }
-
-  const passThroughRates: Record<Stage, number> = {
-    application: stageCounts.application > 0 ? 100 : 0,
-    coffee_chat:
-      stageCounts.application > 0
-        ? (stageCounts.coffee_chat / stageCounts.application) * 100
-        : 0,
-    group_showcase:
-      stageCounts.coffee_chat > 0
-        ? (stageCounts.group_showcase / stageCounts.coffee_chat) * 100
-        : 0,
-    final_round:
-      stageCounts.group_showcase > 0
-        ? (stageCounts.final_round / stageCounts.group_showcase) * 100
-        : 0,
-    decision:
-      stageCounts.final_round > 0
-        ? (stageCounts.decision / stageCounts.final_round) * 100
-        : 0,
-  }
-
-  return {
-    cycleId,
-    totalApplicants: totalApps,
-    totalDemographicsSubmitted: totalDemos,
-    responseRatePercentage: responseRate,
-    stageCounts,
-    stageDemographicCounts,
-    retentionRates,
-    passThroughRates,
-    breakdowns: [genderBreakdown, raceBreakdown, firstGenBreakdown, schoolBreakdown],
-  }
+  return computeDemographics(cycleId, applications, demographics)
 }
-

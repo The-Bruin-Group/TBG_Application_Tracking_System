@@ -134,6 +134,24 @@ describe('generatePairwisePlan', () => {
       assert.ok(plan.newPairs.every((p) => p.application_a_id !== 'fr-1' && p.application_b_id !== 'fr-1'))
     })
 
+    it('pairs peers inside a cohort, crossing only to bridge cohorts together', () => {
+      const candidates: PairwiseCandidate[] = [
+        ...['f1', 'f2', 'f3', 'f4'].map((id) => ({ id, pool: 'freshman' as const, cohort: 'freshman' as const })),
+        ...['s1', 's2', 's3', 's4'].map((id) => ({ id, pool: 'sophomore_plus' as const, cohort: 'sophomore' as const })),
+        ...['j1', 'j2'].map((id) => ({ id, pool: 'sophomore_plus' as const, cohort: 'junior' as const })),
+      ]
+
+      const plan = generatePairwisePlan({ candidates, reviewers: sampleReviewers, targetComparisons: 2 })
+
+      const cohortOf = new Map(candidates.map((c) => [c.id, c.cohort]))
+      const crossCohort = plan.newPairs.filter(
+        (p) => cohortOf.get(p.application_a_id) !== cohortOf.get(p.application_b_id),
+      )
+      // freshman holds one cohort (no bridge); sophomore_plus holds two (one bridge).
+      assert.equal(crossCohort.length, 1, 'only the spanning bridge crosses cohorts')
+      assert.ok(plan.newPairs.length > crossCohort.length * 3, 'the rest are within-cohort peers')
+    })
+
     it('evaluates connectivity per pool so multi-pool cycles do not trigger false fragmentation warnings', () => {
       const candidates: PairwiseCandidate[] = [
         { id: 'fr-1', pool: 'freshman', cohort: 'freshman' },
