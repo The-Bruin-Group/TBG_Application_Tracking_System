@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState, useRef } from 'react'
 import {
   advanceCandidate,
   batchAdvanceStage,
@@ -19,10 +19,11 @@ import { useAsync } from '../components/useAsync'
 import { extractKeywords, type WordFrequency } from '../lib/wordCloud'
 import { analytics } from '../lib/analytics'
 import { Button, SectionHeading } from '../components/ui'
-import { ChartIcon } from '../components/icons'
+import { ChartIcon, PersonIcon } from '../components/icons'
 import {
   CutoffAdvanceModal,
   DeliberationDossier,
+  DeliberationHeadshotPanel,
   DeliberationRoster,
   DeliberationStatsPanel,
   type CohortFilter,
@@ -60,6 +61,33 @@ function noteTextsFrom(reviews: DeliberationReview[]): string[] {
     }
   }
   return texts
+}
+
+/** A boolean saved per browser. Storage can throw (private mode, blocked site data), so it only ever falls back to the default. */
+function usePersistedToggle(key: string, getDefault: () => boolean) {
+  const [value, setValue] = useState(() => {
+    try {
+      const saved = localStorage.getItem(key)
+      if (saved !== null) return saved === 'true'
+    } catch {
+      // fall through to the default
+    }
+    return getDefault()
+  })
+
+  function toggle() {
+    setValue((prev) => {
+      const next = !prev
+      try {
+        localStorage.setItem(key, String(next))
+      } catch {
+        // the toggle still works for this visit
+      }
+      return next
+    })
+  }
+
+  return [value, toggle] as const
 }
 
 export default function Deliberation() {
@@ -167,24 +195,15 @@ export default function Deliberation() {
   const [busy, setBusy] = useState(false)
   const [cutoffCount, setCutoffCount] = useState<number>(10)
   const [showCutoffModal, setShowCutoffModal] = useState(false)
-  const [showStats, setShowStats] = useState(() => {
-    if (typeof window !== 'undefined') {
-      const saved = localStorage.getItem('tbg_deliberation_show_stats')
-      if (saved !== null) return saved === 'true'
-      return window.innerWidth >= 1280
-    }
-    return true
-  })
-
-  function toggleStats() {
-    setShowStats((prev) => {
-      const next = !prev
-      if (typeof window !== 'undefined') {
-        localStorage.setItem('tbg_deliberation_show_stats', String(next))
-      }
-      return next
-    })
-  }
+  const [showStats, toggleStats] = usePersistedToggle(
+    'tbg_deliberation_show_stats',
+    () => typeof window === 'undefined' || window.innerWidth >= 1280,
+  )
+  const [showHeadshot, toggleHeadshot] = usePersistedToggle(
+    'tbg_deliberation_show_headshot',
+    () => false,
+  )
+  const showRightRail = showStats || showHeadshot
 
   const candidates = stageData?.candidates ?? []
 
@@ -472,6 +491,21 @@ export default function Deliberation() {
     }
   }
 
+  const lastHeadshotRefetch = useRef(Date.now())
+  /**
+   * Called when the headshot panel's image fails to load, most likely because
+   * the roster's signed URL (1 hour) expired mid-meeting. The panel already
+   * shows its "unavailable" fallback; this decides whether to recover.
+   */ 
+  function handleHeadshotError() {
+    const timedistance = Date.now() - lastHeadshotRefetch.current
+    if (timedistance < 55 * 60 * 1000 ){
+      return
+    } 
+    lastHeadshotRefetch.current = Date.now()
+    refetch()
+  }
+
   function toggleSelectApp(id: string, e: React.MouseEvent) {
     e.stopPropagation()
     const next = new Set(selectedAppIds)
@@ -488,6 +522,16 @@ export default function Deliberation() {
         action={
           <div className="flex flex-wrap items-center gap-2">
             <Button
+              variant={showHeadshot ? 'secondary' : 'primary'}
+              size="sm"
+              onClick={toggleHeadshot}
+              className="flex items-center gap-1.5 text-xs py-1"
+              title={showHeadshot ? 'Hide headshot panel' : 'Show headshot panel'}
+            >
+              <PersonIcon />
+              <span>{showHeadshot ? 'Hide Headshot' : 'View Headshot'}</span>
+            </Button>
+            <Button
               variant={showStats ? 'secondary' : 'primary'}
               size="sm"
               onClick={toggleStats}
@@ -501,10 +545,10 @@ export default function Deliberation() {
         }
       />
 
-      {/* Main Interface: 3-column when numbers panel is open, 2-column when collapsed */}
+      {/* Main Interface: 3-column when the right rail (headshot and/or numbers) is open, 2-column when collapsed */}
       <div
         className={`grid min-h-0 flex-1 grid-cols-1 gap-3.5 ${
-          showStats
+          showRightRail
             ? 'lg:grid-cols-[280px_1fr_290px] xl:grid-cols-[295px_1fr_310px] 2xl:grid-cols-[320px_1fr_330px]'
             : 'lg:grid-cols-[280px_1fr] xl:grid-cols-[295px_1fr] 2xl:grid-cols-[320px_1fr]'
         }`}
@@ -555,15 +599,29 @@ export default function Deliberation() {
           busy={busy}
         />
 
-        {/* Right Column: Stage Numbers & Cohort Metrics (Collapsible) */}
-        {showStats && (
-          <DeliberationStatsPanel
-            currentStage={currentStage}
-            metrics={metrics}
-            isFinalStage={isFinalStage}
-            nextCohortStage={nextCohortStage}
-            onClose={toggleStats}
-          />
+        {/* Right Rail: headshot on top, stage numbers below; each collapsible */}
+        {showRightRail && (
+          <div className="flex min-h-0 flex-col gap-3.5">
+            {showHeadshot && (
+              <DeliberationHeadshotPanel
+                candidate={activeCandidate}
+                onClose={toggleHeadshot}
+                onImageError={handleHeadshotError}
+              />
+            )}
+            {showStats && (
+              // min-h-0 lets the numbers card shrink and scroll instead of overflowing the rail
+              <div className="min-h-0 flex-1">
+                <DeliberationStatsPanel
+                  currentStage={currentStage}
+                  metrics={metrics}
+                  isFinalStage={isFinalStage}
+                  nextCohortStage={nextCohortStage}
+                  onClose={toggleStats}
+                />
+              </div>
+            )}
+          </div>
         )}
       </div>
 
