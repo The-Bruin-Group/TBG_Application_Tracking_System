@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
-import { parseCsv } from '../lib/csv.ts'
+import { escapeCsvCell, parseCsv, toCsv } from '../lib/csv.ts'
 
 describe('CSV Parser (RFC 4180)', () => {
   it('parses standard comma-separated values', () => {
@@ -99,5 +99,35 @@ describe('CSV Parser (RFC 4180)', () => {
     const res2 = parseCsv('   \n\n  ')
     assert.deepEqual(res2.headers, [])
     assert.deepEqual(res2.rows, [])
+  })
+})
+
+describe('CSV Writer', () => {
+  it('leaves plain values untouched', () => {
+    assert.equal(escapeCsvCell('Jane Doe'), 'Jane Doe')
+    assert.equal(escapeCsvCell('jane@ucla.edu'), 'jane@ucla.edu')
+    assert.equal(escapeCsvCell('Class of 2028'), 'Class of 2028')
+  })
+
+  it('quotes values containing delimiters, quotes, or newlines', () => {
+    assert.equal(escapeCsvCell('Economics, Statistics'), '"Economics, Statistics"')
+    assert.equal(escapeCsvCell('Jane "JJ" Doe'), '"Jane ""JJ"" Doe"')
+    assert.equal(escapeCsvCell('line one\nline two'), '"line one\nline two"')
+  })
+
+  it('neutralises values a spreadsheet would run as a formula', () => {
+    for (const lead of ['=', '+', '-', '@']) {
+      assert.ok(escapeCsvCell(`${lead}HYPERLINK("x")`).includes(`'${lead}`), `leading ${lead}`)
+    }
+  })
+
+  it('round-trips through the parser', () => {
+    const rows = [
+      ['Name', 'Email', 'Class', 'Major'],
+      ['Smith, John', 'john@ucla.edu', 'Class of 2027', 'Business Economics'],
+      ['Jane "JJ" Doe', 'jane@ucla.edu', 'Class of 2028', 'Economics, Statistics'],
+    ]
+    const parsed = parseCsv(toCsv(rows))
+    assert.deepEqual(parsed.rawRows, rows)
   })
 })
