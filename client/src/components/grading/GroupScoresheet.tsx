@@ -11,7 +11,12 @@ import type { QueueRow } from './QueuePanel'
 import { RubricReference, ScoreScale } from './ScoreScale'
 import { useReviewDrafts, type Draft } from './useReviewDrafts'
 
-function StatusPill({ draft }: { draft: Draft }) {
+/**
+ * The card's one header badge. Submitted wins: a grade that went in is the
+ * final word. Otherwise the slot is reserved for attendance, and a present,
+ * in-progress card shows nothing — the save line under the notes says where it is.
+ */
+function StatusPill({ draft, absent }: { draft: Draft; absent: boolean }) {
   if (draft.submittedAt && draft.ready) {
     return (
       <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-success-bg px-2 py-0.5 text-[11px] font-semibold text-success-fg">
@@ -19,24 +24,22 @@ function StatusPill({ draft }: { draft: Draft }) {
       </span>
     )
   }
-  if (draft.started || draft.status !== 'idle') {
+  if (absent) {
     return (
-      <span className="shrink-0 rounded-full bg-warning-bg px-2 py-0.5 text-[11px] font-semibold text-warning-fg">
-        Draft
+      <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-danger-bg px-2 py-0.5 text-[11px] font-semibold text-danger-fg ring-1 ring-inset ring-danger/40">
+        <span className="h-1.5 w-1.5 rounded-full bg-danger" />
+        Not Present
       </span>
     )
   }
-  return (
-    <span className="shrink-0 rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-500">
-      Not started
-    </span>
-  )
+  return null
 }
 
 /** One candidate: who they are, their score(s), one notes box, and Submit. */
 function CandidateScoreCard({
   app,
   draft,
+  absent,
   categories,
   bands,
   noteFields,
@@ -51,6 +54,8 @@ function CandidateScoreCard({
 }: {
   app: Application
   draft: Draft
+  /** Not checked in (attendance loaded). The card dims but stays gradeable. */
+  absent: boolean
   categories: GradeCategory[]
   bands: RubricBand[]
   noteFields: NoteField[]
@@ -76,9 +81,16 @@ function CandidateScoreCard({
           <h3 className="truncate text-sm font-semibold text-slate-900">{app.full_name}</h3>
           {meta && <p className="truncate text-xs text-slate-500">{meta}</p>}
         </div>
-        <StatusPill draft={draft} />
+        <StatusPill draft={draft} absent={absent} />
       </div>
 
+      {/* Dimmed rather than disabled for someone not checked in: check-in can lag
+          the door, so a grader who saw them can still score. Focus brings it back. */}
+      <div
+        className={`flex flex-1 flex-col transition-opacity ${
+          absent && !submitted ? 'opacity-50 focus-within:opacity-100' : ''
+        }`}
+      >
       <div className="flex-1 space-y-4 px-4 py-4">
         {categories.map((category) => (
           <ScoreScale
@@ -157,6 +169,7 @@ function CandidateScoreCard({
           </button>
         )}
       </div>
+      </div>
     </Card>
   )
 }
@@ -174,6 +187,7 @@ function CandidateScoreCard({
  */
 export function GroupScoresheet({
   rows,
+  checkedInAppIds,
   stage,
   reviewerId,
   groupLabel,
@@ -186,6 +200,8 @@ export function GroupScoresheet({
   renderGroupPicker,
 }: {
   rows: QueueRow[]
+  /** Who is checked in for this round; null until attendance has loaded. */
+  checkedInAppIds: Set<string> | null
   stage: Stage
   reviewerId: string
   groupLabel: string
@@ -217,15 +233,25 @@ export function GroupScoresheet({
   const [background, setBackground] = useState<Application | null>(null)
   const [bulk, setBulk] = useState<{ busy: boolean; failed: number }>({ busy: false, failed: 0 })
 
-  const cards = rows.map((row) => ({ row, draft: drafts.draft(row.app.id) }))
+  const cards = rows.map((row) => ({
+    row,
+    draft: drafts.draft(row.app.id),
+    // Unknown attendance counts as present, so a slow request never loosens the group rule.
+    absent: checkedInAppIds !== null && !checkedInAppIds.has(row.app.id),
+  }))
   const submittedCount = cards.filter(({ draft }) => draft.submittedAt && draft.ready).length
+  // Absent and unscored: left out of Submit all, and named so the smaller count makes sense.
+  const skippedAbsent = cards.filter(
+    ({ draft, absent }) => absent && !draft.ready && !draft.submittedAt,
+  ).length
   // Nobody is submitted until everybody is scored — see groupSubmission.
   const group = groupSubmission(
-    cards.map(({ row, draft }) => ({
+    cards.map(({ row, draft, absent }) => ({
       id: row.app.id,
       ready: draft.ready,
       submitted: Boolean(draft.submittedAt) && draft.ready,
       tooLong: draft.tooLong,
+      absent,
     })),
   )
 
@@ -238,7 +264,7 @@ export function GroupScoresheet({
   const submitLabel = bulk.busy
     ? 'Submitting…'
     : group.canSubmit
-      ? `Submit all ${group.toSubmit.length}`
+      ? `Submit all ${group.toSubmit.length}${skippedAbsent > 0 ? ` · ${skippedAbsent} not present` : ''}`
       : group.unscored > 0
         ? `Score ${group.unscored} more to submit`
         : `Shorten ${group.tooLong === 1 ? 'a note' : `${group.tooLong} notes`} to submit`
@@ -290,11 +316,12 @@ export function GroupScoresheet({
           to its text) pushed every card off the side of a phone. */}
       <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-[minmax(0,1fr)_20rem]">
         <div className="grid grid-cols-1 items-start gap-4 md:grid-cols-2">
-          {cards.map(({ row, draft }) => (
+          {cards.map(({ row, draft, absent }) => (
             <CandidateScoreCard
               key={row.app.id}
               app={row.app}
               draft={draft}
+              absent={absent}
               categories={categories}
               bands={bands}
               noteFields={noteFields}
@@ -302,7 +329,8 @@ export function GroupScoresheet({
               onScore={(categoryId, score) => drafts.setScore(row.app.id, categoryId, score)}
               onNote={(fieldId, text) => drafts.setNote(row.app.id, fieldId, text)}
               onNotesBlur={() => drafts.flush(row.app.id)}
-              groupReady={group.canSubmit}
+              // An absent, unscored card isn't in the group's submission, so its own Submit stays off.
+              groupReady={group.canSubmit && draft.ready}
               onSubmit={() => void drafts.submit(row.app.id)}
               onRetry={() => drafts.retry(row.app.id)}
               onOpenBackground={() => setBackground(row.app)}

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { listGradingQueue, listReviewsForReviewer } from '../api/reviews'
 import { claimPnmGroupReviews, listPnmGroups, type PnmGroup } from '../api/groups'
+import { listAttendance } from '../api/attendance'
 import {
   buildQueueGroups,
   groupProgress,
@@ -87,6 +88,38 @@ export default function GradingScreen() {
     () => (cycle && stage && isGroupStage ? listPnmGroups(cycle.id, stage) : Promise.resolve([])),
     [cycle?.id, stage, isGroupStage],
   )
+
+  // Who is checked in, for the Not Present badge and the group submit rule.
+  // Null until loaded: an empty set would read as "nobody came".
+  const { data: attendance, refetch: refetchAttendance } = useAsync(
+    () => (cycle && stage && isGroupStage ? listAttendance(cycle.id, stage) : Promise.resolve([])),
+    [cycle?.id, stage, isGroupStage],
+  )
+  const checkedInAppIds = useMemo(
+    () => (attendance ? new Set(attendance.map((a) => a.application_id)) : null),
+    [attendance],
+  )
+
+  // Admins check people in at the door while graders already have the sheet
+  // open, so keep it current: every 30s while the tab is visible, and at once
+  // when it comes back into view. useAsync keeps the old data during a refetch,
+  // so badges don't flicker between polls.
+  const refetchAttendanceRef = useRef(refetchAttendance)
+  useEffect(() => {
+    refetchAttendanceRef.current = refetchAttendance
+  })
+  useEffect(() => {
+    if (!isGroupStage || cycle?.current_phase !== 'grading') return
+    function refresh() {
+      if (document.visibilityState === 'visible') refetchAttendanceRef.current()
+    }
+    const timer = window.setInterval(refresh, 30_000)
+    document.addEventListener('visibilitychange', refresh)
+    return () => {
+      window.clearInterval(timer)
+      document.removeEventListener('visibilitychange', refresh)
+    }
+  }, [isGroupStage, cycle?.current_phase])
 
   const categories: GradeCategory[] = useMemo(() => {
     return (rawCategories ?? []).map((c) => ({ id: c.key, label: c.label }))
@@ -399,6 +432,7 @@ export default function GradingScreen() {
         <GroupScoresheet
           key={selectedGroupId}
           rows={queue}
+          checkedInAppIds={checkedInAppIds}
           stage={stage}
           reviewerId={user.id}
           groupLabel={activeGroupLabel ?? 'Group'}

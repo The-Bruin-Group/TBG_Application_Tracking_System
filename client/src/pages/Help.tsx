@@ -11,6 +11,8 @@ import reidHaydenImg from '../assets/reid_hayden.jpeg'
 import vivienneImg from '../assets/vivienne.jpeg'
 import nitaImg from '../assets/nita.jpeg'
 import surpriseImg from '../assets/surprise.png'
+import lilhariImg from '../assets/lil-hari.jpg'
+import factsImg from '../assets/facts.jpg'
 
 const FAQS = [
   {
@@ -28,8 +30,13 @@ const FAQS = [
     image: rishvikImg
   },
   {
+    question: "These guys in coffee chats are acting like bots, what should I do?",
+    answer: "Should have pregamed it 🤷",
+    image: lilhariImg
+  },
+  {
     question: "I'm having trouble deciding between candidates as everyone seems so qualified, what should I do?",
-    answer: "At the end of the day its not that deep as remember these dudes made it into the club 💀",
+    answer: "At the end of the day its not that deep. ALWAYS remember this: if these characters managed to make it in, anyone can. 💀",
     images: [
       reidAshwinImg,
       ryanImg,
@@ -41,6 +48,11 @@ const FAQS = [
     question: "I have been assigned nearly 100 comparisons and delibs start in an hour, what should I do?",
     answer: "You're cooked buddy",
     image: nitaImg
+  },
+  {
+    question: "Hey dev team I have this really cool feature idea that will really improve the experience of the ATS, can I slack it to you?",
+    answer: "",
+    image: factsImg
   }
 ];
 

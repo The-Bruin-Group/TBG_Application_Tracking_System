@@ -9,6 +9,8 @@ import {
   type DeliberationCandidate,
 } from '../api/deliberation'
 import { useCycle } from '../context/CycleContext'
+import { ExportDecisionsMenu, type DecisionExportGroup } from '../components/ExportDecisionsMenu'
+import { downloadCsv, toCsv } from '../lib/csv'
 import { ROUND_PHASE_LABELS, STAGE_LABELS } from '../types'
 import { Send, AlertTriangle, CheckCircle2, Search } from 'lucide-react'
 
@@ -187,6 +189,24 @@ export default function EmailManagement() {
     candidateSearch,
   ])
 
+  // One CSV per decision group: Name, Email, Class, Major, sorted by name
+  function handleExport(group: DecisionExportGroup) {
+    const list = group === 'advancing' ? advancingCandidates : rejectedCandidates
+    const rows = [...list]
+      .sort((a, b) => a.application.full_name.localeCompare(b.application.full_name))
+      .map(({ application: app }) => [
+        app.full_name,
+        app.email,
+        app.grad_year ? `Class of ${app.grad_year}` : '',
+        app.majors ?? app.major ?? '',
+      ])
+    const cycleSlug = cycle?.name.trim().replace(/\s+/g, '-').toLowerCase() || 'cycle'
+    downloadCsv(
+      `tbg-${group}-${cycleSlug}-${currentStage}.csv`,
+      toCsv([['Name', 'Email', 'Class', 'Major'], ...rows]),
+    )
+  }
+
   // Determine advancing template type for current round
   const advancingTemplateType = useMemo(() => {
     if (currentStage === 'coffee_chat') return 'group_showcase'
@@ -349,6 +369,12 @@ export default function EmailManagement() {
 
         {/* Top-Right "Send Emails" Button */}
         <div className="flex items-center gap-3">
+          <ExportDecisionsMenu
+            advancingCount={advancingCandidates.length}
+            rejectedCount={rejectedCandidates.length}
+            disabled={candidatesLoading}
+            onExport={handleExport}
+          />
           <Button
             variant="primary"
             size="md"

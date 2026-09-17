@@ -12,6 +12,7 @@ import {
   getVoteButtonClasses,
 } from './ui'
 import { XIcon } from './icons'
+import { HeadshotLightbox } from './HeadshotLightbox'
 import { useAsync } from './useAsync'
 import { useSession } from '../context/SessionContext'
 import { useCycle } from '../context/CycleContext'
@@ -21,6 +22,7 @@ import { listReferrals } from '../api/referrals'
 import { castDeliberationVote, getMyDeliberationVotes, type DeliberationVote } from '../api/deliberation'
 import { WordCloud } from './WordCloud'
 import { extractKeywords, type WordFrequency } from '../lib/wordCloud'
+import { useQueryClient } from '@tanstack/react-query'
 
 interface Props {
   application: Application
@@ -42,6 +44,31 @@ export default function ApplicationDrawer({
   const { role, user } = useSession()
   const { cycle } = useCycle()
   const isAdmin = role === 'admin'
+
+  // Which applicant the full-size headshot is open for. Stored by id rather than
+  // as a boolean so switching applicants can never leave someone else's photo up.
+  const [headshotOpenFor, setHeadshotOpenFor] = useState<string | null>(null)
+  const showHeadshot = headshotOpenFor === app.id
+
+  const queryClient = useQueryClient()
+  /**
+   * The full-size headshot failed to load, most likely because the roster's
+   * signed URL (1 hour) expired. The lightbox already shows its fallback; this
+   * decides whether to recover.
+   */
+  function handleHeadshotError() {
+    if (!cycle) {
+      return
+    }
+    const queryKey = ['applications', cycle.id]
+    const signedAt = queryClient.getQueryState(queryKey)?.dataUpdatedAt ?? 0
+
+    if (Date.now() - signedAt < 55 * 60 * 1000) {
+      return
+    }
+
+    queryClient.refetchQueries({ queryKey })
+}
 
   // The scorecard follows the candidate's own round for everyone; the round is
   // shown to members too (only the round filter and status stay admin-only).
@@ -171,7 +198,16 @@ export default function ApplicationDrawer({
         <div className="sticky top-0 z-10 border-b border-slate-200 bg-white px-6 py-5">
           <div className="flex items-start justify-between gap-4">
             <div className="flex items-start gap-3">
-              <Avatar name={app.full_name} headshotUrl={app.headshot_url} />
+              {/* Always clickable: with no headshot the lightbox says so, rather than the click doing nothing */}
+              <button
+                type="button"
+                onClick={() => setHeadshotOpenFor(app.id)}
+                className="shrink-0 cursor-zoom-in rounded-full transition hover:ring-2 hover:ring-bruin-300 hover:ring-offset-2 focus-visible:ring-2 focus-visible:ring-bruin-400 focus-visible:ring-offset-2 focus-visible:outline-none"
+                title="View headshot"
+                aria-label={`View ${app.full_name}'s headshot`}
+              >
+                <Avatar name={app.full_name} headshotUrl={app.headshot_url} />
+              </button>
               <div>
                 <h2 className="font-display text-xl font-semibold text-bruin-900">{app.full_name}</h2>
                 <p className="text-sm text-slate-500">
@@ -453,6 +489,14 @@ export default function ApplicationDrawer({
             </Button>
           </div>
         )}
+      {showHeadshot && (
+        <HeadshotLightbox
+          url={app.headshot_url}
+          name={app.full_name}
+          onClose={() => setHeadshotOpenFor(null)}
+          onError={handleHeadshotError}
+        />
+      )}
     </Drawer>
   )
 }

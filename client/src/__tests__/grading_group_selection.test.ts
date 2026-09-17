@@ -222,8 +222,8 @@ describe('Grading queue — real PNM group selection', () => {
   })
 
   describe('Submitting a group', () => {
-    const card = (id: string, ready: boolean, submitted = false, tooLong = false) => ({
-      id, ready, submitted, tooLong,
+    const card = (id: string, ready: boolean, submitted = false, tooLong = false, absent = false) => ({
+      id, ready, submitted, tooLong, absent,
     })
 
     it('holds the whole group while anyone is unscored', () => {
@@ -248,6 +248,31 @@ describe('Grading queue — real PNM group selection', () => {
 
     it('has nothing to submit when everyone already is', () => {
       const state = groupSubmission([card('a', true, true), card('b', true, true)])
+      assert.equal(state.canSubmit, false)
+      assert.deepEqual(state.toSubmit, [])
+    })
+
+    it('does not let an absent, unscored candidate hold the group', () => {
+      const state = groupSubmission([card('a', true), card('b', false, false, false, true), card('c', true)])
+      assert.equal(state.canSubmit, true)
+      assert.equal(state.unscored, 0)
+      assert.deepEqual(state.toSubmit, ['a', 'c'], 'no review is sent for someone who was not there')
+    })
+
+    it('still submits an absent candidate who was scored anyway', () => {
+      const state = groupSubmission([card('a', true), card('b', true, false, false, true)])
+      assert.equal(state.canSubmit, true)
+      assert.deepEqual(state.toSubmit, ['a', 'b'], 'check-in can lag the door')
+    })
+
+    it('still holds the group for an unscored candidate who is present', () => {
+      const state = groupSubmission([card('a', false), card('b', false, false, false, true)])
+      assert.equal(state.canSubmit, false)
+      assert.equal(state.unscored, 1, 'only the present candidate counts')
+    })
+
+    it('has nothing to submit when the only one left is absent and unscored', () => {
+      const state = groupSubmission([card('a', true, true), card('b', false, false, false, true)])
       assert.equal(state.canSubmit, false)
       assert.deepEqual(state.toSubmit, [])
     })
