@@ -1,7 +1,9 @@
-import { useState } from 'react'
 import type { DeliberationCandidate } from '../../api/deliberation'
 import { Card } from '../ui'
-import { PersonIcon, XIcon } from '../icons'
+import { XIcon } from '../icons'
+import { HeadshotFallback, HeadshotImage } from '../Headshot'
+
+const HEADSHOT_SIZE = 'aspect-[4/5] max-h-[40vh] w-full rounded-lg bg-slate-100 object-cover'
 
 /**
  * The selected candidate's headshot, full size. Shares the right rail with the
@@ -45,6 +47,7 @@ export function DeliberationHeadshotPanel({
               url={candidate.application.headshot_url}
               name={candidate.application.full_name}
               onError={() => onImageError?.(candidate.application.id)}
+              className={HEADSHOT_SIZE}
             />
             <div className="mt-2.5">
               <div className="truncate text-sm font-semibold text-bruin-900">
@@ -58,47 +61,9 @@ export function DeliberationHeadshotPanel({
             </div>
           </>
         ) : (
-          <HeadshotFallback label="No candidate selected" />
+          <HeadshotFallback label="No candidate selected" className={HEADSHOT_SIZE} />
         )}
       </div>
     </Card>
-  )
-}
-
-function HeadshotImage({
-  url,
-  name,
-  onError,
-}: {
-  url?: string
-  name: string
-  onError: () => void
-}) {
-  const [failed, setFailed] = useState(false)
-
-  // No URL means no headshot uploaded, or one still importing and not yet signed.
-  if (!url) return <HeadshotFallback label="No headshot on file" />
-  if (failed) return <HeadshotFallback label="Headshot unavailable" hint="The link may have expired." />
-
-  return (
-    <img
-      src={url}
-      alt={`Headshot of ${name}`}
-      onError={() => {
-        setFailed(true)
-        onError()
-      }}
-      className="aspect-[4/5] max-h-[40vh] w-full rounded-lg bg-slate-100 object-cover"
-    />
-  )
-}
-
-function HeadshotFallback({ label, hint }: { label: string; hint?: string }) {
-  return (
-    <div className="flex aspect-[4/5] max-h-[40vh] w-full flex-col items-center justify-center gap-1.5 rounded-lg border border-dashed border-slate-200 bg-slate-50 text-center">
-      <PersonIcon className="h-8 w-8 text-slate-300" />
-      <span className="text-xs font-medium text-slate-500">{label}</span>
-      {hint && <span className="px-4 text-[10px] text-slate-400">{hint}</span>}
-    </div>
   )
 }

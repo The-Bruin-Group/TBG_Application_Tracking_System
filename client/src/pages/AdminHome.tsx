@@ -282,9 +282,8 @@ export default function AdminHome() {
                   </p>
                 )}
                 <p className="text-xs leading-relaxed text-slate-500">
-                  Per-grader progress is tracked for the resume round only. From coffee chat on,
-                  graders claim a group at a time, and each one&apos;s progress through their group
-                  shows on the grading screen.
+                  Per-grader progress is tracked for the resume round only 😭. But you
+                  can still see the total number of reviewers who have submitted something 😊.
                 </p>
               </div>
             )}
