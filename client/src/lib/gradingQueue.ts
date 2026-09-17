@@ -137,6 +137,12 @@ export interface CardSubmitState {
   submitted: boolean
   /** A note is over the length limit, so the server would refuse it. */
   tooLong: boolean
+  /**
+   * Attendance has loaded and this candidate isn't checked in. Absent candidates
+   * don't hold the group up; one scored anyway (check-in lags the door) is still
+   * submitted with it. False while attendance is loading, so nothing loosens early.
+   */
+  absent: boolean
 }
 
 /**
@@ -155,10 +161,11 @@ export function groupSubmission(cards: CardSubmitState[]): {
   tooLong: number
 } {
   const pending = cards.filter((c) => !c.submitted)
-  const unscored = pending.filter((c) => !c.ready).length
+  const unscored = pending.filter((c) => !c.ready && !c.absent).length
   const tooLong = pending.filter((c) => c.ready && c.tooLong).length
-  const canSubmit = pending.length > 0 && unscored === 0 && tooLong === 0
-  return { canSubmit, toSubmit: canSubmit ? pending.map((c) => c.id) : [], unscored, tooLong }
+  const toSubmit = pending.filter((c) => c.ready)
+  const canSubmit = toSubmit.length > 0 && tooLong === 0 && unscored === 0
+  return { canSubmit, toSubmit: canSubmit ? toSubmit.map((c) => c.id) : [], unscored, tooLong }
 }
 
 /** The slice of the ordered queue that prev/next may move within. */

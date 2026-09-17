@@ -27,6 +27,7 @@ import {
   STAGE_LABELS,
   stageRevealsIdentity,
   type GradeCohort,
+  type RoundPhase,
   type Stage,
 } from '../types'
 
@@ -61,8 +62,9 @@ export default function Groups() {
     [cycle?.id, stage, canGroup],
   )
 
+  // Null until loaded, so an empty set never reads as "nobody came".
   const checkedInAppIds = useMemo(
-    () => new Set((attendance ?? []).map((a) => a.application_id)),
+    () => (attendance ? new Set(attendance.map((a) => a.application_id)) : null),
     [attendance],
   )
 
@@ -317,6 +319,7 @@ export default function Groups() {
               busy={busyGroup === group.id}
               onChoose={() => handleChoose(group)}
               checkedInAppIds={checkedInAppIds}
+              phase={cycle?.current_phase}
               canMove={canMove}
               moveTargets={moveTargets}
               movingAppId={movingAppId}
@@ -336,6 +339,7 @@ function GroupCard({
   busy,
   onChoose,
   checkedInAppIds,
+  phase,
   canMove,
   moveTargets,
   movingAppId,
@@ -346,7 +350,9 @@ function GroupCard({
   canChoose: boolean
   busy: boolean
   onChoose: () => void
-  checkedInAppIds: Set<string>
+  checkedInAppIds: Set<string> | null
+  /** Before grading, attendance is still filling in; from grading on it's a verdict. */
+  phase?: RoundPhase
   canMove: boolean
   moveTargets: MoveTargetGroup[]
   movingAppId: string | null
@@ -354,7 +360,7 @@ function GroupCard({
 }) {
   const chosen = group.hosts.some((host) => host.member_id === currentUserId)
   const checkedInCount = group.members.filter((m) =>
-    checkedInAppIds.has(m.application_id),
+    checkedInAppIds?.has(m.application_id),
   ).length
 
   return (
@@ -369,9 +375,11 @@ function GroupCard({
           </div>
           <p className="mt-1 text-xs text-slate-500">
             {group.members.length} / {group.capacity} applicants
-            <span className="tabular font-medium text-success-fg ml-1.5">
-              ({checkedInCount} checked in)
-            </span>
+            {checkedInAppIds && (
+              <span className="tabular font-medium text-success-fg ml-1.5">
+                ({checkedInCount} checked in)
+              </span>
+            )}
             {group.hosts.length > 0 && (
               <span className="ml-1.5 text-slate-500">
                 · <span className="font-semibold text-slate-700">{group.hosts.length}</span> active grader{group.hosts.length === 1 ? '' : 's'}
@@ -388,7 +396,6 @@ function GroupCard({
 
       <ul className="divide-y divide-slate-100">
         {group.members.map((member) => {
-          const isCheckedIn = checkedInAppIds.has(member.application_id)
 
           return (
             <li
@@ -416,16 +423,11 @@ function GroupCard({
                 <span className="rounded-full bg-bruin-50 px-2 py-0.5 text-[11px] font-semibold text-bruin-700">
                   {GRADE_COHORT_LABELS[member.cohort as GradeCohort]}
                 </span>
-                {isCheckedIn ? (
-                  <span className="inline-flex items-center gap-1 rounded-full bg-success-bg px-2 py-0.5 text-[11px] font-semibold text-success-fg ring-1 ring-inset ring-success">
-                    <CheckIcon className="h-3 w-3" />
-                    Checked in
-                  </span>
-                ) : (
-                  <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-500">
-                    <span className="h-1.5 w-1.5 rounded-full bg-slate-400" />
-                    Not checked in
-                  </span>
+                {checkedInAppIds && (
+                  <AttendanceBadge
+                    checkedIn={checkedInAppIds.has(member.application_id)}
+                    decided={phase !== undefined && phase !== 'setup'}
+                  />
                 )}
                 {canMove && (
                   <MoveApplicantMenu
@@ -524,5 +526,35 @@ function UnassignedCard({
         ))}
       </ul>
     </Card>
+  )
+}
+
+/**
+ * A member's attendance. During setup check-in is still filling in, so absence
+ * is neutral ("Not checked in"). From grading on it's the record of who came:
+ * green Present, red Not Present — and it stays that way through deliberation.
+ */
+function AttendanceBadge({ checkedIn, decided }: { checkedIn: boolean; decided: boolean }) {
+  if (checkedIn) {
+    return (
+      <span className="inline-flex items-center gap-1 rounded-full bg-success-bg px-2 py-0.5 text-[11px] font-semibold text-success-fg ring-1 ring-inset ring-success">
+        <CheckIcon className="h-3 w-3" />
+        {decided ? 'Present' : 'Checked in'}
+      </span>
+    )
+  }
+  if (decided) {
+    return (
+      <span className="inline-flex items-center gap-1 rounded-full bg-danger-bg px-2 py-0.5 text-[11px] font-semibold text-danger-fg ring-1 ring-inset ring-danger/40">
+        <span className="h-1.5 w-1.5 rounded-full bg-danger" />
+        Not Present
+      </span>
+    )
+  }
+  return (
+    <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-500">
+      <span className="h-1.5 w-1.5 rounded-full bg-slate-400" />
+      Not checked in
+    </span>
   )
 }
