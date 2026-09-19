@@ -4,6 +4,7 @@ import crypto from 'node:crypto'
 import { app } from '../index'
 import { clearActorCache } from '../authz/actor'
 import { eqFilter } from './support/worker'
+import { deriveStanding } from '../data/intake'
 
 const JWT_SECRET = 'super-secret-jwt-key-for-test-suite-only-12345'
 
@@ -716,3 +717,30 @@ describe('POST /api/applications/import', () => {
   })
 })
 
+describe('deriveStanding', () => {
+  // Standing is years of college finished, so it follows the academic year the
+  // cycle sits in: fall opens it, winter and spring close it.
+  const standings = (season: string, year: number) =>
+    [year, year + 1, year + 2, year + 3, year + 4].map((g) => deriveStanding(g, { season, year }))
+
+  it('counts a fall cycle from the academic year it opens', () => {
+    // Fall 2026 is 2026-27: the class of 2027 are seniors.
+    assert.deepEqual(standings('fall', 2026), ['senior', 'senior', 'junior', 'sophomore', 'freshman'])
+  })
+
+  it('counts winter and spring from the academic year they close', () => {
+    // Winter 2026 is still 2025-26: the class of 2026 are seniors, and the class
+    // of 2029, who started that fall, are freshmen, not sophomores.
+    const expected = ['senior', 'junior', 'sophomore', 'freshman', 'freshman']
+    assert.deepEqual(standings('winter', 2026), expected)
+    assert.deepEqual(standings('spring', 2026), expected)
+  })
+
+  it('puts the Winter 2026 class of 2029 in the freshman pool', () => {
+    assert.equal(deriveStanding(2029, { season: 'winter', year: 2026 }), 'freshman')
+  })
+
+  it('treats anyone past their graduating year as a senior', () => {
+    assert.equal(deriveStanding(2024, { season: 'winter', year: 2026 }), 'senior')
+  })
+})
