@@ -6,7 +6,7 @@ import type { Stage } from '../../types'
 import { ROUND_CONFIG, STAGE_LABELS } from '../../types'
 import type { WordFrequency } from '../../lib/wordCloud'
 import { WordCloud } from '../WordCloud'
-import { Avatar, Button, Card, EmptyState, RatingStars, Spinner, formatDate } from '../ui'
+import { Avatar, Button, Card, EmptyState, Spinner, formatDate } from '../ui'
 import { CheckIcon, XIcon } from '../icons'
 
 export type DeliberationReview = DeliberationCandidateDetail['reviews'][number]
@@ -235,7 +235,6 @@ export function DeliberationDossier({
                               >
                                 {hasMean ? voteData.raw_mean!.toFixed(2) : 'N/A'}
                               </span>
-                              {hasMean && <RatingStars value={voteData.raw_mean!} />}
                             </div>
                             <div className={`text-[11px] font-semibold uppercase ${hasMean ? 'text-slate-500' : 'text-slate-400'}`}>
                               Consensus mean
@@ -307,7 +306,6 @@ export function DeliberationDossier({
                             >
                               {hasRoundMean ? roundMean.toFixed(2) : 'N/A'}
                             </span>
-                            {hasRoundMean && <RatingStars value={roundMean} />}
                           </div>
                           <div className={`text-[11px] font-semibold uppercase ${hasRoundMean ? 'text-slate-500' : 'text-slate-400'}`}>
                             Consensus mean
@@ -355,7 +353,6 @@ export function DeliberationDossier({
                               >
                                 {hasFinalRoundMean ? finalRoundMean.toFixed(2) : 'N/A'}
                               </span>
-                              {hasFinalRoundMean && <RatingStars value={finalRoundMean} />}
                             </div>
                             <div className={`text-[11px] font-semibold uppercase ${hasFinalRoundMean ? 'text-slate-500' : 'text-slate-400'}`}>
                               Consensus mean
@@ -405,7 +402,6 @@ export function DeliberationDossier({
                             >
                               {hasVoteMean ? voteData.raw_mean!.toFixed(2) : 'N/A'}
                             </span>
-                            {hasVoteMean && <RatingStars value={voteData.raw_mean!} />}
                           </div>
                           <div className={`text-[11px] font-semibold uppercase ${hasVoteMean ? 'text-slate-500' : 'text-slate-400'}`}>
                             Consensus mean
