@@ -96,12 +96,6 @@ rename.
 
   /* Focus ring */
   --tbg-ring:0 0 0 3px rgba(39,116,174,.35);
-
-  /* Categorical chart palette — demographics only (see §3a) */
-  --color-series-1:#2a78d6; --color-series-2:#eb6834; --color-series-3:#1baf7a;
-  --color-series-4:#eda100; --color-series-5:#e87ba4; --color-series-6:#008300;
-  --color-series-7:#4a3aa7; --color-series-8:#e34948;
-  --color-series-undisclosed:#94a3b8; /* "prefer not to say" is always gray */
 }
 ```
 
@@ -145,14 +139,6 @@ actually in use).
   below `gold-600` on white.
 - Warning amber (`--color-warning #b7791f`) is intentionally **browner** than UCLA gold
   so "on hold / caution" is never confused with "advancing."
-
-### 3a. Categorical chart palette (demographics)
-
-The demographics screen is the only place that uses a categorical color scale. The eight
-hues `--color-series-1…8` are ordered so adjacent pairs stay colorblind-separable —
-**assign slots in order; never reorder or recycle them.** "Prefer not to say" is an
-absence of data, not a category, so it always uses `--color-series-undisclosed` (gray).
-Segments always ship with a legend and a table view, so identity is never color-alone.
 
 ---
 

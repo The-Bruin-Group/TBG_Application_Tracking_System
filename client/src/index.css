@@ -77,23 +77,6 @@
 
   /* Focus ring */
   --tbg-ring: 0 0 0 3px rgba(39, 116, 174, 0.35);
-
-  /*
-   * Categorical chart palette, used only by the demographics screen. This exact
-   * eight-hue order is validated for colorblind separation on adjacent pairs —
-   * assign slots in order and never reorder or cycle them. Segments always carry
-   * a legend and a table view, so identity is never color-alone.
-   */
-  --color-series-1: #2a78d6;
-  --color-series-2: #eb6834;
-  --color-series-3: #1baf7a;
-  --color-series-4: #eda100;
-  --color-series-5: #e87ba4;
-  --color-series-6: #008300;
-  --color-series-7: #4a3aa7;
-  --color-series-8: #e34948;
-  /* "Prefer not to say" is an absence of data, not a category — always gray. */
-  --color-series-undisclosed: #94a3b8;
 }
 
 html,

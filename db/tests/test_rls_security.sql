@@ -11,12 +11,11 @@
 --   - R1.1: nobody can change a role or active status directly; the service
 --     role (the Worker, after requireAdmin) can.
 --   - R1.2-R1.4: every sensitive table and view is unreadable (stage 4a). Name
---     blinding, demographic isolation and score isolation are the Worker's
---     rules (namesVisible, demographicsVisibleTo, requireStaff).
+--     blinding and score isolation are the Worker's rules (namesVisible,
+--     requireStaff).
 --   - R1.5: an applicant can't change their own stage or status directly.
 --   - R1.6: an applicant can't write application_events, for their own
 --     application or anyone else's; the Worker logs events.
---   - R1.7: (retired) get_demographics_breakdown was dropped in stage 3.
 --   - R8: staff-only functions refuse signed-in callers and run for the
 --     service role.
 --   - R1.8: stored display names (users.full_name).
@@ -215,7 +214,7 @@ begin
   -- Since stage 4a anon and authenticated have no USAGE on schema public, so no
   -- RLS policy or view filter can be reached from a browser session. The rules
   -- suites 2-4 used to test through RLS — names blinded in the resume round,
-  -- demographics for admins only, scores for staff only, documents per round —
+  -- scores for staff only, documents per round —
   -- are the Worker's (server/src/authz/policies.ts), tested in
   -- server/src/__tests__/authz.test.ts and deliberationReads.test.ts.
   -- Each read is schema-qualified, as PostgREST sends it.
@@ -231,7 +230,7 @@ begin
       select * from (values ('anon', null::uuid), ('applicant', v_applicant_id),
                             ('member', v_member_id), ('admin', v_admin_id)) t(who, uid)
     loop
-      foreach v_rel in array array['applications', 'documents', 'demographics',
+      foreach v_rel in array array['applications', 'documents',
                                    'review_scores', 'application_scores', 'reviews', 'users', 'cycles',
                                    'deliberation_votes'] loop
         v_test_count := v_test_count + 1;
@@ -251,7 +250,7 @@ begin
       end loop;
     end loop;
     if cardinality(v_leaks) = 0 then
-      raise notice '  [PASS] Suite 2: 4 roles × 9 tables and views — every read refused (42501)';
+      raise notice '  [PASS] Suite 2: 4 roles × 8 tables and views — every read refused (42501)';
     else
       raise exception '  [FAIL] Suite 2: a client role could read: %', array_to_string(v_leaks, ', ');
     end if;

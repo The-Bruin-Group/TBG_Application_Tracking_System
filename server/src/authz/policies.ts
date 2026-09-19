@@ -90,22 +90,6 @@ export const canEditApplication = (
 ): boolean => isAdmin(actor) || applicantCanEdit(actor, app, cycle, now)
 
 // ---------------------------------------------------------------------------
-// Demographics
-// ---------------------------------------------------------------------------
-
-/**
- * Who may read an application's self-reported demographics: admins (the
- * breakdown screen) and the applicant who reported them. Never members —
- * demographics must play no part in grading or deliberation.
- *
- * The applicant half is new. The old demographics_admin_only policy hid an
- * applicant's own answers from them, so the edit form started from defaults
- * and every save reset them to 'undisclosed'.
- */
-export const demographicsVisibleTo = (actor: Actor, app: ApplicationFacts): boolean =>
-  isAdmin(actor) || ownsApplication(actor, app)
-
-// ---------------------------------------------------------------------------
 // Name blinding
 // ---------------------------------------------------------------------------
 

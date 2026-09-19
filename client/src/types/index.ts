@@ -118,82 +118,6 @@ export interface Referral {
 }
 
 // ---------------------------------------------------------------------------
-// Demographics
-// ---------------------------------------------------------------------------
-
-/**
- * Self-reported and optional. This data exists for aggregate reporting only —
- * it is deliberately kept off the grading screen and out of every reviewer-facing
- * payload so it cannot influence a score. The backend should enforce that with a
- * separate admin-only endpoint rather than trusting the client.
- */
-export type Gender = 'woman' | 'man' | 'nonbinary' | 'self_described' | 'undisclosed'
-
-export const GENDER_LABELS: Record<Gender, string> = {
-  woman: 'Woman',
-  man: 'Man',
-  nonbinary: 'Nonbinary',
-  self_described: 'Self-described',
-  undisclosed: 'Prefer not to say',
-}
-
-export type RaceEthnicity =
-  | 'asian'
-  | 'black'
-  | 'hispanic_latino'
-  | 'mena'
-  | 'native_american'
-  | 'pacific_islander'
-  | 'white'
-  | 'undisclosed'
-
-export const RACE_LABELS: Record<RaceEthnicity, string> = {
-  asian: 'Asian',
-  black: 'Black or African American',
-  hispanic_latino: 'Hispanic or Latino',
-  mena: 'Middle Eastern or North African',
-  native_american: 'Native American or Alaska Native',
-  pacific_islander: 'Native Hawaiian or Pacific Islander',
-  white: 'White',
-  undisclosed: 'Prefer not to say',
-}
-
-export type School =
-  | 'letters_science'
-  | 'engineering'
-  | 'arts_architecture'
-  | 'music'
-  | 'theater_film'
-  | 'nursing'
-  | 'undisclosed'
-
-export const SCHOOL_LABELS: Record<School, string> = {
-  letters_science: 'Letters & Science',
-  engineering: 'Samueli Engineering',
-  arts_architecture: 'Arts & Architecture',
-  music: 'Herb Alpert Music',
-  theater_film: 'Theater, Film & TV',
-  nursing: 'Nursing',
-  undisclosed: 'Prefer not to say',
-}
-
-export type FirstGen = 'yes' | 'no' | 'undisclosed'
-
-export const FIRST_GEN_LABELS: Record<FirstGen, string> = {
-  yes: 'First-generation',
-  no: 'Not first-generation',
-  undisclosed: 'Prefer not to say',
-}
-
-export interface Demographics {
-  gender: Gender
-  /** Multi-select; `['undisclosed']` when they declined. */
-  race_ethnicity: RaceEthnicity[]
-  first_gen: FirstGen
-  school: School
-}
-
-// ---------------------------------------------------------------------------
 // Application pools
 // ---------------------------------------------------------------------------
 
@@ -317,11 +241,6 @@ export interface Application {
   /** Member ids responsible for reviewing this application. */
   assigned_reviewer_ids: string[]
   additional_comments?: string
-  /**
-   * Present only on admin-scoped responses. The reviewer-facing endpoints must
-   * omit this entirely — see the note on `Demographics`.
-   */
-  demographics?: Demographics
 }
 
 // ---------------------------------------------------------------------------
@@ -330,8 +249,7 @@ export interface Application {
 
 /**
  * The reviewer-safe application payload for name-blind pairwise comparison.
- * It deliberately omits name, email, phone, regular resume, headshot, and
- * demographics. The backend must enforce this boundary.
+ * It deliberately omits name, email, phone, regular resume, and headshot. The backend must enforce this boundary.
  */
 export interface PairwiseApplicationSummary {
   id: string
@@ -585,15 +503,6 @@ export interface TimelineEvent {
 // ---------------------------------------------------------------------------
 // Aggregates
 // ---------------------------------------------------------------------------
-
-/** One demographic dimension, counted per stage. Built by the API, not the UI. */
-export interface DemographicBreakdown {
-  dimension: string
-  /** Category key → display label, in the order they should be stacked. */
-  categories: { key: string; label: string }[]
-  /** stage → category key → count of applicants who reached that stage. */
-  by_stage: Record<Stage, Record<string, number>>
-}
 
 /** A club account plus the workload attached to it, for the team screen. */
 export interface TeamMember {

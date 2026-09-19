@@ -11,7 +11,6 @@ interface MockDatabase {
   applications: any[]
   application_responses: any[]
   documents: any[]
-  demographics: any[]
   interview_slots: any[]
   interview_slot_interviewers: any[]
   cycles: any[]
@@ -197,7 +196,6 @@ describe('Milestone 3 Applicant Portal Logic Tests', () => {
     applications: [],
     application_responses: [],
     documents: [],
-    demographics: [],
     interview_slots: [],
     interview_slot_interviewers: [],
     application_events: [],
@@ -219,7 +217,7 @@ describe('Milestone 3 Applicant Portal Logic Tests', () => {
     assert.equal(questions[1].position, 2)
   })
 
-  it('creates an application, derives freshman pool, persists responses, documents, and demographics', async () => {
+  it('creates an application, derives freshman pool, persists responses and documents', async () => {
     const supabase = createMockSupabase(mockDb)
     const applicantId = 'applicant-user-123'
     const cycleId = 'cycle-fall-2026'
@@ -305,22 +303,6 @@ describe('Milestone 3 Applicant Portal Logic Tests', () => {
       .from('documents')
       .upsert(docs, { onConflict: 'application_id,kind' })
     assert.equal(docErr, null)
-
-    // 4. Insert Demographics
-    const { error: demoErr } = await supabase
-      .from('demographics')
-      .upsert(
-        {
-          application_id: appId,
-          gender: 'man',
-          race_ethnicity: ['asian'],
-          first_gen: 'yes',
-          school: 'letters_science',
-          submitted_at: '2026-09-10T12:00:00Z',
-        },
-        { onConflict: 'application_id' },
-      )
-    assert.equal(demoErr, null)
 
     // Verify retrieval matches expected Application shape
     const { data: retrievedApp } = await supabase

@@ -3,13 +3,9 @@ import { apiDelete, apiGet, apiPatch, apiPost } from '../lib/api'
 import type {
   Application,
   EssayResponse,
-  FirstGen,
-  Gender,
   GpaType,
   HearAbout,
-  RaceEthnicity,
   Review,
-  School,
   Standing,
   TimelineEvent,
   User,
@@ -125,12 +121,6 @@ export interface ApplicationSubmissionPayload {
   headshot_filename?: string
   headshot_url?: string
   headshot_byte_size?: number
-  demographics?: {
-    gender?: Gender
-    race_ethnicity?: RaceEthnicity[]
-    first_gen?: FirstGen
-    school?: School
-  }
 }
 
 /**
@@ -138,7 +128,7 @@ export interface ApplicationSubmissionPayload {
  *
  * Migrated off the direct-to-Postgres path (Slice 1 of the backend migration).
  * This posts to the Cloudflare Worker Hono backend, which performs the applications, responses,
- * documents, demographics, and audit-event writes as ONE atomic transaction.
+ * documents, and audit-event writes as ONE atomic transaction.
  * Previously these were four-to-five separate supabase-js calls from the browser,
  * so a tab close or network drop mid-sequence could leave a half-created
  * application. The server returns the created application in the same shape
@@ -154,8 +144,8 @@ export async function createApplication(
  * Edit an existing application.
  *
  * Migrated off the direct-to-Postgres path (Slice 2). This PATCHes the Cloudflare Worker
- * backend, which applies the applications update and the responses/documents/
- * demographics upserts as ONE atomic transaction under RLS impersonation, and
+ * backend, which applies the applications update and the responses/documents
+ * upserts as ONE atomic transaction under RLS impersonation, and
  * returns the application in the same shape getMyApplication produces.
  *
  * The server owns the standing->pool derivation and locks `standing` after
@@ -262,7 +252,7 @@ export async function updateMyContactInfo(
 
 /**
  * Permanently deletes the authenticated applicant's account, wiping all their
- * application records, essays, uploaded documents, demographics, and auth
+ * application records, essays, uploaded documents, and auth
  * credentials. Routed through the Worker (not a direct RPC): the DB rows are
  * deleted server-side, then the applicant's document blobs are purged with the
  * service role — SQL can't delete storage objects and a submitted applicant

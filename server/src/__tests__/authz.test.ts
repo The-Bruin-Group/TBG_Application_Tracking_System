@@ -15,7 +15,6 @@ import {
   canEditApplication,
   namesVisible,
   documentVisibleTo,
-  demographicsVisibleTo,
   storagePathBelongsTo,
   type CycleFacts,
 } from '../authz/policies'
@@ -148,17 +147,6 @@ describe('documentVisibleTo', () => {
       }
       assert.equal(documentVisibleTo(APPLICANT, doc(kind), UNLINKED_APP, COFFEE_CHAT), false, `unlinked ${kind}`)
     }
-  })
-})
-
-describe('demographicsVisibleTo', () => {
-  it('admins and the applicant who reported them; never members, never another applicant', () => {
-    assert.equal(demographicsVisibleTo(ADMIN, APPLICANTS_APP), true)
-    assert.equal(demographicsVisibleTo(APPLICANT, APPLICANTS_APP), true)
-    assert.equal(demographicsVisibleTo(MEMBER, APPLICANTS_APP), false)
-    assert.equal(demographicsVisibleTo(OTHER_APPLICANT, APPLICANTS_APP), false)
-    assert.equal(demographicsVisibleTo(INACTIVE_ADMIN, APPLICANTS_APP), false)
-    assert.equal(demographicsVisibleTo(APPLICANT, UNLINKED_APP), false)
   })
 })
 

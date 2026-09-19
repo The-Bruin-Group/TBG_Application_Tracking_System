@@ -13,7 +13,7 @@ The Bruin Group ATS runs as a **single Cloudflare Worker in front of Supabase**:
 
 > [!IMPORTANT]
 > **Fairness and access control are enforced in the Worker, never in React.**
-> Role gating, demographic isolation, and name-blindness during Round 1 are rules in `server/src/authz/`, applied to every request before the Worker touches the database. Never trust client-side filters for security.
+> Role gating and name-blindness during Round 1 are rules in `server/src/authz/`, applied to every request before the Worker touches the database. Never trust client-side filters for security.
 
 ---
 
@@ -117,7 +117,7 @@ During active recruitment cycles (2–4 weeks), it is strongly recommended to up
 
 ## 5a. Scalability / Load Testing
 
-The hot read paths (deliberation RPC, Bradley-Terry ranking, scoreboard, demographics)
+The hot read paths (deliberation RPC, Bradley-Terry ranking, scoreboard)
 all execute in Postgres, so scalability is tested at the database layer. A seed builds a
 large synthetic cycle and a suite times each path with `EXPLAIN (ANALYZE)`, asserting
 point-lookups stay index-backed and nothing blows past a generous ceiling.

@@ -38,12 +38,6 @@ create type document_kind     as enum ('resume', 'name_blocked_resume', 'headsho
 -- immediately.
 create type document_sync_status as enum ('pending', 'ready', 'failed');
 
--- Self-reported, optional, and never joined into a reviewer-facing query.
-create type gender            as enum ('woman', 'man', 'nonbinary', 'self_described', 'undisclosed');
-create type race_ethnicity    as enum ('asian', 'black', 'hispanic_latino', 'mena', 'native_american', 'pacific_islander', 'white', 'undisclosed');
-create type first_gen         as enum ('yes', 'no', 'undisclosed');
-create type school            as enum ('letters_science', 'engineering', 'arts_architecture', 'music', 'theater_film', 'nursing', 'undisclosed');
-
 create type pairwise_reason   as enum ('resume', 'why_tbg', 'why_consulting', 'overall');
 
 -- A group is single-pool by default; 'mixed' exists for the leftover case in
@@ -386,18 +380,6 @@ create index if not exists documents_app_kind_idx on documents (application_id, 
 -- which is nearly none of them once a cycle settles.
 create index documents_sync_pending_idx on documents (sync_status, uploaded_at)
   where sync_status <> 'ready';
-
--- Separate table on purpose. It is never joined into a reviewer-facing query;
--- only admins see it, as aggregates, and only through the Worker
--- (demographicsVisibleTo in server/src/authz/policies.ts, data/demographics.ts).
-create table demographics (
-  application_id uuid primary key references applications(id) on delete cascade,
-  gender         gender not null default 'undisclosed',
-  race_ethnicity race_ethnicity[] not null default '{undisclosed}',
-  first_gen      first_gen not null default 'undisclosed',
-  school         school not null default 'undisclosed',
-  submitted_at   timestamptz not null default now()
-);
 
 -- ---------------------------------------------------------------------------
 -- Reviews — the one table behind every "comments" list in your notes
@@ -1179,7 +1161,6 @@ alter table questions                   enable row level security;
 alter table applications                enable row level security;
 alter table application_responses       enable row level security;
 alter table documents                   enable row level security;
-alter table demographics                enable row level security;
 alter table reviews                     enable row level security;
 alter table referrals                   enable row level security;
 alter table review_assignments          enable row level security;
@@ -2620,10 +2601,6 @@ create unique index if not exists rubric_bands_unique_idx
   on rubric_bands (cycle_id, stage, coalesce(category_key, ''), score);
 
 
--- Demographic breakdowns are aggregated by the Worker (server/src/data/
--- demographics.ts); get_demographics_breakdown(), which nothing called, was
--- dropped in stage 3.
-
 -- ---------------------------------------------------------------------------
 -- Deliberation votes
 -- ---------------------------------------------------------------------------
@@ -3216,7 +3193,7 @@ begin
     join applications a on a.id = d.application_id
    where a.applicant_id = p_applicant;
 
-  -- Cascades to applications, responses, demographics, documents, ...
+  -- Cascades to applications, responses, documents, ...
   delete from public.users where id = p_applicant;
   delete from auth.users where id = p_applicant;
 

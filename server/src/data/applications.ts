@@ -11,7 +11,6 @@ import { HttpError, conflict, forbidden, notFound } from '../authz/errors'
 import {
   applicantCanEdit,
   canEditApplication,
-  demographicsVisibleTo,
   isAdmin,
   isStaff,
   ownsApplication,
@@ -149,17 +148,6 @@ function responseRows(appId: string, responses: { prompt_id?: string | null; ans
     }))
 }
 
-function demographicsRow(appId: string, demo: ApplicationUpdatePayload['demographics']) {
-  if (!demo || !(demo.gender || demo.race_ethnicity || demo.first_gen || demo.school)) return null
-  return {
-    application_id: appId,
-    gender: demo.gender || 'undisclosed',
-    race_ethnicity: demo.race_ethnicity || ['undisclosed'],
-    first_gen: demo.first_gen || 'undisclosed',
-    school: demo.school || 'undisclosed',
-  }
-}
-
 /**
  * A write the database refused because of the data, which the applicant can
  * fix, reaches them as a 422 in plain words; anything else is a bug and becomes
@@ -232,12 +220,6 @@ export async function submitApplication(env: Bindings, actor: Actor, payload: Ap
       if (error) throw formRefusal('documents insert', error)
     }
 
-    const demo = demographicsRow(appId, payload.demographics)
-    if (demo) {
-      const { error } = await db.from('demographics').insert({ ...demo, submitted_at: new Date().toISOString() })
-      if (error) throw formRefusal('demographics insert', error)
-    }
-
     const { error: eventError } = await db.from('application_events').insert({
       application_id: appId,
       actor_id: actor.id,
@@ -256,7 +238,7 @@ export async function submitApplication(env: Bindings, actor: Actor, payload: Ap
 }
 
 /**
- * Edit an application's form fields, answers, uploads and demographics.
+ * Edit an application's form fields, answers and uploads.
  *
  * Who: the applicant until the deadline, or an admin at any time (the old
  * applications_update / *_write_own policies). A member can see the
@@ -314,12 +296,6 @@ export async function updateApplication(
   if (docs.length > 0) {
     const { error } = await db.from('documents').upsert(docs, { onConflict: 'application_id,kind' })
     if (error) throw formRefusal('documents upsert', error)
-  }
-
-  const demo = demographicsRow(appId, payload.demographics)
-  if (demo) {
-    const { error } = await db.from('demographics').upsert(demo, { onConflict: 'application_id' })
-    if (error) throw formRefusal('demographics upsert', error)
   }
 
   return loadApplicationView(env, appId)
@@ -423,23 +399,7 @@ export async function findMyApplication(env: Bindings, actor: Actor, cycleId?: s
   const id = data?.[0]?.id as string | undefined
   if (!id) return null
 
-  const [view, demographics] = await Promise.all([
-    loadApplicationView(env, id),
-    // Scoped to the caller above, so this is always their own; the policy
-    // is asked anyway so the rule has one home.
-    demographicsVisibleTo(actor, { applicant_id: actor.id }) ? loadDemographics(env, id) : null,
-  ])
-  return { ...view, demographics: demographics ?? undefined }
-}
-
-async function loadDemographics(env: Bindings, appId: string) {
-  const { data, error } = await serviceClient(env)
-    .from('demographics')
-    .select('gender, race_ethnicity, first_gen, school')
-    .eq('application_id', appId)
-    .maybeSingle()
-  if (error) throw new Error(`demographics read failed: ${error.message}`)
-  return data
+  return loadApplicationView(env, id)
 }
 
 /**

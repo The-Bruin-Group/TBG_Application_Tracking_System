@@ -17,7 +17,6 @@ body:
         - Rankings
         - Grading / Compare
         - Applicants
-        - Demographics
         - Cycles
         - Team
         - Auth / session

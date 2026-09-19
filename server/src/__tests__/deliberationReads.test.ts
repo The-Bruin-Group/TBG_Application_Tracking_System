@@ -69,12 +69,6 @@ function installStub() {
       return pgrst(init, { id: APP_ID, applicant_id: APPLICANT_ACCOUNT, cycle_id: CYCLE_ID, stage: appStage, cycle: { current_phase: phase } })
     }
     if (table === 'documents') return Response.json(headshots)
-    if (table === 'demographics') {
-      return Response.json([
-        { application_id: 'x1', gender: 'woman', race_ethnicity: ['asian', 'white'], first_gen: 'yes', school: 'engineering' },
-        { application_id: 'x2', gender: 'man', race_ethnicity: [], first_gen: 'no', school: 'music' },
-      ])
-    }
     if (table === 'deliberation_votes') return Response.json([])
     throw new Error(`unexpected fetch in test: ${url}`)
   }) as typeof fetch
@@ -226,27 +220,14 @@ describe('/api/reports', () => {
     globalThis.fetch = realFetch
   })
 
-  it('overview and demographics are admin only, and read nothing for anyone else', async () => {
+  it('the overview is admin only, and reads nothing for anyone else', async () => {
     for (const who of [MEMBER, APPLICANT]) {
-      for (const path of [`/api/reports/overview?cycle_id=${CYCLE_ID}`, `/api/reports/demographics?cycle_id=${CYCLE_ID}`]) {
-        assert.equal((await call('GET', path, who.id)).status, 403, `${who.role} ${path}`)
-      }
+      assert.equal((await call('GET', `/api/reports/overview?cycle_id=${CYCLE_ID}`, who.id)).status, 403, who.role)
     }
     assert.deepEqual(reads, [])
   })
 
-  it('the demographics report is counts only — no applicant id or row leaves the Worker', async () => {
-    const res = await call('GET', `/api/reports/demographics?cycle_id=${CYCLE_ID}`, ADMIN.id)
-    assert.equal(res.status, 200)
-    const text = await res.text()
-    assert.doesNotMatch(text, /x1|x2|x3|application_id/)
-    const body = JSON.parse(text)
-    assert.equal(body.totalApplicants, 3)
-    assert.equal(body.totalDemographicsSubmitted, 2)
-    const gender = body.breakdowns.find((b: any) => b.dimension === 'Gender identity')
-    assert.deepEqual(gender.by_stage.application, { woman: 1, man: 1 })
-    assert.deepEqual(gender.by_stage.coffee_chat, { woman: 1 })
-    const race = body.breakdowns.find((b: any) => b.dimension === 'Race / ethnicity')
-    assert.deepEqual(race.by_stage.application, { asian: 1, white: 1, undisclosed: 1 })
+  it('the demographics report is gone', async () => {
+    assert.equal((await call('GET', `/api/reports/demographics?cycle_id=${CYCLE_ID}`, ADMIN.id)).status, 404)
   })
 })

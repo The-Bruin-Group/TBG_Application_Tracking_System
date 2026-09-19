@@ -159,7 +159,7 @@ export default function ApplicantProgress() {
               <li>Your user profile and login credentials</li>
               <li>Your application history and written essays</li>
               <li>All uploaded resumes and headshots in storage</li>
-              <li>All demographic and contact records</li>
+              <li>All contact records</li>
             </ul>
           </div>
 

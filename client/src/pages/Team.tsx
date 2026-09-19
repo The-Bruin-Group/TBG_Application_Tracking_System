@@ -17,7 +17,7 @@ import { Avatar, Button, Card, SectionHeading, Spinner, formatDate } from '../co
 import { getSignedAvatarUrls } from '../lib/avatars'
 
 const ASSIGNABLE: { value: Role; label: string; blurb: string }[] = [
-  { value: 'admin', label: 'Admin', blurb: 'Runs the cycle, sees demographics, grades anyone' },
+  { value: 'admin', label: 'Admin', blurb: 'Runs the cycle and grades anyone' },
   { value: 'member', label: 'Club member', blurb: 'Grades only their assigned applicants' },
 ]
 
