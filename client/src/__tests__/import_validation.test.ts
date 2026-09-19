@@ -29,10 +29,17 @@ const MAPPING = {
   name_blocked_resume_url: 'Blind',
 }
 
-function validate(csv: string, opts: { existing?: { ucla_uid?: string; email: string }[]; overwrite?: boolean } = {}) {
+function validate(
+  csv: string,
+  opts: {
+    existing?: { ucla_uid?: string; email: string }[]
+    overwrite?: boolean
+    columnMapping?: Record<string, string>
+  } = {},
+) {
   return validateImportRows({
     parsed: parseCsv(csv),
-    columnMapping: MAPPING,
+    columnMapping: opts.columnMapping ?? MAPPING,
     questionMapping: {},
     existing: opts.existing ?? [],
     overwrite: opts.overwrite ?? false,
@@ -76,6 +83,40 @@ describe('validateImportRows', () => {
       ['standing_ignored', 'warning'],
     ])
     assert.equal(row.payload.standing, null)
+  })
+
+  it('warns on every row when no GPA column is mapped, since every row defaults', () => {
+    // An older sheet with no GPA column: the likeliest way to import a whole
+    // cohort at 4.0 without noticing.
+    const { gpa: _unmapped, ...withoutGpa } = MAPPING
+    const rows = validate(`${HEADERS}\n${good('111111111', 'a@ucla.edu')}\n${good('222222222', 'b@ucla.edu')}`, {
+      columnMapping: withoutGpa,
+    })
+    assert.deepEqual(rows.map((r) => r.status), ['new', 'new'], 'a warning, never a block')
+    for (const row of rows) {
+      const gpa = row.issues.find((i) => i.code === 'gpa_defaulted')
+      assert.ok(gpa, `row ${row.rowNumber} should warn`)
+      assert.equal(gpa.severity, 'warning')
+      assert.match(gpa.message, /No GPA column/)
+      assert.equal(row.payload.gpa, 4.0)
+    }
+  })
+
+  it('lets a corrected copy import when the first occurrence is invalid', () => {
+    // Row 2 is missing its major; row 3 is the admin's fixed copy of it. The
+    // invalid row never imports, so it must not claim the email or UID.
+    const broken = `111111111,Jo,Bruin,a@ucla.edu,2028,,3.9,junior,${DRIVE},${DRIVE}`
+    const rows = validate(`${HEADERS}\n${broken}\n${good('111111111', 'a@ucla.edu')}`)
+    assert.deepEqual(rows.map((r) => r.status), ['invalid', 'new'])
+    assert.equal(rows[1].issues.some((i) => i.code === 'duplicate_in_file'), false)
+    assert.deepEqual(importableRows(rows).map((r) => r.source_row), [3])
+  })
+
+  it('still flags a duplicate of a row that can import', () => {
+    const rows = validate(
+      `${HEADERS}\n${good('111111111', 'a@ucla.edu')}\n${good('111111111', 'a@ucla.edu')}\n${good('111111111', 'a@ucla.edu')}`,
+    )
+    assert.deepEqual(rows.map((r) => r.status), ['new', 'invalid', 'invalid'])
   })
 
   it('flags the later duplicate, not the first', () => {

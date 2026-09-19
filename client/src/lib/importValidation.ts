@@ -65,7 +65,7 @@ export const ISSUE_LABELS: Record<ImportIssueCode, string> = {
   already_in_cycle: 'Already in this cycle',
   invalid_value: 'Invalid value',
   standing_ignored: 'Standing not recognised',
-  gpa_defaulted: 'GPA blank, defaulted to 4.0',
+  gpa_defaulted: 'No GPA, defaulted to 4.0',
 }
 
 export const STATUS_LABELS: Record<ImportRowStatus, string> = {
@@ -144,8 +144,14 @@ export function validateImportRows({
     if (!majors) error('missing_field', 'majors', 'Missing major')
     if (rawGpa && (isNaN(parsedGpa) || parsedGpa < 0 || parsedGpa > 4.3)) {
       error('bad_gpa', 'gpa', 'GPA must be between 0.00 and 4.30')
-    } else if (columnMapping.gpa && !rawGpa) {
-      warn('gpa_defaulted', 'gpa', 'GPA is blank; it will import as 4.0')
+    } else if (!rawGpa) {
+      // Unmapped is the likelier case — an older sheet with no GPA column — and
+      // it defaults every row, so it warns on every row rather than on none.
+      warn(
+        'gpa_defaulted',
+        'gpa',
+        columnMapping.gpa ? 'GPA is blank; it will import as 4.0' : 'No GPA column is mapped; it will import as 4.0',
+      )
     }
     if (rawStanding && !standing) {
       warn('standing_ignored', 'standing', `Standing "${cell('standing')}" not recognised; it will be derived from graduation year`)
@@ -157,11 +163,17 @@ export function validateImportRows({
     else if (!isValidDriveUrl(blindUrl)) error('bad_drive_link', 'name_blocked_resume_url', 'Name-blocked resume must be a Google Drive link')
     if (headshotUrl && !isValidDriveUrl(headshotUrl)) error('bad_drive_link', 'headshot_url', 'Headshot is not a valid Google Drive link')
 
-    // The first occurrence imports; each later one is the duplicate.
+    // The first occurrence that can import claims the UID and email; each later
+    // one is the duplicate. A row with an error never imports, so it claims
+    // nothing — otherwise a corrected copy further down the sheet would be
+    // refused as its duplicate, and the applicant would not import at all. The
+    // server dedupes the same way: only over rows that passed validation.
     if (uid && seenUids.has(uid)) error('duplicate_in_file', 'ucla_uid', 'Duplicate UID in this spreadsheet')
     if (email && seenEmails.has(email)) error('duplicate_in_file', 'email', 'Duplicate email in this spreadsheet')
-    if (uid) seenUids.add(uid)
-    if (email) seenEmails.add(email)
+    if (!issues.some((i) => i.severity === 'error')) {
+      if (uid) seenUids.add(uid)
+      if (email) seenEmails.add(email)
+    }
 
     const responses: Record<string, string> = {}
     for (const [questionId, header] of Object.entries(questionMapping)) {
