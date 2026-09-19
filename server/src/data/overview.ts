@@ -147,7 +147,7 @@ export async function computeAdminOverview(cycleId: string, db: Db): Promise<Adm
   const { data: cycleData, error: cycleErr } = await db
     .from('cycles')
     .select(
-      'id, name, season, year, is_active, current_stage, applications_open_at, applications_close_at, round_started_at, round_ends_at, decisions_release_at, target_class_size',
+      'id, name, season, year, is_active, current_stage, applications_open_at, applications_close_at, round_started_at, round_ends_at, decisions_release_at',
     )
     .eq('id', cycleId)
     .maybeSingle()

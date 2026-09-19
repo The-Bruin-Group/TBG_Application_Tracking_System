@@ -67,9 +67,9 @@ select set_config('request.jwt.claims', '{"role":"service_role"}', true);
 update users set is_active = false where id = '96000000-0000-4000-8000-000000000004';
 
 insert into cycles (id, name, season, year, current_stage, current_phase,
-                    applications_open_at, applications_close_at, target_class_size)
+                    applications_open_at, applications_close_at)
 values ('96000000-0000-4000-8000-0000000000c1', 'Group Test Cycle', 'winter', 2034,
-        'coffee_chat', 'setup', now() - interval '9 days', now() - interval '2 days', 10);
+        'coffee_chat', 'setup', now() - interval '9 days', now() - interval '2 days');
 
 insert into applications (id, cycle_id, first_name, last_name, email, grad_year, standing,
                           cohort, pool, majors, gpa, gpa_type, stage, status)

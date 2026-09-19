@@ -16,7 +16,7 @@ import {
 } from '../api/groups'
 import { listAttendance } from '../api/attendance'
 import { useAsync } from '../components/useAsync'
-import { Avatar, Button, Card, EmptyState, Spinner } from '../components/ui'
+import { Avatar, Button, Card, EmptyState, NumberField, Spinner } from '../components/ui'
 import { CheckIcon } from '../components/icons'
 import { MoveApplicantMenu } from '../components/groups/MoveApplicantMenu'
 import type { MoveTargetGroup } from '../lib/groupMoves'
@@ -224,16 +224,11 @@ export default function Groups() {
           <div className="flex flex-wrap items-center justify-end gap-2">
             <label className="flex items-center gap-2 text-xs font-medium text-slate-600">
               Group size
-              <input
-                type="number"
+              <NumberField
                 min={MIN_GROUP_SIZE}
                 max={MAX_GROUP_SIZE}
                 value={groupSize}
-                onChange={(e) => {
-                  const n = Number(e.target.value)
-                  if (Number.isNaN(n)) return
-                  setGroupSize(Math.max(MIN_GROUP_SIZE, Math.min(MAX_GROUP_SIZE, Math.round(n))))
-                }}
+                onChange={setGroupSize}
                 disabled={generating}
                 aria-label="Target group size"
                 className="w-16 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm text-slate-800 outline-none transition focus:border-bruin-800 focus:ring-1 focus:ring-bruin-800"

@@ -382,9 +382,8 @@ export default function Deliberation() {
       advancing,
       rejected,
       undecided,
-      targetClassSize: stageData?.targetClassSize ?? 12,
     }
-  }, [candidates, currentStage, stageData])
+  }, [candidates, currentStage])
 
 
 

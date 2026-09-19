@@ -132,6 +132,31 @@ body {
 }
 
 /*
+ * Number inputs (§8 quality floor).
+ *
+ * The spinner arrows are removed app-wide. Every numeric field here is a value
+ * an admin knows before they click — a class size, a comparison count, a group
+ * size — not one they discover by nudging. Stepping from 5 to 30 is 25 clicks,
+ * and the arrows shrink the typable area of an already-narrow box (w-16) while
+ * only appearing on hover, so half the control is a target that isn't there
+ * until you are on top of it.
+ *
+ * Firefox needs `appearance: textfield`; WebKit and Blink need the two
+ * pseudo-elements. `margin: 0` reclaims the space the button occupied.
+ */
+input[type='number'] {
+  appearance: textfield;
+  -moz-appearance: textfield;
+}
+
+input[type='number']::-webkit-inner-spin-button,
+input[type='number']::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  appearance: none;
+  margin: 0;
+}
+
+/*
  * Mobile form controls (§8 quality floor).
  *
  * Safari zooms the viewport when a control whose text is under 16px takes

@@ -134,7 +134,6 @@ export const CycleCreateSchema = z.object({
   applications_open_at: z.string().datetime({ offset: true }),
   applications_close_at: z.string().datetime({ offset: true }),
   decisions_release_at: z.string().datetime({ offset: true }).nullable().optional(),
-  target_class_size: z.number().int(),
   activate: z.boolean().default(false),
   copy_questions_from: z.string().uuid().nullable().optional(),
 })

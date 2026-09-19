@@ -21,7 +21,6 @@ export interface DeliberationStageData {
   stage: Stage
   cycleId: string
   candidates: DeliberationCandidate[]
-  targetClassSize: number
 }
 
 /**

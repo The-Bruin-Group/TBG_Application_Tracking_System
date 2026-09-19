@@ -1,4 +1,11 @@
-import { useEffect, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from 'react'
+import {
+  useEffect,
+  useRef,
+  useState,
+  type ButtonHTMLAttributes,
+  type InputHTMLAttributes,
+  type ReactNode,
+} from 'react'
 import type { ApplicationStatus, Stage } from '../types'
 import { STAGE_LABELS } from '../types'
 import { useCycle } from '../context/CycleContext'
@@ -286,6 +293,131 @@ export function Skeleton({ className }: { className?: string }) {
     <div
       className={`animate-pulse rounded bg-slate-200/60 ${className}`}
       aria-hidden="true"
+    />
+  )
+}
+
+/**
+ * Decides what a typed draft becomes when the field commits (blur or Enter).
+ *
+ * Split out from the component because it is the only part of a number input
+ * that carries a real product decision, and it is the part every hand-rolled
+ * numeric field in this app got wrong: they clamped inside `onChange`, so
+ * `Number('')` was `0`, which clamped to `min` on the keystroke that cleared
+ * the box. Selecting-all and typing `30` gave you `3` and then `30`; typing
+ * `15` into a field with `min={2}` gave you `1` → `2` → `25`. The spinner
+ * arrows were the only reliable way in, which is why removing them requires
+ * fixing this first.
+ *
+ * @param draft   Exactly what is in the box, untouched — may be '', '-', '4.',
+ *                or anything else a partially-typed number looks like.
+ * @param current The last committed value, to fall back to.
+ * @param min     Lower bound, or undefined if unbounded.
+ * @param max     Upper bound, or undefined if unbounded.
+ * @returns The number to commit.
+ */
+function commitDraft(
+  draft: string,
+  current: number,
+  min?: number,
+  max?: number,
+): number {
+  const parsed = Number(draft.trim())
+
+  // Anything that isn't a finite number keeps the last good value. This covers
+  // '', '-', '4.' and 'abc' in one branch, and it is the forgiving choice on
+  // purpose: clearing a box is how people start retyping, and a stray Delete
+  // on the way out should not silently rewrite a cycle's target class size.
+  // `Number('')` is 0, not NaN, so the empty check has to come first.
+  if (draft.trim() === '' || !Number.isFinite(parsed)) return current
+
+  // Every caller is a count of people or comparisons; none of them mean
+  // anything fractional. Round rather than floor so 4.6 commits as 5, which is
+  // what someone pasting a computed average expects.
+  const rounded = Math.round(parsed)
+
+  // Clamp rather than reject. The binding case is 'Advance top N', where `max`
+  // is the live pool size: typing 50 into a pool of 30 means 'all of them', and
+  // reverting to the old value there reads as the field being broken. The
+  // committed value is written back into the box by the caller, so the clamp is
+  // visible immediately rather than silent.
+  const lower = min !== undefined ? Math.max(rounded, min) : rounded
+  return max !== undefined ? Math.min(lower, max) : lower
+}
+
+/**
+ * A number input that can actually be typed into.
+ *
+ * The draft string lives here and is never clamped mid-keystroke; the parent's
+ * `value` only moves when the field commits. That is the whole point — see
+ * `commitDraft` above for why.
+ *
+ * `min`/`max` are still forwarded to the DOM so the browser keeps them for
+ * validation and assistive tech, but they are enforced by `commitDraft`, not
+ * by the attribute. The spinner arrows are suppressed app-wide in index.css.
+ */
+export function NumberField({
+  value,
+  onChange,
+  min,
+  max,
+  disabled,
+  className = '',
+  ...rest
+}: {
+  value: number
+  onChange: (next: number) => void
+  min?: number
+  max?: number
+  disabled?: boolean
+  className?: string
+} & Omit<
+  InputHTMLAttributes<HTMLInputElement>,
+  'value' | 'onChange' | 'min' | 'max' | 'disabled' | 'className' | 'type'
+>) {
+  const [draft, setDraft] = useState(String(value))
+  const focused = useRef(false)
+
+  // While the user is typing, the draft is the source of truth and an incoming
+  // `value` must not stomp it. Outside of that, the parent wins — a reset, a
+  // fetch, or a sibling control changing the value all need to show through.
+  useEffect(() => {
+    if (!focused.current) setDraft(String(value))
+  }, [value])
+
+  const commit = () => {
+    const next = commitDraft(draft, value, min, max)
+    setDraft(String(next))
+    if (next !== value) onChange(next)
+  }
+
+  return (
+    <input
+      {...rest}
+      type="number"
+      inputMode="numeric"
+      min={min}
+      max={max}
+      disabled={disabled}
+      value={draft}
+      onFocus={(e) => {
+        focused.current = true
+        e.currentTarget.select()
+      }}
+      onChange={(e) => setDraft(e.target.value)}
+      onBlur={() => {
+        focused.current = false
+        commit()
+      }}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') {
+          e.currentTarget.blur()
+        } else if (e.key === 'Escape') {
+          setDraft(String(value))
+          e.currentTarget.blur()
+        }
+      }}
+      className={className}
     />
   )
 }

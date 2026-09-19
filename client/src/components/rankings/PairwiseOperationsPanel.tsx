@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { PairwiseAssignmentSummary } from '../../types'
-import { Button, Card, Spinner } from '../ui'
+import { Button, Card, NumberField, Spinner } from '../ui'
 import { CheckIcon, MoreIcon, UsersIcon, XIcon } from '../icons'
 import { PairwiseCoverageSummary } from './PairwiseCoverageSummary'
 
@@ -220,14 +220,12 @@ export function PairwiseOperationsPanel({
 
         <label className="flex items-center gap-2 text-sm text-slate-700">
           <span>Comparisons per candidate</span>
-          <input
-            type="number"
+          <NumberField
             min={1}
-            max={10}
+            max={20}
             value={targetCoverage}
-            onChange={(event) => {
-              onTargetCoverageChange(Math.max(1, Number(event.target.value)))
-            }}
+            onChange={onTargetCoverageChange}
+            aria-label="Comparisons per candidate"
             className="w-16 rounded-md border border-slate-300 bg-white px-2 py-1.5 text-sm outline-none focus:border-bruin-500"
           />
         </label>

@@ -1,4 +1,4 @@
-import { Button, Card } from '../ui'
+import { Button, Card, NumberField } from '../ui'
 
 export function CutoffAdvanceModal({
   isOpen,
@@ -32,12 +32,12 @@ export function CutoffAdvanceModal({
           <label className="text-xs font-semibold text-slate-700">
             Number of top candidates to advance:
           </label>
-          <input
-            type="number"
+          <NumberField
             min={1}
             max={maxAvailable || 1}
             value={cutoffCount}
-            onChange={(e) => setCutoffCount(Math.max(1, Number(e.target.value)))}
+            onChange={setCutoffCount}
+            aria-label="Number of top candidates to advance"
             className="w-full rounded-md border border-slate-300 px-3 py-1.5 text-sm outline-none focus:border-bruin-500 tabular"
           />
           <p className="text-[11px] text-slate-400">

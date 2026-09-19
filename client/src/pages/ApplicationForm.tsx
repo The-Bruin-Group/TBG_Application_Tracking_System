@@ -44,13 +44,31 @@ const RACE_OPTIONS = (Object.keys(RACE_LABELS) as RaceEthnicity[]).map((value) =
   label: RACE_LABELS[value],
 }))
 
+/*
+ * Graduation-year window, anchored to the current year rather than written down.
+ *
+ * These bounds used to be `min={2024} max={2032}` — literal years chosen when
+ * the form was built. By 2026 the floor was offering a graduation year two
+ * years in the past, and the ceiling was set to start rejecting real transfer
+ * and 5th-year applicants. A relative window cannot rot the same way.
+ *
+ * +6 covers transfers and 5th years; the default of +4 is the common case.
+ * Deliberately wider than the app needs — the server is the real constraint
+ * (`grad_year` is validated 2000–2100 in server/src/types.ts) and the form has
+ * no business being stricter than it without a reason.
+ */
+const CURRENT_YEAR = new Date().getFullYear()
+const MIN_GRAD_YEAR = CURRENT_YEAR
+const MAX_GRAD_YEAR = CURRENT_YEAR + 6
+const DEFAULT_GRAD_YEAR = CURRENT_YEAR + 4
+
 const initialFormState = {
   first_name: '',
   middle_name: '',
   last_name: '',
   email: '',
   phone: '',
-  grad_year: new Date().getFullYear() + 4,
+  grad_year: DEFAULT_GRAD_YEAR,
   standing: '' as Standing | '',
   primary_major: '',
   secondary_major: '',
@@ -182,7 +200,7 @@ export default function ApplicationForm() {
         last_name: existingApp.last_name ?? '',
         email: existingApp.email ?? '',
         phone: existingApp.phone ?? '',
-        grad_year: existingApp.grad_year ?? new Date().getFullYear() + 4,
+        grad_year: existingApp.grad_year ?? DEFAULT_GRAD_YEAR,
         standing: existingApp.standing ?? '',
         primary_major: primary,
         secondary_major: secondary,
@@ -773,8 +791,8 @@ export default function ApplicationForm() {
                   <input
                     required
                     type="number"
-                    min={2024}
-                    max={2032}
+                    min={MIN_GRAD_YEAR}
+                    max={MAX_GRAD_YEAR}
                     value={form.grad_year}
                     onChange={(e) => updateField('grad_year', Number(e.target.value))}
                     className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:ring-1 focus:ring-bruin-500"

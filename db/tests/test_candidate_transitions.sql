@@ -29,9 +29,9 @@ insert into auth.users (id, email, raw_user_meta_data) values
   ('c7000000-0000-4000-8000-000000000002', 'tr.member@bruingroup.org', '{"first_name":"TR","last_name":"Member"}');
 
 insert into cycles (id, name, season, year, current_stage, current_phase,
-                    applications_open_at, applications_close_at, target_class_size)
+                    applications_open_at, applications_close_at)
 values ('c7000000-0000-4000-8000-0000000000c1', 'Transition Cycle', 'fall', 2036, 'application', 'deliberation',
-        now() - interval '9 days', now() - interval '2 days', 10);
+        now() - interval '9 days', now() - interval '2 days');
 
 insert into applications (id, cycle_id, first_name, last_name, email, grad_year, standing, cohort, pool, majors, gpa, gpa_type)
 values

@@ -76,7 +76,6 @@ const NEW_CYCLE = {
   applications_open_at: '2027-09-01T07:00:00.000Z',
   applications_close_at: '2027-09-20T07:00:00.000Z',
   decisions_release_at: null,
-  target_class_size: 30,
   activate: false,
 }
 

@@ -15,7 +15,7 @@ import { serviceClient } from './client'
  * (the webhook settings screen has its own admin-only route for it).
  */
 export const CYCLE_COLUMNS =
-  'id, name, season, year, is_active, current_stage, current_phase, applications_open_at, applications_close_at, round_started_at, round_ends_at, decisions_release_at, target_class_size, field_config'
+  'id, name, season, year, is_active, current_stage, current_phase, applications_open_at, applications_close_at, round_started_at, round_ends_at, decisions_release_at, field_config'
 
 /**
  * Every cycle, newest first. Anyone signed in — applicants need the name and
@@ -54,7 +54,6 @@ export async function createCycle(env: Bindings, actor: Actor, input: CycleCreat
     p_applications_open_at: input.applications_open_at,
     p_applications_close_at: input.applications_close_at,
     p_decisions_release_at: input.decisions_release_at ?? null,
-    p_target_class_size: input.target_class_size,
     p_activate: input.activate,
     p_copy_questions_from: input.copy_questions_from ?? null,
   })

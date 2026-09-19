@@ -143,8 +143,7 @@ export default function Cycles() {
                       )}
                     </div>
                     <p className="mt-0.5 text-sm text-slate-500">
-                      {SEASON_LABELS[c.season]} {c.year} · {STAGE_LABELS[c.current_stage]} ·
-                      Target Class Size of {c.target_class_size}
+                      {SEASON_LABELS[c.season]} {c.year} · {STAGE_LABELS[c.current_stage]}
                     </p>
                   </div>
 
@@ -254,14 +253,11 @@ export default function Cycles() {
                 <div className="mt-1 text-2xl font-semibold text-slate-900">
                   {STAGE_LABELS[cycle.current_stage]}
                 </div>
-                <div className="mt-0.5 text-sm text-slate-500">
-                  {cycle.round_started_at && cycle.round_ends_at && (
-                    <>
-                      {formatDate(cycle.round_started_at)} – {formatDate(cycle.round_ends_at)} ·{' '}
-                    </>
-                  )}
-                  target class of {cycle.target_class_size}
-                </div>
+                {cycle.round_started_at && cycle.round_ends_at && (
+                  <div className="mt-0.5 text-sm text-slate-500">
+                    {formatDate(cycle.round_started_at)} – {formatDate(cycle.round_ends_at)}
+                  </div>
+                )}
               </div>
 
               {nextStage ? (
@@ -497,7 +493,6 @@ function NewCycleForm({ onDone }: { onDone: () => void }) {
     applications_open_at: '',
     applications_close_at: '',
     decisions_release_at: null,
-    target_class_size: 12,
     activate: cycles.length === 0,
   })
   const [error, setError] = useState<string | null>(null)
@@ -603,17 +598,6 @@ function NewCycleForm({ onDone }: { onDone: () => void }) {
           />
         </label>
 
-        <label className="flex flex-col gap-1.5">
-          <span className="text-xs font-medium text-slate-600">Target class size</span>
-          <input
-            required
-            type="number"
-            min={1}
-            value={form.target_class_size}
-            onChange={(e) => setForm({ ...form, target_class_size: Number(e.target.value) })}
-            className={field}
-          />
-        </label>
       </div>
 
       <label className="mt-4 flex items-start gap-2">

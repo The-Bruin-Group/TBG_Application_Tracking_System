@@ -150,7 +150,6 @@ create table cycles (
   round_started_at      timestamptz,
   round_ends_at         timestamptz,
   decisions_release_at  timestamptz,
-  target_class_size     smallint not null check (target_class_size > 0),
   webhook_secret        text not null default encode(gen_random_bytes(16), 'hex'),
   field_config          jsonb not null default '{}'::jsonb,
   is_active             boolean not null default false,
@@ -1369,7 +1368,6 @@ create or replace function create_cycle(
   p_year                  smallint,
   p_applications_open_at  timestamptz,
   p_applications_close_at timestamptz,
-  p_target_class_size     smallint,
   p_decisions_release_at  timestamptz default null,
   p_activate              boolean default false,
   p_copy_questions_from   uuid default null
@@ -1389,10 +1387,6 @@ begin
     raise exception 'Applications must close after they open.' using errcode = '22000';
   end if;
 
-  if p_target_class_size <= 0 then
-    raise exception 'Target class size must be at least 1.' using errcode = '22000';
-  end if;
-
   if exists (select 1 from cycles where season = p_season and year = p_year) then
     raise exception 'A % % cycle already exists.', p_season, p_year using errcode = '23505';
   end if;
@@ -1401,12 +1395,12 @@ begin
     name, season, year, current_stage,
     applications_open_at, applications_close_at,
     round_started_at, round_ends_at, decisions_release_at,
-    target_class_size, is_active
+    is_active
   ) values (
     trim(p_name), p_season, p_year, 'application',
     p_applications_open_at, p_applications_close_at,
     p_applications_open_at, p_applications_close_at, p_decisions_release_at,
-    p_target_class_size, false
+    false
   )
   returning id into new_id;
 
@@ -1449,8 +1443,8 @@ begin
 end;
 $$;
 
-revoke all on function create_cycle(text, season, smallint, timestamptz, timestamptz, smallint, timestamptz, boolean, uuid) from public, anon, authenticated;
-grant execute on function create_cycle(text, season, smallint, timestamptz, timestamptz, smallint, timestamptz, boolean, uuid) to service_role;
+revoke all on function create_cycle(text, season, smallint, timestamptz, timestamptz, timestamptz, boolean, uuid) from public, anon, authenticated;
+grant execute on function create_cycle(text, season, smallint, timestamptz, timestamptz, timestamptz, boolean, uuid) to service_role;
 
 -- ---------------------------------------------------------------------------
 -- Switch which cycle is live
@@ -2806,19 +2800,10 @@ returns jsonb
 language plpgsql stable security definer set search_path = public as $$
 declare
   v_cohort_stage  stage;
-  v_target_class  smallint;
   v_result        jsonb;
 begin
   -- Collapse final_round into group_showcase cohort gate
   v_cohort_stage := case when p_stage = 'final_round' then 'group_showcase'::stage else p_stage end;
-
-  select target_class_size into v_target_class
-  from cycles
-  where id = p_cycle;
-
-  if v_target_class is null then
-    v_target_class := 12;
-  end if;
 
   with app_list as (
     select
@@ -2907,7 +2892,6 @@ begin
   select jsonb_build_object(
     'stage', v_cohort_stage,
     'cycleId', p_cycle,
-    'targetClassSize', v_target_class,
     'candidates', coalesce(
       (
         select jsonb_agg(

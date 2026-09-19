@@ -60,10 +60,10 @@ begin
   -- (resume/why_tbg/why_consulting), which is what makes a review "complete".
   insert into cycles (
     id, name, season, year, current_stage,
-    applications_open_at, applications_close_at, target_class_size, is_active
+    applications_open_at, applications_close_at, is_active
   ) values (
     gen_random_uuid(), 'Perf Load Cycle', 'fall', 2099, 'application',
-    now() - interval '1 day', now() + interval '30 days', 50, true
+    now() - interval '1 day', now() + interval '30 days', true
   ) returning id into v_cycle;
 
   update cycles set current_phase = 'grading' where id = v_cycle;

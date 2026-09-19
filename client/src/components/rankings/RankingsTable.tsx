@@ -230,12 +230,10 @@ export function CoffeeChatRankingsTable({
 
 export function FinalRoundRankingsTable({
   finalRoundRows,
-  targetClassSize,
   cohortSelect,
   loading,
 }: {
   finalRoundRows: { app: Application; mean: number | null; totalReviews: number }[]
-  targetClassSize: number
   cohortSelect: ReactNode
   loading: boolean
 }) {
@@ -277,12 +275,10 @@ export function FinalRoundRankingsTable({
                 <th className="px-4 py-2.5">Decision</th>
                 <th className="px-4 py-2.5 text-right">Mean</th>
                 <th className="px-4 py-2.5 text-right">Reviews</th>
-                <th className="px-4 py-2.5 text-right">Cutoff</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {finalRoundRows.map(({ app, mean, totalReviews }, idx) => {
-                const withinTarget = idx < targetClassSize
                 return (
                   <tr key={app.id} className="hover:bg-slate-50">
                     <td className="px-4 py-3">
@@ -323,15 +319,6 @@ export function FinalRoundRankingsTable({
                     </td>
                     <td className="px-4 py-3 text-right tabular text-slate-600">
                       {totalReviews}
-                    </td>
-                    <td className="px-4 py-3 text-right">
-                      {withinTarget ? (
-                        <span className="inline-flex items-center rounded-full bg-success-bg px-2.5 py-0.5 text-xs font-semibold text-success-fg">
-                          Top {targetClassSize}
-                        </span>
-                      ) : (
-                        <span className="text-xs text-slate-400">Below target</span>
-                      )}
                     </td>
                   </tr>
                 )

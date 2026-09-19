@@ -85,10 +85,10 @@ on conflict (id) do nothing;
 
 insert into cycles (
   id, name, season, year, current_stage,
-  applications_open_at, applications_close_at, target_class_size, is_active
+  applications_open_at, applications_close_at, is_active
 ) values (
   '2e046f99-f56b-fd28-a968-da1be7685957', 'Active Fall 2026 Cycle', 'fall', 2026,
-  'application', now() - interval '7 days', now() + interval '7 days', 20, true
+  'application', now() - interval '7 days', now() + interval '7 days', true
 ) on conflict (id) do nothing;
 
 insert into applications (

@@ -26,14 +26,14 @@ insert into auth.users (id, email, raw_user_meta_data) values
   ('c8000000-0000-4000-8000-000000000003', 'ps.applicant@ucla.edu',    '{"first_name":"PS","last_name":"Applicant"}');
 
 insert into cycles (id, name, season, year, current_stage, current_phase,
-                    applications_open_at, applications_close_at, target_class_size)
+                    applications_open_at, applications_close_at)
 values
   ('c8000000-0000-4000-8000-0000000000c1', 'Snapshot Cycle', 'fall',   2037, 'application', 'grading',
-   now() - interval '9 days', now() - interval '2 days', 10),
+   now() - interval '9 days', now() - interval '2 days'),
   ('c8000000-0000-4000-8000-0000000000c2', 'Other Cycle',    'spring', 2037, 'application', 'grading',
-   now() - interval '9 days', now() - interval '2 days', 10),
+   now() - interval '9 days', now() - interval '2 days'),
   ('c8000000-0000-4000-8000-0000000000c3', 'Empty Cycle',    'winter', 2037, 'application', 'setup',
-   now() - interval '9 days', now() - interval '2 days', 10);
+   now() - interval '9 days', now() - interval '2 days');
 
 insert into applications (id, cycle_id, first_name, last_name, email, grad_year, standing, cohort, pool, majors, gpa, gpa_type)
 values

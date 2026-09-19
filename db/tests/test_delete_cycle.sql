@@ -81,10 +81,10 @@ on conflict (id) do nothing;
 -- A live cycle so the "cannot delete the live cycle" guard is actually exercised.
 insert into cycles (
   id, name, season, year, current_stage,
-  applications_open_at, applications_close_at, target_class_size, is_active
+  applications_open_at, applications_close_at, is_active
 ) values (
   '2e046f99-f56b-fd28-a968-da1be7685957', 'Active Fall 2026 Cycle', 'fall', 2026,
-  'application', now() - interval '7 days', now() + interval '7 days', 20, true
+  'application', now() - interval '7 days', now() + interval '7 days', true
 ) on conflict (id) do nothing;
 
 -- ---------------------------------------------------------------------------
@@ -126,10 +126,10 @@ begin
 
   insert into cycles (
     id, name, season, year, current_stage,
-    applications_open_at, applications_close_at, target_class_size, is_active
+    applications_open_at, applications_close_at, is_active
   ) values (
     v_cycle_id, 'Spring 2099 Recruitment (delete_cycle fixture)', 'spring', 2099, 'application',
-    now(), now() + interval '30 days', 10, false
+    now(), now() + interval '30 days', false
   );
 
   insert into questions (id, cycle_id, key, position, prompt)
