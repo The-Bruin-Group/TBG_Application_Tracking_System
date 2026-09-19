@@ -17,6 +17,7 @@ import { useCycle } from '../context/CycleContext'
 import { COHORT_STAGES, type GradeCohort, type Stage } from '../types'
 import { useAsync } from '../components/useAsync'
 import { extractKeywords, type WordFrequency } from '../lib/wordCloud'
+import { deliberationNotes, notesMatching } from '../lib/deliberationNotes'
 import { analytics } from '../lib/analytics'
 import { Button, SectionHeading } from '../components/ui'
 import { ChartIcon, PersonIcon } from '../components/icons'
@@ -53,6 +54,11 @@ function reviewsForStage(
 }
 
 /** Flattens all non-empty note field values across a set of reviews. */
+/** Drafts aren't a member's settled view; nothing on this page reads them as notes. */
+function submitted(reviews: DeliberationReview[]): DeliberationReview[] {
+  return reviews.filter((r) => r.submitted_at)
+}
+
 function noteTextsFrom(reviews: DeliberationReview[]): string[] {
   const texts: string[] = []
   for (const r of reviews) {
@@ -284,30 +290,29 @@ export default function Deliberation() {
     const docs: string[][] = []
     for (const [id, detail] of detailCache) {
       if (id === selectedId) continue
-      const texts = noteTextsFrom(reviewsForStage(detail, currentStage))
+      const texts = noteTextsFrom(submitted(reviewsForStage(detail, currentStage)))
       if (texts.length) docs.push(texts)
     }
     return docs
   }, [detailCache, selectedId, currentStage])
 
-  // Extract descriptive keywords (TF-IDF weighted, with phrases) from member notes
+  // Extract descriptive keywords (TF-IDF weighted, with phrases) from submitted
+  // member notes — the same notes the list below shows, so every word in the
+  // cloud can be found by clicking it.
   const candidateKeywords = useMemo(() => {
-    const texts = noteTextsFrom(stageReviews)
+    const texts = noteTextsFrom(submitted(stageReviews))
     if (texts.length === 0) return []
     return extractKeywords(texts, { corpus, pos: true, sentiment: true })
   }, [stageReviews, corpus])
 
-  // Reviews optionally filtered by the selected keyword's surface forms
-  const displayedReviews = useMemo(() => {
-    if (!selectedTerm) return stageReviews
-    const forms = selectedTerm.surfaceForms.map((f) => f.toLowerCase())
-    return stageReviews.filter((r) =>
-      Object.values(r.note_fields ?? {}).some((text) => {
-        const lower = text?.toLowerCase() ?? ''
-        return forms.some((f) => lower.includes(f))
-      }),
-    )
-  }, [stageReviews, selectedTerm])
+  // The round's member notes as Deliberation shows them: anonymous, submitted only
+  const stageNotes = useMemo(() => deliberationNotes(stageReviews), [stageReviews])
+
+  // Notes optionally filtered by the selected keyword's surface forms
+  const displayedNotes = useMemo(
+    () => (selectedTerm ? notesMatching(stageNotes, selectedTerm.surfaceForms) : stageNotes),
+    [stageNotes, selectedTerm],
+  )
 
   useEffect(() => {
     if (!selectedId || detailCache.has(selectedId)) return
@@ -591,7 +596,8 @@ export default function Deliberation() {
           selectedTerm={selectedTerm}
           onSelectTerm={setSelectedTerm}
           stageReviews={stageReviews}
-          displayedReviews={displayedReviews}
+          notes={stageNotes}
+          displayedNotes={displayedNotes}
           onAdvanceSingle={handleAdvanceSingle}
           onRejectSingle={handleRejectSingle}
           onResetSingle={handleResetSingle}

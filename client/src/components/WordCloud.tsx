@@ -34,7 +34,7 @@ export function WordCloud({
     return (
       <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50/50 p-6 text-center">
         <p className="text-xs text-slate-400 italic">
-          No descriptive keywords detected in member notes yet.
+          Keywords will appear here once members add notes.
         </p>
       </div>
     )
@@ -133,15 +133,15 @@ export function WordCloud({
 
       {showTone && hasTone ? (
         <p className="text-[11px] text-slate-400 text-center">
-          Sized by frequency across member feedback. Tone (
+          Click any word to filter the notes below. Sized by how often members used the word. Tone (
           <span className="text-emerald-600 font-bold">+</span> positive,{' '}
           <span className="text-rose-600 font-bold">−</span> negative,{' '}
-          <span className="text-amber-600 font-bold">±</span> divisive) is an automated hint
-          from note context, not a verdict. Click any word to filter quotes below.
+          <span className="text-amber-600 font-bold">±</span> divisive) is generated from
+          the surrounding note text, not a verdict.
         </p>
       ) : (
         <p className="text-[11px] text-slate-400 text-center">
-          Sized by how often members used the word. Click one to filter quotes below.
+          Click any word to filter the notes below. Sized by how often members used the word.
         </p>
       )}
     </div>
