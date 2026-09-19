@@ -20,6 +20,8 @@ import { extractKeywords, type WordFrequency } from '../lib/wordCloud'
 import { deliberationNotes, notesMatching } from '../lib/deliberationNotes'
 import { analytics } from '../lib/analytics'
 import { Button, SectionHeading } from '../components/ui'
+import { ExportDecisionsMenu, type DecisionExportGroup } from '../components/ExportDecisionsMenu'
+import { exportDecisionCsv, partitionByDecision } from '../lib/decisionExport'
 import { ChartIcon, PersonIcon } from '../components/icons'
 import {
   CutoffAdvanceModal,
@@ -362,33 +364,27 @@ export default function Deliberation() {
   const isFinalStage = currentStage === 'group_showcase' || currentStage === 'decision'
   const nextCohortStage = COHORT_STAGES[COHORT_STAGES.indexOf(currentStage) + 1]
 
+  // The same advancing/rejected/undecided split drives both the numbers panel
+  // and the CSV export, so it is computed once.
+  const decisionGroups = useMemo(
+    () => partitionByDecision(candidates, currentStage),
+    [candidates, currentStage],
+  )
+
   // Metric summaries
-  const metrics = useMemo(() => {
-    let advancing = 0
-    let rejected = 0
-    let undecided = 0
-
-    for (const c of candidates) {
-      if (c.application.status === 'rejected') {
-        rejected++
-      } else if (
-        c.application.status === 'accepted' ||
-        c.application.stage !== currentStage ||
-        c.application.status === 'advanced'
-      ) {
-        advancing++
-      } else {
-        undecided++
-      }
-    }
-
-    return {
+  const metrics = useMemo(
+    () => ({
       total: candidates.length,
-      advancing,
-      rejected,
-      undecided,
-    }
-  }, [candidates, currentStage])
+      advancing: decisionGroups.advancing.length,
+      rejected: decisionGroups.rejected.length,
+      undecided: decisionGroups.undecided.length,
+    }),
+    [candidates, decisionGroups],
+  )
+
+  function handleExport(group: DecisionExportGroup) {
+    exportDecisionCsv(group, decisionGroups, cycle?.name, currentStage)
+  }
 
 
 
@@ -525,6 +521,13 @@ export default function Deliberation() {
         subtitle="Live ranking, candidate review calibration, and batch cohort advancement"
         action={
           <div className="flex flex-wrap items-center gap-2">
+            <ExportDecisionsMenu
+              advancingCount={decisionGroups.advancing.length}
+              rejectedCount={decisionGroups.rejected.length}
+              undecidedCount={decisionGroups.undecided.length}
+              disabled={loading}
+              onExport={handleExport}
+            />
             <Button
               variant={showHeadshot ? 'secondary' : 'primary'}
               size="sm"

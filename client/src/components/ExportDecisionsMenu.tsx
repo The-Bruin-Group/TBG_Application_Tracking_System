@@ -2,20 +2,23 @@ import { useCallback, useRef, useState } from 'react'
 import { ChevronDown, Download } from 'lucide-react'
 import { useDismiss } from './useDismiss'
 
-export type DecisionExportGroup = 'advancing' | 'rejected'
+export type DecisionExportGroup = 'advancing' | 'rejected' | 'undecided'
 
 /**
- * "Export" dropdown for the Email page: one CSV per decision group. A group
- * with nobody in it stays listed but disabled, so the count explains why.
+ * "Export" dropdown for the Email and Deliberation pages: one CSV per decision
+ * group. A group with nobody in it stays listed but disabled, so the count
+ * explains why.
  */
 export function ExportDecisionsMenu({
   advancingCount,
   rejectedCount,
+  undecidedCount,
   disabled,
   onExport,
 }: {
   advancingCount: number
   rejectedCount: number
+  undecidedCount: number
   disabled?: boolean
   onExport: (group: DecisionExportGroup) => void
 }) {
@@ -27,6 +30,7 @@ export function ExportDecisionsMenu({
   const options: { group: DecisionExportGroup; label: string; count: number }[] = [
     { group: 'advancing', label: 'Advancing candidates', count: advancingCount },
     { group: 'rejected', label: 'Rejected candidates', count: rejectedCount },
+    { group: 'undecided', label: 'Undecided candidates', count: undecidedCount },
   ]
 
   return (
