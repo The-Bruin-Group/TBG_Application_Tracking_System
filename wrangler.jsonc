@@ -65,6 +65,17 @@
     "crons": ["*/15 * * * *"]
   },
 
+  // Workers Logs, so the doc-sync consumer and the reconcile sweep are
+  // visible in the dashboard — their console.error lines are the only record
+  // of a message being retried, dropped, or skipped. invocation_logs adds one
+  // entry per invocation (fetch, queue batch, cron) alongside them.
+  "observability": {
+    "logs": {
+      "enabled": true,
+      "invocation_logs": true
+    }
+  },
+
   "compatibility_date": "2026-08-30",
   "compatibility_flags": [
     "nodejs_compat"
