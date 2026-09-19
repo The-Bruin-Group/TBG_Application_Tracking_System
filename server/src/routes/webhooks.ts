@@ -46,17 +46,23 @@ webhooksRouter.post('/google-form', async (c) => {
   // Fuzzy match function. Skips `file:` keys — those are File upload answers
   // carrying a bare Drive file ID, resolved by findDocument below, and a bare ID
   // is never a meaningful value for a scalar field.
-  const findValue = (keywords: string[]): string | undefined => {
+  //
+  // Returns the matched question title alongside the value: the two fields this
+  // endpoint cannot proceed without are located by keyword, so when one is
+  // missed the admin needs to know which question the keywords did reach.
+  const findEntry = (keywords: string[]): { key: string; value: string } | undefined => {
     for (const [key, val] of Object.entries(payload)) {
       if (key.toLowerCase().startsWith('file:')) continue
       const normKey = key.toLowerCase().trim()
       if (keywords.some((kw) => normKey.includes(kw))) {
-        if (typeof val === 'string' && val.trim() !== '') return val.trim()
-        if (typeof val === 'number') return String(val)
+        if (typeof val === 'string' && val.trim() !== '') return { key, value: val.trim() }
+        if (typeof val === 'number') return { key, value: String(val) }
       }
     }
     return undefined
   }
+
+  const findValue = (keywords: string[]): string | undefined => findEntry(keywords)?.value
 
   // Document questions matched so far. Every document question title contains
   // the word "resume", so without consuming matches the plain resume lookup can
@@ -87,15 +93,46 @@ webhooksRouter.post('/google-form', async (c) => {
   }
 
   // Extract fields
-  const email = findValue(['email', 'e-mail'])?.toLowerCase()
-  const uclaUid = findValue(['ucla id', 'uid', 'student id'])
-  
+  const emailEntry = findEntry(['email', 'e-mail'])
+  const uidEntry = findEntry(['ucla id', 'uid', 'student id'])
+  const email = emailEntry?.value.toLowerCase()
+  const uclaUid = uidEntry?.value
+
+  // Both of these are structural, not merely validated: ucla_uid is the upsert
+  // conflict key (cycle_id, ucla_uid) and the key that links the row to an
+  // account, and email is NOT NULL. Every other field falls back to a default,
+  // so these two are the only ones that can reject a submission.
+  //
+  // The usual cause is a question worded in a way no keyword covers — 'Bruin ID'
+  // matches none of the UID keywords — so the reply names what was missed and
+  // lists the question titles the form actually sent. Titles only: the answers
+  // beside them are the applicant's own data, and the caller (holding the
+  // webhook secret) is the form's owner, who wrote those titles.
   if (!email || !uclaUid) {
-    return c.json({ ok: false, error: 'Email and UCLA UID are required' }, 400)
+    const missing = [!email ? 'email' : null, !uclaUid ? 'UCLA UID' : null].filter(Boolean)
+    return c.json(
+      {
+        ok: false,
+        error: `No form question matched ${missing.join(' or ')}. Check the question titles below against the ATS Google Form setup page.`,
+        missing: missing,
+        received_questions: Object.keys(payload),
+      },
+      400,
+    )
   }
-  
+
   if (!/^[0-9]{9}$/.test(uclaUid)) {
-    return c.json({ ok: false, error: 'Invalid UCLA UID format (must be 9 digits)' }, 400)
+    // Name the question rather than echoing the answer — the value is a student
+    // ID, and the admin needs to know which question supplied it, not what it
+    // said. A UID keyword matching the wrong question is the likely cause.
+    return c.json(
+      {
+        ok: false,
+        error: `The question "${uidEntry?.key}" did not hold a 9-digit UCLA UID.`,
+        question: uidEntry?.key,
+      },
+      400,
+    )
   }
 
   const firstName = findValue(['first name', 'first']) || email.split('@')[0]
