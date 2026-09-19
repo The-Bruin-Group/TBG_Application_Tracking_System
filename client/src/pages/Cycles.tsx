@@ -388,7 +388,7 @@ export default function Cycles() {
             <div className="border-b border-slate-200 px-5 py-4">
               <h3 className="text-base font-semibold text-slate-900">Rounds</h3>
               <p className="text-sm text-slate-500">
-                Advance rounds here. Jumping to a round is allowed in both directions.
+                Advance Rounds here or using the button above. You are allowed to jump between rounds.
               </p>
             </div>
             <ul className="divide-y divide-slate-100">
@@ -425,7 +425,7 @@ export default function Cycles() {
                         </span>
                       ) : (
                         <Button variant="secondary" size="sm" onClick={() => setPending(stage)}>
-                          Jump here
+                          Advance Cycle Here
                         </Button>
                       ))}
                   </li>
