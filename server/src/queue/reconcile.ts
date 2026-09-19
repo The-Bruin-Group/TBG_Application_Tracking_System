@@ -1,5 +1,5 @@
 import type { Bindings, DocSyncMessage } from '../types'
-import { driveConfigured } from '../lib/drive'
+import { DriveAuthError, driveAccessToken, driveConfigured } from '../lib/drive'
 import { chargeReenqueued, findStalledImports, retireExhaustedImports } from '../data/documentSync'
 
 /**
@@ -67,6 +67,23 @@ export async function handleReconcile(
 
   const stalled = await findStalledImports(env, MAX_ATTEMPTS, cutoff, SCAN_LIMIT)
   if (!stalled || stalled.length === 0) return
+
+  // Secrets that are present but refused — a revoked grant, a refresh token
+  // minted for a different client, an External app left in Testing — pass the
+  // check above and only show up when we ask for a token. Ask once, here, before
+  // anything is sent: otherwise every row is re-sent to fail, charged an attempt
+  // each sweep, and retired as failed after ten. Checked only when there is
+  // something to send, so an idle sweep never calls Google.
+  try {
+    await driveAccessToken(env)
+  } catch (err) {
+    if (!(err instanceof DriveAuthError)) throw err
+    console.error(
+      `doc-sync sweep: Google token unavailable, leaving ${stalled.length} row(s) pending`,
+      err.message,
+    )
+    return
+  }
 
   const messages: DocSyncMessage[] = stalled.map((row) => ({
     application_id: row.application_id,

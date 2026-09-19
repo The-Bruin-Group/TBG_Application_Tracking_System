@@ -58,16 +58,24 @@ async function mint(env: Bindings): Promise<AccessToken> {
   const clientSecret = env.GOOGLE_CLIENT_SECRET!.trim()
   const refreshToken = env.GOOGLE_REFRESH_TOKEN!.trim()
 
-  const res = await fetch('https://oauth2.googleapis.com/token', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams({
-      client_id: clientId,
-      client_secret: clientSecret,
-      refresh_token: refreshToken,
-      grant_type: 'refresh_token',
-    }),
-  })
+  // Not reaching Google at all is as account-wide as being refused: no document
+  // can download until it clears, so it is a DriveAuthError too. Left as a plain
+  // Error, the consumer would charge it to each row in turn.
+  let res: Response
+  try {
+    res = await fetch('https://oauth2.googleapis.com/token', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        client_id: clientId,
+        client_secret: clientSecret,
+        refresh_token: refreshToken,
+        grant_type: 'refresh_token',
+      }),
+    })
+  } catch (err) {
+    throw new DriveAuthError(`Google token endpoint unreachable: ${String(err)}`)
+  }
 
   if (!res.ok) {
     // Worth reading closely when it fires: an invalid_grant here means the

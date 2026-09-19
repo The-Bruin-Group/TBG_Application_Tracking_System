@@ -49,6 +49,8 @@ interface StubOptions {
   storageStatus?: number
   storageBody?: string
   tokenStatus?: number
+  /** The token request throws instead of answering, as on a network failure. */
+  tokenUnreachable?: boolean
 }
 
 function installStub(opts: StubOptions = {}) {
@@ -63,6 +65,7 @@ function installStub(opts: StubOptions = {}) {
     storageStatus = 200,
     storageBody = '{}',
     tokenStatus = 200,
+    tokenUnreachable = false,
   } = opts
 
   globalThis.fetch = (async (input: any, init?: RequestInit): Promise<Response> => {
@@ -71,6 +74,7 @@ function installStub(opts: StubOptions = {}) {
 
     if (url.includes('oauth2.googleapis.com/token')) {
       captured.tokenMints += 1
+      if (tokenUnreachable) throw new TypeError('network connection lost')
       if (tokenStatus !== 200) return new Response('invalid_grant', { status: tokenStatus })
       return Response.json({ access_token: 'access-token', expires_in: 3600 })
     }
@@ -308,13 +312,25 @@ describe('doc-sync queue consumer', () => {
     assert.equal(captured.updates.at(-1).sync_status, undefined)
   })
 
-  it('retries rather than failing when the refresh token is dead', async () => {
+  it('acks the rest of the batch, uncharged, when Google refuses the token', async () => {
+    // Retrying a dead credential only spends queue operations until each message
+    // lands in the DLQ. The rows stay pending; the sweep re-sends them once the
+    // token works, and checks that first.
     installStub({ tokenStatus: 400 })
-    const [outcome] = await run()
+    const outcomes = await run(3)
 
-    assert.equal(outcome.retried, true)
-    assert.equal(outcome.acked, false)
+    assert.ok(outcomes.every((o) => o.acked && !o.retried), 'no retries into the DLQ')
+    assert.equal(captured.tokenMints, 1, 'the first refusal stops the batch')
+    assert.equal(captured.driveGets.length, 0)
     assert.equal(captured.updates.length, 0, 'a credential problem is not the document\'s fault')
+  })
+
+  it('treats an unreachable token endpoint as an account problem too', async () => {
+    installStub({ tokenUnreachable: true })
+    const outcomes = await run(2)
+
+    assert.ok(outcomes.every((o) => o.acked && !o.retried))
+    assert.equal(captured.updates.length, 0, 'not charged to each row in turn')
   })
 
   it('acks the whole batch without touching anything while the Drive secrets are unset', async () => {

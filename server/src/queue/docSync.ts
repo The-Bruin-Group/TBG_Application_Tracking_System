@@ -44,7 +44,9 @@ export async function handleDocSync(
     return
   }
 
-  for (const message of batch.messages) {
+  const messages = batch.messages
+  for (let i = 0; i < messages.length; i++) {
+    const message = messages[i]
     const body = message.body
     // Set once the row is read, so a failure after that point can be charged
     // against its attempt budget.
@@ -144,13 +146,27 @@ export async function handleDocSync(
 
       message.ack()
     } catch (err) {
-      console.error('doc-sync: unexpected failure, retrying', body, err)
-      // A failed token mint — a revoked refresh token, usually — is the
-      // account's problem, not this document's, so it is not charged: doing so
-      // would exhaust every row in a cycle and retire them all as failed.
+      // Google refused the token, or could not be reached — a revoked or
+      // mismatched refresh token, usually. That is the account's problem, not
+      // this document's, and every message after this one would hit it too.
+      // Retrying spends queue operations on each until they land in the DLQ, so
+      // ack this message and the rest of the batch, charge nothing, and leave
+      // the rows 'pending'. The sweep checks the token before it re-sends, so
+      // nothing more is queued until the credential works again.
+      if (err instanceof DriveAuthError) {
+        const dropped = messages.length - i
+        console.error(
+          `doc-sync: Google token unavailable, dropping ${dropped} message(s); rows stay pending for the sweep`,
+          err.message,
+        )
+        for (const rest of messages.slice(i)) rest.ack()
+        return
+      }
+
       // Anything else is charged, so a row that keeps throwing runs out of
       // budget instead of being re-driven by the sweep forever.
-      if (attempts !== null && !(err instanceof DriveAuthError)) {
+      console.error('doc-sync: unexpected failure, retrying', body, err)
+      if (attempts !== null) {
         await recordSyncRetry(env, body, attempts, `unexpected: ${String(err).slice(0, 200)}`)
       }
       message.retry({ delaySeconds: 120 })
