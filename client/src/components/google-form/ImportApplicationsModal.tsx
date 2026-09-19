@@ -20,10 +20,18 @@ interface FieldDef {
   description: string
   matchers: string[]
   excludeMatchers?: string[]
+  /**
+   * Not required, but its absence is worth a warning rather than silence. Only
+   * ucla_uid uses this: a historical import off a form that never asked for one
+   * has to be possible, but a normal import without it should not slip through
+   * unnoticed — the UID is what links an application to its account and what
+   * matches an applicant across cycles.
+   */
+  warnIfUnmapped?: boolean
 }
 
 const STANDARD_FIELDS: FieldDef[] = [
-  { key: 'ucla_uid', label: 'UCLA UID (9 digits)', required: true, description: '9-digit student ID number', matchers: ['uid', 'ucla id', 'student id', 'ucla_uid', 'id number'] },
+  { key: 'ucla_uid', label: 'UCLA UID (9 digits)', required: false, warnIfUnmapped: true, description: '9-digit student ID number — leave unmapped only for a historical import', matchers: ['uid', 'ucla id', 'student id', 'ucla_uid', 'id number'] },
   { key: 'first_name', label: 'First Name', required: true, description: 'Applicant given name', matchers: ['first name', 'first', 'given name', 'first_name'] },
   { key: 'middle_name', label: 'Middle Name', required: false, description: 'Optional middle name', matchers: ['middle name', 'middle', 'middle_name'] },
   { key: 'last_name', label: 'Last Name', required: true, description: 'Applicant surname', matchers: ['last name', 'last', 'surname', 'family name', 'last_name'] },
@@ -181,6 +189,11 @@ export function ImportApplicationsModal({
     (f) => f.required && !columnMapping[f.key]
   )
 
+  // Warned about, never blocking — these still import.
+  const unmappedWarnings = STANDARD_FIELDS.filter(
+    (f) => f.warnIfUnmapped && !columnMapping[f.key]
+  )
+
   // Proceed from Step 2 to Step 3 (Dry run validation)
   function handleProceedToValidation() {
     if (!parsedCsv) return
@@ -219,8 +232,8 @@ export function ImportApplicationsModal({
       const headshotUrl = columnMapping['headshot_url'] ? (csvRow[columnMapping['headshot_url']] || '').trim() : undefined
 
       // Validate required core fields
-      if (!uid) errors.push('Missing UCLA UID')
-      else if (!/^[0-9]{9}$/.test(uid)) errors.push('UCLA UID must be exactly 9 digits')
+      // A blank UID is allowed (see warnIfUnmapped); a malformed one never is.
+      if (uid && !/^[0-9]{9}$/.test(uid)) errors.push('UCLA UID must be exactly 9 digits')
 
       if (!firstName) errors.push('Missing first name')
       if (!lastName) errors.push('Missing last name')
@@ -461,6 +474,12 @@ export function ImportApplicationsModal({
                 {missingRequiredMappings.length > 0 && (
                   <span className="rounded-full bg-danger/10 px-2.5 py-0.5 text-xs font-semibold text-danger">
                     {missingRequiredMappings.length} required field(s) unmapped
+                  </span>
+                )}
+                {missingRequiredMappings.length === 0 && unmappedWarnings.length > 0 && (
+                  <span className="rounded-full bg-warning-bg px-2.5 py-0.5 text-xs font-semibold text-warning">
+                    No {unmappedWarnings.map((f) => f.label).join(', ')} — these rows
+                    won't link to an account
                   </span>
                 )}
               </div>
