@@ -436,6 +436,30 @@ begin
   end;
   perform ats_test._test_reset_auth_context();
 
+  -- Test 8.3b: every candidate carries its cohort, matching the application.
+  -- The roster's cohort filter and labels read application.cohort; without it
+  -- every cohort filter showed nobody. Compared after resetting the auth context
+  -- so the check reads applications as the test runner, not the service role.
+  v_test_count := v_test_count + 1;
+  perform ats_test._test_set_auth_context(v_admin_id, 'service_role');
+  v_json_val := public.get_stage_deliberation_data(v_cycle_id, 'application'::public.stage);
+  perform ats_test._test_reset_auth_context();
+  if jsonb_array_length(v_json_val->'candidates') = 0 then
+    raise exception '  [FAIL] Test 8.3b: fixture returned no candidates to check';
+  end if;
+  if exists (
+    select 1
+    from jsonb_array_elements(v_json_val->'candidates') c
+    left join public.applications a on a.id = (c->'application'->>'id')::uuid
+    where not (c->'application' ? 'cohort')
+       or (c->'application'->>'cohort') is distinct from a.cohort::text
+       or a.cohort is null
+  ) then
+    raise exception '  [FAIL] Test 8.3b: a candidate is missing its cohort, or it does not match the application';
+  end if;
+  v_pass_count := v_pass_count + 1;
+  raise notice '  [PASS] Test 8.3b: every deliberation candidate carries its cohort';
+
   -- Test 8.4: A signed-in user calling batch_advance_candidates_for_actor —
   -- even naming an admin as the actor — is refused: only the Worker's service
   -- key may call it (the Worker checks the actor is an admin first).
