@@ -12,6 +12,9 @@ const ENV = {
   SUPABASE_URL: 'https://stub.supabase.co',
   SUPABASE_SERVICE_ROLE_KEY: 'service-role-key',
   SUPABASE_ANON_KEY: 'anon-key',
+  GOOGLE_CLIENT_ID: 'client-id',
+  GOOGLE_CLIENT_SECRET: 'client-secret',
+  GOOGLE_REFRESH_TOKEN: 'refresh-token',
 }
 
 interface Captured {
@@ -175,5 +178,15 @@ describe('doc-sync reconcile sweep', () => {
     installStub([row(1)])
     await handleReconcile({} as any, ENV as any)
     assert.equal(captured.selects.length, 0)
+  })
+
+  it('leaves stalled rows alone while the Drive secrets are unset', async () => {
+    const env = installStub([row(1), row(2)])
+    await handleReconcile({} as any, { ...ENV, ...env, ...{ GOOGLE_CLIENT_ID: '', GOOGLE_CLIENT_SECRET: '', GOOGLE_REFRESH_TOKEN: '' } } as any)
+    // No scan, no send, no charge: the rows keep their whole budget for when
+    // the secrets arrive, instead of being re-sent to fail every 15 minutes.
+    assert.equal(captured.selects.length, 0)
+    assert.equal(captured.sent.length, 0)
+    assert.equal(captured.patches.length, 0)
   })
 })

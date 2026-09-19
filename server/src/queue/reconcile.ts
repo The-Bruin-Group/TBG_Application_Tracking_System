@@ -1,4 +1,5 @@
 import type { Bindings, DocSyncMessage } from '../types'
+import { driveConfigured } from '../lib/drive'
 import { chargeReenqueued, findStalledImports, retireExhaustedImports } from '../data/documentSync'
 
 /**
@@ -47,6 +48,13 @@ export async function handleReconcile(
 ): Promise<void> {
   if (!env.DOC_SYNC) {
     console.error('doc-sync sweep: DOC_SYNC binding missing, skipping')
+    return
+  }
+  // Every row re-sent now would fail on the token mint and be charged an
+  // attempt for nothing. Leave them pending; the first sweep after the secrets
+  // are set picks them all up with their budgets intact.
+  if (!driveConfigured(env)) {
+    console.error('doc-sync sweep: Google OAuth secrets not set, skipping')
     return
   }
 

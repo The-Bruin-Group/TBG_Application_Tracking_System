@@ -1,5 +1,5 @@
 import type { Bindings, DocSyncMessage } from '../types'
-import { driveAccessToken, driveDownloadUrl } from '../lib/drive'
+import { DriveAuthError, driveAccessToken, driveConfigured, driveDownloadUrl } from '../lib/drive'
 import {
   findSyncTarget,
   recordSyncFailure,
@@ -31,8 +31,24 @@ export async function handleDocSync(
   batch: MessageBatch<DocSyncMessage>,
   env: Bindings,
 ): Promise<void> {
+  // Without the OAuth secrets no message can succeed, and retrying only spends
+  // queue operations until each lands in the DLQ. Ack the lot: the rows stay
+  // 'pending', and the reconcile sweep — which also waits on the secrets —
+  // re-sends them once they are set.
+  if (!driveConfigured(env)) {
+    console.error(
+      `doc-sync: Google OAuth secrets not set, dropping ${batch.messages.length} message(s); ` +
+        'rows stay pending for the sweep',
+    )
+    batch.ackAll()
+    return
+  }
+
   for (const message of batch.messages) {
     const body = message.body
+    // Set once the row is read, so a failure after that point can be charged
+    // against its attempt budget.
+    let attempts: number | null = null
 
     try {
       const row = await findSyncTarget(env, body)
@@ -44,7 +60,7 @@ export async function handleDocSync(
         continue
       }
 
-      const attempts = row.sync_attempts ?? 0
+      attempts = row.sync_attempts ?? 0
 
       const source = await fetch(driveDownloadUrl(row.source_file_id), {
         headers: { Authorization: `Bearer ${await driveAccessToken(env)}` },
@@ -128,10 +144,15 @@ export async function handleDocSync(
 
       message.ack()
     } catch (err) {
-      // Includes a failed token mint, which is what a revoked refresh token
-      // looks like from here. Retry — the row stays 'pending' either way, and
-      // the sweep is the backstop if this message runs out of attempts.
       console.error('doc-sync: unexpected failure, retrying', body, err)
+      // A failed token mint — a revoked refresh token, usually — is the
+      // account's problem, not this document's, so it is not charged: doing so
+      // would exhaust every row in a cycle and retire them all as failed.
+      // Anything else is charged, so a row that keeps throwing runs out of
+      // budget instead of being re-driven by the sweep forever.
+      if (attempts !== null && !(err instanceof DriveAuthError)) {
+        await recordSyncRetry(env, body, attempts, `unexpected: ${String(err).slice(0, 200)}`)
+      }
       message.retry({ delaySeconds: 120 })
     }
   }

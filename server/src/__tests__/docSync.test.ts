@@ -127,10 +127,18 @@ function message(attempts = 1) {
   }
 }
 
-async function run(count = 1, attempts = 1) {
+async function run(count = 1, attempts = 1, env: Record<string, string> = ENV) {
   const built = Array.from({ length: count }, () => message(attempts))
-  await handleDocSync({ messages: built.map((b) => b.msg) } as any, ENV as any)
-  return built.map((b) => b.outcome)
+  let ackedAll = false
+  const batch = {
+    messages: built.map((b) => b.msg),
+    ackAll: () => {
+      ackedAll = true
+      for (const b of built) b.outcome.acked = true
+    },
+  }
+  await handleDocSync(batch as any, env as any)
+  return Object.assign(built.map((b) => b.outcome), { ackedAll })
 }
 
 describe('doc-sync queue consumer', () => {
@@ -307,5 +315,32 @@ describe('doc-sync queue consumer', () => {
     assert.equal(outcome.retried, true)
     assert.equal(outcome.acked, false)
     assert.equal(captured.updates.length, 0, 'a credential problem is not the document\'s fault')
+  })
+
+  it('acks the whole batch without touching anything while the Drive secrets are unset', async () => {
+    installStub()
+    const outcomes = await run(3, 1, { ...ENV, ...{ GOOGLE_CLIENT_ID: '', GOOGLE_CLIENT_SECRET: '', GOOGLE_REFRESH_TOKEN: '' } })
+
+    assert.equal(outcomes.ackedAll, true)
+    assert.ok(outcomes.every((o) => o.acked && !o.retried), 'no retries into the DLQ')
+    assert.equal(captured.tokenMints, 0)
+    assert.equal(captured.driveGets.length, 0)
+    assert.equal(captured.updates.length, 0, 'rows keep their budget for when the secrets arrive')
+  })
+
+  it('charges an unexpected failure to the row so it cannot loop forever', async () => {
+    installStub()
+    const failing = globalThis.fetch
+    globalThis.fetch = (async (input: any, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input.url
+      if (url.includes('/storage/v1/object/documents/')) throw new TypeError('network connection lost')
+      return failing(input, init)
+    }) as typeof fetch
+
+    const [outcome] = await run()
+    assert.equal(outcome.retried, true)
+    assert.equal(captured.updates.length, 1)
+    assert.equal(captured.updates[0].sync_attempts, 1)
+    assert.match(captured.updates[0].sync_error, /^unexpected: /)
   })
 })

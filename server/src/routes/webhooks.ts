@@ -6,7 +6,7 @@ import { rotateWebhookSecret, webhookConfig } from '../data/cycles'
 import { authMiddleware } from '../middleware/auth'
 import { actorMiddleware } from '../authz/actor'
 import { requireAdmin } from '../authz/policies'
-import { driveAccessToken, driveFileIdFromUrl } from '../lib/drive'
+import { driveAccessToken, driveConfigured, driveFileIdFromUrl } from '../lib/drive'
 import {
   cycleQuestions,
   driveDocumentRow,
@@ -225,8 +225,9 @@ webhooksRouter.post('/google-form', async (c) => {
   // written in one transaction, so the row is the source of truth and the queue
   // is only the fast path — a failed send must not fail the webhook, or Apps
   // Script sees an error and the whole submission is lost. The reconcile sweep
-  // re-enqueues anything left 'pending'.
-  if (toEnqueue.length > 0 && c.env.DOC_SYNC) {
+  // re-enqueues anything left 'pending' — including everything skipped here
+  // while the Drive secrets are unset, where every message would only fail.
+  if (toEnqueue.length > 0 && c.env.DOC_SYNC && driveConfigured(c.env)) {
     try {
       await c.env.DOC_SYNC.sendBatch(toEnqueue.map((body) => ({ body })))
     } catch (err) {

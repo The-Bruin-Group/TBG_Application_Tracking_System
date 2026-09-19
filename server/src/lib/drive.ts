@@ -26,14 +26,37 @@ export function resetDriveTokenCache(): void {
   inflight = null
 }
 
-async function mint(env: Bindings): Promise<AccessToken> {
-  const clientId = (env.GOOGLE_CLIENT_ID || '').trim()
-  const clientSecret = (env.GOOGLE_CLIENT_SECRET || '').trim()
-  const refreshToken = (env.GOOGLE_REFRESH_TOKEN || '').trim()
+/**
+ * Whether the Worker holds the three Google OAuth secrets it needs to read Drive.
+ *
+ * Checked before anything is enqueued, not just when a token is minted. Without
+ * them every message fails the same way, and the queue's retries, the DLQ and
+ * the reconcile sweep each treat that as transient — one 250-row import burned
+ * a day's free-plan queue operations in an hour that way. Missing config is
+ * permanent until someone runs `wrangler secret put`, so the right number of
+ * queue operations to spend on it is zero.
+ */
+export function driveConfigured(env: Bindings): boolean {
+  return Boolean(
+    (env.GOOGLE_CLIENT_ID || '').trim() &&
+      (env.GOOGLE_CLIENT_SECRET || '').trim() &&
+      (env.GOOGLE_REFRESH_TOKEN || '').trim(),
+  )
+}
 
-  if (!clientId || !clientSecret || !refreshToken) {
-    throw new Error('Google OAuth is not configured (GOOGLE_CLIENT_ID/SECRET/REFRESH_TOKEN)')
+/**
+ * The token endpoint refused us, or we could not ask. Account-wide rather than
+ * about any one document, which is why the consumer does not charge it to a row.
+ */
+export class DriveAuthError extends Error {}
+
+async function mint(env: Bindings): Promise<AccessToken> {
+  if (!driveConfigured(env)) {
+    throw new DriveAuthError('Google OAuth is not configured (GOOGLE_CLIENT_ID/SECRET/REFRESH_TOKEN)')
   }
+  const clientId = env.GOOGLE_CLIENT_ID!.trim()
+  const clientSecret = env.GOOGLE_CLIENT_SECRET!.trim()
+  const refreshToken = env.GOOGLE_REFRESH_TOKEN!.trim()
 
   const res = await fetch('https://oauth2.googleapis.com/token', {
     method: 'POST',
@@ -51,7 +74,7 @@ async function mint(env: Bindings): Promise<AccessToken> {
     // refresh token is gone, which happens when the shared Drive account's
     // password is changed or its access is revoked — not something retrying
     // fixes. The Drive canary on the sync page exists to catch this early.
-    throw new Error(`Google token refresh failed (${res.status}): ${await res.text()}`)
+    throw new DriveAuthError(`Google token refresh failed (${res.status}): ${await res.text()}`)
   }
 
   const { access_token, expires_in } = (await res.json()) as {
