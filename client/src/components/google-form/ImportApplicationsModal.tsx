@@ -28,17 +28,19 @@ interface FieldDef {
   matchers: string[]
   excludeMatchers?: string[]
   /**
-   * Not required, but its absence is worth a warning rather than silence. Only
-   * ucla_uid uses this: a historical import off a form that never asked for one
-   * has to be possible, but a normal import without it should not slip through
-   * unnoticed — the UID is what links an application to its account and what
-   * matches an applicant across cycles.
+   * Not required, but leaving it unmapped changes what imports, so the header
+   * says what happens instead of staying silent. The text finishes "No <label> —".
+   *
+   * - ucla_uid: a historical import off a form that never asked for one has to
+   *   be possible, but the UID is what links an application to its account and
+   *   matches an applicant across cycles.
+   * - gpa: every row falls back to 4.0, which feeds ranking as if it were real.
    */
-  warnIfUnmapped?: boolean
+  unmappedWarning?: string
 }
 
 const STANDARD_FIELDS: FieldDef[] = [
-  { key: 'ucla_uid', label: 'UCLA UID (9 digits)', required: false, warnIfUnmapped: true, description: '9-digit student ID number — leave unmapped only for a historical import', matchers: ['uid', 'ucla id', 'student id', 'ucla_uid', 'id number'] },
+  { key: 'ucla_uid', label: 'UCLA UID (9 digits)', required: false, unmappedWarning: "these rows won't link to an account", description: '9-digit student ID number — leave unmapped only for a historical import', matchers: ['uid', 'ucla id', 'student id', 'ucla_uid', 'id number'] },
   { key: 'first_name', label: 'First Name', required: true, description: 'Applicant given name', matchers: ['first name', 'first', 'given name', 'first_name'] },
   { key: 'middle_name', label: 'Middle Name', required: false, description: 'Optional middle name', matchers: ['middle name', 'middle', 'middle_name'] },
   { key: 'last_name', label: 'Last Name', required: true, description: 'Applicant surname', matchers: ['last name', 'last', 'surname', 'family name', 'last_name'] },
@@ -47,7 +49,7 @@ const STANDARD_FIELDS: FieldDef[] = [
   { key: 'grad_year', label: 'Graduation Year', required: true, description: '4-digit year (e.g. 2028)', matchers: ['grad year', 'graduation year', 'grad_year', 'class of'] },
   { key: 'majors', label: 'Major(s)', required: true, description: 'Primary & secondary majors', matchers: ['major', 'majors', 'field of study', 'primary major'] },
   { key: 'minor', label: 'Minor', required: false, description: 'Academic minor', matchers: ['minor'] },
-  { key: 'gpa', label: 'GPA', required: false, description: '0.00 - 4.30 scale (defaults to 4.0)', matchers: ['gpa', 'cumulative gpa', 'grade point average'] },
+  { key: 'gpa', label: 'GPA', required: false, unmappedWarning: 'every row will import with GPA 4.0', description: '0.00 - 4.30 scale (defaults to 4.0)', matchers: ['gpa', 'cumulative gpa', 'grade point average'] },
   { key: 'standing', label: 'Standing', required: false, description: 'freshman / sophomore / junior / senior', matchers: ['standing', 'class standing', 'year in school'] },
   { key: 'resume_url', label: 'Resume (Drive Link)', required: true, description: 'Google Drive URL for standard resume', matchers: ['resume', 'cv', 'standard resume'], excludeMatchers: ['blind', 'name blocked', 'name-blocked', 'redacted'] },
   { key: 'name_blocked_resume_url', label: 'Name-Blocked Resume (Drive Link)', required: true, description: 'Google Drive URL for blind resume', matchers: ['blind', 'name blocked', 'name-blocked', 'redacted', 'blind resume', 'name_blocked_resume'] },
@@ -172,7 +174,7 @@ export function ImportApplicationsModal({
 
   // Warned about, never blocking — these still import.
   const unmappedWarnings = STANDARD_FIELDS.filter(
-    (f) => f.warnIfUnmapped && !columnMapping[f.key]
+    (f) => f.unmappedWarning && !columnMapping[f.key]
   )
 
   // Proceed from Step 2 to Step 3 (Dry run validation)
@@ -324,12 +326,15 @@ export function ImportApplicationsModal({
                     {missingRequiredMappings.length} required field(s) unmapped
                   </span>
                 )}
-                {missingRequiredMappings.length === 0 && unmappedWarnings.length > 0 && (
-                  <span className="rounded-full bg-warning-bg px-2.5 py-0.5 text-xs font-semibold text-warning">
-                    No {unmappedWarnings.map((f) => f.label).join(', ')} — these rows
-                    won't link to an account
-                  </span>
-                )}
+                {missingRequiredMappings.length === 0 &&
+                  unmappedWarnings.map((f) => (
+                    <span
+                      key={f.key}
+                      className="rounded-full bg-warning-bg px-2.5 py-0.5 text-xs font-semibold text-warning"
+                    >
+                      No {f.label} — {f.unmappedWarning}
+                    </span>
+                  ))}
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">

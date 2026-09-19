@@ -11,6 +11,9 @@ const ENV = {
   SUPABASE_URL: 'https://stub.supabase.co',
   SUPABASE_SERVICE_ROLE_KEY: 'service-role-key',
   SUPABASE_ANON_KEY: 'anon-key',
+  GOOGLE_CLIENT_ID: 'client-id',
+  GOOGLE_CLIENT_SECRET: 'client-secret',
+  GOOGLE_REFRESH_TOKEN: 'refresh-token',
   SUPABASE_JWT_SECRET: JWT_SECRET,
   ALLOWED_ORIGINS: '',
 }
@@ -387,6 +390,27 @@ describe('POST /api/applications/import', () => {
     )
     assert.equal(res.status, 200)
     assert.equal(((await res.json()) as any).rows[0].issues[0].code, 'bad_uid')
+  })
+
+  it('imports the rows but enqueues nothing while the Drive secrets are unset', async () => {
+    const token = makeToken(ADMIN_USER)
+    const queue = queueStub()
+    const res = await app.request(
+      '/api/applications/import',
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
+        body: JSON.stringify({ cycle_id: CYCLE_ID, overwrite: false, rows: [VALID_ROW] }),
+      },
+      { ...ENV, DOC_SYNC: queue, ...{ GOOGLE_CLIENT_ID: '', GOOGLE_CLIENT_SECRET: '', GOOGLE_REFRESH_TOKEN: '' } },
+    )
+    assert.equal(res.status, 200)
+    const data = await res.json() as any
+    assert.equal(data.created, 1)
+    // The modal reports what was actually queued, not what would have been.
+    assert.equal(data.enqueued_documents, 0)
+    assert.equal(captured.enqueued.length, 0)
+    assert.ok(captured.documents.every((d) => d.sync_status === 'pending'))
   })
 
   it('successfully imports valid row, derives standing/gpa_type, and enqueues DOC_SYNC', async () => {

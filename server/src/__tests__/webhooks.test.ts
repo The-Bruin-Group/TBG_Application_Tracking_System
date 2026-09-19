@@ -17,6 +17,9 @@ const ENV = {
   SUPABASE_URL: 'https://stub.supabase.co',
   SUPABASE_SERVICE_ROLE_KEY: 'service-role-key',
   SUPABASE_ANON_KEY: 'anon-key',
+  GOOGLE_CLIENT_ID: 'client-id',
+  GOOGLE_CLIENT_SECRET: 'client-secret',
+  GOOGLE_REFRESH_TOKEN: 'refresh-token',
   ALLOWED_ORIGINS: '',
 }
 
@@ -294,6 +297,21 @@ describe('POST /api/webhooks/google-form', () => {
     // Ids and URLs stay out of the message — the consumer re-reads the row, so a
     // retry always acts on current state.
     assert.deepEqual(Object.keys(captured.enqueued[0]).sort(), ['application_id', 'kind'])
+  })
+
+  it('writes the rows pending but enqueues nothing while the Drive secrets are unset', async () => {
+    const res = await app.request(
+      '/api/webhooks/google-form',
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-webhook-secret': 'right-secret' },
+        body: JSON.stringify({ ...VALID_PAYLOAD, 'file:Resume': 'id-resume' }),
+      },
+      { ...ENV, DOC_SYNC: queueStub(), ...{ GOOGLE_CLIENT_ID: '', GOOGLE_CLIENT_SECRET: '', GOOGLE_REFRESH_TOKEN: '' } },
+    )
+    assert.equal(res.status, 200)
+    assert.equal(captured.enqueued.length, 0)
+    assert.equal(captured.documents[0].sync_status, 'pending')
   })
 
   it('still answers 200 when the enqueue fails, leaving the row pending', async () => {

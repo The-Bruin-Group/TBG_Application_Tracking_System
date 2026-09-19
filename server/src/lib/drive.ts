@@ -26,32 +26,63 @@ export function resetDriveTokenCache(): void {
   inflight = null
 }
 
+/**
+ * Whether the Worker holds the three Google OAuth secrets it needs to read Drive.
+ *
+ * Checked before anything is enqueued, not just when a token is minted. Without
+ * them every message fails the same way, and the queue's retries, the DLQ and
+ * the reconcile sweep each treat that as transient — one 250-row import burned
+ * a day's free-plan queue operations in an hour that way. Missing config is
+ * permanent until someone runs `wrangler secret put`, so the right number of
+ * queue operations to spend on it is zero.
+ */
+export function driveConfigured(env: Bindings): boolean {
+  return Boolean(
+    (env.GOOGLE_CLIENT_ID || '').trim() &&
+      (env.GOOGLE_CLIENT_SECRET || '').trim() &&
+      (env.GOOGLE_REFRESH_TOKEN || '').trim(),
+  )
+}
+
+/**
+ * The token endpoint refused us, or we could not ask. Account-wide rather than
+ * about any one document, which is why the consumer does not charge it to a row.
+ */
+export class DriveAuthError extends Error {}
+
 async function mint(env: Bindings): Promise<AccessToken> {
-  const clientId = (env.GOOGLE_CLIENT_ID || '').trim()
-  const clientSecret = (env.GOOGLE_CLIENT_SECRET || '').trim()
-  const refreshToken = (env.GOOGLE_REFRESH_TOKEN || '').trim()
-
-  if (!clientId || !clientSecret || !refreshToken) {
-    throw new Error('Google OAuth is not configured (GOOGLE_CLIENT_ID/SECRET/REFRESH_TOKEN)')
+  if (!driveConfigured(env)) {
+    throw new DriveAuthError('Google OAuth is not configured (GOOGLE_CLIENT_ID/SECRET/REFRESH_TOKEN)')
   }
+  const clientId = env.GOOGLE_CLIENT_ID!.trim()
+  const clientSecret = env.GOOGLE_CLIENT_SECRET!.trim()
+  const refreshToken = env.GOOGLE_REFRESH_TOKEN!.trim()
 
-  const res = await fetch('https://oauth2.googleapis.com/token', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams({
-      client_id: clientId,
-      client_secret: clientSecret,
-      refresh_token: refreshToken,
-      grant_type: 'refresh_token',
-    }),
-  })
+  // Not reaching Google at all is as account-wide as being refused: no document
+  // can download until it clears, so it is a DriveAuthError too. Left as a plain
+  // Error, the consumer would charge it to each row in turn.
+  let res: Response
+  try {
+    res = await fetch('https://oauth2.googleapis.com/token', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        client_id: clientId,
+        client_secret: clientSecret,
+        refresh_token: refreshToken,
+        grant_type: 'refresh_token',
+      }),
+    })
+  } catch (err) {
+    throw new DriveAuthError(`Google token endpoint unreachable: ${String(err)}`)
+  }
 
   if (!res.ok) {
     // Worth reading closely when it fires: an invalid_grant here means the
     // refresh token is gone, which happens when the shared Drive account's
     // password is changed or its access is revoked — not something retrying
     // fixes. The Drive canary on the sync page exists to catch this early.
-    throw new Error(`Google token refresh failed (${res.status}): ${await res.text()}`)
+    throw new DriveAuthError(`Google token refresh failed (${res.status}): ${await res.text()}`)
   }
 
   const { access_token, expires_in } = (await res.json()) as {

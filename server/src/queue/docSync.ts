@@ -1,5 +1,5 @@
 import type { Bindings, DocSyncMessage } from '../types'
-import { driveAccessToken, driveDownloadUrl } from '../lib/drive'
+import { DriveAuthError, driveAccessToken, driveConfigured, driveDownloadUrl } from '../lib/drive'
 import {
   findSyncTarget,
   recordSyncFailure,
@@ -31,8 +31,26 @@ export async function handleDocSync(
   batch: MessageBatch<DocSyncMessage>,
   env: Bindings,
 ): Promise<void> {
-  for (const message of batch.messages) {
+  // Without the OAuth secrets no message can succeed, and retrying only spends
+  // queue operations until each lands in the DLQ. Ack the lot: the rows stay
+  // 'pending', and the reconcile sweep — which also waits on the secrets —
+  // re-sends them once they are set.
+  if (!driveConfigured(env)) {
+    console.error(
+      `doc-sync: Google OAuth secrets not set, dropping ${batch.messages.length} message(s); ` +
+        'rows stay pending for the sweep',
+    )
+    batch.ackAll()
+    return
+  }
+
+  const messages = batch.messages
+  for (let i = 0; i < messages.length; i++) {
+    const message = messages[i]
     const body = message.body
+    // Set once the row is read, so a failure after that point can be charged
+    // against its attempt budget.
+    let attempts: number | null = null
 
     try {
       const row = await findSyncTarget(env, body)
@@ -44,7 +62,7 @@ export async function handleDocSync(
         continue
       }
 
-      const attempts = row.sync_attempts ?? 0
+      attempts = row.sync_attempts ?? 0
 
       const source = await fetch(driveDownloadUrl(row.source_file_id), {
         headers: { Authorization: `Bearer ${await driveAccessToken(env)}` },
@@ -128,10 +146,29 @@ export async function handleDocSync(
 
       message.ack()
     } catch (err) {
-      // Includes a failed token mint, which is what a revoked refresh token
-      // looks like from here. Retry — the row stays 'pending' either way, and
-      // the sweep is the backstop if this message runs out of attempts.
+      // Google refused the token, or could not be reached — a revoked or
+      // mismatched refresh token, usually. That is the account's problem, not
+      // this document's, and every message after this one would hit it too.
+      // Retrying spends queue operations on each until they land in the DLQ, so
+      // ack this message and the rest of the batch, charge nothing, and leave
+      // the rows 'pending'. The sweep checks the token before it re-sends, so
+      // nothing more is queued until the credential works again.
+      if (err instanceof DriveAuthError) {
+        const dropped = messages.length - i
+        console.error(
+          `doc-sync: Google token unavailable, dropping ${dropped} message(s); rows stay pending for the sweep`,
+          err.message,
+        )
+        for (const rest of messages.slice(i)) rest.ack()
+        return
+      }
+
+      // Anything else is charged, so a row that keeps throwing runs out of
+      // budget instead of being re-driven by the sweep forever.
       console.error('doc-sync: unexpected failure, retrying', body, err)
+      if (attempts !== null) {
+        await recordSyncRetry(env, body, attempts, `unexpected: ${String(err).slice(0, 200)}`)
+      }
       message.retry({ delaySeconds: 120 })
     }
   }

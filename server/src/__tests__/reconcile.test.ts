@@ -1,34 +1,51 @@
-import { describe, it, afterEach } from 'node:test'
+import { describe, it, beforeEach, afterEach } from 'node:test'
 import assert from 'node:assert/strict'
 import { handleReconcile } from '../queue/reconcile'
+import { resetDriveTokenCache } from '../lib/drive'
 
 // ---------------------------------------------------------------------------
-// The sweep talks only to PostgREST and the queue binding. The stub records the
-// query strings so the tests can assert on the FILTERS — which rows the sweep
-// selects is the whole design, and it is invisible from the messages alone.
+// The sweep talks to PostgREST, the queue binding, and — only when it has rows to
+// send — Google's token endpoint, to check the credential before queuing
+// anything. The stub records the query strings so the tests can assert on the
+// FILTERS — which rows the sweep selects is the whole design, and it is
+// invisible from the messages alone.
 // ---------------------------------------------------------------------------
 
 const ENV = {
   SUPABASE_URL: 'https://stub.supabase.co',
   SUPABASE_SERVICE_ROLE_KEY: 'service-role-key',
   SUPABASE_ANON_KEY: 'anon-key',
+  GOOGLE_CLIENT_ID: 'client-id',
+  GOOGLE_CLIENT_SECRET: 'client-secret',
+  GOOGLE_REFRESH_TOKEN: 'refresh-token',
 }
 
 interface Captured {
   selects: string[]
   patches: { url: string; body: any }[]
   sent: any[][]
+  tokenMints: number
 }
 
 const realFetch = globalThis.fetch
 let captured: Captured
 
-function installStub(rows: any[] = [], sendFails = false) {
-  captured = { selects: [], patches: [], sent: [] }
+/** How Google's token endpoint answers: a status code, or not at all. */
+type TokenAnswer = number | 'unreachable'
+
+function installStub(rows: any[] = [], sendFails = false, token: TokenAnswer = 200) {
+  captured = { selects: [], patches: [], sent: [], tokenMints: 0 }
 
   globalThis.fetch = (async (input: any, init?: RequestInit): Promise<Response> => {
     const url = typeof input === 'string' ? input : input.url
     const method = (init?.method || 'GET').toUpperCase()
+
+    if (url.includes('oauth2.googleapis.com/token')) {
+      captured.tokenMints += 1
+      if (token === 'unreachable') throw new TypeError('network connection lost')
+      if (token !== 200) return new Response('invalid_grant', { status: token })
+      return Response.json({ access_token: 'access-token', expires_in: 3600 })
+    }
 
     if (url.includes('/rest/v1/documents')) {
       if (method === 'PATCH') {
@@ -62,6 +79,12 @@ const row = (n: number, attempts = 0) => ({
 const scanQuery = () => captured.selects.at(-1)!
 
 describe('doc-sync reconcile sweep', () => {
+  // The token cache is module state: a token minted in one test would otherwise
+  // let the next one skip its own mint, and the refused-token tests would pass
+  // on a cached success.
+  beforeEach(() => {
+    resetDriveTokenCache()
+  })
   afterEach(() => {
     globalThis.fetch = realFetch
   })
@@ -175,5 +198,47 @@ describe('doc-sync reconcile sweep', () => {
     installStub([row(1)])
     await handleReconcile({} as any, ENV as any)
     assert.equal(captured.selects.length, 0)
+  })
+
+  it('leaves stalled rows alone while the Drive secrets are unset', async () => {
+    const env = installStub([row(1), row(2)])
+    await handleReconcile({} as any, { ...ENV, ...env, ...{ GOOGLE_CLIENT_ID: '', GOOGLE_CLIENT_SECRET: '', GOOGLE_REFRESH_TOKEN: '' } } as any)
+    // No scan, no send, no charge: the rows keep their whole budget for when
+    // the secrets arrive, instead of being re-sent to fail every 15 minutes.
+    assert.equal(captured.selects.length, 0)
+    assert.equal(captured.sent.length, 0)
+    assert.equal(captured.patches.length, 0)
+  })
+
+  it('leaves stalled rows pending when Google refuses the token', async () => {
+    // Secrets present but wrong — a revoked grant, or a refresh token from a
+    // different OAuth client. They pass driveConfigured(); only asking shows it.
+    const env = installStub([row(1), row(2)], false, 400)
+    await handleReconcile({} as any, { ...ENV, ...env } as any)
+
+    assert.equal(captured.tokenMints, 1)
+    assert.equal(captured.sent.length, 0, 'nothing is queued to fail')
+    assert.equal(
+      captured.patches.filter((p) => p.body.sync_attempts !== undefined).length,
+      0,
+      'rows keep their budget until the credential works',
+    )
+  })
+
+  it('treats an unreachable token endpoint the same way', async () => {
+    const env = installStub([row(1)], false, 'unreachable')
+    await handleReconcile({} as any, { ...ENV, ...env } as any)
+
+    assert.equal(captured.sent.length, 0)
+    assert.equal(
+      captured.patches.filter((p) => p.body.sync_attempts !== undefined).length,
+      0,
+    )
+  })
+
+  it('does not ask Google for a token when nothing is stalled', async () => {
+    const env = installStub([], false, 400)
+    await handleReconcile({} as any, { ...ENV, ...env } as any)
+    assert.equal(captured.tokenMints, 0)
   })
 })

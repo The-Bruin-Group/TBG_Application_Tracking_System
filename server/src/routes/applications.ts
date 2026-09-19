@@ -11,6 +11,7 @@ import {
 import { authMiddleware } from '../middleware/auth'
 import { actorMiddleware } from '../authz/actor'
 import { readBody, readQuery } from '../lib/http'
+import { driveConfigured } from '../lib/drive'
 import { applicationResponses, applicationReviews, listApplications } from '../data/applicants'
 import {
   advanceApplication,
@@ -95,6 +96,14 @@ router.post('/import', async (c) => {
   if (err) return err
 
   const { result, toEnqueue } = await importApplications(c.env, c.get('actor'), payload)
+
+  // Without the Drive secrets every message would fail and retry its way into
+  // the DLQ, spending queue operations for nothing. The rows are written
+  // 'pending' either way; the sweep sends them once the secrets are set.
+  if (toEnqueue.length > 0 && !driveConfigured(c.env)) {
+    console.error(`doc-sync: Google OAuth secrets not set, ${toEnqueue.length} document(s) left pending`)
+    return c.json({ ...result, enqueued_documents: 0 })
+  }
 
   // Best effort, in batches of 100 (the queue's limit). The documents rows are
   // the source of truth; the reconcile sweep re-enqueues anything left pending.
