@@ -91,6 +91,29 @@ export function rowIssues(error: z.ZodError): ImportIssue[] {
 }
 
 /**
+ * The standing a row with none is imported under, from its graduation year.
+ *
+ * Standing is how many academic years the student has finished, so it depends
+ * on which academic year the cycle falls in, not just its calendar year. A fall
+ * cycle opens the academic year that ends the next June; winter and spring sit
+ * in the one ending that June. The graduating class — this year's seniors — is
+ * therefore `year + 1` for fall and `year` otherwise.
+ *
+ * Counting from the calendar year for every season put each winter and spring
+ * applicant a year ahead: a Winter 2026 import made the class of 2029, who
+ * started that fall, sophomores, and so moved every freshman into Sophomore+.
+ */
+export function deriveStanding(
+  gradYear: number,
+  cycle: { season: string; year: number | null },
+): NonNullable<ApplicationImportRow['standing']> {
+  const cycleYear = cycle.year || new Date().getFullYear()
+  const graduatingClass = cycle.season === 'fall' ? cycleYear + 1 : cycleYear
+  const yearsLeft = gradYear - graduatingClass
+  return yearsLeft <= 0 ? 'senior' : yearsLeft === 1 ? 'junior' : yearsLeft === 2 ? 'sophomore' : 'freshman'
+}
+
+/**
  * Import spreadsheet rows into a cycle (admin only).
  *
  * Returns the summary the import modal shows and the documents to hand to the
@@ -207,11 +230,7 @@ export async function importApplications(
       return
     }
 
-    let standing = row.standing
-    if (!standing) {
-      const diff = row.grad_year - (cycle.year || new Date().getFullYear())
-      standing = diff <= 1 ? 'senior' : diff === 2 ? 'junior' : diff === 3 ? 'sophomore' : 'freshman'
-    }
+    const standing = row.standing || deriveStanding(row.grad_year, cycle)
     const gpaType = row.gpa_type || (standing === 'freshman' && cycle.season === 'fall' ? 'high_school' : 'college')
 
     // Pre-generated so children can be linked in one bulk write per table.
