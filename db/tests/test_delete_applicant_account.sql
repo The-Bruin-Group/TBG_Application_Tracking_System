@@ -52,9 +52,9 @@ insert into auth.users (id, email, raw_user_meta_data) values
   ('de100000-0000-4000-8000-000000000002', 'del.member@bruingroup.org',    '{"first_name":"Del","last_name":"Member"}'),
   ('de100000-0000-4000-8000-000000000003', 'del.other@uclabruin.test',     '{"first_name":"Del","last_name":"Other"}');
 
-insert into cycles (id, name, season, year, current_stage, applications_open_at, applications_close_at, target_class_size)
+insert into cycles (id, name, season, year, current_stage, applications_open_at, applications_close_at)
 values ('de100000-0000-4000-8000-0000000000c1', 'Delete Test Cycle', 'fall', 2033, 'application',
-        now() - interval '1 day', now() + interval '1 day', 10);
+        now() - interval '1 day', now() + interval '1 day');
 
 insert into applications (id, cycle_id, applicant_id, first_name, last_name, email,
                           grad_year, standing, cohort, pool, majors, gpa, gpa_type)

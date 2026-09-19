@@ -134,7 +134,6 @@ export const CycleCreateSchema = z.object({
   applications_open_at: z.string().datetime({ offset: true }),
   applications_close_at: z.string().datetime({ offset: true }),
   decisions_release_at: z.string().datetime({ offset: true }).nullable().optional(),
-  target_class_size: z.number().int(),
   activate: z.boolean().default(false),
   copy_questions_from: z.string().uuid().nullable().optional(),
 })
@@ -308,7 +307,16 @@ export const ApplicationUpdateSchema = z.object({
 export type ApplicationUpdatePayload = z.infer<typeof ApplicationUpdateSchema>
 
 export const ApplicationImportRowSchema = z.object({
-  ucla_uid: z.string().trim().regex(/^[0-9]{9}$/, 'Must be a 9-digit UCLA UID'),
+  // Optional, for a historical import off a form that never asked for one. A
+  // blank normalises to null rather than '': the column is nullable, its CHECK
+  // passes on null, and its unique index is (cycle_id, ucla_uid) with NULLS
+  // DISTINCT, so any number of rows may carry none. A UID that IS present must
+  // still be a real one — an invented value is indistinguishable from a real
+  // one and would link the row to whichever account happens to hold it.
+  ucla_uid: z.preprocess(
+    (v) => (typeof v === 'string' && v.trim() === '' ? null : v),
+    z.string().trim().regex(/^[0-9]{9}$/, 'Must be a 9-digit UCLA UID').nullish(),
+  ).transform((v) => v ?? null),
   first_name: z.string().trim().min(1, 'First name is required'),
   middle_name: z.string().trim().nullable().optional(),
   last_name: z.string().trim().min(1, 'Last name is required'),

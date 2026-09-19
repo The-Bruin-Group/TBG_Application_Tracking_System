@@ -648,7 +648,6 @@ export interface Cycle {
   round_started_at: string
   round_ends_at: string
   decisions_release_at: string
-  target_class_size: number
   field_config?: Record<string, any>
 }
 

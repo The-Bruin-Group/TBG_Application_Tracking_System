@@ -38,9 +38,9 @@
 begin;
 
 insert into cycles (id, name, season, year, current_stage, current_phase,
-                    applications_open_at, applications_close_at, target_class_size)
+                    applications_open_at, applications_close_at)
 values ('7a000000-0000-4000-8000-0000000000c1', 'Grants Cycle', 'fall', 2041, 'application', 'setup',
-        now() - interval '1 day', now() + interval '9 days', 10);
+        now() - interval '1 day', now() + interval '9 days');
 
 insert into staff_allowlist (email, role, full_name) values
   ('grants.member@bruingroup.org', 'member', 'Gus Grants')

@@ -147,7 +147,7 @@ describe('deliberation reads', () => {
     appStage = 'coffee_chat'
     headshots = []
     rpcResult = {
-      get_stage_deliberation_data: { stage: 'coffee_chat', cycleId: CYCLE_ID, candidates: [{ application: { id: APP_ID } }], targetClassSize: 12 },
+      get_stage_deliberation_data: { stage: 'coffee_chat', cycleId: CYCLE_ID, candidates: [{ application: { id: APP_ID } }] },
       get_candidate_deliberation_detail: {
         reviews: [{ id: 'r1' }],
         responses: [],

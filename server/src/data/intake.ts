@@ -108,7 +108,7 @@ export async function importApplications(
   // 3. Accounts to link. Two `in` filters rather than one hand-built `or`
   //    string: supabase-js quotes each value, so an address can't break the
   //    filter syntax.
-  const allUids = [...new Set(rows.map((r) => r.ucla_uid).filter(Boolean))]
+  const allUids = [...new Set(rows.map((r) => r.ucla_uid).filter((u): u is string => !!u))]
   const allEmails = [...new Set(rows.map((r) => r.email.toLowerCase()).filter(Boolean))]
   const [byUid, byEmail] = await Promise.all([
     allUids.length ? db.from('users').select('id, ucla_uid, email').in('ucla_uid', allUids) : null,
@@ -139,20 +139,28 @@ export async function importApplications(
     const rowNum = i + 1
     const email = row.email.toLowerCase()
 
-    if (seenUid.has(row.ucla_uid)) {
-      errors.push({ row: rowNum, ucla_uid: row.ucla_uid, email: row.email, message: 'Duplicate UCLA UID within spreadsheet batch' })
+    // Guarded on a present UID throughout. Rows may legitimately carry none
+    // (see ApplicationImportRowSchema), and an unguarded Set would treat the
+    // second such row as a duplicate of the first and skip every one after it —
+    // a whole cohort dropped under a message saying they were duplicates.
+    const uid = row.ucla_uid || null
+
+    if (uid && seenUid.has(uid)) {
+      errors.push({ row: rowNum, ucla_uid: uid, email: row.email, message: 'Duplicate UCLA UID within spreadsheet batch' })
       skipped++
       return
     }
     if (seenEmail.has(email)) {
-      errors.push({ row: rowNum, ucla_uid: row.ucla_uid, email: row.email, message: 'Duplicate email within spreadsheet batch' })
+      errors.push({ row: rowNum, ucla_uid: uid ?? undefined, email: row.email, message: 'Duplicate email within spreadsheet batch' })
       skipped++
       return
     }
-    seenUid.add(row.ucla_uid)
+    if (uid) seenUid.add(uid)
     seenEmail.add(email)
 
-    const existingId = existingByUid.get(row.ucla_uid) || existingByEmail.get(email)
+    // Without a UID, email is the only identity this row has; it still dedupes
+    // against the cycle and still links an account, just by the weaker key.
+    const existingId = (uid ? existingByUid.get(uid) : undefined) || existingByEmail.get(email)
     if (existingId && !overwrite) {
       skipped++
       return
@@ -171,7 +179,7 @@ export async function importApplications(
     // would write applicant_id = null. Fall back to the existing link so an
     // overwrite never detaches an account from its application.
     const applicantId =
-      userByUid.get(row.ucla_uid) ||
+      (uid ? userByUid.get(uid) : undefined) ||
       userByEmail.get(email) ||
       (existingId ? existingApplicant.get(appId) ?? null : null)
 
@@ -184,7 +192,7 @@ export async function importApplications(
       last_name: row.last_name,
       email,
       phone: row.phone || null,
-      ucla_uid: row.ucla_uid,
+      ucla_uid: uid,
       grad_year: row.grad_year,
       standing,
       majors: row.majors,

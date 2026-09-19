@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import type { Application, GradeCohort } from '../../types'
-import { APPLICANT_POOL_LABELS, GRADE_COHORT_LABELS } from '../../types'
+import { GRADE_COHORT_LABELS } from '../../types'
 import type { ApplicationScore, RankingRow } from '../../api/scoring'
 import { Avatar, Card, EmptyState, RatingStars, Spinner, StatusBadge } from '../ui'
 import { CoverageBadge } from './PairwiseCoverageSummary'
@@ -158,7 +158,7 @@ export function CoffeeChatRankingsTable({
               <tr>
                 <th className="px-4 py-2.5">Rank</th>
                 <th className="px-4 py-2.5">Applicant</th>
-                <th className="px-4 py-2.5">Pool</th>
+                <th className="px-4 py-2.5">Cohort</th>
                 <th className="px-4 py-2.5">Status</th>
                 <th className="px-4 py-2.5 text-right" title="Mean with each reviewer's leniency removed">
                   Adjusted
@@ -189,7 +189,7 @@ export function CoffeeChatRankingsTable({
                     </div>
                   </td>
                   <td className="px-4 py-3 text-slate-600">
-                    {app.pool ? APPLICANT_POOL_LABELS[app.pool] : '—'}
+                    {app.cohort ? GRADE_COHORT_LABELS[app.cohort] : '—'}
                   </td>
                   <td className="px-4 py-3">
                     <StatusBadge status={app.status} />
@@ -230,12 +230,10 @@ export function CoffeeChatRankingsTable({
 
 export function FinalRoundRankingsTable({
   finalRoundRows,
-  targetClassSize,
   cohortSelect,
   loading,
 }: {
   finalRoundRows: { app: Application; mean: number | null; totalReviews: number }[]
-  targetClassSize: number
   cohortSelect: ReactNode
   loading: boolean
 }) {
@@ -273,16 +271,14 @@ export function FinalRoundRankingsTable({
               <tr>
                 <th className="px-4 py-2.5">Rank</th>
                 <th className="px-4 py-2.5">Applicant</th>
-                <th className="px-4 py-2.5">Pool</th>
+                <th className="px-4 py-2.5">Cohort</th>
                 <th className="px-4 py-2.5">Decision</th>
                 <th className="px-4 py-2.5 text-right">Mean</th>
                 <th className="px-4 py-2.5 text-right">Reviews</th>
-                <th className="px-4 py-2.5 text-right">Cutoff</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {finalRoundRows.map(({ app, mean, totalReviews }, idx) => {
-                const withinTarget = idx < targetClassSize
                 return (
                   <tr key={app.id} className="hover:bg-slate-50">
                     <td className="px-4 py-3">
@@ -304,7 +300,7 @@ export function FinalRoundRankingsTable({
                       </div>
                     </td>
                     <td className="px-4 py-3 text-slate-600">
-                      {app.pool ? APPLICANT_POOL_LABELS[app.pool] : '—'}
+                      {app.cohort ? GRADE_COHORT_LABELS[app.cohort] : '—'}
                     </td>
                     <td className="px-4 py-3">
                       <StatusBadge status={app.status} />
@@ -323,15 +319,6 @@ export function FinalRoundRankingsTable({
                     </td>
                     <td className="px-4 py-3 text-right tabular text-slate-600">
                       {totalReviews}
-                    </td>
-                    <td className="px-4 py-3 text-right">
-                      {withinTarget ? (
-                        <span className="inline-flex items-center rounded-full bg-success-bg px-2.5 py-0.5 text-xs font-semibold text-success-fg">
-                          Top {targetClassSize}
-                        </span>
-                      ) : (
-                        <span className="text-xs text-slate-400">Below target</span>
-                      )}
                     </td>
                   </tr>
                 )

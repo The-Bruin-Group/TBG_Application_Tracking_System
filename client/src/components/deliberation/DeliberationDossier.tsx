@@ -6,7 +6,8 @@ import type { Stage } from '../../types'
 import { ROUND_CONFIG, STAGE_LABELS } from '../../types'
 import type { WordFrequency } from '../../lib/wordCloud'
 import { WordCloud } from '../WordCloud'
-import { Avatar, Button, Card, EmptyState, RatingStars, Spinner, formatDate } from '../ui'
+import type { DeliberationNote } from '../../lib/deliberationNotes'
+import { Avatar, Button, Card, EmptyState, Spinner, formatDate } from '../ui'
 import { CheckIcon, XIcon } from '../icons'
 
 export type DeliberationReview = DeliberationCandidateDetail['reviews'][number]
@@ -58,7 +59,8 @@ export function DeliberationDossier({
   selectedTerm,
   onSelectTerm,
   stageReviews,
-  displayedReviews,
+  notes,
+  displayedNotes,
   onAdvanceSingle,
   onRejectSingle,
   onResetSingle,
@@ -76,8 +78,12 @@ export function DeliberationDossier({
   candidateKeywords: WordFrequency[]
   selectedTerm: WordFrequency | null
   onSelectTerm: (term: WordFrequency | null) => void
+  /** Every review this round — the Application stage's reviewer cards still read these. */
   stageReviews: DeliberationReview[]
-  displayedReviews: DeliberationReview[]
+  /** This round's member notes, anonymous; see deliberationNotes(). */
+  notes: DeliberationNote[]
+  /** `notes` narrowed by the selected word-cloud keyword. */
+  displayedNotes: DeliberationNote[]
   onAdvanceSingle: (id: string) => void
   onRejectSingle: (id: string) => void
   onResetSingle: (id: string) => void
@@ -235,7 +241,6 @@ export function DeliberationDossier({
                               >
                                 {hasMean ? voteData.raw_mean!.toFixed(2) : 'N/A'}
                               </span>
-                              {hasMean && <RatingStars value={voteData.raw_mean!} />}
                             </div>
                             <div className={`text-[11px] font-semibold uppercase ${hasMean ? 'text-slate-500' : 'text-slate-400'}`}>
                               Consensus mean
@@ -307,7 +312,6 @@ export function DeliberationDossier({
                             >
                               {hasRoundMean ? roundMean.toFixed(2) : 'N/A'}
                             </span>
-                            {hasRoundMean && <RatingStars value={roundMean} />}
                           </div>
                           <div className={`text-[11px] font-semibold uppercase ${hasRoundMean ? 'text-slate-500' : 'text-slate-400'}`}>
                             Consensus mean
@@ -355,7 +359,6 @@ export function DeliberationDossier({
                               >
                                 {hasFinalRoundMean ? finalRoundMean.toFixed(2) : 'N/A'}
                               </span>
-                              {hasFinalRoundMean && <RatingStars value={finalRoundMean} />}
                             </div>
                             <div className={`text-[11px] font-semibold uppercase ${hasFinalRoundMean ? 'text-slate-500' : 'text-slate-400'}`}>
                               Consensus mean
@@ -405,7 +408,6 @@ export function DeliberationDossier({
                             >
                               {hasVoteMean ? voteData.raw_mean!.toFixed(2) : 'N/A'}
                             </span>
-                            {hasVoteMean && <RatingStars value={voteData.raw_mean!} />}
                           </div>
                           <div className={`text-[11px] font-semibold uppercase ${hasVoteMean ? 'text-slate-500' : 'text-slate-400'}`}>
                             Consensus mean
@@ -539,18 +541,25 @@ export function DeliberationDossier({
                   onSelectWord={onSelectTerm}
                 />
 
-                {/* Member Notes & Feedback for this Stage */}
+                {/* Member notes for this stage — the notes only, without who wrote them or
+                    how they scored. Scores already appear as the consensus figures above;
+                    here the room reads what was said. The word cloud still filters and
+                    highlights these, since a note is exactly what it indexes. */}
                 {(() => {
-                  const renderNotesSection = (title: string, reviews: DeliberationReview[], totalStageReviews: number) => (
+                  // `shown` is what the word-cloud filter left; `all` is the same section
+                  // unfiltered, so the count can say "2 of 5 notes matching". Both come from
+                  // deliberationNotes(): submitted, non-empty, anonymous, neutrally ordered.
+                  const renderNotesSection = (title: string, shown: DeliberationNote[], all: DeliberationNote[]) => (
                     <div className="space-y-3">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400">
                           {title}
                         </h3>
-                        {totalStageReviews > 0 && (
+                        {all.length > 0 && (
                           <span className="text-xs text-slate-500 tabular">
-                            {reviews.length} of {totalStageReviews} review{totalStageReviews === 1 ? '' : 's'}
-                            {selectedTerm ? ` matching "${selectedTerm.word}"` : ''}
+                            {selectedTerm
+                              ? `${shown.length} of ${all.length} note${all.length === 1 ? '' : 's'} matching "${selectedTerm.word}"`
+                              : `${all.length} note${all.length === 1 ? '' : 's'}`}
                           </span>
                         )}
                       </div>
@@ -559,61 +568,16 @@ export function DeliberationDossier({
                         <div className="py-6">
                           <Spinner label="Loading member notes…" />
                         </div>
-                      ) : reviews.length > 0 ? (
+                      ) : shown.length > 0 ? (
                         <div className="space-y-3">
-                          {reviews.map((rev) => (
+                          {shown.map((note) => (
                             <div
-                              key={rev.id}
+                              key={note.id}
                               className="rounded-lg border border-slate-200 bg-white p-4 shadow-2xs"
                             >
-                              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2">
-                                <div className="flex items-center gap-2">
-                                  <Avatar name={rev.reviewer_name ?? 'R'} size="sm" />
-                                  <span className="font-semibold text-sm text-slate-800">
-                                    {rev.reviewer_name}
-                                  </span>
-                                  <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[11px] font-medium text-slate-600">
-                                    {STAGE_LABELS[rev.stage as Stage]}
-                                  </span>
-                                </div>
-                                {rev.submitted_at ? (
-                                  <span className="text-xs text-slate-400">
-                                    Submitted {formatDate(rev.submitted_at)}
-                                  </span>
-                                ) : (
-                                  <span className="rounded bg-warning-bg px-1.5 py-0.5 text-[11px] font-medium text-warning-fg">
-                                    Draft
-                                  </span>
-                                )}
-                              </div>
-
-                              {/* Category Scores */}
-                              <div className="mt-2.5 flex flex-wrap gap-1.5">
-                                {ROUND_CONFIG[rev.stage as Stage]?.categories.map((cat) => (
-                                  <span
-                                    key={cat.id}
-                                    className="rounded bg-bruin-50 px-2 py-0.5 text-xs font-semibold text-bruin-800"
-                                  >
-                                    {cat.label}: {rev.scores[cat.id] ?? '—'}
-                                  </span>
-                                ))}
-                              </div>
-
-                              {/* Qualitative Notes with Keyword Highlighting */}
-                              {ROUND_CONFIG[rev.stage as Stage]?.noteFields.map((field) => {
-                                const text = rev.note_fields[field.id]
-                                if (!text) return null
-                                return (
-                                  <div key={field.id} className="mt-2.5 rounded bg-slate-50 p-2.5">
-                                    <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                                      {field.label}
-                                    </div>
-                                    <p className="mt-1 text-xs text-slate-700 leading-relaxed whitespace-pre-wrap">
-                                      <HighlightedText text={text} terms={selectedTerm?.surfaceForms ?? null} />
-                                    </p>
-                                  </div>
-                                )
-                              })}
+                              <p className="text-xs text-slate-700 leading-relaxed whitespace-pre-wrap">
+                                <HighlightedText text={note.text} terms={selectedTerm?.surfaceForms ?? null} />
+                              </p>
                             </div>
                           ))}
                         </div>
@@ -622,7 +586,7 @@ export function DeliberationDossier({
                           <p className="text-xs text-slate-400 italic">
                             {selectedTerm
                               ? `No member notes containing "${selectedTerm.word}" found.`
-                              : `No member notes recorded yet for this round.`}
+                              : `No member notes submitted yet for this round.`}
                           </p>
                           {selectedTerm && (
                             <button
@@ -638,19 +602,16 @@ export function DeliberationDossier({
                   )
 
                   if (currentStage === 'group_showcase') {
-                    const showcaseReviews = displayedReviews.filter(r => r.stage === 'group_showcase')
-                    const finalRoundReviews = displayedReviews.filter(r => r.stage === 'final_round')
-                    const showcaseTotal = stageReviews.filter(r => r.stage === 'group_showcase').length
-                    const finalRoundTotal = stageReviews.filter(r => r.stage === 'final_round').length
+                    const onStage = (list: DeliberationNote[], stage: Stage) => list.filter((n) => n.stage === stage)
                     return (
                       <div className="space-y-6">
-                        {renderNotesSection('Showcase Member Notes', showcaseReviews, showcaseTotal)}
-                        {renderNotesSection('Final Round Member Notes', finalRoundReviews, finalRoundTotal)}
+                        {renderNotesSection('Showcase Member Notes', onStage(displayedNotes, 'group_showcase'), onStage(notes, 'group_showcase'))}
+                        {renderNotesSection('Final Round Member Notes', onStage(displayedNotes, 'final_round'), onStage(notes, 'final_round'))}
                       </div>
                     )
                   }
-                  
-                  return renderNotesSection(`${STAGE_LABELS[currentStage]} Member Notes & Feedback`, displayedReviews, stageReviews.length)
+
+                  return renderNotesSection(`${STAGE_LABELS[currentStage]} Member Notes`, displayedNotes, notes)
                 })()}
               </section>
             )}

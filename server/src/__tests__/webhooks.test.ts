@@ -167,6 +167,36 @@ describe('POST /api/webhooks/google-form', () => {
     assert.equal(captured.applications.length, 0)
   })
 
+  it('names the missing field and echoes the question titles it did receive', async () => {
+    // 'Bruin ID' matches none of the UID keywords, which is the realistic way
+    // this fails: the admin worded the question differently. The reply has to
+    // say so, or a silently dropped submission is undiagnosable.
+    const { ['UCLA ID']: uid, ...rest } = VALID_PAYLOAD
+    const res = await post({ ...rest, 'Bruin ID': uid }, 'right-secret')
+    assert.equal(res.status, 400)
+
+    const body = (await res.json()) as { error: string; missing: string[]; received_questions: string[] }
+    assert.deepEqual(body.missing, ['UCLA UID'])
+    assert.match(body.error, /UCLA UID/)
+    assert.ok(body.received_questions.includes('Bruin ID'), 'lists the title that was sent')
+    assert.equal(captured.applications.length, 0)
+  })
+
+  it('reports both fields when neither question matched', async () => {
+    const res = await post({ 'Full name': 'Jo Bruin' }, 'right-secret')
+    assert.equal(res.status, 400)
+    const body = (await res.json()) as { missing: string[] }
+    assert.deepEqual(body.missing, ['email', 'UCLA UID'])
+  })
+
+  it('names the offending question, not the answer, on a bad UID', async () => {
+    const res = await post({ ...VALID_PAYLOAD, 'UCLA ID': '12345' }, 'right-secret')
+    const body = (await res.json()) as { error: string; question: string }
+    assert.equal(body.question, 'UCLA ID')
+    // The answer is a student ID; it must not be echoed back.
+    assert.ok(!body.error.includes('12345'), 'does not echo the submitted value')
+  })
+
   it('accepts a valid submission and upserts a normalized application (200)', async () => {
     const res = await post(VALID_PAYLOAD, 'right-secret')
     assert.equal(res.status, 200)

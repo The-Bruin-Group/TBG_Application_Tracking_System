@@ -39,7 +39,6 @@ export interface DeliberationMetricsData {
   advancing: number
   rejected: number
   undecided: number
-  targetClassSize?: number
 }
 
 export function DeliberationStatsPanel({

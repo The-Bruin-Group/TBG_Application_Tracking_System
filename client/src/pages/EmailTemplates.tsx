@@ -10,7 +10,7 @@ import {
 } from '../api/deliberation'
 import { useCycle } from '../context/CycleContext'
 import { ExportDecisionsMenu, type DecisionExportGroup } from '../components/ExportDecisionsMenu'
-import { downloadCsv, toCsv } from '../lib/csv'
+import { exportDecisionCsv, partitionByDecision } from '../lib/decisionExport'
 import { ROUND_PHASE_LABELS, STAGE_LABELS } from '../types'
 import { Send, AlertTriangle, CheckCircle2, Search } from 'lucide-react'
 
@@ -133,30 +133,15 @@ export default function EmailManagement() {
   // Candidate categorization
   const currentStage = cycle?.current_stage || 'application'
 
-  const { advancingCandidates, rejectedCandidates, undecidedCandidates } = useMemo(() => {
-    const adv: DeliberationCandidate[] = []
-    const rej: DeliberationCandidate[] = []
-    const und: DeliberationCandidate[] = []
-
-    for (const c of candidates) {
-      if (c.application.status === 'rejected') {
-        rej.push(c)
-      } else if (
-        c.application.status === 'accepted' ||
-        c.application.stage !== currentStage ||
-        c.application.status === 'advanced'
-      ) {
-        adv.push(c)
-      } else {
-        und.push(c)
-      }
-    }
-    return {
-      advancingCandidates: adv,
-      rejectedCandidates: rej,
-      undecidedCandidates: und,
-    }
-  }, [candidates, currentStage])
+  const decisionGroups = useMemo(
+    () => partitionByDecision(candidates, currentStage),
+    [candidates, currentStage],
+  )
+  const {
+    advancing: advancingCandidates,
+    rejected: rejectedCandidates,
+    undecided: undecidedCandidates,
+  } = decisionGroups
 
   // Filter candidates shown on the right side
   const displayedCandidates = useMemo(() => {
@@ -189,22 +174,9 @@ export default function EmailManagement() {
     candidateSearch,
   ])
 
-  // One CSV per decision group: Name, Email, Class, Major, sorted by name
+  // One CSV per decision group, built by the shared exporter.
   function handleExport(group: DecisionExportGroup) {
-    const list = group === 'advancing' ? advancingCandidates : rejectedCandidates
-    const rows = [...list]
-      .sort((a, b) => a.application.full_name.localeCompare(b.application.full_name))
-      .map(({ application: app }) => [
-        app.full_name,
-        app.email,
-        app.grad_year ? `Class of ${app.grad_year}` : '',
-        app.majors ?? app.major ?? '',
-      ])
-    const cycleSlug = cycle?.name.trim().replace(/\s+/g, '-').toLowerCase() || 'cycle'
-    downloadCsv(
-      `tbg-${group}-${cycleSlug}-${currentStage}.csv`,
-      toCsv([['Name', 'Email', 'Class', 'Major'], ...rows]),
-    )
+    exportDecisionCsv(group, decisionGroups, cycle?.name, currentStage)
   }
 
   // Determine advancing template type for current round
@@ -372,6 +344,7 @@ export default function EmailManagement() {
           <ExportDecisionsMenu
             advancingCount={advancingCandidates.length}
             rejectedCount={rejectedCandidates.length}
+            undecidedCount={undecidedCandidates.length}
             disabled={candidatesLoading}
             onExport={handleExport}
           />

@@ -33,9 +33,9 @@ insert into auth.users (id, email, raw_user_meta_data) values
 select set_config('request.jwt.claims', '{"role":"service_role"}', true);
 
 insert into cycles (id, name, season, year, current_stage, current_phase,
-                    applications_open_at, applications_close_at, target_class_size)
+                    applications_open_at, applications_close_at)
 values ('b0000000-0000-4000-8000-0000000000c1', 'Pairwise Tools Cycle', 'spring', 2035, 'application', 'grading',
-        now() - interval '9 days', now() - interval '2 days', 10);
+        now() - interval '9 days', now() - interval '2 days');
 
 -- Four candidates; ids chosen so a < b < c < d, as the table's check requires.
 insert into applications (id, cycle_id, first_name, last_name, email, grad_year, standing, cohort, pool, majors, gpa, gpa_type)

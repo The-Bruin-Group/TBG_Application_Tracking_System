@@ -171,6 +171,93 @@ const VALID_ROW = {
   },
 }
 
+describe('POST /api/applications/import — rows with no UCLA UID', () => {
+  beforeEach(() => {
+    clearActorCache()
+    installStub()
+  })
+
+  afterEach(() => {
+    globalThis.fetch = realFetch
+  })
+
+  function importRows(rows: unknown[]) {
+    return app.request(
+      '/api/applications/import',
+      {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          authorization: `Bearer ${makeToken(ADMIN_USER)}`,
+        },
+        body: JSON.stringify({ cycle_id: CYCLE_ID, overwrite: false, rows }),
+      },
+      { ...ENV, DOC_SYNC: queueStub() },
+    )
+  }
+
+  it('imports every UID-less row instead of calling them duplicates of each other', async () => {
+    // The batch dedupe Set once took a blank UID as a value, so the second such
+    // row matched the first and every row after it was skipped — a whole cohort
+    // dropped under a message saying they were duplicates.
+    const rows = ['a', 'b', 'c'].map((n) => ({
+      ...VALID_ROW,
+      ucla_uid: '',
+      email: `${n}@ucla.edu`,
+    }))
+    const res = await importRows(rows)
+
+    assert.equal(res.status, 200)
+    const data = (await res.json()) as any
+    assert.equal(data.created, 3, 'all three rows created')
+    assert.equal(data.skipped, 0)
+    assert.deepEqual(data.errors, [])
+    assert.equal(captured.applications.length, 3)
+  })
+
+  it('stores a blank UID as null, never an empty string', async () => {
+    await importRows([{ ...VALID_ROW, ucla_uid: '' }])
+    assert.equal(captured.applications[0].ucla_uid, null)
+  })
+
+  it('accepts a row that omits ucla_uid entirely', async () => {
+    const { ucla_uid: _omit, ...noUid } = VALID_ROW
+    const res = await importRows([noUid])
+    assert.equal(res.status, 200)
+    assert.equal(captured.applications[0].ucla_uid, null)
+  })
+
+  it('still rejects a malformed UID rather than nulling it', async () => {
+    // 422, matching the existing 8-digit case: a blank UID is absence, but a
+    // malformed one is a mistake and must not be quietly coerced to null.
+    const res = await importRows([{ ...VALID_ROW, ucla_uid: '12345' }])
+    assert.equal(res.status, 422)
+    assert.equal(captured.applications.length, 0)
+  })
+
+  it('still catches a genuine duplicate UID within the batch', async () => {
+    const res = await importRows([
+      { ...VALID_ROW, email: 'one@ucla.edu' },
+      { ...VALID_ROW, email: 'two@ucla.edu' },
+    ])
+    const data = (await res.json()) as any
+    assert.equal(data.created, 1)
+    assert.equal(data.skipped, 1)
+    assert.match(data.errors[0].message, /Duplicate UCLA UID/)
+  })
+
+  it('still dedupes UID-less rows by email', async () => {
+    const res = await importRows([
+      { ...VALID_ROW, ucla_uid: '', email: 'same@ucla.edu' },
+      { ...VALID_ROW, ucla_uid: '', email: 'same@ucla.edu' },
+    ])
+    const data = (await res.json()) as any
+    assert.equal(data.created, 1)
+    assert.equal(data.skipped, 1)
+    assert.match(data.errors[0].message, /Duplicate email/)
+  })
+})
+
 describe('POST /api/applications/import', () => {
   beforeEach(() => {
     clearActorCache()

@@ -538,15 +538,11 @@ export default function ApplicationRankings() {
       {/* ========================================================================= */}
       {currentStage === 'group_showcase' && (
         <div className="space-y-6">
-          <div className="grid gap-4 sm:grid-cols-4">
+          <div className="grid gap-4 sm:grid-cols-3">
             <Metric label="Finalists" value={finalRoundRows.length} />
             <Metric
               label="Selected / Accepted"
               value={finalRoundRows.filter((r) => r.app.status === 'accepted').length}
-            />
-            <Metric
-              label="Target Class Size"
-              value={cycle?.target_class_size ?? 12}
             />
             <Metric
               label="Remaining Undecided"
@@ -556,7 +552,6 @@ export default function ApplicationRankings() {
 
           <FinalRoundRankingsTable
             finalRoundRows={finalRoundRows}
-            targetClassSize={cycle?.target_class_size ?? 12}
             cohortSelect={cohortSelect}
             loading={loading}
           />

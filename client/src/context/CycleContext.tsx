@@ -34,7 +34,6 @@ export interface NewCycleInput {
   applications_open_at: string
   applications_close_at: string
   decisions_release_at: string | null
-  target_class_size: number
   activate: boolean
 }
 

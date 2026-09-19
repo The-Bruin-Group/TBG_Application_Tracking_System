@@ -27,10 +27,10 @@ begin
   insert into cycles (
     id, name, season, year,
     applications_open_at, applications_close_at,
-    target_class_size, is_active
+    is_active
   ) values (
     gen_random_uuid(), 'Bootstrap Seed Test', 'spring', 2099,
-    now(), now() + interval '1 day', 10, false
+    now(), now() + interval '1 day', false
   ) returning id into v_cycle;
 
   select count(*) into v_cats  from round_categories where cycle_id = v_cycle;

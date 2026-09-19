@@ -52,13 +52,27 @@ function onFormSubmit(e) {
     payload[title] = Array.isArray(answer) ? answer.join(', ') : answer;
   });
 
-  UrlFetchApp.fetch(WEBHOOK_URL, {
+  const response = UrlFetchApp.fetch(WEBHOOK_URL, {
     method: 'post',
     contentType: 'application/json',
     headers: { 'x-webhook-secret': secret },
     payload: JSON.stringify(payload),
     muteHttpExceptions: true,
   });
+
+  // muteHttpExceptions stops UrlFetchApp throwing on a 4xx/5xx so the ATS's own
+  // message can be read out of the body. Nothing checked the result before, and
+  // a rejected submission was therefore invisible at both ends: the applicant
+  // saw the normal Google confirmation, and the application never arrived.
+  const code = response.getResponseCode();
+  if (code < 200 || code >= 300) {
+    const detail = 'ATS sync failed (HTTP ' + code + '): ' + response.getContentText().slice(0, 800);
+    console.error(detail);
+    // Throwing is what reaches a human. An installable trigger emails the
+    // script's owner on an unhandled exception, so this needs no extra
+    // authorization scope; the message above is also kept in Executions.
+    throw new Error(detail);
+  }
 }`
 }
 
