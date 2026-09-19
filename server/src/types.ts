@@ -80,34 +80,6 @@ export type GpaType = z.infer<typeof GpaTypeEnum>
 export const HearAboutEnum = z.enum(['friend', 'tbg_event', 'eaf', 'social_media', 'other'])
 export type HearAbout = z.infer<typeof HearAboutEnum>
 
-export const GenderEnum = z.enum(['woman', 'man', 'nonbinary', 'self_described', 'undisclosed'])
-export type Gender = z.infer<typeof GenderEnum>
-
-export const RaceEthnicityEnum = z.enum([
-  'asian',
-  'black',
-  'hispanic_latino',
-  'mena',
-  'native_american',
-  'pacific_islander',
-  'white',
-  'undisclosed',
-])
-export type RaceEthnicity = z.infer<typeof RaceEthnicityEnum>
-
-export const FirstGenEnum = z.enum(['yes', 'no', 'undisclosed'])
-export type FirstGen = z.infer<typeof FirstGenEnum>
-
-export const SchoolEnum = z.enum([
-  'letters_science',
-  'engineering',
-  'arts_architecture',
-  'music',
-  'theater_film',
-  'nursing',
-  'undisclosed',
-])
-export type School = z.infer<typeof SchoolEnum>
 
 export const DocumentKindEnum = z.enum(['resume', 'name_blocked_resume', 'headshot'])
 export type DocumentKind = z.infer<typeof DocumentKindEnum>
@@ -239,13 +211,6 @@ export const ResponseInSchema = z.object({
 })
 export type ResponseIn = z.infer<typeof ResponseInSchema>
 
-export const DemographicsInSchema = z.object({
-  gender: GenderEnum.nullable().optional(),
-  race_ethnicity: z.array(RaceEthnicityEnum).max(10).nullable().optional(),
-  first_gen: FirstGenEnum.nullable().optional(),
-  school: SchoolEnum.nullable().optional(),
-})
-export type DemographicsIn = z.infer<typeof DemographicsInSchema>
 
 export const ApplicationSubmissionSchema = z.object({
   id: z.string().uuid().nullable().optional(),
@@ -274,7 +239,6 @@ export const ApplicationSubmissionSchema = z.object({
   headshot_filename: z.string().max(255).nullable().optional(),
   headshot_url: z.string().max(1024).nullable().optional(),
   headshot_byte_size: z.number().int().positive().nullable().optional(),
-  demographics: DemographicsInSchema.nullable().optional(),
 })
 export type ApplicationSubmissionPayload = z.infer<typeof ApplicationSubmissionSchema>
 
@@ -302,7 +266,6 @@ export const ApplicationUpdateSchema = z.object({
   headshot_filename: z.string().max(255).nullable().optional(),
   headshot_url: z.string().max(1024).nullable().optional(),
   headshot_byte_size: z.number().int().positive().nullable().optional(),
-  demographics: DemographicsInSchema.nullable().optional(),
 })
 export type ApplicationUpdatePayload = z.infer<typeof ApplicationUpdateSchema>
 

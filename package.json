@@ -18,7 +18,7 @@
     "test": "npm run test:all",
     "test:client": "npm run test --workspace=client",
     "test:worker": "tsx --test \"server/src/**/*.test.ts\"",
-    "test:adversarial": "node db/tests/adversarial/test_milestone2_adversarial.mjs && node db/tests/adversarial/test_milestone4_adversarial.mjs",
+    "test:adversarial": "node db/tests/adversarial/test_milestone2_adversarial.mjs",
     "test:all": "npm run test:client && npm run test:worker && npm run test:adversarial",
     "db:schema": "psql \"$DATABASE_URL\" -v ON_ERROR_STOP=1 -f db/schema.sql",
     "db:seed": "psql \"$DATABASE_URL\" -v ON_ERROR_STOP=1 -f db/seed.sql",

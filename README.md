@@ -5,7 +5,7 @@ multi-round funnel — resume review, coffee chats, group showcase, final round,
 and turns many overlapping, partial reviews into a defensible ranking.
 
 The distinguishing idea is that **fairness is enforced on the server, not the browser.**
-Reviewer name-blinding, admin-only demographics, and role separation are rules in the
+Reviewer name-blinding and role separation are rules in the
 Worker (`server/src/authz/`), which answers every request — so what a signed-in user can
 read is decided by the server, never by client-side filtering that a devtools tab can undo.
 The browser has no access to the database at all.
@@ -29,7 +29,6 @@ The browser has no access to the database at all.
   screen (add, edit, reorder, remove, set required/scored/word-limit); applicants answer
   them in-app. Applications are collected only through the app — no external forms or
   spreadsheet import.
-- **Demographics** — cohort composition at every round, served from an admin-only table.
 
 ## Tech stack
 
@@ -53,15 +52,13 @@ Three roles, enforced by the Worker:
 | Own application | ✓ | | ✓ |
 | Applicant roster | | ✓ | ✓ |
 | Applicant names during resume round | | roster only¹ | ✓ |
-| Demographics | | **no** | ✓ |
 | Grading queue | | own assignments | all |
 | Cycles, import, team | | | ✓ |
 
 ¹ Members see applicant names on the Applicants roster, but the **pairwise
 comparison that decides the resume-round ranking is name-blind** — candidates
 appear there as stable pseudonyms (`Candidate 4F2A`); the Worker withholds names for
-that round (`namesVisible` in `server/src/authz/policies.ts`). Demographics stay
-admin-only throughout.
+that round (`namesVisible` in `server/src/authz/policies.ts`).
 
 Anyone may sign up; an account with no staff-allowlist entry is an applicant and can reach
 exactly one record — their own application. Staff roles are granted on the Team screen.

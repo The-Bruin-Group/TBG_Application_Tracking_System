@@ -35,7 +35,6 @@ let state: {
   cycle: { current_stage: string; applications_close_at: string } | null
   app: Record<string, any> | null
   fail: { table: string; method: string; error: { code: string; message: string } } | null
-  demographics?: Record<string, unknown> | null
 }
 
 const realFetch = globalThis.fetch
@@ -67,7 +66,6 @@ function installStub() {
     }
 
     gets.push(url)
-    if (table === 'demographics') return pgrst(init, state.demographics ?? null)
     if (table === 'cycles') return pgrst(init, state.cycle)
     if (table === 'applications') {
       if (!state.app) return pgrst(init, null)
@@ -91,7 +89,6 @@ const SUBMISSION = {
   responses: [{ prompt_id: crypto.randomUUID(), answer: 'Because.' }],
   resume_filename: 'Jo Bruin.pdf',
   resume_url: `${APPLICANT.id}/resume.pdf`,
-  demographics: { gender: 'woman' },
 }
 
 const writesTo = (table: string, method?: string) =>
@@ -129,6 +126,16 @@ describe('applications: submit', () => {
     state.cycle = null
     assert.equal((await call('POST', '/api/applications', APPLICANT.id, SUBMISSION)).status, 404)
     assert.deepEqual(writes, [])
+  })
+
+  it('a form cached from before demographics were removed still submits, and the answers are dropped', async () => {
+    const res = await call('POST', '/api/applications', APPLICANT.id, {
+      ...SUBMISSION,
+      demographics: { gender: 'woman', race_ethnicity: ['asian'] },
+    })
+    assert.equal(res.status, 201)
+    assert.deepEqual(writesTo('demographics', 'POST'), [])
+    assert.equal('demographics' in writesTo('applications', 'POST')[0].body, false)
   })
 
   it('writes the application as the caller, never a stage the caller chose', async () => {
@@ -172,7 +179,7 @@ describe('applications: submit', () => {
   })
 
   it('an unexpected database error is a generic 500', async () => {
-    state.fail = { table: 'demographics', method: 'POST', error: { code: '42P01', message: 'relation missing' } }
+    state.fail = { table: 'documents', method: 'POST', error: { code: '42P01', message: 'relation missing' } }
     const res = await call('POST', '/api/applications', APPLICANT.id, SUBMISSION)
     assert.equal(res.status, 500)
     assert.deepEqual(await res.json(), { detail: 'Internal Server Error' })
@@ -395,19 +402,6 @@ describe('applications: the applicant\'s own', () => {
     const lookup = new URL(gets[0])
     assert.equal(lookup.searchParams.get('applicant_id'), `eq.${APPLICANT.id}`)
     assert.equal(lookup.searchParams.get('cycle_id'), `eq.${CYCLE_ID}`)
-  })
-
-  it('"mine" includes the applicant\'s own demographics, so an edit no longer resets them', async () => {
-    state.demographics = { gender: 'woman', race_ethnicity: ['asian'], first_gen: 'yes', school: 'engineering' }
-    const res = await call('GET', '/api/applications/mine', APPLICANT.id)
-    assert.deepEqual(((await res.json()) as { demographics: unknown }).demographics, state.demographics)
-  })
-
-  it('the submit and edit responses still carry no demographics', async () => {
-    state.demographics = { gender: 'woman' }
-    state.cycle!.applications_close_at = new Date(Date.now() + 86_400_000).toISOString()
-    const res = await call('PATCH', `/api/applications/${APP_ID}`, ADMIN.id, { first_name: 'X' })
-    assert.equal('demographics' in ((await res.json()) as object), false)
   })
 
   it('"mine" is null when there is none', async () => {

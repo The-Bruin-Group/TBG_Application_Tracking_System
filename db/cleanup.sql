@@ -25,7 +25,7 @@ begin;
 -- Applications go first: deleting a cycle cascades to its questions and pairwise
 -- comparisons, but application_responses restricts that cascade until the
 -- answers are gone. Deleting the applications cascades to their responses,
--- demographics, documents, and review assignments.
+-- documents, and review assignments.
 delete from applications
  where cycle_id in (
    select id from cycles

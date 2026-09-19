@@ -366,7 +366,6 @@ describe('Applicant Portal V2 Test Suite', () => {
       users: { id: string; role: string; email: string }[]
       applications: { id: string; applicant_id: string }[]
       responses: { application_id: string; answer: string }[]
-      demographics: { application_id: string; gender: string }[]
       documents: { application_id: string; storage_path: string }[]
       storage_objects: { bucket_id: string; name: string }[]
     }
@@ -399,7 +398,6 @@ describe('Applicant Portal V2 Test Suite', () => {
 
       // Cascade delete application child rows
       db.responses = db.responses.filter((r) => !userAppIds.has(r.application_id))
-      db.demographics = db.demographics.filter((d) => !userAppIds.has(d.application_id))
       db.documents = db.documents.filter((doc) => !userAppIds.has(doc.application_id))
 
       // Delete applications
@@ -419,7 +417,6 @@ describe('Applicant Portal V2 Test Suite', () => {
         ],
         applications: [{ id: 'app-1', applicant_id: 'user-1' }],
         responses: [{ application_id: 'app-1', answer: 'Essay answer' }],
-        demographics: [{ application_id: 'app-1', gender: 'female' }],
         documents: [{ application_id: 'app-1', storage_path: 'app-1/resume.pdf' }],
         storage_objects: [
           { bucket_id: 'documents', name: 'app-1/resume.pdf' },
@@ -436,7 +433,6 @@ describe('Applicant Portal V2 Test Suite', () => {
       assert.equal(db.users.some((u) => u.id === 'user-1'), false)
       assert.equal(db.applications.some((a) => a.applicant_id === 'user-1'), false)
       assert.equal(db.responses.length, 0)
-      assert.equal(db.demographics.length, 0)
       assert.equal(db.documents.length, 0)
 
       // Assert candidate storage objects removed, but other objects preserved
@@ -449,7 +445,6 @@ describe('Applicant Portal V2 Test Suite', () => {
         users: [{ id: 'admin-1', role: 'admin', email: 'admin@tbg.com' }],
         applications: [],
         responses: [],
-        demographics: [],
         documents: [],
         storage_objects: [],
       }
@@ -465,7 +460,6 @@ describe('Applicant Portal V2 Test Suite', () => {
         users: [],
         applications: [],
         responses: [],
-        demographics: [],
         documents: [],
         storage_objects: [],
       }

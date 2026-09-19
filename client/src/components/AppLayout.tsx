@@ -9,7 +9,6 @@ import { getSignedAvatarUrl } from '../lib/avatars'
 import { MOBILE_QUERY, useMediaQuery } from '../lib/useMediaQuery'
 import {
   BoardIcon,
-  ChartIcon,
   ClipboardIcon,
   ClockIcon,
   CompareIcon,
@@ -101,7 +100,6 @@ export const NAV_BY_ROLE: Record<Role, NavGroup[]> = {
           // assignment table no longer describes who owes what.
           stages: ['application'],
         },
-        { to: '/demographics', label: 'Demographics', icon: ChartIcon },
       ],
     },
     {
@@ -350,7 +348,6 @@ export default function AppLayout() {
     '/deliberation',
     '/scoreboard',
     '/check-in',
-    '/demographics',
     '/groups',
     '/templates',
   ].some((path) => location.pathname.startsWith(path))

@@ -16,20 +16,12 @@ import { useAsync } from '../components/useAsync'
 import { Card, EmptyState, SectionHeading, Skeleton } from '../components/ui'
 import { CheckIcon } from '../components/icons'
 import {
-  FIRST_GEN_LABELS,
-  GENDER_LABELS,
   HEAR_ABOUT_LABELS,
-  RACE_LABELS,
-  SCHOOL_LABELS,
   STANDING_LABELS,
   type Application,
   type DocumentKind,
   type DocumentSyncStatus,
-  type FirstGen,
-  type Gender,
   type HearAbout,
-  type RaceEthnicity,
-  type School,
   type Standing,
 } from '../types'
 import { analytics } from '../lib/analytics'
@@ -37,11 +29,6 @@ import { analytics } from '../lib/analytics'
 const HEAR_ABOUT_OPTIONS = (Object.keys(HEAR_ABOUT_LABELS) as HearAbout[]).map((value) => ({
   value,
   label: HEAR_ABOUT_LABELS[value],
-}))
-
-const RACE_OPTIONS = (Object.keys(RACE_LABELS) as RaceEthnicity[]).map((value) => ({
-  value,
-  label: RACE_LABELS[value],
 }))
 
 /*
@@ -89,10 +76,6 @@ const initialFormState = {
   headshot_storage_path: '',
   headshot_preview_url: '',
   headshot_byte_size: 0,
-  gender: 'undisclosed' as Gender,
-  race_ethnicity: ['undisclosed'] as RaceEthnicity[],
-  first_gen: 'undisclosed' as FirstGen,
-  school: 'letters_science' as School,
 }
 
 type FormState = typeof initialFormState
@@ -101,7 +84,7 @@ const STEPS = [
   { id: 1, title: 'Background & Academics', desc: 'Personal & UCLA details' },
   { id: 2, title: 'Written Responses', desc: 'Dynamic cycle essays' },
   { id: 3, title: 'Document Uploads', desc: 'Resumes & headshot' },
-  { id: 4, title: 'Review & Submit', desc: 'Demographics & confirmation' },
+  { id: 4, title: 'Review & Submit', desc: 'Comments & confirmation' },
 ]
 
 export function countWords(text: string): number {
@@ -221,10 +204,6 @@ export default function ApplicationForm() {
         headshot_storage_path: existingApp.headshot_url ?? '',
         headshot_preview_url: '',
         headshot_byte_size: 0,
-        gender: existingApp.demographics?.gender ?? 'undisclosed',
-        race_ethnicity: existingApp.demographics?.race_ethnicity ?? ['undisclosed'],
-        first_gen: existingApp.demographics?.first_gen ?? 'undisclosed',
-        school: existingApp.demographics?.school ?? 'letters_science',
       })
 
       const respMap: Record<string, string> = {}
@@ -452,12 +431,6 @@ export default function ApplicationForm() {
         headshot_filename: form.headshot_filename,
         headshot_url: form.headshot_storage_path || undefined,
         headshot_byte_size: form.headshot_byte_size || undefined,
-        demographics: {
-          gender: form.gender,
-          race_ethnicity: form.race_ethnicity,
-          first_gen: form.first_gen,
-          school: form.school,
-        },
       }
 
       if (existingApp) {
@@ -1230,102 +1203,9 @@ export default function ApplicationForm() {
                 </div>
               </div>
 
-              {/* Review Section 4: Demographics & Comments */}
+              {/* Review Section 4: Comments */}
               <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-5 space-y-4">
-                <div>
-                  <h4 className="text-sm font-semibold text-slate-900">
-                    Demographics <span className="font-normal text-slate-400">(optional)</span>
-                  </h4>
-                  <p className="text-xs text-slate-500 mt-0.5">
-                    Reviewers never see this. It is used only for aggregate reporting.
-                  </p>
-                </div>
-
-                <div className="grid gap-4 sm:grid-cols-3">
-                  <label className="space-y-1 text-xs font-medium text-slate-700">
-                    School / College
-                    <select
-                      value={form.school}
-                      onChange={(e) => updateField('school', e.target.value as School)}
-                      className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs outline-none focus:ring-1 focus:ring-bruin-500"
-                    >
-                      {(Object.keys(SCHOOL_LABELS) as School[]).map((val) => (
-                        <option key={val} value={val}>
-                          {SCHOOL_LABELS[val]}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-
-                  <label className="space-y-1 text-xs font-medium text-slate-700">
-                    Gender Identity
-                    <select
-                      value={form.gender}
-                      onChange={(e) => updateField('gender', e.target.value as Gender)}
-                      className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs outline-none focus:ring-1 focus:ring-bruin-500"
-                    >
-                      {(Object.keys(GENDER_LABELS) as Gender[]).map((val) => (
-                        <option key={val} value={val}>
-                          {GENDER_LABELS[val]}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-
-                  <label className="space-y-1 text-xs font-medium text-slate-700">
-                    First-Generation College Student
-                    <select
-                      value={form.first_gen}
-                      onChange={(e) => updateField('first_gen', e.target.value as FirstGen)}
-                      className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs outline-none focus:ring-1 focus:ring-bruin-500"
-                    >
-                      {(Object.keys(FIRST_GEN_LABELS) as FirstGen[]).map((val) => (
-                        <option key={val} value={val}>
-                          {FIRST_GEN_LABELS[val]}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                </div>
-
-                <div className="space-y-1.5">
-                  <span className="text-xs font-medium text-slate-700">Race & Ethnicity</span>
-                  <div className="grid gap-2 rounded-lg border border-slate-200 bg-white p-3 sm:grid-cols-2">
-                    {RACE_OPTIONS.map((opt) => (
-                      <label key={opt.value} className="flex items-center gap-2 text-xs text-slate-700">
-                        <input
-                          type="checkbox"
-                          value={opt.value}
-                          checked={form.race_ethnicity.includes(opt.value)}
-                          onChange={(e) => {
-                            const checked = e.target.checked
-                            setForm((prev) => {
-                              let updated: RaceEthnicity[]
-                              if (opt.value === 'undisclosed') {
-                                updated = checked ? ['undisclosed'] : []
-                              } else if (checked) {
-                                updated = [
-                                  ...prev.race_ethnicity.filter((r) => r !== 'undisclosed'),
-                                  opt.value,
-                                ]
-                              } else {
-                                updated = prev.race_ethnicity.filter((r) => r !== opt.value)
-                              }
-                              return {
-                                ...prev,
-                                race_ethnicity: updated.length ? updated : ['undisclosed'],
-                              }
-                            })
-                          }}
-                          className="h-4 w-4 rounded border-slate-300 text-bruin-600 focus:ring-bruin-500"
-                        />
-                        {opt.label}
-                      </label>
-                    ))}
-                  </div>
-                </div>
-
-                <label className="block space-y-1 text-sm font-medium text-slate-700 pt-2">
+                <label className="block space-y-1 text-sm font-medium text-slate-700">
                   <span>
                     Any additional comments or extenuating circumstances?{' '}
                     <span className="font-normal text-slate-400">(optional)</span>

@@ -13,7 +13,6 @@ import {
   type ApplicantPool,
   type Application,
   type GpaType,
-  type RaceEthnicity,
   type Standing,
   type TimelineEvent,
 } from '../types/index.ts'
@@ -42,25 +41,6 @@ export function derivePool(standing: Standing): ApplicantPool {
 export function deriveGpaType(season: 'fall' | 'winter' | 'spring' | undefined, standing: Standing | ''): GpaType {
   const isHsGpa = season === 'fall' && standing === 'freshman'
   return isHsGpa ? 'high_school' : 'college'
-}
-
-// ---------------------------------------------------------------------------
-// 3. Demographics Multi-Select Selection Logic
-// ---------------------------------------------------------------------------
-export function updateRaceEthnicitySelection(
-  current: RaceEthnicity[],
-  optionValue: RaceEthnicity,
-  checked: boolean,
-): RaceEthnicity[] {
-  let updated: RaceEthnicity[]
-  if (optionValue === 'undisclosed') {
-    updated = checked ? ['undisclosed'] : []
-  } else if (checked) {
-    updated = [...current.filter((r) => r !== 'undisclosed'), optionValue]
-  } else {
-    updated = current.filter((r) => r !== optionValue)
-  }
-  return updated.length ? updated : ['undisclosed']
 }
 
 // ---------------------------------------------------------------------------
@@ -143,10 +123,6 @@ export function mapExistingAppToForm(existingApp: Application) {
     name_blocked_resume_filename: existingApp.name_blocked_resume_filename ?? '',
     name_blocked_resume_preview_url: existingApp.name_blocked_resume_url ?? '',
     headshot_filename: existingApp.headshot_filename ?? '',
-    gender: existingApp.demographics?.gender ?? 'undisclosed',
-    race_ethnicity: existingApp.demographics?.race_ethnicity ?? ['undisclosed'],
-    first_gen: existingApp.demographics?.first_gen ?? 'undisclosed',
-    school: existingApp.demographics?.school ?? 'letters_science',
   }
 
   const respMap: Record<string, string> = {}
@@ -351,31 +327,6 @@ export function runAllStressTests() {
   assertEqual(Number(rawGpa3.toFixed(2)), 4.0, '3.14 3.999 rounds to 4.00')
 
   // -------------------------------------------------------------------------
-  // SUITE 4: Optional Demographics Multi-Select Logic
-  // -------------------------------------------------------------------------
-  console.log('\n--- SUITE 4: Demographics Multi-Select Logic ---')
-
-  let currentRace: RaceEthnicity[] = ['undisclosed']
-
-  // Select 'asian'
-  currentRace = updateRaceEthnicitySelection(currentRace, 'asian', true)
-  assertEqual(currentRace, ['asian'], "4.1 Selecting 'asian' removes 'undisclosed'")
-
-  // Select 'hispanic_latino' (multi-select)
-  currentRace = updateRaceEthnicitySelection(currentRace, 'hispanic_latino', true)
-  assertEqual(currentRace, ['asian', 'hispanic_latino'], "4.2 Selecting second category adds it to list")
-
-  // Select 'undisclosed'
-  currentRace = updateRaceEthnicitySelection(currentRace, 'undisclosed', true)
-  assertEqual(currentRace, ['undisclosed'], "4.3 Selecting 'undisclosed' resets array to ['undisclosed']")
-
-  // Select 'white', then unselect 'white'
-  currentRace = updateRaceEthnicitySelection(currentRace, 'white', true)
-  assertEqual(currentRace, ['white'], "4.4 Selecting 'white' works")
-  currentRace = updateRaceEthnicitySelection(currentRace, 'white', false)
-  assertEqual(currentRace, ['undisclosed'], "4.5 Unselecting all races defaults safely to ['undisclosed']")
-
-  // -------------------------------------------------------------------------
   // SUITE 5: Pre-fill Application Mapping & Update Handling
   // -------------------------------------------------------------------------
   console.log('\n--- SUITE 5: Application Pre-fill & Transformation ---')
@@ -411,12 +362,6 @@ export function runAllStressTests() {
       { prompt_id: 'why_consulting', prompt: 'Why Consulting?', answer: 'Problem solving drives me.' },
     ],
     assigned_reviewer_ids: [],
-    demographics: {
-      gender: 'man',
-      race_ethnicity: ['asian'],
-      first_gen: 'yes',
-      school: 'letters_science',
-    },
   }
 
   const { form: prefilledForm, respMap } = mapExistingAppToForm(sampleExistingApp)
@@ -426,8 +371,6 @@ export function runAllStressTests() {
   assertEqual(prefilledForm.majors, 'Business Economics', '5.4 Majors pre-filled correctly')
   assertEqual(prefilledForm.resume_filename, 'jordan_resume.pdf', '5.5 Resume filename preserved')
   assertEqual(prefilledForm.resume_preview_url, 'resumes/app_123/resume.pdf', '5.6 Resume storage URL preserved')
-  assertEqual(prefilledForm.gender, 'man', '5.7 Gender demographic pre-filled')
-  assertEqual(prefilledForm.race_ethnicity, ['asian'], '5.8 Race demographic pre-filled')
   assertEqual(respMap['why_tbg'], 'I want to grow as a leader and consultant.', '5.9 Response for why_tbg mapped')
   assertEqual(respMap['why_consulting'], 'Problem solving drives me.', '5.10 Response for why_consulting mapped')
 
@@ -475,12 +418,6 @@ export function runAllStressTests() {
     name_blocked_resume_filename: 'name_blocked.pdf',
     name_blocked_resume_url: 'resumes/app_1/name_blocked.pdf',
     headshot_filename: 'photo.jpg',
-    demographics: {
-      gender: 'nonbinary',
-      race_ethnicity: ['asian', 'white'],
-      first_gen: 'no',
-      school: 'engineering',
-    },
   }
 
   // Sanitize transformations as in createApplication

@@ -65,13 +65,9 @@ one cycle is active at a time.
 graduation year in a helper. The coffee chat grouping rules depend on it and the
 derivation differs between a fall and a winter cycle, so it's a column.
 
-**Demographics is its own table, and never reaches a reviewer.** The notes omit
-demographics entirely, but there's a whole screen for it. Admins see it (the breakdown
-screen shows aggregates only) and an applicant sees their own answers; members never do,
-so it plays no part in grading or deliberation. The Worker enforces that
-(`demographicsVisibleTo` in `server/src/authz/policies.ts`, `server/src/data/demographics.ts`).
-Client-side filtering is one devtools tab away from useless, which is why it isn't the
-browser's call. (An RLS policy did this until stage 4 of the authorization move.)
+**There is no demographics table.** The optional self-reported demographics and their
+admin breakdown screen were removed in `20260918000000_drop_demographics.sql`; the app
+collects none.
 
 **Documents are visible per kind.** During the resume round a member can open the
 `name_blocked_resume` and the headshot, not the named resume; that is what makes name-blind

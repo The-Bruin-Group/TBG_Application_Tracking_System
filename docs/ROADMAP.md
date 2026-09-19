@@ -20,7 +20,6 @@ The database is live and screens read live data.
 - [x] `/home` — admin overview counts and the attention list
 - [x] `/applicants` — table, detail drawer, advance/accept/reject (writes an
       `application_events` audit row on each move)
-- [x] `/demographics` — breakdowns per round
 - [x] `/member` — a member's own queue
 - [x] `/apply` — the applicant's submission form
 - [x] `/progress` — the applicant's timeline
@@ -37,8 +36,9 @@ Documents are recorded in the `documents` table, stored in private Supabase Stor
 - [x] Decide whether name-blocking stays applicant-supplied or becomes automatic
       (applicant supplies redacted copy on submission; synthetic tooling generates test sets)
 
-### Demographics collection
-Demographic information is collected optionally with strict isolation to admin reporting.
+### Demographics collection (removed)
+Removed 2026-09-18: the form questions, the `/demographics` screen and the `demographics`
+table are gone (`20260918000000_drop_demographics.sql`). The items below are history.
 
 - [x] Add an optional, clearly-labelled demographics section to the application form
 - [x] Write to the `demographics` table on submit
