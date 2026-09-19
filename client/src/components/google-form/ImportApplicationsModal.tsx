@@ -1,6 +1,13 @@
 import { useState, useEffect, useRef } from 'react'
 import { parseCsv, type ParsedCsv } from '../../lib/csv'
-import { getQuestions, importApplications, type Question, type ApplicationImportResult, type ApplicationImportRow } from '../../api/applications'
+import { getQuestions, importApplications, type Question, type ApplicationImportResult } from '../../api/applications'
+import {
+  importableRows,
+  mergeImportResult,
+  validateImportRows,
+  type ImportRowView,
+} from '../../lib/importValidation'
+import { ImportRowsTable } from './ImportRowsTable'
 import { apiGet } from '../../lib/api'
 import { Button, Spinner } from '../ui'
 import { CheckIcon, XIcon } from '../icons'
@@ -64,32 +71,6 @@ function autoMatchHeader(field: FieldDef, headers: string[]): string {
   return ''
 }
 
-function isValidDriveUrl(url?: string): boolean {
-  if (!url) return false
-  return /^https?:\/\/(drive|docs)\.google\.com\//i.test(url.trim())
-}
-
-interface ValidationRow {
-  rowNumber: number
-  ucla_uid: string
-  first_name: string
-  middle_name?: string
-  last_name: string
-  email: string
-  phone?: string
-  grad_year: number
-  standing?: any
-  majors: string
-  minor?: string
-  gpa: number
-  resume_url: string
-  name_blocked_resume_url: string
-  headshot_url?: string
-  responses: Record<string, string>
-  status: 'new' | 'overwrite' | 'skip' | 'invalid'
-  errors: string[]
-}
-
 export function ImportApplicationsModal({
   isOpen,
   onClose,
@@ -107,7 +88,7 @@ export function ImportApplicationsModal({
 
   // Validation & dry run state
   const [existingApplicants, setExistingApplicants] = useState<{ id: string; ucla_uid?: string; email: string }[]>([])
-  const [validatedRows, setValidatedRows] = useState<ValidationRow[]>([])
+  const [validatedRows, setValidatedRows] = useState<ImportRowView[]>([])
 
   // Submission state
   const [submitting, setSubmitting] = useState(false)
@@ -197,162 +178,32 @@ export function ImportApplicationsModal({
   // Proceed from Step 2 to Step 3 (Dry run validation)
   function handleProceedToValidation() {
     if (!parsedCsv) return
-
-    const existingUidMap = new Map<string, string>()
-    const existingEmailMap = new Map<string, string>()
-    for (const a of existingApplicants) {
-      if (a.ucla_uid) existingUidMap.set(a.ucla_uid, a.id)
-      if (a.email) existingEmailMap.set(a.email.toLowerCase(), a.id)
-    }
-
-    const seenUids = new Set<string>()
-    const seenEmails = new Set<string>()
-
-    const rows: ValidationRow[] = parsedCsv.rows.map((csvRow, idx) => {
-      const errors: string[] = []
-      const uid = (csvRow[columnMapping['ucla_uid']] || '').trim()
-      const firstName = (csvRow[columnMapping['first_name']] || '').trim()
-      const middleName = columnMapping['middle_name'] ? (csvRow[columnMapping['middle_name']] || '').trim() : undefined
-      const lastName = (csvRow[columnMapping['last_name']] || '').trim()
-      const email = (csvRow[columnMapping['email']] || '').trim().toLowerCase()
-      const phone = columnMapping['phone'] ? (csvRow[columnMapping['phone']] || '').trim() : undefined
-      const rawGradYear = (csvRow[columnMapping['grad_year']] || '').trim()
-      const gradYear = parseInt(rawGradYear, 10)
-      const majors = (csvRow[columnMapping['majors']] || '').trim()
-      const minor = columnMapping['minor'] ? (csvRow[columnMapping['minor']] || '').trim() : undefined
-      const rawGpa = columnMapping['gpa'] ? (csvRow[columnMapping['gpa']] || '').trim() : ''
-      const parsedGpa = rawGpa ? parseFloat(rawGpa) : 4.0
-      const gpa = isNaN(parsedGpa) ? 4.0 : parsedGpa
-      const rawStanding = columnMapping['standing'] ? (csvRow[columnMapping['standing']] || '').trim().toLowerCase() : undefined
-      const validStandings = ['freshman', 'sophomore', 'junior', 'senior']
-      const standing = rawStanding && validStandings.includes(rawStanding) ? rawStanding : undefined
-
-      const resumeUrl = (csvRow[columnMapping['resume_url']] || '').trim()
-      const nameBlockedResumeUrl = (csvRow[columnMapping['name_blocked_resume_url']] || '').trim()
-      const headshotUrl = columnMapping['headshot_url'] ? (csvRow[columnMapping['headshot_url']] || '').trim() : undefined
-
-      // Validate required core fields
-      // A blank UID is allowed (see warnIfUnmapped); a malformed one never is.
-      if (uid && !/^[0-9]{9}$/.test(uid)) errors.push('UCLA UID must be exactly 9 digits')
-
-      if (!firstName) errors.push('Missing first name')
-      if (!lastName) errors.push('Missing last name')
-      if (!email) errors.push('Missing email address')
-      else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) errors.push('Invalid email format')
-
-      if (isNaN(gradYear) || gradYear < 2000 || gradYear > 2100) errors.push('Invalid graduation year')
-      if (!majors) errors.push('Missing major')
-
-      if (rawGpa && (isNaN(parsedGpa) || parsedGpa < 0 || parsedGpa > 4.3)) {
-        errors.push('GPA must be between 0.00 and 4.30')
-      }
-
-      // STRICT VALIDATION: Resume & Blind Resume are strictly required Google Drive links
-      if (!resumeUrl) {
-        errors.push('Resume link is required')
-      } else if (!isValidDriveUrl(resumeUrl)) {
-        errors.push('Resume must be a Google Drive link')
-      }
-
-      if (!nameBlockedResumeUrl) {
-        errors.push('Name-blocked resume link is required')
-      } else if (!isValidDriveUrl(nameBlockedResumeUrl)) {
-        errors.push('Name-blocked resume must be a Google Drive link')
-      }
-
-      if (headshotUrl && !isValidDriveUrl(headshotUrl)) {
-        errors.push('Headshot is not a valid Google Drive link')
-      }
-
-      // Check duplicates in spreadsheet batch
-      if (uid && seenUids.has(uid)) {
-        errors.push('Duplicate UID in this spreadsheet')
-      }
-      if (email && seenEmails.has(email)) {
-        errors.push('Duplicate email in this spreadsheet')
-      }
-      if (uid) seenUids.add(uid)
-      if (email) seenEmails.add(email)
-
-      // Map question responses
-      const responses: Record<string, string> = {}
-      for (const [qId, header] of Object.entries(questionMapping)) {
-        if (header && csvRow[header]) {
-          responses[qId] = csvRow[header]
-        }
-      }
-
-      // Determine status
-      let status: ValidationRow['status'] = 'new'
-      if (errors.length > 0) {
-        status = 'invalid'
-      } else {
-        const isExisting = existingUidMap.has(uid) || existingEmailMap.has(email)
-        if (isExisting) {
-          status = overwrite ? 'overwrite' : 'skip'
-        }
-      }
-
-      return {
-        rowNumber: idx + 1,
-        ucla_uid: uid,
-        first_name: firstName,
-        middle_name: middleName,
-        last_name: lastName,
-        email,
-        phone,
-        grad_year: isNaN(gradYear) ? 2028 : gradYear,
-        standing: standing || undefined,
-        majors,
-        minor,
-        gpa: isNaN(gpa) ? 4.0 : gpa,
-        resume_url: resumeUrl,
-        name_blocked_resume_url: nameBlockedResumeUrl,
-        headshot_url: headshotUrl,
-        responses,
-        status,
-        errors,
-      }
-    })
-
-    setValidatedRows(rows)
+    setValidatedRows(
+      validateImportRows({
+        parsed: parsedCsv,
+        columnMapping,
+        questionMapping,
+        existing: existingApplicants,
+        overwrite,
+      }),
+    )
     setStep(3)
   }
 
   // Execute import
   async function handleImport() {
-    const importableRows: ApplicationImportRow[] = validatedRows
-      .filter((r) => r.status === 'new' || r.status === 'overwrite')
-      .map((r) => ({
-        ucla_uid: r.ucla_uid,
-        first_name: r.first_name,
-        middle_name: r.middle_name || null,
-        last_name: r.last_name,
-        email: r.email,
-        phone: r.phone || null,
-        grad_year: r.grad_year,
-        standing: r.standing,
-        majors: r.majors,
-        minor: r.minor || null,
-        gpa: r.gpa,
-        resume_url: r.resume_url,
-        name_blocked_resume_url: r.name_blocked_resume_url,
-        headshot_url: r.headshot_url || null,
-        responses: Object.keys(r.responses).length > 0 ? r.responses : undefined,
-      }))
-
-    if (importableRows.length === 0) return
+    const rows = importableRows(validatedRows)
+    if (rows.length === 0) return
 
     setSubmitting(true)
     setSubmitError(null)
 
     try {
-      const res = await importApplications({
-        cycle_id: cycleId,
-        overwrite,
-        rows: importableRows,
-      })
+      const res = await importApplications({ cycle_id: cycleId, overwrite, rows })
       setImportResult(res)
+      // The server's per-row answer, folded into the dry run so the results
+      // table shows every sheet row, including the ones never sent.
+      setValidatedRows((prev) => mergeImportResult(prev, res))
       setStep(4)
       onSuccess?.(res)
     } catch (err: any) {
@@ -362,13 +213,10 @@ export function ImportApplicationsModal({
     }
   }
 
-  // Summary counts
-  const totalCount = validatedRows.length
-  const newCount = validatedRows.filter((r) => r.status === 'new').length
-  const overwriteCount = validatedRows.filter((r) => r.status === 'overwrite').length
-  const skipCount = validatedRows.filter((r) => r.status === 'skip').length
+  const readyToImportCount = importableRows(validatedRows).length
+  const importedCount = validatedRows.filter((r) => r.status === 'created' || r.status === 'updated').length
+  const needsAttentionCount = validatedRows.filter((r) => r.status === 'failed' || r.status === 'skipped').length
   const invalidCount = validatedRows.filter((r) => r.status === 'invalid').length
-  const readyToImportCount = newCount + overwriteCount
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-sm">
@@ -583,109 +431,14 @@ export function ImportApplicationsModal({
           {/* STEP 3: Validate & Preview */}
           {step === 3 && (
             <div className="space-y-4">
-              {/* Summary Stats */}
-              <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 text-center">
-                <div className="rounded-xl bg-slate-100 p-3 ring-1 ring-slate-200">
-                  <span className="text-lg font-bold text-slate-800">{totalCount}</span>
-                  <p className="text-[11px] font-medium text-slate-500">Rows</p>
-                </div>
-                <div className="rounded-xl bg-success-bg p-3 ring-1 ring-success">
-                  <span className="text-lg font-bold text-success-fg">{newCount}</span>
-                  <p className="text-[11px] font-medium text-success">New</p>
-                </div>
-                <div className="rounded-xl bg-blue-50 p-3 ring-1 ring-blue-200">
-                  <span className="text-lg font-bold text-blue-700">{overwriteCount}</span>
-                  <p className="text-[11px] font-medium text-blue-600">Overwrite</p>
-                </div>
-                <div className="rounded-xl bg-warning-bg p-3 ring-1 ring-warning">
-                  <span className="text-lg font-bold text-warning-fg">{skipCount}</span>
-                  <p className="text-[11px] font-medium text-warning">Skip</p>
-                </div>
-                <div className="rounded-xl bg-danger-bg p-3 ring-1 ring-danger col-span-2 sm:col-span-1">
-                  <span className="text-lg font-bold text-danger">{invalidCount}</span>
-                  <p className="text-[11px] font-medium text-danger">Invalid / Error</p>
-                </div>
-              </div>
-
               {invalidCount > 0 && (
                 <div className="rounded-xl border border-danger/30 bg-danger-bg/70 p-3 text-xs text-danger-fg">
-                  <strong>Notice:</strong> {invalidCount} row(s) contain validation errors (e.g. missing resume or invalid UID) and will not be imported.
+                  <strong>Notice:</strong> {invalidCount} row(s) have errors and will not be imported. Filter by
+                  Invalid to see them, or download them to fix in your sheet.
                 </div>
               )}
 
-              {/* Preview Table */}
-              <div className="rounded-xl border border-slate-200 overflow-hidden">
-                <div className="max-h-[350px] overflow-y-auto">
-                  <table className="w-full text-left text-xs">
-                    <thead className="sticky top-0 bg-slate-100 text-slate-600 font-semibold border-b border-slate-200">
-                      <tr>
-                        <th className="py-2.5 px-3">#</th>
-                        <th className="py-2.5 px-3">Status</th>
-                        <th className="py-2.5 px-3">Candidate</th>
-                        <th className="py-2.5 px-3">UID</th>
-                        <th className="py-2.5 px-3">Email</th>
-                        <th className="py-2.5 px-3">Major / Year</th>
-                        <th className="py-2.5 px-3">Documents</th>
-                        <th className="py-2.5 px-3">Notes / Errors</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100 text-slate-700">
-                      {validatedRows.slice(0, 50).map((row) => (
-                        <tr key={row.rowNumber} className={row.status === 'invalid' ? 'bg-danger-bg/30' : ''}>
-                          <td className="py-2 px-3 font-mono text-slate-400">{row.rowNumber}</td>
-                          <td className="py-2 px-3">
-                            {row.status === 'new' && (
-                              <span className="rounded-md bg-success-bg px-2 py-0.5 font-semibold text-success-fg text-[10px]">
-                                New
-                              </span>
-                            )}
-                            {row.status === 'overwrite' && (
-                              <span className="rounded-md bg-blue-100 px-2 py-0.5 font-semibold text-blue-800 text-[10px]">
-                                Overwrite
-                              </span>
-                            )}
-                            {row.status === 'skip' && (
-                              <span className="rounded-md bg-warning-bg px-2 py-0.5 font-semibold text-warning-fg text-[10px]">
-                                Skip
-                              </span>
-                            )}
-                            {row.status === 'invalid' && (
-                              <span className="rounded-md bg-danger-bg px-2 py-0.5 font-semibold text-danger text-[10px]">
-                                Invalid
-                              </span>
-                            )}
-                          </td>
-                          <td className="py-2 px-3 font-medium text-slate-900">
-                            {row.first_name} {row.last_name}
-                          </td>
-                          <td className="py-2 px-3 font-mono">{row.ucla_uid || '—'}</td>
-                          <td className="py-2 px-3 truncate max-w-[150px]">{row.email}</td>
-                          <td className="py-2 px-3">
-                            {row.majors} ('{String(row.grad_year).slice(-2)})
-                          </td>
-                          <td className="py-2 px-3 whitespace-nowrap">
-                            <span className={row.resume_url ? 'text-success font-medium' : 'text-slate-300'}>
-                              {row.resume_url ? 'Resume' : 'No resume'}
-                            </span>
-                            <span className="mx-1 text-slate-300">|</span>
-                            <span className={row.name_blocked_resume_url ? 'text-success font-medium' : 'text-slate-300'}>
-                              {row.name_blocked_resume_url ? 'Blind' : 'No blind'}
-                            </span>
-                          </td>
-                          <td className="py-2 px-3 text-danger text-[11px]">
-                            {row.errors.join(', ')}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-                {validatedRows.length > 50 && (
-                  <div className="bg-slate-50 px-3 py-2 text-center text-xs text-slate-500 border-t border-slate-200">
-                    Showing first 50 of {validatedRows.length} rows
-                  </div>
-                )}
-              </div>
+              <ImportRowsTable rows={validatedRows} headers={parsedCsv?.headers ?? []} fileName={fileName} mode="preview" />
 
               {submitError && (
                 <div className="rounded-xl border border-danger/30 bg-danger-bg p-3 text-xs text-danger font-medium">
@@ -697,48 +450,30 @@ export function ImportApplicationsModal({
 
           {/* STEP 4: Results */}
           {step === 4 && importResult && (
-            <div className="space-y-6 text-center py-4">
-              <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-success-bg text-success">
-                <CheckIcon className="h-8 w-8" />
-              </div>
-              <div>
-                <h3 className="text-lg font-bold text-slate-900">Import complete</h3>
-                <p className="text-xs text-slate-500 mt-1">
-                  Candidate applications and Drive documents were ingested into {cycleName}.
-                </p>
-              </div>
-
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 max-w-lg mx-auto">
-                <div className="rounded-xl bg-slate-50 p-3 ring-1 ring-slate-200">
-                  <span className="text-xl font-bold text-slate-900">{importResult.created}</span>
-                  <p className="text-xs text-slate-500">Created</p>
+            <div className="space-y-5">
+              <div className="flex items-center gap-4">
+                <div
+                  className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-full ${
+                    needsAttentionCount === 0 ? 'bg-success-bg text-success' : 'bg-warning-bg text-warning-fg'
+                  }`}
+                >
+                  {needsAttentionCount === 0 ? <CheckIcon className="h-7 w-7" /> : <span className="text-xl font-bold">!</span>}
                 </div>
-                <div className="rounded-xl bg-blue-50 p-3 ring-1 ring-blue-200">
-                  <span className="text-xl font-bold text-blue-700">{importResult.updated}</span>
-                  <p className="text-xs text-blue-600">Updated</p>
-                </div>
-                <div className="rounded-xl bg-warning-bg p-3 ring-1 ring-warning">
-                  <span className="text-xl font-bold text-warning-fg">{importResult.skipped}</span>
-                  <p className="text-xs text-warning">Skipped</p>
-                </div>
-                <div className="rounded-xl bg-success-bg p-3 ring-1 ring-success">
-                  <span className="text-xl font-bold text-success-fg">{importResult.enqueued_documents}</span>
-                  <p className="text-xs text-success">Docs queued</p>
+                <div>
+                  <h3 className="text-lg font-bold text-slate-900">
+                    {needsAttentionCount === 0
+                      ? 'Import complete'
+                      : `Imported ${importedCount} of ${validatedRows.length} rows`}
+                  </h3>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    {needsAttentionCount === 0
+                      ? `Every row went into ${cycleName}. ${importResult.enqueued_documents} Drive document(s) queued.`
+                      : `${needsAttentionCount} row(s) need attention. Filter by Failed or Skipped to see why, then download them to fix and re-import. ${importResult.enqueued_documents} Drive document(s) queued.`}
+                  </p>
                 </div>
               </div>
 
-              {importResult.errors && importResult.errors.length > 0 && (
-                <div className="text-left rounded-xl border border-danger/30 bg-danger-bg p-4 space-y-2 max-w-xl mx-auto">
-                  <h4 className="text-xs font-bold text-danger">Server Warnings ({importResult.errors.length})</h4>
-                  <ul className="text-xs text-danger-fg list-disc pl-5 space-y-1">
-                    {importResult.errors.map((err, i) => (
-                      <li key={i}>
-                        Row {err.row}: {err.message} {err.ucla_uid ? `(${err.ucla_uid})` : ''}
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              )}
+              <ImportRowsTable rows={validatedRows} headers={parsedCsv?.headers ?? []} fileName={fileName} mode="result" />
             </div>
           )}
         </div>

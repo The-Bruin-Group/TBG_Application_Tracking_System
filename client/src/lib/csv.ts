@@ -7,6 +7,12 @@
 export interface ParsedCsv {
   headers: string[]
   rows: Record<string, string>[]
+  /**
+   * The spreadsheet row each entry of `rows` came from, 1-based with the header
+   * as row 1 — the number Sheets or Excel shows beside it. Blank rows are
+   * dropped from `rows` but still counted here, so row 7 is always row 7.
+   */
+  rowNumbers: number[]
   rawRows: string[][]
   errors: string[]
 }
@@ -51,7 +57,7 @@ function detectDelimiter(text: string): string {
 export function parseCsv(text: string, options: ParseCsvOptions = {}): ParsedCsv {
   const errors: string[] = []
   if (!text || typeof text !== 'string') {
-    return { headers: [], rows: [], rawRows: [], errors: [] }
+    return { headers: [], rows: [], rowNumbers: [], rawRows: [], errors: [] }
   }
 
   // Strip BOM if present
@@ -65,6 +71,9 @@ export function parseCsv(text: string, options: ParseCsvOptions = {}): ParsedCsv
   const trimValues = options.trimValues !== false
 
   const rawRows: string[][] = []
+  // Parallel to rawRows: each record's 1-based position counting blank ones.
+  const rawRowNumbers: number[] = []
+  let recordCount = 0
   let currentRow: string[] = []
   let currentCell = ''
   let inQuotes = false
@@ -100,11 +109,13 @@ export function parseCsv(text: string, options: ParseCsvOptions = {}): ParsedCsv
       }
       currentRow.push(trimValues ? currentCell.trim() : currentCell)
       currentCell = ''
+      recordCount++
 
       // Skip completely empty lines
       const hasContent = currentRow.some((val) => val.length > 0)
       if (hasContent) {
         rawRows.push(currentRow)
+        rawRowNumbers.push(recordCount)
       }
       currentRow = []
     } else {
@@ -118,19 +129,25 @@ export function parseCsv(text: string, options: ParseCsvOptions = {}): ParsedCsv
   }
   if (currentCell.length > 0 || currentRow.length > 0) {
     currentRow.push(trimValues ? currentCell.trim() : currentCell)
+    recordCount++
     if (currentRow.some((val) => val.length > 0)) {
       rawRows.push(currentRow)
+      rawRowNumbers.push(recordCount)
     }
   }
 
   if (rawRows.length === 0) {
-    return { headers: [], rows: [], rawRows: [], errors }
+    return { headers: [], rows: [], rowNumbers: [], rawRows: [], errors }
   }
 
   const rawHeaders = rawRows[0]
   const headers = rawHeaders.map((h) => (trimHeaders ? h.trim() : h))
 
   const rows: Record<string, string>[] = []
+  const rowNumbers: number[] = []
+  // Numbered from the header's own position, so leading blank lines don't
+  // shift every row.
+  const headerRecord = rawRowNumbers[0]
   for (let r = 1; r < rawRows.length; r++) {
     const rawRow = rawRows[r]
     const rowObj: Record<string, string> = {}
@@ -146,10 +163,11 @@ export function parseCsv(text: string, options: ParseCsvOptions = {}): ParsedCsv
 
     if (hasData) {
       rows.push(rowObj)
+      rowNumbers.push(rawRowNumbers[r] - headerRecord + 1)
     }
   }
 
-  return { headers, rows, rawRows, errors }
+  return { headers, rows, rowNumbers, rawRows, errors }
 }
 
 /**

@@ -176,6 +176,8 @@ export interface ApplicationImportRow {
   resume_url: string
   name_blocked_resume_url: string
   headshot_url?: string | null
+  /** The spreadsheet row this came from (header = 1); echoed back in the result. */
+  source_row?: number
 }
 
 export interface ApplicationImportRequest {
@@ -184,13 +186,42 @@ export interface ApplicationImportRequest {
   rows: ApplicationImportRow[]
 }
 
+/** Why a row did not import as sent. Kept in step with server/src/types ImportIssueCode. */
+export type ServerImportIssueCode =
+  | 'missing_field'
+  | 'bad_uid'
+  | 'bad_email'
+  | 'bad_grad_year'
+  | 'bad_gpa'
+  | 'bad_drive_link'
+  | 'duplicate_in_file'
+  | 'already_in_cycle'
+  | 'invalid_value'
+
+export interface ServerImportIssue {
+  code: ServerImportIssueCode
+  message: string
+  field?: string
+}
+
+/** What the server did with one row it was sent, keyed by spreadsheet row. */
+export interface ImportRowOutcome {
+  row: number
+  status: 'created' | 'updated' | 'skipped' | 'rejected'
+  ucla_uid?: string | null
+  email?: string
+  issues: ServerImportIssue[]
+}
+
 export interface ApplicationImportResult {
   ok: boolean
   total: number
   created: number
   updated: number
   skipped: number
+  rejected: number
   enqueued_documents: number
+  rows: ImportRowOutcome[]
   errors: { row: number; ucla_uid?: string; email?: string; message: string }[]
 }
 

@@ -1,10 +1,15 @@
+import type { z } from 'zod'
 import type {
   ApplicationImportRequest,
   ApplicationImportResult,
+  ApplicationImportRow,
   Bindings,
   DocSyncMessage,
   DocumentKind,
+  ImportIssue,
+  ImportRowOutcome,
 } from '../types'
+import { ApplicationImportRowSchema } from '../types'
 import type { Actor } from '../authz/actor'
 import { notFound } from '../authz/errors'
 import { requireAdmin } from '../authz/policies'
@@ -64,6 +69,27 @@ export function driveDocumentRow(
 // Spreadsheet import (admin)
 // ---------------------------------------------------------------------------
 
+/** The spreadsheet row a raw row claims, before it has been validated. */
+function claimedSourceRow(raw: unknown): number | undefined {
+  const n = (raw as { source_row?: unknown } | null)?.source_row
+  return typeof n === 'number' && Number.isInteger(n) && n > 0 ? n : undefined
+}
+
+/** A zod refusal of one row, as issues the import modal can group and filter. */
+export function rowIssues(error: z.ZodError): ImportIssue[] {
+  return error.issues.map((issue) => {
+    const field = typeof issue.path[0] === 'string' ? issue.path[0] : undefined
+    const code: ImportIssue['code'] =
+      field === 'ucla_uid' ? 'bad_uid'
+      : field === 'email' ? 'bad_email'
+      : field === 'grad_year' ? 'bad_grad_year'
+      : field === 'gpa' ? 'bad_gpa'
+      : issue.code === 'too_small' || issue.code === 'invalid_type' ? 'missing_field'
+      : 'invalid_value'
+    return { code, field, message: field ? `${field}: ${issue.message}` : issue.message }
+  })
+}
+
 /**
  * Import spreadsheet rows into a cycle (admin only).
  *
@@ -76,8 +102,26 @@ export async function importApplications(
   payload: ApplicationImportRequest,
 ): Promise<{ result: ApplicationImportResult; toEnqueue: DocSyncMessage[] }> {
   requireAdmin(actor)
-  const { cycle_id, overwrite, rows } = payload
+  const { cycle_id, overwrite } = payload
   const db = serviceClient(env)
+
+  // Each row stands or falls alone. A row the schema refuses is reported
+  // against its spreadsheet row and the rest carry on.
+  const outcomes: ImportRowOutcome[] = []
+  const rows: { row: ApplicationImportRow; outcome: ImportRowOutcome }[] = []
+  payload.rows.forEach((raw, i) => {
+    const parsed = ApplicationImportRowSchema.safeParse(raw)
+    const r = raw as { ucla_uid?: unknown; email?: unknown } | null
+    const outcome: ImportRowOutcome = {
+      row: (parsed.success ? parsed.data.source_row : claimedSourceRow(raw)) ?? i + 1,
+      status: 'rejected',
+      ucla_uid: parsed.success ? parsed.data.ucla_uid : typeof r?.ucla_uid === 'string' ? r.ucla_uid : undefined,
+      email: parsed.success ? parsed.data.email : typeof r?.email === 'string' ? r.email : undefined,
+      issues: parsed.success ? [] : rowIssues(parsed.error),
+    }
+    outcomes.push(outcome)
+    if (parsed.success) rows.push({ row: parsed.data, outcome })
+  })
 
   // 1. The cycle. `season` — this used to select a `term` column cycles has
   //    never had, so PostgREST refused and every import answered 404.
@@ -108,8 +152,8 @@ export async function importApplications(
   // 3. Accounts to link. Two `in` filters rather than one hand-built `or`
   //    string: supabase-js quotes each value, so an address can't break the
   //    filter syntax.
-  const allUids = [...new Set(rows.map((r) => r.ucla_uid).filter((u): u is string => !!u))]
-  const allEmails = [...new Set(rows.map((r) => r.email.toLowerCase()).filter(Boolean))]
+  const allUids = [...new Set(rows.map(({ row }) => row.ucla_uid).filter((u): u is string => !!u))]
+  const allEmails = [...new Set(rows.map(({ row }) => row.email.toLowerCase()).filter(Boolean))]
   const [byUid, byEmail] = await Promise.all([
     allUids.length ? db.from('users').select('id, ucla_uid, email').in('ucla_uid', allUids) : null,
     allEmails.length ? db.from('users').select('id, ucla_uid, email').in('email', allEmails) : null,
@@ -121,10 +165,6 @@ export async function importApplications(
     if (u.email) userByEmail.set(u.email.toLowerCase(), u.id)
   }
 
-  let created = 0
-  let updated = 0
-  let skipped = 0
-  const errors: ApplicationImportResult['errors'] = []
   const toEnqueue: DocSyncMessage[] = []
 
   const applicationsToUpsert: Record<string, unknown>[] = []
@@ -135,9 +175,12 @@ export async function importApplications(
   const seenUid = new Set<string>()
   const seenEmail = new Set<string>()
 
-  rows.forEach((row, i) => {
-    const rowNum = i + 1
+  rows.forEach(({ row, outcome }) => {
     const email = row.email.toLowerCase()
+    const skip = (issue: ImportIssue) => {
+      outcome.status = 'skipped'
+      outcome.issues.push(issue)
+    }
 
     // Guarded on a present UID throughout. Rows may legitimately carry none
     // (see ApplicationImportRowSchema), and an unguarded Set would treat the
@@ -146,13 +189,11 @@ export async function importApplications(
     const uid = row.ucla_uid || null
 
     if (uid && seenUid.has(uid)) {
-      errors.push({ row: rowNum, ucla_uid: uid, email: row.email, message: 'Duplicate UCLA UID within spreadsheet batch' })
-      skipped++
+      skip({ code: 'duplicate_in_file', field: 'ucla_uid', message: 'Duplicate UCLA UID within spreadsheet batch' })
       return
     }
     if (seenEmail.has(email)) {
-      errors.push({ row: rowNum, ucla_uid: uid ?? undefined, email: row.email, message: 'Duplicate email within spreadsheet batch' })
-      skipped++
+      skip({ code: 'duplicate_in_file', field: 'email', message: 'Duplicate email within spreadsheet batch' })
       return
     }
     if (uid) seenUid.add(uid)
@@ -162,7 +203,7 @@ export async function importApplications(
     // against the cycle and still links an account, just by the weaker key.
     const existingId = (uid ? existingByUid.get(uid) : undefined) || existingByEmail.get(email)
     if (existingId && !overwrite) {
-      skipped++
+      skip({ code: 'already_in_cycle', message: 'Already in this cycle; turn on overwrite to update it' })
       return
     }
 
@@ -201,8 +242,7 @@ export async function importApplications(
       gpa_type: gpaType,
       submitted_at: new Date().toISOString(),
     })
-    if (existingId) updated++
-    else created++
+    outcome.status = existingId ? 'updated' : 'created'
 
     const links: [DocumentKind, string | null | undefined][] = [
       ['resume', row.resume_url],
@@ -256,14 +296,25 @@ export async function importApplications(
     if (error) console.error('import: bulk events insert failed:', error.message)
   }
 
+  const count = (status: ImportRowOutcome['status']) => outcomes.filter((o) => o.status === status).length
+  const errors = outcomes.flatMap((o) =>
+    o.issues.map((issue) => ({
+      row: o.row,
+      ucla_uid: o.ucla_uid ?? undefined,
+      email: o.email,
+      message: issue.message,
+    })),
+  )
   return {
     result: {
       ok: errors.length === 0,
-      total: rows.length,
-      created,
-      updated,
-      skipped,
+      total: outcomes.length,
+      created: count('created'),
+      updated: count('updated'),
+      skipped: count('skipped'),
+      rejected: count('rejected'),
       enqueued_documents: toEnqueue.length,
+      rows: outcomes,
       errors,
     },
     toEnqueue,

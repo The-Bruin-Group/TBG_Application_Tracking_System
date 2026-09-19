@@ -228,10 +228,13 @@ describe('POST /api/applications/import — rows with no UCLA UID', () => {
   })
 
   it('still rejects a malformed UID rather than nulling it', async () => {
-    // 422, matching the existing 8-digit case: a blank UID is absence, but a
-    // malformed one is a mistake and must not be quietly coerced to null.
+    // A blank UID is absence, but a malformed one is a mistake and must not be
+    // quietly coerced to null. The row is refused; the request is not.
     const res = await importRows([{ ...VALID_ROW, ucla_uid: '12345' }])
-    assert.equal(res.status, 422)
+    assert.equal(res.status, 200)
+    const data = (await res.json()) as any
+    assert.equal(data.rejected, 1)
+    assert.equal(data.rows[0].issues[0].code, 'bad_uid')
     assert.equal(captured.applications.length, 0)
   })
 
@@ -244,6 +247,34 @@ describe('POST /api/applications/import — rows with no UCLA UID', () => {
     assert.equal(data.created, 1)
     assert.equal(data.skipped, 1)
     assert.match(data.errors[0].message, /Duplicate UCLA UID/)
+    assert.deepEqual(data.rows.map((r: any) => r.status), ['created', 'skipped'])
+    assert.equal(data.rows[1].issues[0].code, 'duplicate_in_file')
+  })
+
+  it('imports the good rows of a batch and reports the bad one against its spreadsheet row', async () => {
+    const res = await importRows([
+      { ...VALID_ROW, email: 'a@ucla.edu', ucla_uid: '111111111', source_row: 2 },
+      { ...VALID_ROW, email: 'not-an-email', ucla_uid: '222222222', source_row: 4 },
+      { ...VALID_ROW, email: 'c@ucla.edu', ucla_uid: '333333333', source_row: 5 },
+    ])
+    assert.equal(res.status, 200)
+    const data = (await res.json()) as any
+    assert.equal(data.created, 2)
+    assert.equal(data.rejected, 1)
+    assert.equal(data.ok, false)
+    assert.deepEqual(data.rows.map((r: any) => [r.row, r.status]), [[2, 'created'], [4, 'rejected'], [5, 'created']])
+    assert.equal(data.rows[1].issues[0].code, 'bad_email')
+    assert.equal(data.rows[1].email, 'not-an-email')
+    assert.deepEqual(data.errors.map((e: any) => e.row), [4])
+    assert.equal(captured.applications.length, 2)
+    assert.equal('source_row' in captured.applications[0], false, 'source_row is never written')
+  })
+
+  it('numbers rows by position when the client sends no source_row', async () => {
+    const res = await importRows([{ ...VALID_ROW }, { ...VALID_ROW, first_name: '' }])
+    const data = (await res.json()) as any
+    assert.deepEqual(data.rows.map((r: any) => r.row), [1, 2])
+    assert.equal(data.rows[1].issues[0].code, 'missing_field')
   })
 
   it('still dedupes UID-less rows by email', async () => {
@@ -299,7 +330,7 @@ describe('POST /api/applications/import', () => {
     assert.equal(res.status, 403)
   })
 
-  it('rejects invalid payloads with 400 (missing required documents)', async () => {
+  it('rejects a row missing its required documents, reporting the field', async () => {
     const token = makeToken(ADMIN_USER)
     const invalidRow = { ...VALID_ROW, resume_url: '' }
     const res = await app.request(
@@ -314,12 +345,32 @@ describe('POST /api/applications/import', () => {
       },
       ENV,
     )
-    assert.equal(res.status, 422)
+    assert.equal(res.status, 200)
     const body = await res.json() as any
-    assert.match(body.detail[0].message, /Resume link is required/)
+    assert.equal(body.rejected, 1)
+    assert.deepEqual(body.rows[0].issues, [
+      { code: 'missing_field', field: 'resume_url', message: 'resume_url: Resume link is required' },
+    ])
+    assert.equal(captured.applications.length, 0)
   })
 
-  it('rejects rows with invalid 8-digit UCLA UID with 422', async () => {
+  it('refuses a request with no rows or a bad cycle id as a whole, with 422', async () => {
+    const token = makeToken(ADMIN_USER)
+    for (const body of [{ cycle_id: CYCLE_ID, rows: [] }, { cycle_id: 'nope', rows: [VALID_ROW] }]) {
+      const res = await app.request(
+        '/api/applications/import',
+        {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
+          body: JSON.stringify(body),
+        },
+        ENV,
+      )
+      assert.equal(res.status, 422)
+    }
+  })
+
+  it('rejects a row with an 8-digit UCLA UID', async () => {
     const token = makeToken(ADMIN_USER)
     const invalidRow = { ...VALID_ROW, ucla_uid: '12345678' }
     const res = await app.request(
@@ -334,7 +385,8 @@ describe('POST /api/applications/import', () => {
       },
       ENV,
     )
-    assert.equal(res.status, 422)
+    assert.equal(res.status, 200)
+    assert.equal(((await res.json()) as any).rows[0].issues[0].code, 'bad_uid')
   })
 
   it('successfully imports valid row, derives standing/gpa_type, and enqueues DOC_SYNC', async () => {
@@ -430,6 +482,9 @@ describe('POST /api/applications/import', () => {
     assert.equal(data.updated, 0)
     assert.equal(data.skipped, 1)
     assert.equal(captured.applications.length, 0)
+    // A skip says why, so the admin isn't left guessing which rows went nowhere.
+    assert.equal(data.rows[0].status, 'skipped')
+    assert.equal(data.rows[0].issues[0].code, 'already_in_cycle')
   })
 
   it('updates existing application when overwrite is true', async () => {

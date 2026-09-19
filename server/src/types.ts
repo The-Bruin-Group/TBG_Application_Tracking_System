@@ -297,15 +297,47 @@ export const ApplicationImportRowSchema = z.object({
   name_blocked_resume_url: z.string().trim().min(1, 'Name-blocked resume link is required'),
   // Optional document
   headshot_url: z.string().trim().nullable().optional(),
+  // The spreadsheet row this came from (header = 1), so every outcome the
+  // import reports points at a row the admin can find in their sheet.
+  source_row: z.number().int().positive().optional(),
 })
 export type ApplicationImportRow = z.infer<typeof ApplicationImportRowSchema>
 
 export const ApplicationImportRequestSchema = z.object({
   cycle_id: z.string().uuid(),
   overwrite: z.boolean().default(false),
-  rows: z.array(ApplicationImportRowSchema).min(1, 'At least one row is required'),
+  // Checked row by row in importApplications, not here: one bad row must be
+  // reported against that row, not refuse the other 299 with a 422.
+  rows: z.array(z.unknown()).min(1, 'At least one row is required'),
 })
 export type ApplicationImportRequest = z.infer<typeof ApplicationImportRequestSchema>
+
+/** Why a row did not import as sent. Kept in step with client/src/types ImportIssueCode. */
+export type ImportIssueCode =
+  | 'missing_field'
+  | 'bad_uid'
+  | 'bad_email'
+  | 'bad_grad_year'
+  | 'bad_gpa'
+  | 'bad_drive_link'
+  | 'duplicate_in_file'
+  | 'already_in_cycle'
+  | 'invalid_value'
+
+export interface ImportIssue {
+  code: ImportIssueCode
+  message: string
+  field?: string
+}
+
+/** What happened to one row, keyed by its spreadsheet row. */
+export interface ImportRowOutcome {
+  row: number
+  status: 'created' | 'updated' | 'skipped' | 'rejected'
+  ucla_uid?: string | null
+  email?: string
+  issues: ImportIssue[]
+}
 
 export interface ApplicationImportResult {
   ok: boolean
@@ -313,7 +345,11 @@ export interface ApplicationImportResult {
   created: number
   updated: number
   skipped: number
+  rejected: number
   enqueued_documents: number
+  /** One entry per row sent, in order. */
+  rows: ImportRowOutcome[]
+  /** Every issue on a skipped or rejected row, flattened. */
   errors: { row: number; ucla_uid?: string; email?: string; message: string }[]
 }
 
