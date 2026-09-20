@@ -287,7 +287,11 @@ export default function ApplicationDrawer({
             </section>
           )}
 
-          {isAdmin && (
+          {/* Admin-only: who is on the hook for grading this candidate. Gated on
+              there actually being someone — reviewers are assigned from the
+              group showcase onward, so in the application and coffee-chat
+              rounds this used to render a heading with nothing beneath it. */}
+          {isAdmin && app.assigned_reviewer_ids.length > 0 && (
             <section>
               <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500">
                 Assigned reviewers
