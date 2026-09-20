@@ -93,6 +93,30 @@ export type AttendanceStage = z.infer<typeof AttendanceStageEnum>
 export const ApplicationStatusEnum = z.enum(['in_progress', 'advanced', 'accepted', 'rejected', 'withdrawn'])
 export type ApplicationStatus = z.infer<typeof ApplicationStatusEnum>
 
+/**
+ * The statuses a deliberation decision may set. Deliberately narrower than
+ * ApplicationStatusEnum, which describes what the column can *hold* rather than
+ * what a caller may *ask for* — the two are not the same question, and reusing
+ * one enum for both quietly promoted every storable value into a valid input.
+ *
+ * Postgres already encodes this distinction: apply_candidate_transition
+ * computes `v_decided := p_status in ('accepted', 'rejected')` and moves a
+ * group-showcase candidate to the decision round only for those two. The other
+ * three statuses have no coherent meaning here:
+ *
+ *   in_progress  belongs to /reset, which also puts the candidate at a stage;
+ *                setting it here would un-decide someone and strand their round
+ *   withdrawn    belongs to the candidate's own withdrawal, which checks for an
+ *                already-withdrawn application and records the applicant as actor
+ *   advanced     is not a decision at all, so it would set a status and leave
+ *                `stage` untouched — a candidate marked Advanced who never moves
+ *
+ * No client has ever sent any of the three; this stops the endpoint accepting
+ * them on a direct call.
+ */
+export const DecisionStatusEnum = z.enum(['accepted', 'rejected'])
+export type DecisionStatus = z.infer<typeof DecisionStatusEnum>
+
 export const RoleEnum = z.enum(['admin', 'member', 'applicant'])
 export type Role = z.infer<typeof RoleEnum>
 
@@ -578,7 +602,7 @@ export type DeliberationAdvancePayload = z.infer<typeof DeliberationAdvanceSchem
 export const DeliberationStatusSchema = z.object({
   appIds: z.array(z.string().uuid()).optional(),
   app_ids: z.array(z.string().uuid()).optional(),
-  status: ApplicationStatusEnum,
+  status: DecisionStatusEnum,
   note: z.string().max(5000).nullable().optional(),
 }).transform((data) => {
   const appIds = data.appIds || data.app_ids

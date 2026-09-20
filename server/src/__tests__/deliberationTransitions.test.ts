@@ -107,6 +107,24 @@ describe('deliberation transitions', () => {
     assert.deepEqual(await broken.json(), { detail: 'Internal Server Error' })
   })
 
+  it('refuses a status that is not a decision, and calls nothing', async () => {
+    // Every status the column can hold that a decision may not set. Each has
+    // its own writer: /advance and /reset write in_progress, the candidate's
+    // own withdrawal writes withdrawn, and 'advanced' has no writer at all.
+    for (const status of ['in_progress', 'withdrawn', 'advanced'] as const) {
+      const res = await call('POST', '/api/deliberation/status', ADMIN.id, { ...STATUS, status })
+      assert.equal(res.status, 422, status)
+      // Pin the refusal to the status field. A 422 raised by anything else —
+      // a malformed id, a missing key — would satisfy a bare status-code
+      // check while leaving this hole wide open.
+      const { detail } = (await res.json()) as { detail: { path: (string | number)[] }[] }
+      assert.ok(detail.some((issue) => issue.path.includes('status')), status)
+    }
+    // The assertion that earns the test: a refusal that still reached the RPC
+    // would have written the row whatever the caller was told.
+    assert.equal(captured.rpcs.length, 0)
+  })
+
   it('every database call uses the service key', async () => {
     await call('POST', '/api/deliberation/status', ADMIN.id, STATUS)
     for (const h of captured.headers) assert.equal(h.get('apikey'), SERVICE_KEY)
