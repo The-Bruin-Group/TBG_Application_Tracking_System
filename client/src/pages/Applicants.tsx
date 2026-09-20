@@ -29,7 +29,8 @@ import {
   RatingStars,
   SectionHeading,
   Skeleton,
-  StatusBadge,
+  STATUS_ROW_STYLES,
+  statusLabel,
 } from '../components/ui'
 
 type StageFilter = Stage | 'all'
@@ -80,7 +81,71 @@ function columnsFor(
     showReviewers,
     showReferrals,
     showScore,
-    count: 3 + [isAdmin, showScore, showReviewers, showReferrals].filter(Boolean).length,
+    count: 3 + [showScore, showReviewers, showReferrals].filter(Boolean).length,
+  }
+}
+
+/**
+ * Column widths for the roster table, in rem, left to right. Applicant is `null`:
+ * it takes whatever width is left, but never less than APPLICANT_MIN_REM.
+ *
+ * The table is virtualized, so only the ~15 rows near the viewport are in the
+ * DOM at a time. Under the browser's automatic table layout each column is sized
+ * to the widest content among those rows, so a long major scrolling into view
+ * widened Year / Major and shoved every column after it sideways — and so did a
+ * long name or email, or a row with more reviewers. `table-layout: fixed` sizes
+ * columns from these widths alone; content that does not fit truncates instead.
+ *
+ * Widths are content-derived, not guessed. Measured intrinsic widths of the
+ * widest thing each column must show, at the app's own type scale, in px
+ * (a cell's usable box is its width less the 40px of `px-5`):
+ *
+ *   Year / Major  header "YEAR / MAJOR" 88 — majors are long and truncate
+ *   Round         "Group Showcase" pill (4 dots + label)          168
+ *   Score         "adj 4.2 · 12 reviews"                           95
+ *   Reviewers     four 28px avatars, gap-1.5                      130
+ *   Referrals     "Edit referral" 95 + gap 6 + "Referrals · 12" 102
+ *
+ * Every column clears its number, or it paints over the column to its right —
+ * which is what "Group Showcase" did at 12.5rem, by 7px. Referrals is sized to
+ * hold both its buttons on one line: below ~15.5rem they wrap and every
+ * referral row grows from ~62px to 93px.
+ *
+ * Status has no column: it is the row's own tint (see STATUS_ROW_STYLES), which
+ * is what freed the room for the widths above. Reviewers and Referrals are
+ * mutually exclusive for admins (Referrals shows only on the Application filter,
+ * Reviewers only from Group Showcase on), so the widest table is five columns:
+ * 13 + 13 + 13.5 + 9.5 + 16 = 65rem, inside the ~1152px content area of a
+ * 1440px screen. Past that the roster gains a horizontal scrollbar rather than
+ * squeezing anything. Derived from `Columns` like everything else here, so the
+ * loading skeleton lays out the same widths and nothing shifts when data lands.
+ */
+const APPLICANT_MIN_REM = 13
+
+function columnWidths(columns: Columns): (number | null)[] {
+  return [
+    null, // Applicant — flexes, floored at APPLICANT_MIN_REM
+    13, // Year / Major — truncates; the extra room buys whole words
+    13.5, // Round — 176px usable against the 168px "Group Showcase" pill
+    ...(columns.showScore ? [9.5] : []),
+    ...(columns.showReviewers ? [11.5] : []),
+    ...(columns.showReferrals ? [16] : []),
+  ]
+}
+
+/** The `<colgroup>` and the minimum table width the widths above imply. */
+function rosterLayout(columns: Columns) {
+  const widths = columnWidths(columns)
+  const fixedRem = widths.reduce<number>((sum, w) => sum + (w ?? 0), 0)
+  return {
+    minWidth: `${APPLICANT_MIN_REM + fixedRem}rem`,
+    colgroup: (
+      <colgroup>
+        {widths.map((w, i) => (
+          <col key={i} style={w === null ? undefined : { width: `${w}rem` }} />
+        ))}
+      </colgroup>
+    ),
   }
 }
 
@@ -128,7 +193,7 @@ export default function Applicants() {
       <div className="space-y-6">
         <SectionHeading title="Applicants" />
         {cycleLoading ? (
-          <RosterSkeleton isAdmin={isAdmin} columns={columns} />
+          <RosterSkeleton columns={columns} />
         ) : (
           // Loading finished and there is still no cycle: a genuinely empty
           // install, not a slow one.
@@ -147,7 +212,7 @@ export default function Applicants() {
     <div className="space-y-6">
       <SectionHeading title="Applicants" />
       <ErrorBoundary>
-        <Suspense fallback={<RosterSkeleton isAdmin={isAdmin} columns={columns} />}>
+        <Suspense fallback={<RosterSkeleton columns={columns} />}>
           <Roster
             cycle={cycle}
             isAdmin={isAdmin}
@@ -310,6 +375,8 @@ function Roster({
 
   const selected = apps.find((a) => a.id === selectedId) ?? null
 
+  const layout = rosterLayout(columns)
+
   const rowVirtualizer = useVirtualizer({
     count: isMobile ? 0 : visible.length,
     getScrollElement: () => parentRef.current,
@@ -430,7 +497,7 @@ function Roster({
                     <button
                       type="button"
                       onClick={() => setSelectedId(app.id)}
-                      className="flex w-full items-center gap-3 px-5 py-4 text-left transition-colors hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-bruin-800"
+                      className={`flex w-full items-center gap-3 border-l-[3px] px-5 py-4 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-bruin-800 ${STATUS_ROW_STYLES[app.status]}`}
                     >
                       <Avatar name={app.full_name} size="md" headshotUrl={app.headshot_url} />
                       <div className="min-w-0 flex-1">
@@ -443,6 +510,7 @@ function Roster({
                         <div className="mt-1.5 flex items-center gap-2">
                           <StagePill stage={app.stage} />
                         </div>
+                        <span className="sr-only">Status: {statusLabel(app.status)}</span>
                       </div>
                     </button>
                   </li>
@@ -450,13 +518,13 @@ function Roster({
               )}
             </ul>
           ) : (
-            <table className="w-full text-left text-sm">
+            <table className="w-full table-fixed text-left text-sm" style={{ minWidth: layout.minWidth }}>
+              {layout.colgroup}
               <thead className="sticky top-0 z-10 border-b border-slate-100 bg-slate-50/80 text-[11px] font-bold uppercase tracking-wider text-slate-500">
                 <tr>
                   <th className="px-5 py-3.5">Applicant</th>
                   <th className="px-5 py-3.5">Year / Major</th>
                   <th className="px-5 py-3.5">Round</th>
-                  {isAdmin && <th className="px-5 py-3.5">Status</th>}
                   {showScore && <th className="px-5 py-3.5">Score</th>}
                   {showReviewers && <th className="px-5 py-3.5">Reviewers</th>}
                   {showReferrals && <th className="px-5 py-3.5">Referrals</th>}
@@ -494,12 +562,12 @@ function Roster({
                           data-index={virtualRow.index}
                           ref={rowVirtualizer.measureElement}
                           onClick={() => setSelectedId(app.id)}
-                          className="cursor-pointer transition-colors hover:bg-slate-50/80 focus-within:bg-slate-50/80"
+                          className={`cursor-pointer border-l-[3px] transition-colors focus-within:bg-slate-50/80 ${STATUS_ROW_STYLES[app.status]}`}
                         >
-                          <td className="px-5 py-3.5">
-                            <div className="flex items-center gap-3">
+                          <td className="overflow-hidden px-5 py-3.5">
+                            <div className="flex min-w-0 items-center gap-3">
                               <Avatar name={app.full_name} size="sm" headshotUrl={app.headshot_url} />
-                              <div>
+                              <div className="min-w-0">
                                 {/* The row's onClick is the mouse affordance; this
                                     button is the keyboard and screen-reader one.
                                     A focusable <tr> would have to claim
@@ -508,30 +576,35 @@ function Roster({
                                 <button
                                   type="button"
                                   onClick={() => setSelectedId(app.id)}
-                                  className="rounded text-left text-xs font-semibold text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bruin-800"
+                                  title={app.full_name}
+                                  className="block max-w-full truncate rounded text-left text-xs font-semibold text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bruin-800"
                                 >
                                   {app.full_name}
                                 </button>
-                                <div className="text-[11px] text-slate-400">{app.email}</div>
+                                <div className="truncate text-[11px] text-slate-400" title={app.email}>
+                                  {app.email}
+                                </div>
+                                {/* The row tint carries status visually; this is
+                                    the same fact for screen readers, which see
+                                    no colour at all. */}
+                                <span className="sr-only">Status: {statusLabel(app.status)}</span>
                               </div>
                             </div>
                           </td>
-                          <td className="px-5 py-3.5 text-xs text-slate-600">
+                          <td
+                            className="overflow-hidden truncate px-5 py-3.5 text-xs text-slate-600"
+                            title={`’${String(app.grad_year).slice(2)} · ${app.major}`}
+                          >
                             &rsquo;{String(app.grad_year).slice(2)} · {app.major}
                           </td>
-                          <td className="px-5 py-3.5">
+                          <td className="overflow-hidden px-5 py-3.5">
                             <StagePill stage={app.stage} />
                           </td>
-                          {isAdmin && (
-                            <td className="px-5 py-3.5">
-                              <StatusBadge status={app.status} />
-                            </td>
-                          )}
-                          {showScore && <td className="px-5 py-3.5">{renderScore(app)}</td>}
+                          {showScore && <td className="overflow-hidden px-5 py-3.5">{renderScore(app)}</td>}
                           {showReviewers && (
-                            <td className="px-5 py-3.5">
+                            <td className="overflow-hidden px-5 py-3.5">
                               {reviewersVisibleFor(app.stage) && (
-                                <div className="flex gap-1.5">
+                                <div className="flex flex-wrap gap-1.5">
                                   {app.assigned_reviewer_ids.map((id) => {
                                     const name = userById.get(id)?.full_name
                                     return (
@@ -545,7 +618,7 @@ function Roster({
                             </td>
                           )}
                           {showReferrals && (
-                            <td className="px-5 py-3.5">
+                            <td className="overflow-hidden px-5 py-3.5">
                               {app.stage === 'application' && user && (
                                 <ReferralCell
                                   app={app}
@@ -602,8 +675,9 @@ function Roster({
  * lands. The placeholders are aria-hidden, so without the live region this reads
  * as an empty table — the announcement the Spinner used to make with its label.
  */
-function RosterSkeleton({ isAdmin, columns }: { isAdmin: boolean; columns: Columns }) {
+function RosterSkeleton({ columns }: { columns: Columns }) {
   const { showScore, showReviewers, showReferrals } = columns
+  const layout = rosterLayout(columns)
   return (
     <Card className="overflow-hidden">
       <p role="status" className="sr-only">
@@ -614,7 +688,8 @@ function RosterSkeleton({ isAdmin, columns }: { isAdmin: boolean; columns: Colum
         <Skeleton className="h-4 w-24" />
       </div>
       <div className="overflow-hidden" aria-busy>
-        <table className="w-full text-left text-sm">
+        <table className="w-full table-fixed text-left text-sm" style={{ minWidth: layout.minWidth }}>
+          {layout.colgroup}
           <tbody className="divide-y divide-slate-100">
             {Array.from({ length: 15 }).map((_, i) => (
               <tr key={i}>
@@ -633,11 +708,6 @@ function RosterSkeleton({ isAdmin, columns }: { isAdmin: boolean; columns: Colum
                 <td className="px-5 py-3.5">
                   <Skeleton className="h-5 w-16 rounded-full" />
                 </td>
-                {isAdmin && (
-                  <td className="px-5 py-3.5">
-                    <Skeleton className="h-5 w-20 rounded-full" />
-                  </td>
-                )}
                 {showScore && (
                   <td className="px-5 py-3.5">
                     <Skeleton className="h-4 w-16" />
@@ -665,12 +735,19 @@ function RosterSkeleton({ isAdmin, columns }: { isAdmin: boolean; columns: Colum
   )
 }
 
-/** Inline progress pill: shows position in the funnel, not just the label. */
+/**
+ * Inline progress pill: shows position in the funnel, not just the label.
+ *
+ * The dots are the fixed part and the label is the part that gives: in the
+ * roster's fixed-width Round column the longest label ("Group Showcase") is
+ * within a few pixels of the allotment, so the label truncates and the dots
+ * keep their size rather than the two fighting over the overflow.
+ */
 function StagePill({ stage }: { stage: Stage }) {
   const index = COHORT_STAGES.indexOf(stage)
   return (
-    <div className="flex items-center gap-2">
-      <span className="flex gap-0.5" aria-hidden>
+    <div className="flex min-w-0 items-center gap-2">
+      <span className="flex shrink-0 gap-0.5" aria-hidden>
         {COHORT_STAGES.map((_, i) => (
           <span
             key={i}
@@ -680,7 +757,7 @@ function StagePill({ stage }: { stage: Stage }) {
           />
         ))}
       </span>
-      <span className="whitespace-nowrap text-xs font-medium text-slate-700">{STAGE_LABELS[stage]}</span>
+      <span className="truncate text-xs font-medium text-slate-700">{STAGE_LABELS[stage]}</span>
     </div>
   )
 }
