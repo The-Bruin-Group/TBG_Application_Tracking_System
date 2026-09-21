@@ -2085,7 +2085,8 @@ grant execute on function application_rankings(uuid, applicant_pool) to service_
 --     trusted to define their own scale from nothing.
 --   * Reviewer effects are re-centered to mean zero every pass, which anchors
 --     the model (μ + candidate_i lands on the original 1–5 score scale, so a
---     candidate seen by average-bias reviewers gets adjusted ≈ raw).
+--     candidate seen by average-bias reviewers gets adjusted ≈ raw). The result
+--     is clamped to [1, 5], as deliberation_scores_adjusted() is.
 --
 -- Caveat: the split between candidate and reviewer effects is only globally
 -- comparable when the reviewer×candidate assignment graph is connected. With
@@ -2196,13 +2197,14 @@ begin
   end loop;
 
   -- Subquery columns are aliased to non-OUT names (mean_val/cnt) so plpgsql
-  -- never confuses them with the RETURNS TABLE output columns.
+  -- never confuses them with the RETURNS TABLE output columns. The adjusted
+  -- mean is clamped to the 1-5 scale every score is given on.
   return query
   select
     v_app_ids[gs.idx],
     agg.mean_val,
-    round((mu + c[gs.idx])::numeric, 4),
-    round((mu + c[gs.idx] - agg.mean_val)::numeric, 4),
+    round(greatest(1.0, least(5.0, mu + c[gs.idx]))::numeric, 4),
+    round((greatest(1.0, least(5.0, mu + c[gs.idx])) - agg.mean_val)::numeric, 4),
     agg.cnt
   from generate_series(1, n) as gs(idx)
   cross join lateral (
