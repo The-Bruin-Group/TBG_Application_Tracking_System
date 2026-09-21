@@ -158,9 +158,7 @@ export function DeliberationRoster({
             const isChecked = selectedAppIds.has(c.application.id)
             const isAdvancing =
               c.application.status !== 'rejected' &&
-              (c.application.status === 'accepted' ||
-                c.application.status === 'advanced' ||
-                c.application.stage !== currentStage)
+              (c.application.status === 'accepted' || c.application.stage !== currentStage)
             const isRejected = c.application.status === 'rejected'
 
             return (

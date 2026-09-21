@@ -112,8 +112,7 @@ export default function EmailManagement() {
         const isDecided =
           c.application.status === 'rejected' ||
           c.application.status === 'accepted' ||
-          c.application.stage !== cycle.current_stage ||
-          c.application.status === 'advanced'
+          c.application.stage !== cycle.current_stage
         if (isDecided && (!c.application.decision_notified_at || !excludeAlreadyNotified)) {
           initialSelected.add(c.application.id)
         }

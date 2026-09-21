@@ -49,7 +49,7 @@ export function partitionByDecision(
     // value falls through to undecided rather than silently advancing.
     const movedPastRound = COHORT_STAGES.indexOf(toCohortStage(app.stage)) > roundIndex
 
-    if (app.status === 'accepted' || app.status === 'advanced' || movedPastRound) {
+    if (app.status === 'accepted' || movedPastRound) {
       groups.advancing.push(candidate)
     } else {
       groups.undecided.push(candidate)

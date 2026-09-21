@@ -337,7 +337,8 @@ describe('POST /api/deliberation/notify-round', () => {
         last_name: 'Bruin',
         full_name: 'Alice Bruin',
         stage: 'coffee_chat',
-        status: 'advanced',
+        // Advanced: at the next round with status reset, as advancing leaves it.
+        status: 'in_progress',
         decision_notified_at: null,
       },
       {
@@ -507,7 +508,8 @@ describe('POST /api/deliberation/notify', () => {
         first_name: 'Adv',
         last_name: 'User',
         stage: 'coffee_chat',
-        status: 'advanced',
+        // Advanced: at the next round with status reset, as advancing leaves it.
+        status: 'in_progress',
         decision_notified_at: null,
       },
     ]

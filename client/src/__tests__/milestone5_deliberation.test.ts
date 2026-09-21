@@ -171,7 +171,7 @@ describe('Pipeline Deliberation Mode & Multi-Stage Rankings', () => {
       for (const c of candidates) {
         if (c.status === 'rejected') {
           rejected++
-        } else if (c.status === 'accepted' || c.stage !== currentStage || c.status === 'advanced') {
+        } else if (c.status === 'accepted' || c.stage !== currentStage) {
           advancing++
         } else {
           undecided++
@@ -263,7 +263,7 @@ describe('Pipeline Deliberation Mode & Multi-Stage Rankings', () => {
 
       // Initial metrics
       let advancing = candidates.filter(
-        (c) => c.status === 'accepted' || c.stage !== currentStage || c.status === 'advanced',
+        (c) => c.status === 'accepted' || c.stage !== currentStage,
       ).length
       let undecided = candidates.filter(
         (c) => c.status === 'in_progress' && c.stage === currentStage,
@@ -281,7 +281,7 @@ describe('Pipeline Deliberation Mode & Multi-Stage Rankings', () => {
 
       // Re-evaluate metrics
       advancing = candidates.filter(
-        (c) => c.status === 'accepted' || c.stage !== currentStage || c.status === 'advanced',
+        (c) => c.status === 'accepted' || c.stage !== currentStage,
       ).length
       undecided = candidates.filter(
         (c) => c.status === 'in_progress' && c.stage === currentStage,
@@ -296,7 +296,7 @@ describe('Pipeline Deliberation Mode & Multi-Stage Rankings', () => {
 
       // Filter: advancing -> Alice
       const advancingList = candidates.filter(
-        (c) => c.status === 'accepted' || c.stage !== currentStage || c.status === 'advanced',
+        (c) => c.status === 'accepted' || c.stage !== currentStage,
       )
       assert.equal(advancingList.length, 1)
       assert.equal(advancingList[0].name, 'Alice')
@@ -326,7 +326,7 @@ describe('Pipeline Deliberation Mode & Multi-Stage Rankings', () => {
       candidates[0].status = 'in_progress'
 
       const advancing = candidates.filter(
-        (c) => c.status === 'accepted' || c.stage !== currentStage || c.status === 'advanced',
+        (c) => c.status === 'accepted' || c.stage !== currentStage,
       )
       const undecided = candidates.filter(
         (c) => c.status === 'in_progress' && c.stage === currentStage,
@@ -357,7 +357,7 @@ describe('Pipeline Deliberation Mode & Multi-Stage Rankings', () => {
       const advancing = candidates.filter(
         (c) =>
           c.status !== 'rejected' &&
-          (c.status === 'accepted' || c.stage !== currentStage || c.status === 'advanced'),
+          (c.status === 'accepted' || c.stage !== currentStage),
       )
       const rejected = candidates.filter((c) => c.status === 'rejected')
       const undecided = candidates.filter(
@@ -470,7 +470,7 @@ describe('Pipeline Deliberation Mode & Multi-Stage Rankings', () => {
           application: {
             id: 'c1',
             cohort: 'freshman',
-            status: 'advanced' as ApplicationStatus,
+            status: 'in_progress' as ApplicationStatus,
             stage: 'coffee_chat' as Stage,
           },
         },
@@ -516,7 +516,6 @@ describe('Pipeline Deliberation Mode & Multi-Stage Rankings', () => {
           const isAdv =
             c.application.status !== 'rejected' &&
             (c.application.status === 'accepted' ||
-              c.application.status === 'advanced' ||
               c.application.stage !== currentStage)
           if (isAdv) entry.advancing++
         }
@@ -550,8 +549,7 @@ describe('Pipeline Deliberation Mode & Multi-Stage Rankings', () => {
           rejected++
         } else if (
           c.application.status === 'accepted' ||
-          c.application.stage !== currentStage ||
-          c.application.status === 'advanced'
+          c.application.stage !== currentStage
         ) {
           advancing++
         } else {

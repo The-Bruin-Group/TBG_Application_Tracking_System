@@ -242,9 +242,7 @@ export default function Deliberation() {
       if (statusFilter === 'advancing') {
         const isAdv =
           c.application.status !== 'rejected' &&
-          (c.application.stage !== currentStage ||
-            c.application.status === 'accepted' ||
-            c.application.status === 'advanced')
+          (c.application.stage !== currentStage || c.application.status === 'accepted')
         if (!isAdv) return false
       }
       if (statusFilter === 'rejected' && c.application.status !== 'rejected') return false
