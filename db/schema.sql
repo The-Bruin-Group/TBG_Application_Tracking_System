@@ -1835,18 +1835,12 @@ $$;
 -- populated database. A no-op on a fresh database, where new cycles seed
 -- themselves through seed_round_config() instead.
 --
--- Final Round went from one "Overall Rating" to three sections. A cycle that
--- has not graded Final Round drops "overall" first so the seed gives it the
--- sections; one that has keeps it, since review_scores would otherwise call its
--- {"overall": n} reviews incomplete (migration 20260921000300).
-delete from round_categories rc
-where rc.stage = 'final_round'
-  and rc.key = 'overall'
-  and not exists (
-    select 1 from reviews r
-    join applications a on a.id = r.application_id
-    where a.cycle_id = rc.cycle_id and r.stage = 'final_round'
-  );
+-- Final Round went from one "Overall Rating" to three sections. Every cycle
+-- drops "overall" first so the seed gives it the sections (migrations
+-- 20260921000300 and 20260921000400).
+delete from round_categories
+where stage = 'final_round'
+  and key = 'overall';
 
 do $$
 declare c record;
