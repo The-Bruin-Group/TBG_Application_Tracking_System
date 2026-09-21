@@ -37,11 +37,6 @@ type StageFilter = Stage | 'all'
 const REVIEW_ROUNDS: Stage[] = ['coffee_chat', 'group_showcase', 'final_round']
 
 /**
- * Stages where a candidate's assigned reviewers are worth showing. Reviewers are
- * assigned from the group showcase onward, so the application and coffee-chat
- * rounds have none to show.
- */
-/**
  * Rounds that hold reviews, oldest first. `decision` is absent on purpose: it
  * holds none, which is why a decided candidate needs a score from further back.
  * `final_round` is here even though no application ever sits at it — the cohort
@@ -50,6 +45,11 @@ const REVIEW_ROUNDS: Stage[] = ['coffee_chat', 'group_showcase', 'final_round']
  */
 const SCORED_ROUNDS: Stage[] = ['application', 'coffee_chat', 'group_showcase', 'final_round']
 
+/**
+ * Stages where a candidate's assigned reviewers are worth showing. Reviewers are
+ * assigned from the group showcase onward, so the application and coffee-chat
+ * rounds have none to show.
+ */
 const REVIEWER_STAGES: Stage[] = ['group_showcase', 'final_round', 'decision']
 const reviewersVisibleFor = (stage: Stage) => REVIEWER_STAGES.includes(stage)
 
@@ -412,12 +412,6 @@ function Roster({
 
   const notScored = <span className="text-xs text-slate-400">Not scored</span>
   /**
-   * The score is keyed to each candidate's own round for everyone. The
-   * application round shows only the Bradley-Terry comparison strength; review and
-   * decision rounds show a 1–5 star scale — admins with the raw average +
-   * bias-adjusted detail, members the mean.
-   */
-  /**
    * The score a round holds for a candidate, in that round's own unit, or null
    * if it holds none. Split out of renderScore so the same reading can be taken
    * of a round the candidate has already left.
@@ -466,6 +460,17 @@ function Roster({
    * A candidate still IN a scoring round keeps reading "Not scored" when they
    * have no reviews yet. That is not the same fact and should not look like it:
    * it means someone still has to grade them.
+   *
+   * Known gap: the `application` iteration of the walk cannot currently fire.
+   * Neither source has a row for a candidate who has left that round —
+   * application_rankings() filters `a.stage = 'application'`, and the round is
+   * pairwise-only (ROUND_CONFIG.application has no categories), so
+   * application_scores holds nothing for it either. A candidate who reached
+   * decision without a completed interview-round review therefore still reads
+   * "Not scored" despite having a Bradley-Terry strength. Closing it means
+   * widening that RPC, which also feeds the deliberation cohort view, so it is
+   * a data change rather than one made here. The iteration stays so the walk
+   * describes the intended rule and starts working the moment the data does.
    */
   function renderScore(app: Application) {
     const own = scoreAt(app, app.stage)

@@ -5,7 +5,6 @@ import {
   Avatar,
   Button,
   Drawer,
-  RatingStars,
   StageBadge,
   StatusBadge,
   formatDate,
@@ -518,10 +517,7 @@ function ScoreTile({
       {value === null ? (
         <div className="mt-1 text-sm text-slate-400">N/A</div>
       ) : (
-        <div className="mt-1 flex items-center gap-2">
-          <RatingStars value={value} />
-          <span className="text-sm font-semibold tabular text-slate-700">{value.toFixed(1)}</span>
-        </div>
+        <div className="mt-1 text-sm font-semibold tabular text-slate-700">{value.toFixed(1)}</div>
       )}
       <div className="mt-1 text-[11px] text-slate-400">{hint}</div>
     </div>

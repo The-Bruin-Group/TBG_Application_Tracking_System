@@ -238,29 +238,6 @@ export function Avatar({
   )
 }
 
-export function RatingStars({ value }: { value: number | null }) {
-  if (value === null) {
-    return <span className="text-xs text-slate-400">Not scored</span>
-  }
-  const rounded = Math.round(value)
-  return (
-    <span className="inline-flex items-center gap-0.5" title={`${value.toFixed(1)} of 5`}>
-      {[1, 2, 3, 4, 5].map((n) => (
-        <span
-          key={n}
-          className={n <= rounded ? 'text-gold-500' : 'text-slate-200'}
-          aria-hidden
-        >
-          ★
-        </span>
-      ))}
-      <span className="ml-1 text-xs font-medium text-slate-600 tabular" aria-hidden>
-        {value.toFixed(1)}
-      </span>
-      <span className="sr-only">{value.toFixed(1)} out of 5</span>
-    </span>
-  )
-}
 
 /** Segmented progress bar — complete / in progress / not started. */
 export function ProgressBar({
