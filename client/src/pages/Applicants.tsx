@@ -55,10 +55,6 @@ interface Columns {
    * the application stage, and each cell renders only for those candidates. */
   showReferrals: boolean
   showScore: boolean
-  /** Applicant / Year+Major / Round always render; the rest are conditional. Rows
-   * that span the whole table (the empty state, and the virtualizer's spacers)
-   * need the real count — a hardcoded span leaves them wider than the header. */
-  count: number
 }
 
 /**
@@ -81,64 +77,84 @@ function columnsFor(
     showReviewers,
     showReferrals,
     showScore,
-    count: 3 + [showScore, showReviewers, showReferrals].filter(Boolean).length,
   }
 }
 
 /**
- * Column widths for the roster table, in rem, left to right. Applicant is `null`:
- * it takes whatever width is left, but never less than APPLICANT_MIN_REM.
+ * Column widths for the roster table, in rem, left to right. Every real column
+ * is fixed; the `null` at the end is a spacer that absorbs whatever width is
+ * left over.
  *
  * The table is virtualized, so only the ~15 rows near the viewport are in the
- * DOM at a time. Under the browser's automatic table layout each column is sized
- * to the widest content among those rows, so a long major scrolling into view
- * widened Year / Major and shoved every column after it sideways — and so did a
- * long name or email, or a row with more reviewers. `table-layout: fixed` sizes
- * columns from these widths alone; content that does not fit truncates instead.
+ * DOM at a time. Under the browser's automatic table layout each column is
+ * sized to the widest content among those rows, so a long major scrolling into
+ * view widened Year / Major and shoved every column after it sideways.
+ * `table-layout: fixed` sizes columns from these widths alone; content that
+ * does not fit truncates instead.
+ *
+ * Under a fixed layout exactly one column absorbs the slack, and which one is a
+ * design decision. Applicant used to have the job, which made its width a
+ * function of how many OTHER columns happened to be visible rather than of its
+ * own content: on the admin "All rounds" view — three columns on a 1440px
+ * screen — it inflated to ~1200px and opened a 561px gap between the name and
+ * Year / Major. A spacer that renders nothing takes the slack instead, so the
+ * content packs left and the dead space collects at the right edge, where it
+ * belongs to no column.
+ *
+ * The table still stretches to `w-full` rather than shrinking to its natural
+ * width: rows carry a status tint and a left accent bar (STATUS_ROW_STYLES),
+ * and those have to span the whole card, not stop halfway across it.
  *
  * Widths are content-derived, not guessed. Measured intrinsic widths of the
- * widest thing each column must show, at the app's own type scale, in px
- * (a cell's usable box is its width less the 40px of `px-5`):
+ * widest thing each column must show, at the app's own type scale, in px (a
+ * cell's usable box is its width less the 40px of `px-5`):
  *
- *   Year / Major  header "YEAR / MAJOR" 88 — majors are long and truncate
- *   Round         "Group Showcase" pill (4 dots + label)          168
- *   Score         "adj 4.2 · 12 reviews"                           95
- *   Reviewers     four 28px avatars, gap-1.5                      130
+ *   Applicant     28px avatar + 12px gap + 190px email      230
+ *   Year / Major  "’29 · Business economics, pre-law"       194
+ *   Round         "Group Showcase" pill (4 dots + label)    168
+ *   Score         five stars + the value                    104
+ *   Reviewers     four 28px avatars, gap-1.5                130
  *   Referrals     "Edit referral" 95 + gap 6 + "Referrals · 12" 102
  *
- * Every column clears its number, or it paints over the column to its right —
- * which is what "Group Showcase" did at 12.5rem, by 7px. Referrals is sized to
- * hold both its buttons on one line: below ~15.5rem they wrap and every
- * referral row grows from ~62px to 93px.
+ * Applicant is sized so names always show whole (the longest measured 138px)
+ * and lets the longest emails truncate to their tooltip — you scan a roster by
+ * name, not by address. Score keeps only 8px of slack, which would be reckless
+ * for a label but is fine here: five glyphs and a tabular `N.N` are a bounded
+ * shape that cannot grow, unlike a stage name someone may one day rename.
  *
- * Status has no column: it is the row's own tint (see STATUS_ROW_STYLES), which
- * is what freed the room for the widths above. Reviewers and Referrals are
- * mutually exclusive for admins (Referrals shows only on the Application filter,
- * Reviewers only from Group Showcase on), so the widest table is five columns:
- * 13 + 13 + 13.5 + 9.5 + 16 = 65rem, inside the ~1152px content area of a
- * 1440px screen. Past that the roster gains a horizontal scrollbar rather than
- * squeezing anything. Derived from `Columns` like everything else here, so the
- * loading skeleton lays out the same widths and nothing shifts when data lands.
+ * Reviewers and Referrals are mutually exclusive for admins (Referrals shows
+ * only on the Application filter, Reviewers only from Group Showcase on), so
+ * the widest table is 17 + 15 + 13.5 + 9.5 + 16 = 71rem — inside the ~1152px
+ * content area of a 1440px screen. Past that the roster scrolls horizontally
+ * rather than squeezing anything. Derived from `Columns` like everything else
+ * here, so the loading skeleton lays out the same widths and nothing shifts
+ * when the data lands.
  */
-const APPLICANT_MIN_REM = 13
-
 function columnWidths(columns: Columns): (number | null)[] {
   return [
-    null, // Applicant — flexes, floored at APPLICANT_MIN_REM
-    13, // Year / Major — truncates; the extra room buys whole words
-    13.5, // Round — 176px usable against the 168px "Group Showcase" pill
+    17, // Applicant
+    15, // Year / Major
+    13.5, // Round
     ...(columns.showScore ? [9.5] : []),
     ...(columns.showReviewers ? [11.5] : []),
     ...(columns.showReferrals ? [16] : []),
+    null, // spacer — takes the slack so no content column has to
   ]
 }
 
-/** The `<colgroup>` and the minimum table width the widths above imply. */
+/**
+ * The `<colgroup>`, the minimum table width the widths imply, and the number of
+ * cells a full-width row spans. `colSpan` lives here rather than on `Columns`
+ * because the spacer is a column the data does not know about: a count derived
+ * from the visible fields would leave the empty state and the virtualizer's
+ * spacer rows one cell short of the header.
+ */
 function rosterLayout(columns: Columns) {
   const widths = columnWidths(columns)
   const fixedRem = widths.reduce<number>((sum, w) => sum + (w ?? 0), 0)
   return {
-    minWidth: `${APPLICANT_MIN_REM + fixedRem}rem`,
+    minWidth: `${fixedRem}rem`,
+    colSpan: widths.length,
     colgroup: (
       <colgroup>
         {widths.map((w, i) => (
@@ -240,7 +256,7 @@ function Roster({
   columns: Columns
 }) {
   const { user } = useSession()
-  const { showReviewers, showReferrals, showScore, count: columnCount } = columns
+  const { showReviewers, showReferrals, showScore } = columns
 
   /**
    * One `useSuspenseQueries` rather than six `useSuspenseQuery` calls: a
@@ -528,12 +544,15 @@ function Roster({
                   {showScore && <th className="px-5 py-3.5">Score</th>}
                   {showReviewers && <th className="px-5 py-3.5">Reviewers</th>}
                   {showReferrals && <th className="px-5 py-3.5">Referrals</th>}
+                  {/* Spacer: holds the leftover width so no content column has
+                      to. Empty on purpose — it labels nothing. */}
+                  <th />
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {visible.length === 0 ? (
                   <tr>
-                    <td colSpan={columnCount} className="p-0 border-b-0">
+                    <td colSpan={layout.colSpan} className="p-0 border-b-0">
                       <EmptyState
                         title="No applicants match"
                         hint={
@@ -550,7 +569,7 @@ function Roster({
                       <tr>
                         <td
                           style={{ height: `${rowVirtualizer.getVirtualItems()[0].start}px` }}
-                          colSpan={columnCount}
+                          colSpan={layout.colSpan}
                         />
                       </tr>
                     )}
@@ -631,6 +650,7 @@ function Roster({
                               )}
                             </td>
                           )}
+                          <td />
                         </tr>
                       )
                     })}
@@ -645,7 +665,7 @@ function Roster({
                               ].end
                             }px`,
                           }}
-                          colSpan={columnCount}
+                          colSpan={layout.colSpan}
                         />
                       </tr>
                     )}
@@ -726,6 +746,7 @@ function RosterSkeleton({ columns }: { columns: Columns }) {
                     <Skeleton className="h-4 w-12" />
                   </td>
                 )}
+                <td />
               </tr>
             ))}
           </tbody>
