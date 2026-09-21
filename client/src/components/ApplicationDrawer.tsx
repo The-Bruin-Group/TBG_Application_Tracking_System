@@ -80,11 +80,17 @@ export default function ApplicationDrawer({
     () => listReviews(app.id),
     [app.id],
   )
-  // Written responses power the application round (and the decision fallback),
-  // never the review-round scorecard — and are hidden from members.
+  // Written responses are the decision-stage fallback only, and admin-only.
+  //
+  // The application round used to show them too, inline and in full. It no
+  // longer does: reviewers read responses in the grading flow, where they are
+  // the thing being graded, and the scorecard is a summary. The fetch is gated
+  // to match, so the drawer stops pulling every essay over the wire during the
+  // round with the most candidates in it.
+  const showResponses = isAdmin && !isReviewRound && !isApplicationRound
   const { data: responses } = useAsync(
-    () => (isAdmin && !isReviewRound ? getApplicationResponses(app.id) : Promise.resolve([])),
-    [app.id, isReviewRound, isAdmin],
+    () => (showResponses ? getApplicationResponses(app.id) : Promise.resolve([])),
+    [app.id, showResponses],
   )
   const { data: referrals } = useAsync(
     () => (isApplicationRound && cycle ? listReferrals(cycle.id) : Promise.resolve([])),
@@ -314,27 +320,10 @@ export default function ApplicationDrawer({
           )}
 
 
-          {/* Application round: the written responses and referrals. */}
+          {/* Application round: referrals. Written responses belong to the
+              grading flow, not to this summary. */}
           {isApplicationRound && (
             <>
-              {isAdmin && responses && responses.length > 0 && (
-                <section>
-                  <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500">
-                    Written responses
-                  </h3>
-                  <dl className="mt-2 space-y-4">
-                    {responses.map((response) => (
-                      <div key={response.prompt_id}>
-                        <dt className="text-sm font-medium text-slate-700">{response.prompt}</dt>
-                        <dd className="mt-1 text-sm leading-relaxed text-slate-600">
-                          {response.answer}
-                        </dd>
-                      </div>
-                    ))}
-                  </dl>
-                </section>
-              )}
-
               <section>
                 <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500">
                   Referrals
@@ -469,7 +458,7 @@ export default function ApplicationDrawer({
           )}
 
           {/* Decision (or any other) stage keeps the written responses fallback for admins. */}
-          {isAdmin && !isApplicationRound && !isReviewRound && responses && responses.length > 0 && (
+          {showResponses && responses && responses.length > 0 && (
             <section>
               <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500">
                 Written responses
