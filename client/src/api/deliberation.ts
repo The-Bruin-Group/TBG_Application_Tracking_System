@@ -1,7 +1,7 @@
 import { apiGet, apiPost, apiPut } from '../lib/api'
 import type {
   Application,
-  ApplicationStatus,
+  DecisionStatus,
   EssayResponse,
   Review,
   Stage,
@@ -96,7 +96,7 @@ export async function batchAdvanceStage(
 
 export async function setCandidateStatus(
   applicationId: string,
-  status: ApplicationStatus,
+  status: DecisionStatus,
   note?: string,
 ): Promise<void> {
   await apiPost('/api/deliberation/status', {
@@ -108,7 +108,7 @@ export async function setCandidateStatus(
 
 export async function batchSetStatus(
   applicationIds: string[],
-  status: ApplicationStatus,
+  status: DecisionStatus,
   note?: string,
 ): Promise<number> {
   if (applicationIds.length === 0) return 0

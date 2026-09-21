@@ -144,6 +144,37 @@ const STATUS_STYLES: Record<
   },
 }
 
+const UNTINTED_ROW = 'border-l-transparent hover:bg-slate-50/80'
+
+/**
+ * Row tints for the applicant roster, which codes status by colouring the whole
+ * row instead of spending a column on a badge. Lives beside STATUS_STYLES so the
+ * two readings of a status cannot drift apart.
+ *
+ * The roster query filters by cycle and nothing else, so a decided or withdrawn
+ * candidate sits in the list looking exactly like a live one. That is what the
+ * tint is for. `in_progress` stays untinted because it is the overwhelming
+ * majority of rows — tinting it would colour the whole table and leave nothing
+ * to notice. The accent is a left border, which survives the hover tint and
+ * gives the eye a hard edge to scan down.
+ *
+ * `advanced` is untinted because nothing can produce it: advancing writes
+ * `in_progress` (see batch_advance_candidates_for_actor), withdrawal writes
+ * `withdrawn`, and the deliberation endpoint is only ever called with
+ * `accepted` or `rejected`. It stays in the map rather than the type so the
+ * compiler still forces a decision here when a status is added.
+ */
+export const STATUS_ROW_STYLES: Record<ApplicationStatus, string> = {
+  in_progress: UNTINTED_ROW,
+  advanced: UNTINTED_ROW,
+  accepted: 'border-l-success bg-success-bg/70 hover:bg-success-bg',
+  rejected: 'border-l-danger/60 bg-danger-bg/40 hover:bg-danger-bg/70',
+  withdrawn: 'border-l-slate-300 bg-slate-50 hover:bg-slate-100/80',
+}
+
+/** The plain-text reading of a status, for tooltips and screen readers. */
+export const statusLabel = (status: ApplicationStatus) => STATUS_STYLES[status].label
+
 export function StatusBadge({ status }: { status: ApplicationStatus }) {
   const { label, className, strike } = STATUS_STYLES[status]
   return (
@@ -207,29 +238,6 @@ export function Avatar({
   )
 }
 
-export function RatingStars({ value }: { value: number | null }) {
-  if (value === null) {
-    return <span className="text-xs text-slate-400">Not scored</span>
-  }
-  const rounded = Math.round(value)
-  return (
-    <span className="inline-flex items-center gap-0.5" title={`${value.toFixed(1)} of 5`}>
-      {[1, 2, 3, 4, 5].map((n) => (
-        <span
-          key={n}
-          className={n <= rounded ? 'text-gold-500' : 'text-slate-200'}
-          aria-hidden
-        >
-          ★
-        </span>
-      ))}
-      <span className="ml-1 text-xs font-medium text-slate-600 tabular" aria-hidden>
-        {value.toFixed(1)}
-      </span>
-      <span className="sr-only">{value.toFixed(1)} out of 5</span>
-    </span>
-  )
-}
 
 /** Segmented progress bar — complete / in progress / not started. */
 export function ProgressBar({

@@ -88,6 +88,16 @@ export type ApplicationStatus =
   | 'rejected'
   | 'withdrawn'
 
+/**
+ * The subset a deliberation decision may set. Mirrors the server's
+ * DecisionStatusEnum, which is what /api/deliberation/status now accepts — the
+ * other three statuses reach the column by their own routes (advance and reset
+ * write `in_progress`, the candidate's own withdrawal writes `withdrawn`), and
+ * `advanced` has no writer at all. Narrowing the call signatures means an
+ * invalid decision fails to compile rather than coming back as a 400.
+ */
+export type DecisionStatus = Extract<ApplicationStatus, 'accepted' | 'rejected'>
+
 export interface User {
   id: string
   /** Generated in Postgres from first + last; read-only here. */

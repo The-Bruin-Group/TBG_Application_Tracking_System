@@ -31,29 +31,6 @@ export type NavItem = {
 }
 export type NavGroup = { heading: string; items: NavItem[] }
 
-export function getNavGroups(role: Role, currentStage?: Stage | null) {
-  return NAV_BY_ROLE[role]
-    .map((group) => ({
-      ...group,
-      items: group.items
-        .filter((item) => {
-          // If stages aren't specified, display by default
-          if (!item.stages || !currentStage) return true
-          return item.stages.includes(currentStage)
-        })
-        .map((item) => ({
-          ...item,
-          label: typeof item.label === 'function' ? item.label(currentStage) : item.label,
-        })),
-    }))
-    // Hide navigation sections if all items inside are filtered out
-    .filter((group) => group.items.length > 0)
-}
-
-/**
- * Base navigation template. 
- * Add a `stages` array to any item to restrict its visibility to specific cycle stages.
- */
 export const NAV_BY_ROLE: Record<Role, NavGroup[]> = {
   admin: [
     {
@@ -165,6 +142,30 @@ export const NAV_BY_ROLE: Record<Role, NavGroup[]> = {
     },
   ],
 }
+
+export function getNavGroups(role: Role, currentStage?: Stage | null) {
+  return NAV_BY_ROLE[role]
+    .map((group) => ({
+      ...group,
+      items: group.items
+        .filter((item) => {
+          // If stages aren't specified, display by default
+          if (!item.stages || !currentStage) return true
+          return item.stages.includes(currentStage)
+        })
+        .map((item) => ({
+          ...item,
+          label: typeof item.label === 'function' ? item.label(currentStage) : item.label,
+        })),
+    }))
+    // Hide navigation sections if all items inside are filtered out
+    .filter((group) => group.items.length > 0)
+}
+
+/**
+ * Base navigation template. 
+ * Add a `stages` array to any item to restrict its visibility to specific cycle stages.
+ */
 
 const ROLE_LABELS: Record<Role, string> = {
   admin: 'Admin',

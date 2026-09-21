@@ -38,7 +38,7 @@ export default function ReferralCell({
   const mineIsHere = !!mine
 
   return (
-    <div className="flex items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
+    <div className="flex flex-wrap items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
       <Button
         variant={mineIsHere ? 'gold' : 'secondary'}
         size="sm"

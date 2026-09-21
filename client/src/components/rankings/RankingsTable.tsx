@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom'
 import type { Application, GradeCohort } from '../../types'
 import { GRADE_COHORT_LABELS } from '../../types'
 import type { ApplicationScore, RankingRow } from '../../api/scoring'
-import { Avatar, Card, EmptyState, RatingStars, Spinner, StatusBadge } from '../ui'
+import { Avatar, Card, EmptyState, Spinner, StatusBadge } from '../ui'
 import { CoverageBadge } from './PairwiseCoverageSummary'
 
 export function ApplicationRankingsTable({
@@ -209,7 +209,6 @@ export function CoffeeChatRankingsTable({
                         <div className="tabular text-sm font-bold text-success">
                           {mean.toFixed(2)}
                         </div>
-                        <RatingStars value={mean} />
                       </div>
                     ) : (
                       <span className="text-xs text-slate-400">Not scored</span>
@@ -311,7 +310,6 @@ export function FinalRoundRankingsTable({
                           <div className="tabular text-sm font-bold text-success">
                             {mean.toFixed(2)}
                           </div>
-                          <RatingStars value={mean} />
                         </div>
                       ) : (
                         <span className="text-xs text-slate-400">Not scored</span>
