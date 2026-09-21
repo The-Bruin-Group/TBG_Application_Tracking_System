@@ -180,6 +180,18 @@ jobs:
           echo "Asserting application rankings hold steady when candidates advance..."
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f db/tests/test_rankings_full_cohort.sql
 
+      - name: Run Adjusted Rubric Clamp Suite
+        id: adjusted_rubric_clamp
+        run: |
+          echo "Asserting rubric adjusted means stay on the 1-5 scale..."
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f db/tests/test_adjusted_rubric_clamp.sql
+
+      - name: Run Final Round Sections Suite
+        id: final_round_sections
+        run: |
+          echo "Asserting Final Round scores three sections..."
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f db/tests/test_final_round_sections.sql
+
       - name: Run Function Grants Suite
         id: function_grants
         run: |
@@ -219,6 +231,8 @@ jobs:
             echo "| Candidate transitions suite | $(res '${{ steps.transitions.outcome }}') |"
             echo "| Pairwise snapshot suite | $(res '${{ steps.pairwise_snapshot.outcome }}') |"
             echo "| Rankings full cohort suite | $(res '${{ steps.rankings_full_cohort.outcome }}') |"
+            echo "| Adjusted rubric clamp suite | $(res '${{ steps.adjusted_rubric_clamp.outcome }}') |"
+            echo "| Final round sections suite | $(res '${{ steps.final_round_sections.outcome }}') |"
             echo "| Function grants suite | $(res '${{ steps.function_grants.outcome }}') |"
             echo "| Table grants suite | $(res '${{ steps.table_grants.outcome }}') |"
             echo "| Cascade & lifecycle suite | $(res '${{ steps.cascade.outcome }}') |"

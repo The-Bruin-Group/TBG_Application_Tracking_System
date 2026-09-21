@@ -3,7 +3,7 @@ import type {
   DeliberationCandidateDetail,
 } from '../../api/deliberation'
 import type { Stage } from '../../types'
-import { ROUND_CONFIG, STAGE_LABELS } from '../../types'
+import { ROUND_CONFIG, STAGE_LABELS, reviewCategories } from '../../types'
 import type { WordFrequency } from '../../lib/wordCloud'
 import { WordCloud } from '../WordCloud'
 import type { DeliberationNote } from '../../lib/deliberationNotes'
@@ -474,7 +474,7 @@ export function DeliberationDossier({
 
                       {/* Category Scores */}
                       <div className="mt-2.5 flex flex-wrap gap-1.5">
-                        {ROUND_CONFIG[rev.stage as Stage]?.categories.map((cat) => (
+                        {reviewCategories(rev.stage as Stage, rev.scores).map((cat) => (
                           <span
                             key={cat.id}
                             className="rounded bg-bruin-50 px-2 py-0.5 text-xs font-semibold text-bruin-800"

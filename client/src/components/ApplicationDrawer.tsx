@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { Application, Review, Stage, User } from '../types'
-import { COHORT_STAGES, ROUND_CONFIG, STAGE_LABELS, VOTE_LEVELS } from '../types'
+import { COHORT_STAGES, ROUND_CONFIG, STAGE_LABELS, VOTE_LEVELS, reviewCategories } from '../types'
 import {
   Avatar,
   Button,
@@ -419,7 +419,7 @@ export default function ApplicationDrawer({
                           </div>
                         )}
                         <div className="flex flex-wrap gap-1.5">
-                          {ROUND_CONFIG[review.stage].categories.map((category) => (
+                          {reviewCategories(review.stage, review.scores).map((category) => (
                             <ScoreChip
                               key={category.id}
                               label={category.label}

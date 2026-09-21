@@ -161,10 +161,12 @@ export async function listGroups(env: Bindings, actor: Actor, cycleId: string, s
     `)
     .eq('cycle_id', cycleId)
     .eq('stage', stage)
-    .order('label', { ascending: true })
   if (error) throw new Error(`groups read failed: ${error.message}`)
 
-  const rows = (data ?? []) as any[]
+  // Sorted here rather than in SQL: Postgres orders labels as text, which puts
+  // "Group 10" between "Group 1" and "Group 2".
+  const rows = ((data ?? []) as any[]).sort((a, b) =>
+    a.label.localeCompare(b.label, undefined, { numeric: true }))
   // A candidate since rejected or withdrawn is no longer part of the group;
   // the grading queue already leaves them out, so the two screens agree.
   const active = (m: any) => m.applications && m.applications.status !== 'rejected' && m.applications.status !== 'withdrawn'

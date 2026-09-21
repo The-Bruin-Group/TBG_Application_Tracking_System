@@ -1789,14 +1789,22 @@ begin
   insert into round_categories (cycle_id, stage, key, label, position)
   select p_cycle, v.stage::stage, v.key, v.label, v.position
   from (values
-    ('application',    'resume',             'Resume',                  0),
-    ('application',    'why_tbg',            'Why The Bruin Group?',    1),
-    ('application',    'why_consulting',     'Why Consulting?',         2),
-    ('coffee_chat',    'overall',            'Overall Rating',          0),
-    ('group_showcase', 'overall',            'Overall Rating',          0),
-    ('final_round',    'overall',            'Overall Rating',          0),
-    ('decision',       'overall',            'Overall Rating',          0)
+    ('application',    'resume',             'Resume',                      0),
+    ('application',    'why_tbg',            'Why The Bruin Group?',        1),
+    ('application',    'why_consulting',     'Why Consulting?',             2),
+    ('coffee_chat',    'overall',            'Overall Rating',              0),
+    ('group_showcase', 'overall',            'Overall Rating',              0),
+    ('final_round',    'resume_walkthrough', 'Walk Me Through Your Resume', 0),
+    ('final_round',    'behavioral',         'Behavioral',                  1),
+    ('final_round',    'case',               'Case',                        2),
+    ('decision',       'overall',            'Overall Rating',              0)
   ) as v(stage, key, label, position)
+  -- A stage the cycle already has categories for is left alone, so re-seeding
+  -- never mixes new categories in beside old ones (migration 20260921000300).
+  where not exists (
+    select 1 from round_categories rc
+    where rc.cycle_id = p_cycle and rc.stage = v.stage::stage
+  )
   on conflict do nothing;
 
   insert into rubric_bands (cycle_id, stage, category_key, score, title, detail)
@@ -1826,6 +1834,20 @@ $$;
 -- Backfill any cycle that already exists when this schema is (re-)applied over a
 -- populated database. A no-op on a fresh database, where new cycles seed
 -- themselves through seed_round_config() instead.
+--
+-- Final Round went from one "Overall Rating" to three sections. A cycle that
+-- has not graded Final Round drops "overall" first so the seed gives it the
+-- sections; one that has keeps it, since review_scores would otherwise call its
+-- {"overall": n} reviews incomplete (migration 20260921000300).
+delete from round_categories rc
+where rc.stage = 'final_round'
+  and rc.key = 'overall'
+  and not exists (
+    select 1 from reviews r
+    join applications a on a.id = r.application_id
+    where a.cycle_id = rc.cycle_id and r.stage = 'final_round'
+  );
+
 do $$
 declare c record;
 begin
@@ -2085,7 +2107,8 @@ grant execute on function application_rankings(uuid, applicant_pool) to service_
 --     trusted to define their own scale from nothing.
 --   * Reviewer effects are re-centered to mean zero every pass, which anchors
 --     the model (μ + candidate_i lands on the original 1–5 score scale, so a
---     candidate seen by average-bias reviewers gets adjusted ≈ raw).
+--     candidate seen by average-bias reviewers gets adjusted ≈ raw). The result
+--     is clamped to [1, 5], as deliberation_scores_adjusted() is.
 --
 -- Caveat: the split between candidate and reviewer effects is only globally
 -- comparable when the reviewer×candidate assignment graph is connected. With
@@ -2196,13 +2219,14 @@ begin
   end loop;
 
   -- Subquery columns are aliased to non-OUT names (mean_val/cnt) so plpgsql
-  -- never confuses them with the RETURNS TABLE output columns.
+  -- never confuses them with the RETURNS TABLE output columns. The adjusted
+  -- mean is clamped to the 1-5 scale every score is given on.
   return query
   select
     v_app_ids[gs.idx],
     agg.mean_val,
-    round((mu + c[gs.idx])::numeric, 4),
-    round((mu + c[gs.idx] - agg.mean_val)::numeric, 4),
+    round(greatest(1.0, least(5.0, mu + c[gs.idx]))::numeric, 4),
+    round((greatest(1.0, least(5.0, mu + c[gs.idx])) - agg.mean_val)::numeric, 4),
     agg.cnt
   from generate_series(1, n) as gs(idx)
   cross join lateral (

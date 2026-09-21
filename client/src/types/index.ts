@@ -484,7 +484,9 @@ export const ROUND_CONFIG: Record<Stage, RoundConfig> = {
     title: 'Final round',
     surface: 'interview',
     categories: [
-      { id: 'overall', label: 'Overall Rating' },
+      { id: 'resume_walkthrough', label: 'Walk Me Through Your Resume' },
+      { id: 'behavioral', label: 'Behavioral' },
+      { id: 'case', label: 'Case' },
     ],
     guidance: INTERVIEW_RUBRIC,
     noteFields: [{ id: 'notes', label: 'Notes', placeholder: 'Your Notes big bro.' }],
@@ -500,6 +502,21 @@ export const ROUND_CONFIG: Record<Stage, RoundConfig> = {
   },
 }
 
+/**
+ * The categories to show for one saved review. Usually the round's current
+ * ones, but a round's categories can change between cycles (Final Round went
+ * from one "Overall Rating" to three sections), so a review scored under the
+ * old set falls back to the keys it actually carries rather than showing a
+ * row of blanks.
+ */
+export function reviewCategories(stage: Stage, scores: Record<string, number | null>): GradeCategory[] {
+  const configured = ROUND_CONFIG[stage]?.categories ?? []
+  if (configured.some((c) => c.id in scores)) return configured
+  return Object.keys(scores).map((id) => ({
+    id,
+    label: id === 'overall' ? 'Overall Rating' : id,
+  }))
+}
 
 /** One entry in the applicant-facing status timeline. */
 export interface TimelineEvent {
