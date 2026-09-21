@@ -169,15 +169,24 @@ export default function ApplicationRankings() {
     [apps],
   )
 
-  // Every ranked application-stage candidate (all cohorts) — drives the coverage
-  // metrics, which describe the flat, all-cohort generator.
+  // Every ranked candidate still in the application round (all cohorts) — the
+  // rows of the application leaderboard.
+  //
+  // The stage filter lives here, not in the RPC. application_rankings() ranks
+  // everyone who was ever in the round, so that advancing someone neither
+  // discards their comparisons nor shifts everyone else's score; which of those
+  // candidates a screen lists is the screen's call. This one lists the round's
+  // current occupants, as it always has — now with scores that hold still.
   const rankedRows = useMemo(() => {
     return (rankings ?? [])
       .map((ranking) => ({
         ranking,
         app: appById.get(ranking.application_id) ?? null,
       }))
-      .filter((row): row is { ranking: RankingRow; app: Application } => row.app !== null)
+      .filter(
+        (row): row is { ranking: RankingRow; app: Application } =>
+          row.app !== null && row.app.stage === 'application',
+      )
   }, [rankings, appById])
 
   // Application Stage Pairwise Rows — the ranked-pool table, filtered by cohort.
