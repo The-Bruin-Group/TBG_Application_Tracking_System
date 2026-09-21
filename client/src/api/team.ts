@@ -1,4 +1,5 @@
 import type { Role, Stage, User } from '../types'
+import { apiDelete, apiGet, apiPatch, apiPost } from '../lib/api'
 
 /**
  * Team and access management.
@@ -45,7 +46,6 @@ export async function listAllowlist(): Promise<AllowlistRow[]> {
   return apiGet<AllowlistRow[]>('/api/team/allowlist')
 }
 
-import { apiDelete, apiGet, apiPatch, apiPost } from '../lib/api'
 
 export async function inviteStaff(input: {
   email: string

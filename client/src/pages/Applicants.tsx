@@ -44,6 +44,21 @@ type StageFilter = Stage | 'all'
 const REVIEW_ROUNDS: Stage[] = ['coffee_chat', 'group_showcase', 'final_round']
 
 /**
+ * The sort control's options, in the order they are offered. Score is dropped
+ * from the list whenever it would compare two scales — see scoreSortable.
+ */
+const SORT_OPTIONS: { key: SortKey; dir: RosterSort['dir']; label: string }[] = [
+  { key: 'applicant', dir: 'asc', label: 'Name A–Z' },
+  { key: 'applicant', dir: 'desc', label: 'Name Z–A' },
+  { key: 'yearMajor', dir: 'asc', label: 'Year, earliest first' },
+  { key: 'yearMajor', dir: 'desc', label: 'Year, latest first' },
+  { key: 'round', dir: 'desc', label: 'Furthest along' },
+  { key: 'round', dir: 'asc', label: 'Earliest round' },
+  { key: 'score', dir: 'desc', label: 'Highest score' },
+  { key: 'score', dir: 'asc', label: 'Lowest score' },
+]
+
+/**
  * Rounds that hold reviews, oldest first. `decision` is absent on purpose: it
  * holds none, which is why a decided candidate needs a score from further back.
  * `final_round` is here even though no application ever sits at it — the cohort
@@ -336,7 +351,7 @@ function Roster({
    * never a render where the list is ordered by a key the controls have
    * already stopped showing.
    */
-  const activeSort = sort.key === 'score' && !scoreSortable(stageFilter) ? DEFAULT_SORT : sort
+  const activeSort = sort.key === 'score' && !scoreSortable(stageFilter, isAdmin) ? DEFAULT_SORT : sort
   const [selectedId, setSelectedId] = useState<string | null>(null)
 
   const parentRef = useRef<HTMLDivElement>(null)
@@ -441,7 +456,14 @@ function Roster({
    * them somewhere arbitrary in a list they did not ask to move.
    */
   function toggleSort(key: SortKey) {
-    setSort((prev) => ({ key, dir: prev.key === key && prev.dir === 'asc' ? 'desc' : 'asc' }))
+    // Compares against activeSort, not the raw state. They diverge after the
+    // score sort falls back — the header would show Applicant ascending while
+    // `sort` still said score, so the first click recomputed to ascending again
+    // and nothing moved.
+    setSort({
+      key,
+      dir: activeSort.key === key && activeSort.dir === 'asc' ? 'desc' : 'asc',
+    })
     parentRef.current?.scrollTo({ top: 0 })
   }
 
@@ -551,7 +573,12 @@ function Roster({
    * the cell uses — including the fallback — so the order you get is the order
    * of the figures you can see.
    */
-  const scoreOf = (app: Application) => resolveScore(app)?.value ?? null
+  // A declaration, not a `const` arrow: the sort memo above calls this during
+  // render, long before this line is reached. As an arrow it sat in the
+  // temporal dead zone and threw on every render.
+  function scoreOf(app: Application) {
+    return resolveScore(app)?.value ?? null
+  }
 
 
   return (
@@ -595,7 +622,7 @@ function Roster({
               className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs outline-none focus:border-bruin-800 focus:ring-1 focus:ring-bruin-800 transition cursor-pointer font-medium text-slate-700"
             >
               {SORT_OPTIONS.filter(
-                (o) => o.key !== 'score' || scoreSortable(stageFilter),
+                (o) => o.key !== 'score' || scoreSortable(stageFilter, isAdmin),
               ).map((o) => (
                 <option key={`${o.key}:${o.dir}`} value={`${o.key}:${o.dir}`}>
                   {o.label}
@@ -672,7 +699,7 @@ function Roster({
                     // with a 1-to-5 mean; ordering by it would read as a
                     // ranking of two different scales.
                     disabledReason={
-                      scoreSortable(stageFilter) ? undefined : 'Pick a round to sort by score'
+                      scoreSortable(stageFilter, isAdmin) ? undefined : 'Pick a round to sort by score'
                     }
                   />
                   {showReviewers && <th className="px-5 py-3.5">Reviewers</th>}
@@ -888,21 +915,6 @@ function RosterSkeleton({ columns }: { columns: Columns }) {
     </Card>
   )
 }
-
-/**
- * The sort control's options, in the order they are offered. Score is dropped
- * from the list whenever it would compare two scales — see scoreSortable.
- */
-const SORT_OPTIONS: { key: SortKey; dir: RosterSort['dir']; label: string }[] = [
-  { key: 'applicant', dir: 'asc', label: 'Name A–Z' },
-  { key: 'applicant', dir: 'desc', label: 'Name Z–A' },
-  { key: 'yearMajor', dir: 'asc', label: 'Year, earliest first' },
-  { key: 'yearMajor', dir: 'desc', label: 'Year, latest first' },
-  { key: 'round', dir: 'desc', label: 'Furthest along' },
-  { key: 'round', dir: 'asc', label: 'Earliest round' },
-  { key: 'score', dir: 'desc', label: 'Highest score' },
-  { key: 'score', dir: 'asc', label: 'Lowest score' },
-]
 
 /**
  * A sortable column header.

@@ -121,18 +121,32 @@ describe('rosterSort', () => {
 
   it('is a total order — comparing a row with itself is zero', () => {
     const a = app('Adam')
-    for (const key of ['applicant', 'yearMajor', 'round', 'score'] as const) {
-      assert.equal(compareRoster(a, a, asc(key), noScores), 0, key)
+    // Once with no score (the both-null path) and once with one, so the score
+    // key exercises the numeric comparison and not just the null shortcut.
+    for (const scoreOf of [noScores, (() => 3.5) as ScoreOf]) {
+      for (const key of ['applicant', 'yearMajor', 'round', 'score'] as const) {
+        assert.equal(compareRoster(a, a, asc(key), scoreOf), 0, key)
+        assert.equal(compareRoster(a, a, desc(key), scoreOf), 0, key)
+      }
     }
   })
 
   describe('scoreSortable', () => {
-    it('is off across rounds and on within one', () => {
+    it('is off for an admin across rounds and on within one', () => {
       // Across rounds the column mixes a Bradley-Terry strength with a 1-to-5
       // mean, so ordering by it would interleave two scales.
-      assert.equal(scoreSortable('all'), false)
-      assert.equal(scoreSortable('application'), true)
-      assert.equal(scoreSortable('group_showcase'), true)
+      assert.equal(scoreSortable('all', true), false)
+      assert.equal(scoreSortable('application', true), true)
+      assert.equal(scoreSortable('group_showcase', true), true)
+      assert.equal(scoreSortable('decision', true), true)
+    })
+
+    it('is always on for members, whose roster is one round already', () => {
+      // The round filter is admin-only and stageFilter defaults to 'all', so
+      // keying off the filter alone left members with a permanently disabled
+      // header telling them to pick a round they have no control for.
+      assert.equal(scoreSortable('all', false), true)
+      assert.equal(scoreSortable('application', false), true)
     })
   })
 })

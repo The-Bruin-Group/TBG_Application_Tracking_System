@@ -1,4 +1,5 @@
 import type { ApplicantPool, GradeCohort, Stage, Standing } from '../types'
+import { apiGet, apiPost } from '../lib/api'
 
 export type GroupPool = ApplicantPool | 'mixed'
 
@@ -55,7 +56,6 @@ export const MIN_GROUP_SIZE = 2
 export const MAX_GROUP_SIZE = 12
 export const DEFAULT_GROUP_SIZE = 5
 
-import { apiGet, apiPost } from '../lib/api'
 
 export async function generatePnmGroups(
   cycleId: string,
