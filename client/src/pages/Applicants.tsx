@@ -1,4 +1,4 @@
-import { Suspense, useMemo, useRef, useState } from 'react'
+import { Suspense, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useSuspenseQueries } from '@tanstack/react-query'
 import { useVirtualizer } from '@tanstack/react-virtual'
@@ -42,6 +42,15 @@ const REVIEW_ROUNDS: Stage[] = ['coffee_chat', 'group_showcase', 'final_round']
  * assigned from the group showcase onward, so the application and coffee-chat
  * rounds have none to show.
  */
+/**
+ * Rounds that hold reviews, oldest first. `decision` is absent on purpose: it
+ * holds none, which is why a decided candidate needs a score from further back.
+ * `final_round` is here even though no application ever sits at it — the cohort
+ * check constraint forbids that — because it still holds scores for candidates
+ * who passed through it.
+ */
+const SCORED_ROUNDS: Stage[] = ['application', 'coffee_chat', 'group_showcase', 'final_round']
+
 const REVIEWER_STAGES: Stage[] = ['group_showcase', 'final_round', 'decision']
 const reviewersVisibleFor = (stage: Stage) => REVIEWER_STAGES.includes(stage)
 
@@ -54,7 +63,6 @@ interface Columns {
    * while they're in it. The column shows while any visible candidate is still in
    * the application stage, and each cell renders only for those candidates. */
   showReferrals: boolean
-  showScore: boolean
 }
 
 /**
@@ -72,11 +80,9 @@ function columnsFor(
   const showReferrals = isAdmin
     ? stageFilter === 'application'
     : cycleStage === 'application'
-  const showScore = !(isAdmin && stageFilter === 'all')
   return {
     showReviewers,
     showReferrals,
-    showScore,
   }
 }
 
@@ -135,7 +141,7 @@ function columnWidths(columns: Columns): (number | null)[] {
     17, // Applicant
     15, // Year / Major
     13.5, // Round
-    ...(columns.showScore ? [9.5] : []),
+    9.5, // Score
     ...(columns.showReviewers ? [11.5] : []),
     ...(columns.showReferrals ? [16] : []),
     null, // spacer — takes the slack so no content column has to
@@ -256,7 +262,7 @@ function Roster({
   columns: Columns
 }) {
   const { user } = useSession()
-  const { showReviewers, showReferrals, showScore } = columns
+  const { showReviewers, showReferrals } = columns
 
   /**
    * One `useSuspenseQueries` rather than six `useSuspenseQuery` calls: a
@@ -406,52 +412,87 @@ function Roster({
   }
 
   const notScored = <span className="text-xs text-slate-400">Not scored</span>
-  const starsWithCount = (mean: number, count: number) => (
-    <div>
-      <RatingStars value={mean} />
-      <div className="mt-0.5 text-[10px] tabular text-slate-400">
-        {count} review{count === 1 ? '' : 's'}
-      </div>
-    </div>
-  )
-
   /**
    * The score is keyed to each candidate's own round for everyone. The
    * application round shows only the Bradley-Terry comparison strength; review and
    * decision rounds show a 1–5 star scale — admins with the raw average +
    * bias-adjusted detail, members the mean.
    */
-  function renderScore(app: Application) {
-    const stage = app.stage
+  /**
+   * The score a round holds for a candidate, in that round's own unit, or null
+   * if it holds none. Split out of renderScore so the same reading can be taken
+   * of a round the candidate has already left.
+   */
+  function scoreAt(app: Application, stage: Stage) {
     if (stage === 'application') {
       const bt = btByApp.get(app.id)
-      if (!bt) return notScored
-      return (
-        <div>
+      if (!bt) return null
+      return {
+        body: (
           <div className="text-sm font-semibold tabular text-slate-800">
             {bt.score.toFixed(2)}
           </div>
-          <div className="mt-0.5 text-[10px] tabular text-slate-400">BT strength</div>
-        </div>
-      )
+        ),
+        caption: 'BT strength',
+      }
     }
     if (isAdmin && REVIEW_ROUNDS.includes(stage)) {
       const adj = adjustedByStage.get(`${app.id}:${stage}`)
       if (adj && adj.raw_mean !== null) {
-        return (
-          <div>
-            <RatingStars value={adj.raw_mean} />
-            <div className="mt-0.5 text-[10px] tabular text-slate-400">
-              {adj.adjusted_mean !== null && <>adj {adj.adjusted_mean.toFixed(1)} · </>}
-              {adj.n_reviews} review{adj.n_reviews === 1 ? '' : 's'}
-            </div>
-          </div>
-        )
+        const adjusted = adj.adjusted_mean !== null ? `adj ${adj.adjusted_mean.toFixed(1)} · ` : ''
+        return {
+          body: <RatingStars value={adj.raw_mean} />,
+          caption: `${adjusted}${adj.n_reviews} review${adj.n_reviews === 1 ? '' : 's'}`,
+        }
       }
     }
     const m = meanByStage.get(`${app.id}:${stage}`)
-    return m ? starsWithCount(m.mean, m.count) : notScored
+    if (!m) return null
+    return {
+      body: <RatingStars value={m.mean} />,
+      caption: `${m.count} review${m.count === 1 ? '' : 's'}`,
+    }
   }
+
+  /**
+   * The Score cell. Normally the candidate's current round, but the decision
+   * round holds no reviews of its own — grading is finished by the time anyone
+   * reaches it — so a candidate who was scored through every round would read
+   * "Not scored" the moment they were accepted or rejected. That is wrong
+   * rather than merely unhelpful, and it shows up on every decided row now that
+   * this column is no longer hidden on the All rounds view.
+   *
+   * So a candidate parked in a round that never scores falls back to the last
+   * round that did. The caption becomes that round's name, which is the one
+   * thing you need to not misread the number as current; the review count moves
+   * to the tooltip, because "Group Showcase · 3 reviews" measures 136px against
+   * a 112px cell while the round alone measures 82px.
+   *
+   * A candidate still IN a scoring round keeps reading "Not scored" when they
+   * have no reviews yet. That is not the same fact and should not look like it:
+   * it means someone still has to grade them.
+   */
+  function renderScore(app: Application) {
+    const own = scoreAt(app, app.stage)
+    if (own) return <ScoreCell body={own.body} caption={own.caption} />
+    if (SCORED_ROUNDS.includes(app.stage)) return notScored
+
+    for (let i = SCORED_ROUNDS.length - 1; i >= 0; i--) {
+      const earlier = SCORED_ROUNDS[i]
+      const found = scoreAt(app, earlier)
+      if (found) {
+        return (
+          <ScoreCell
+            body={found.body}
+            caption={STAGE_LABELS[earlier]}
+            title={`${STAGE_LABELS[earlier]} · ${found.caption}`}
+          />
+        )
+      }
+    }
+    return notScored
+  }
+
 
   return (
     <>
@@ -541,12 +582,14 @@ function Roster({
                   <th className="px-5 py-3.5">Applicant</th>
                   <th className="px-5 py-3.5">Year / Major</th>
                   <th className="px-5 py-3.5">Round</th>
-                  {showScore && <th className="px-5 py-3.5">Score</th>}
+                  <th className="px-5 py-3.5">Score</th>
                   {showReviewers && <th className="px-5 py-3.5">Reviewers</th>}
                   {showReferrals && <th className="px-5 py-3.5">Referrals</th>}
                   {/* Spacer: holds the leftover width so no content column has
-                      to. Empty on purpose — it labels nothing. */}
-                  <th />
+                      to. Hidden from assistive tech along with the cells under
+                      it — it labels nothing, and an empty header cell is
+                      otherwise announced as a blank column. */}
+                  <th aria-hidden />
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -619,7 +662,7 @@ function Roster({
                           <td className="overflow-hidden px-5 py-3.5">
                             <StagePill stage={app.stage} />
                           </td>
-                          {showScore && <td className="overflow-hidden px-5 py-3.5">{renderScore(app)}</td>}
+                          <td className="overflow-hidden px-5 py-3.5">{renderScore(app)}</td>
                           {showReviewers && (
                             <td className="overflow-hidden px-5 py-3.5">
                               {reviewersVisibleFor(app.stage) && (
@@ -650,7 +693,7 @@ function Roster({
                               )}
                             </td>
                           )}
-                          <td />
+                          <td aria-hidden />
                         </tr>
                       )
                     })}
@@ -696,7 +739,7 @@ function Roster({
  * as an empty table — the announcement the Spinner used to make with its label.
  */
 function RosterSkeleton({ columns }: { columns: Columns }) {
-  const { showScore, showReviewers, showReferrals } = columns
+  const { showReviewers, showReferrals } = columns
   const layout = rosterLayout(columns)
   return (
     <Card className="overflow-hidden">
@@ -728,11 +771,9 @@ function RosterSkeleton({ columns }: { columns: Columns }) {
                 <td className="px-5 py-3.5">
                   <Skeleton className="h-5 w-16 rounded-full" />
                 </td>
-                {showScore && (
-                  <td className="px-5 py-3.5">
-                    <Skeleton className="h-4 w-16" />
-                  </td>
-                )}
+                <td className="px-5 py-3.5">
+                  <Skeleton className="h-4 w-16" />
+                </td>
                 {showReviewers && (
                   <td className="px-5 py-3.5">
                     <div className="flex -space-x-1.5">
@@ -746,13 +787,23 @@ function RosterSkeleton({ columns }: { columns: Columns }) {
                     <Skeleton className="h-4 w-12" />
                   </td>
                 )}
-                <td />
+                <td aria-hidden />
               </tr>
             ))}
           </tbody>
         </table>
       </div>
     </Card>
+  )
+}
+
+/** A score and the one line that says what unit it is in. */
+function ScoreCell({ body, caption, title }: { body: ReactNode; caption: string; title?: string }) {
+  return (
+    <div title={title}>
+      {body}
+      <div className="mt-0.5 truncate text-[10px] tabular text-slate-400">{caption}</div>
+    </div>
   )
 }
 
