@@ -26,7 +26,6 @@ import {
   Avatar,
   Card,
   EmptyState,
-  RatingStars,
   SectionHeading,
   Skeleton,
   STATUS_ROW_STYLES,
@@ -428,11 +427,7 @@ function Roster({
       const bt = btByApp.get(app.id)
       if (!bt) return null
       return {
-        body: (
-          <div className="text-sm font-semibold tabular text-slate-800">
-            {bt.score.toFixed(2)}
-          </div>
-        ),
+        body: <ScoreNumber value={bt.score.toFixed(2)} />,
         caption: 'BT strength',
       }
     }
@@ -441,7 +436,7 @@ function Roster({
       if (adj && adj.raw_mean !== null) {
         const adjusted = adj.adjusted_mean !== null ? `adj ${adj.adjusted_mean.toFixed(1)} · ` : ''
         return {
-          body: <RatingStars value={adj.raw_mean} />,
+          body: <ScoreNumber value={adj.raw_mean.toFixed(1)} />,
           caption: `${adjusted}${adj.n_reviews} review${adj.n_reviews === 1 ? '' : 's'}`,
         }
       }
@@ -449,7 +444,7 @@ function Roster({
     const m = meanByStage.get(`${app.id}:${stage}`)
     if (!m) return null
     return {
-      body: <RatingStars value={m.mean} />,
+      body: <ScoreNumber value={m.mean.toFixed(1)} />,
       caption: `${m.count} review${m.count === 1 ? '' : 's'}`,
     }
   }
@@ -795,6 +790,20 @@ function RosterSkeleton({ columns }: { columns: Columns }) {
       </div>
     </Card>
   )
+}
+
+/**
+ * The one numeric treatment every score in the roster's Score column uses.
+ *
+ * The column deliberately shows no stars. A five-glyph rating reads as a
+ * verdict and invites comparison between rows the numbers do not support —
+ * a Bradley-Terry strength and a 1-to-5 mean are different scales, and four
+ * filled stars look the same in both. A bare figure over its caption states
+ * what the number is and leaves the judging to the reader. (Stars are still
+ * right where a single round is the whole context: the drawer and Rankings.)
+ */
+function ScoreNumber({ value }: { value: string }) {
+  return <div className="text-sm font-semibold tabular text-slate-800">{value}</div>
 }
 
 /** A score and the one line that says what unit it is in. */
