@@ -1789,14 +1789,22 @@ begin
   insert into round_categories (cycle_id, stage, key, label, position)
   select p_cycle, v.stage::stage, v.key, v.label, v.position
   from (values
-    ('application',    'resume',             'Resume',                  0),
-    ('application',    'why_tbg',            'Why The Bruin Group?',    1),
-    ('application',    'why_consulting',     'Why Consulting?',         2),
-    ('coffee_chat',    'overall',            'Overall Rating',          0),
-    ('group_showcase', 'overall',            'Overall Rating',          0),
-    ('final_round',    'overall',            'Overall Rating',          0),
-    ('decision',       'overall',            'Overall Rating',          0)
+    ('application',    'resume',             'Resume',                      0),
+    ('application',    'why_tbg',            'Why The Bruin Group?',        1),
+    ('application',    'why_consulting',     'Why Consulting?',             2),
+    ('coffee_chat',    'overall',            'Overall Rating',              0),
+    ('group_showcase', 'overall',            'Overall Rating',              0),
+    ('final_round',    'resume_walkthrough', 'Walk Me Through Your Resume', 0),
+    ('final_round',    'behavioral',         'Behavioral',                  1),
+    ('final_round',    'case',               'Case',                        2),
+    ('decision',       'overall',            'Overall Rating',              0)
   ) as v(stage, key, label, position)
+  -- A stage the cycle already has categories for is left alone, so re-seeding
+  -- never mixes new categories in beside old ones (migration 20260921000300).
+  where not exists (
+    select 1 from round_categories rc
+    where rc.cycle_id = p_cycle and rc.stage = v.stage::stage
+  )
   on conflict do nothing;
 
   insert into rubric_bands (cycle_id, stage, category_key, score, title, detail)
@@ -1826,6 +1834,20 @@ $$;
 -- Backfill any cycle that already exists when this schema is (re-)applied over a
 -- populated database. A no-op on a fresh database, where new cycles seed
 -- themselves through seed_round_config() instead.
+--
+-- Final Round went from one "Overall Rating" to three sections. A cycle that
+-- has not graded Final Round drops "overall" first so the seed gives it the
+-- sections; one that has keeps it, since review_scores would otherwise call its
+-- {"overall": n} reviews incomplete (migration 20260921000300).
+delete from round_categories rc
+where rc.stage = 'final_round'
+  and rc.key = 'overall'
+  and not exists (
+    select 1 from reviews r
+    join applications a on a.id = r.application_id
+    where a.cycle_id = rc.cycle_id and r.stage = 'final_round'
+  );
+
 do $$
 declare c record;
 begin
