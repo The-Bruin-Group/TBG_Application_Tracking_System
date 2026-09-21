@@ -23,8 +23,7 @@ function categorizeCandidates(candidates: MockCandidate[], currentStage: Stage) 
       rejected.push(c)
     } else if (
       c.status === "accepted" ||
-      c.stage !== currentStage ||
-      c.status === "advanced"
+      c.stage !== currentStage
     ) {
       advancing.push(c)
     } else {

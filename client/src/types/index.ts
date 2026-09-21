@@ -83,7 +83,6 @@ export function reviewRouteForStage(stage: Stage, role: Role): string {
 /** Where an applicant stands inside their current stage. */
 export type ApplicationStatus =
   | 'in_progress'
-  | 'advanced'
   | 'accepted'
   | 'rejected'
   | 'withdrawn'
@@ -91,10 +90,10 @@ export type ApplicationStatus =
 /**
  * The subset a deliberation decision may set. Mirrors the server's
  * DecisionStatusEnum, which is what /api/deliberation/status now accepts — the
- * other three statuses reach the column by their own routes (advance and reset
- * write `in_progress`, the candidate's own withdrawal writes `withdrawn`), and
- * `advanced` has no writer at all. Narrowing the call signatures means an
- * invalid decision fails to compile rather than coming back as a 400.
+ * other two statuses reach the column by their own routes (advance and reset
+ * write `in_progress`, the candidate's own withdrawal writes `withdrawn`).
+ * Narrowing the call signatures means an invalid decision fails to compile
+ * rather than coming back as a 400.
  */
 export type DecisionStatus = Extract<ApplicationStatus, 'accepted' | 'rejected'>
 

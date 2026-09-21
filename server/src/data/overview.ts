@@ -450,7 +450,7 @@ export async function computeAdminOverview(cycleId: string, db: Db): Promise<Adm
   }
 
   const decisions: DecisionBreakdown = {
-    advanced: activeApps.filter((a) => a.status === 'advanced' || a.status === 'accepted').length,
+    advanced: activeApps.filter((a) => a.status === 'accepted').length,
     hold: activeApps.filter((a) => a.status === 'in_progress' && a.stage !== currentCohort).length,
     rejected: activeApps.filter((a) => a.status === 'rejected').length,
     pending: activeApps.filter((a) => a.status === 'in_progress' && a.stage === currentCohort).length,

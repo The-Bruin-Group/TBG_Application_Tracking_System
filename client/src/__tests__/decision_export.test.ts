@@ -33,7 +33,8 @@ describe('partitionByDecision', () => {
   it('splits a roster into advancing, rejected and undecided', () => {
     const groups = partitionByDecision(
       [
-        candidate({ full_name: 'Alice Adams', status: 'advanced' }),
+        // Advanced the real way: moved on to the next round, status reset.
+        candidate({ full_name: 'Alice Adams', stage: 'coffee_chat' }),
         candidate({ full_name: 'Bob Baker', status: 'rejected' }),
         candidate({ full_name: 'Charlie Brown' }),
         candidate({ full_name: 'Dana Diaz', status: 'accepted' }),

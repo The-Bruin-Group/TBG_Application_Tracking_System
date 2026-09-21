@@ -90,7 +90,9 @@ export type Stage = z.infer<typeof StageEnum>
 export const AttendanceStageEnum = z.enum(['coffee_chat', 'group_showcase'])
 export type AttendanceStage = z.infer<typeof AttendanceStageEnum>
 
-export const ApplicationStatusEnum = z.enum(['in_progress', 'advanced', 'accepted', 'rejected', 'withdrawn'])
+// 'advanced' was a fifth value that nothing ever wrote — advancing moves the stage
+// and resets status to 'in_progress'. Removed in migration 20260921000100.
+export const ApplicationStatusEnum = z.enum(['in_progress', 'accepted', 'rejected', 'withdrawn'])
 export type ApplicationStatus = z.infer<typeof ApplicationStatusEnum>
 
 /**
@@ -102,17 +104,15 @@ export type ApplicationStatus = z.infer<typeof ApplicationStatusEnum>
  * Postgres already encodes this distinction: apply_candidate_transition
  * computes `v_decided := p_status in ('accepted', 'rejected')` and moves a
  * group-showcase candidate to the decision round only for those two. The other
- * three statuses have no coherent meaning here:
+ * two statuses have no coherent meaning here:
  *
  *   in_progress  belongs to /reset, which also puts the candidate at a stage;
  *                setting it here would un-decide someone and strand their round
  *   withdrawn    belongs to the candidate's own withdrawal, which checks for an
  *                already-withdrawn application and records the applicant as actor
- *   advanced     is not a decision at all, so it would set a status and leave
- *                `stage` untouched — a candidate marked Advanced who never moves
  *
- * No client has ever sent any of the three; this stops the endpoint accepting
- * them on a direct call.
+ * No client has ever sent either; this stops the endpoint accepting them on a
+ * direct call. (It also refused 'advanced', until that value left the enum.)
  */
 export const DecisionStatusEnum = z.enum(['accepted', 'rejected'])
 export type DecisionStatus = z.infer<typeof DecisionStatusEnum>

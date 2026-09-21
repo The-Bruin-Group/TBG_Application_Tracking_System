@@ -171,7 +171,6 @@ const STAGE_LABELS: Record<string, string> = {
 
 const STATUS_LABELS: Record<string, string> = {
   in_progress: 'In Progress',
-  advanced: 'Advanced',
   accepted: 'Accepted',
   rejected: 'Rejected',
   withdrawn: 'Withdrawn',
@@ -227,7 +226,11 @@ router.post('/notify', async (c) => {
     let templateType: string | null = null
     if (app.status === 'rejected') templateType = 'rejected'
     else if (app.status === 'accepted') templateType = 'accepted'
-    else if (app.status === 'advanced' || app.status === 'in_progress' || app.status === 'decision') {
+    // An advanced candidate reads 'in_progress' at their new stage — advancing
+    // moves the stage and resets the status — so the stage picks the template.
+    // This used to also test status 'advanced', which nothing writes, and status
+    // 'decision', which is a stage and never a status; both were unreachable.
+    else if (app.status === 'in_progress') {
       if (app.stage === 'coffee_chat') templateType = 'coffee_chat'
       else if (app.stage === 'group_showcase' || app.stage === 'final_round') templateType = 'group_showcase'
     }

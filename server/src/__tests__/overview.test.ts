@@ -538,7 +538,7 @@ describe('Milestone 2 Stress Testing: Overview & Dashboards', () => {
           { id: 'app1', stage: 'group_showcase', status: 'in_progress', cycle_id: 'c1' },
           { id: 'app2', stage: 'group_showcase', status: 'accepted', cycle_id: 'c1' },
           { id: 'app3', stage: 'group_showcase', status: 'rejected', cycle_id: 'c1' },
-          { id: 'app4', stage: 'group_showcase', status: 'advanced', cycle_id: 'c1' },
+          { id: 'app4', stage: 'group_showcase', status: 'in_progress', cycle_id: 'c1' },
         ],
         pairwise_comparisons: [],
         reviews: [],
@@ -549,7 +549,7 @@ describe('Milestone 2 Stress Testing: Overview & Dashboards', () => {
 
       const res = await computeAdminOverview('c1', mockSupa as any)
       assert.strictEqual(res.applicants, 4)
-      // in_round filters out 'accepted' and 'rejected', keeping 'in_progress' and 'advanced'
+      // in_round filters out 'accepted' and 'rejected', keeping the two 'in_progress'
       assert.strictEqual(res.in_round, 2)
       // undecided filters out 'accepted' and 'rejected'
       assert.strictEqual(res.undecided, 2)

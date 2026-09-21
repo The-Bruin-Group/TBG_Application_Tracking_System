@@ -19,7 +19,7 @@ create extension if not exists citext;
 
 create type role              as enum ('admin', 'member', 'applicant');
 create type stage             as enum ('application', 'coffee_chat', 'group_showcase', 'final_round', 'decision');
-create type application_status as enum ('in_progress', 'advanced', 'accepted', 'rejected', 'withdrawn');
+create type application_status as enum ('in_progress', 'accepted', 'rejected', 'withdrawn');
 create type applicant_pool    as enum ('freshman', 'sophomore_plus');
 create type standing          as enum ('freshman', 'sophomore', 'junior', 'senior');
 create type grade_cohort      as enum ('freshman', 'sophomore', 'junior_transfer', 'junior', 'senior');
