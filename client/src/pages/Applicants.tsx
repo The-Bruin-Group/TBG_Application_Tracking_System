@@ -18,6 +18,13 @@ import { useCycle } from '../context/CycleContext'
 import { useSession } from '../context/SessionContext'
 import type { Application, Cycle, Referral, Stage } from '../types'
 import { COHORT_STAGES, STAGE_LABELS } from '../types'
+import {
+  DEFAULT_SORT,
+  scoreSortable,
+  sortRoster,
+  type RosterSort,
+  type SortKey,
+} from '../lib/rosterSort'
 import ApplicationDrawer from '../components/ApplicationDrawer'
 import ReferralCell from '../components/ReferralCell'
 import { ErrorBoundary } from '../components/ErrorBoundary'
@@ -321,6 +328,15 @@ function Roster({
   })
 
   const [query, setQuery] = useState('')
+  const [sort, setSort] = useState<RosterSort>(DEFAULT_SORT)
+
+  /**
+   * Switching back to "All rounds" while sorted by score leaves a sort that is
+   * no longer offered. Derived rather than corrected in an effect, so there is
+   * never a render where the list is ordered by a key the controls have
+   * already stopped showing.
+   */
+  const activeSort = sort.key === 'score' && !scoreSortable(stageFilter) ? DEFAULT_SORT : sort
   const [selectedId, setSelectedId] = useState<string | null>(null)
 
   const parentRef = useRef<HTMLDivElement>(null)
@@ -378,6 +394,20 @@ function Roster({
     })
   }, [apps, query, stageFilter, isAdmin, cycle])
 
+  /**
+   * Sorting runs here rather than on the server: the roster already holds the
+   * whole cycle, so a round trip per click would buy nothing.
+   *
+   * `scoreOf` is left out of the dependencies on purpose — it is redeclared
+   * every render, so listing it would defeat the memo entirely. The three maps
+   * it reads are listed instead, which is what actually changes its answers.
+   */
+  const ordered = useMemo(
+    () => sortRoster(visible, activeSort, scoreOf),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [visible, activeSort, btByApp, adjustedByStage, meanByStage, isAdmin],
+  )
+
   const totalInScope = useMemo(() => {
     if (isAdmin) return apps.length
     return apps.filter((a) => a.stage === cycle.current_stage).length
@@ -399,11 +429,21 @@ function Roster({
   const layout = rosterLayout(columns)
 
   const rowVirtualizer = useVirtualizer({
-    count: isMobile ? 0 : visible.length,
+    count: isMobile ? 0 : ordered.length,
     getScrollElement: () => parentRef.current,
     estimateSize: () => 61,
     overscan: 5,
   })
+
+  /**
+   * Click a header to sort by it; click the same one again to reverse. Always
+   * scrolls back to the top: reordering under a reader parked at row 200 leaves
+   * them somewhere arbitrary in a list they did not ask to move.
+   */
+  function toggleSort(key: SortKey) {
+    setSort((prev) => ({ key, dir: prev.key === key && prev.dir === 'asc' ? 'desc' : 'asc' }))
+    parentRef.current?.scrollTo({ top: 0 })
+  }
 
   async function handleAdvance(id: string) {
     await advanceStage(id)
@@ -421,6 +461,7 @@ function Roster({
       const bt = btByApp.get(app.id)
       if (!bt) return null
       return {
+        value: bt.score,
         body: <ScoreNumber value={bt.score.toFixed(2)} />,
         caption: 'BT strength',
       }
@@ -430,6 +471,7 @@ function Roster({
       if (adj && adj.raw_mean !== null) {
         const adjusted = adj.adjusted_mean !== null ? `adj ${adj.adjusted_mean.toFixed(1)} · ` : ''
         return {
+          value: adj.raw_mean,
           body: <ScoreNumber value={adj.raw_mean.toFixed(1)} />,
           caption: `${adjusted}${adj.n_reviews} review${adj.n_reviews === 1 ? '' : 's'}`,
         }
@@ -438,6 +480,7 @@ function Roster({
     const m = meanByStage.get(`${app.id}:${stage}`)
     if (!m) return null
     return {
+      value: m.mean,
       body: <ScoreNumber value={m.mean.toFixed(1)} />,
       caption: `${m.count} review${m.count === 1 ? '' : 's'}`,
     }
@@ -472,26 +515,43 @@ function Roster({
    * a data change rather than one made here. The iteration stays so the walk
    * describes the intended rule and starts working the moment the data does.
    */
-  function renderScore(app: Application) {
+  function resolveScore(app: Application) {
     const own = scoreAt(app, app.stage)
-    if (own) return <ScoreCell body={own.body} caption={own.caption} />
-    if (SCORED_ROUNDS.includes(app.stage)) return notScored
+    if (own) return own
+    if (SCORED_ROUNDS.includes(app.stage)) return null
 
     for (let i = SCORED_ROUNDS.length - 1; i >= 0; i--) {
       const earlier = SCORED_ROUNDS[i]
       const found = scoreAt(app, earlier)
       if (found) {
-        return (
-          <ScoreCell
-            body={found.body}
-            caption={STAGE_LABELS[earlier]}
-            title={`${STAGE_LABELS[earlier]} · ${found.caption}`}
-          />
-        )
+        return {
+          ...found,
+          caption: STAGE_LABELS[earlier],
+          title: `${STAGE_LABELS[earlier]} · ${found.caption}`,
+        }
       }
     }
-    return notScored
+    return null
   }
+
+  function renderScore(app: Application) {
+    const resolved = resolveScore(app)
+    if (!resolved) return notScored
+    return (
+      <ScoreCell
+        body={resolved.body}
+        caption={resolved.caption}
+        title={'title' in resolved ? resolved.title : undefined}
+      />
+    )
+  }
+
+  /**
+   * The number behind the cell, for sorting. Deliberately the same resolution
+   * the cell uses — including the fallback — so the order you get is the order
+   * of the figures you can see.
+   */
+  const scoreOf = (app: Application) => resolveScore(app)?.value ?? null
 
 
   return (
@@ -521,6 +581,27 @@ function Roster({
                 ))}
               </select>
             )}
+            {/* The same sort the headers drive. It exists because the phone
+                layout is a card list with no headers to click, and because a
+                select is a plainer keyboard target than a row of buttons. */}
+            <select
+              aria-label="Sort applicants"
+              value={`${activeSort.key}:${activeSort.dir}`}
+              onChange={(e) => {
+                const [key, dir] = e.target.value.split(':') as [SortKey, RosterSort['dir']]
+                setSort({ key, dir })
+                parentRef.current?.scrollTo({ top: 0 })
+              }}
+              className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs outline-none focus:border-bruin-800 focus:ring-1 focus:ring-bruin-800 transition cursor-pointer font-medium text-slate-700"
+            >
+              {SORT_OPTIONS.filter(
+                (o) => o.key !== 'score' || scoreSortable(stageFilter),
+              ).map((o) => (
+                <option key={`${o.key}:${o.dir}`} value={`${o.key}:${o.dir}`}>
+                  {o.label}
+                </option>
+              ))}
+            </select>
           </div>
           <span className="text-xs font-medium text-slate-500 tabular">
             {visible.length} of {totalInScope} applicants
@@ -537,7 +618,7 @@ function Roster({
         >
           {isMobile ? (
             <ul className="divide-y divide-slate-100">
-              {visible.length === 0 ? (
+              {ordered.length === 0 ? (
                 <li>
                   <EmptyState
                     title="No applicants match"
@@ -549,7 +630,7 @@ function Roster({
                   />
                 </li>
               ) : (
-                visible.map((app) => (
+                ordered.map((app) => (
                   <li key={app.id} className="bg-white">
                     <button
                       type="button"
@@ -579,10 +660,21 @@ function Roster({
               {layout.colgroup}
               <thead className="sticky top-0 z-10 border-b border-slate-100 bg-slate-50/80 text-[11px] font-bold uppercase tracking-wider text-slate-500">
                 <tr>
-                  <th className="px-5 py-3.5">Applicant</th>
-                  <th className="px-5 py-3.5">Year / Major</th>
-                  <th className="px-5 py-3.5">Round</th>
-                  <th className="px-5 py-3.5">Score</th>
+                  <SortableTh label="Applicant" sortKey="applicant" sort={activeSort} onSort={toggleSort} />
+                  <SortableTh label="Year / Major" sortKey="yearMajor" sort={activeSort} onSort={toggleSort} />
+                  <SortableTh label="Round" sortKey="round" sort={activeSort} onSort={toggleSort} />
+                  <SortableTh
+                    label="Score"
+                    sortKey="score"
+                    sort={activeSort}
+                    onSort={toggleSort}
+                    // Across rounds this column mixes a Bradley-Terry strength
+                    // with a 1-to-5 mean; ordering by it would read as a
+                    // ranking of two different scales.
+                    disabledReason={
+                      scoreSortable(stageFilter) ? undefined : 'Pick a round to sort by score'
+                    }
+                  />
                   {showReviewers && <th className="px-5 py-3.5">Reviewers</th>}
                   {showReferrals && <th className="px-5 py-3.5">Referrals</th>}
                   {/* Spacer: holds the leftover width so no content column has
@@ -593,7 +685,7 @@ function Roster({
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {visible.length === 0 ? (
+                {ordered.length === 0 ? (
                   <tr>
                     <td colSpan={layout.colSpan} className="p-0 border-b-0">
                       <EmptyState
@@ -617,7 +709,7 @@ function Roster({
                       </tr>
                     )}
                     {rowVirtualizer.getVirtualItems().map((virtualRow) => {
-                      const app = visible[virtualRow.index]
+                      const app = ordered[virtualRow.index]
                       return (
                         <tr
                           key={app.id}
@@ -794,6 +886,70 @@ function RosterSkeleton({ columns }: { columns: Columns }) {
         </table>
       </div>
     </Card>
+  )
+}
+
+/**
+ * The sort control's options, in the order they are offered. Score is dropped
+ * from the list whenever it would compare two scales — see scoreSortable.
+ */
+const SORT_OPTIONS: { key: SortKey; dir: RosterSort['dir']; label: string }[] = [
+  { key: 'applicant', dir: 'asc', label: 'Name A–Z' },
+  { key: 'applicant', dir: 'desc', label: 'Name Z–A' },
+  { key: 'yearMajor', dir: 'asc', label: 'Year, earliest first' },
+  { key: 'yearMajor', dir: 'desc', label: 'Year, latest first' },
+  { key: 'round', dir: 'desc', label: 'Furthest along' },
+  { key: 'round', dir: 'asc', label: 'Earliest round' },
+  { key: 'score', dir: 'desc', label: 'Highest score' },
+  { key: 'score', dir: 'asc', label: 'Lowest score' },
+]
+
+/**
+ * A sortable column header.
+ *
+ * The control is a button inside the cell rather than a clickable `<th>`: the
+ * cell keeps its header semantics, and the button is reachable by keyboard
+ * without the row having to claim a role it does not have. Matches the choice
+ * already made for the applicant-name button in the body.
+ */
+function SortableTh({
+  label,
+  sortKey,
+  sort,
+  onSort,
+  disabledReason,
+}: {
+  label: string
+  sortKey: SortKey
+  sort: RosterSort
+  onSort: (key: SortKey) => void
+  disabledReason?: string
+}) {
+  const active = sort.key === sortKey
+  return (
+    <th
+      className="px-5 py-3.5"
+      aria-sort={active ? (sort.dir === 'asc' ? 'ascending' : 'descending') : undefined}
+    >
+      <button
+        type="button"
+        onClick={() => onSort(sortKey)}
+        disabled={!!disabledReason}
+        title={disabledReason}
+        className={`group inline-flex items-center gap-1 rounded uppercase tracking-wider focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bruin-800 ${
+          disabledReason
+            ? 'cursor-not-allowed text-slate-300'
+            : active
+              ? 'text-bruin-800'
+              : 'text-slate-500 hover:text-slate-700'
+        }`}
+      >
+        {label}
+        <span aria-hidden className={active ? '' : 'opacity-0 group-hover:opacity-40'}>
+          {active && sort.dir === 'desc' ? '\u25BE' : '\u25B4'}
+        </span>
+      </button>
+    </th>
   )
 }
 
