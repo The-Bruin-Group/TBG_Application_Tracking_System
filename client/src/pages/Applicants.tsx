@@ -526,16 +526,11 @@ function Roster({
    * have no reviews yet. That is not the same fact and should not look like it:
    * it means someone still has to grade them.
    *
-   * Known gap: the `application` iteration of the walk cannot currently fire.
-   * Neither source has a row for a candidate who has left that round —
-   * application_rankings() filters `a.stage = 'application'`, and the round is
-   * pairwise-only (ROUND_CONFIG.application has no categories), so
-   * application_scores holds nothing for it either. A candidate who reached
-   * decision without a completed interview-round review therefore still reads
-   * "Not scored" despite having a Bradley-Terry strength. Closing it means
-   * widening that RPC, which also feeds the deliberation cohort view, so it is
-   * a data change rather than one made here. The iteration stays so the walk
-   * describes the intended rule and starts working the moment the data does.
+   * The walk reaches back as far as the application round. That depends on
+   * application_rankings() ranking everyone who was in the round rather than
+   * only those still in it (migration 20260921000000): the round is
+   * pairwise-only, so its Bradley-Terry strength is the one score a candidate
+   * who reached decision without a completed interview review has at all.
    */
   function resolveScore(app: Application) {
     const own = scoreAt(app, app.stage)

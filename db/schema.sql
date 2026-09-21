@@ -1911,6 +1911,18 @@ comment on view application_scores is
 -- likelihood with L2 regularization, then centered and squashed so scores land
 -- in (0, 1) and are comparable within a pool.
 --
+-- The pool is every candidate who was in the application round — which is
+-- every non-withdrawn candidate in the cycle, since all of them enter there. It
+-- is NOT limited to those still at stage 'application'. That limit used to
+-- apply, and because comparisons are kept only when both sides are in the pool,
+-- advancing a candidate also discarded every comparison they took part in. The
+-- rest were then re-solved over the leftovers and re-centred on a weaker mean,
+-- so a candidate's strength rose as a side effect of other people advancing,
+-- and anyone who had moved on lost theirs entirely. Callers that want only the
+-- candidates still in the round filter the output; the evidence is not theirs
+-- to filter. During the round itself everyone is at 'application', so this
+-- changes nothing there.
+--
 -- Comparison indices are resolved once up front rather than per iteration —
 -- 200 iterations over a few hundred comparisons is fine, 200 iterations of
 -- array_position over the applicant list is not.
@@ -1961,7 +1973,6 @@ begin
     select array_agg(a.id order by a.id) into v_ids
     from applications a
     where a.cycle_id = p_cycle
-      and a.stage = 'application'
       and a.status <> 'withdrawn'
       and a.pool = pool_name;
 
