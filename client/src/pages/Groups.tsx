@@ -2,6 +2,7 @@ import { useState, useMemo } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
   claimPnmGroupReviews,
+  clearNotCheckedInPnmMembers,
   DEFAULT_GROUP_SIZE,
   generatePnmGroups,
   listGroupableApplicants,
@@ -9,7 +10,9 @@ import {
   MAX_GROUP_SIZE,
   MIN_GROUP_SIZE,
   movePnmGroupMember,
+  removePnmGroupMember,
   resetPnmGroups,
+  swapPnmGroupMembers,
   type GroupPool,
   type PnmGroup,
   type PnmGroupMember,
@@ -19,7 +22,7 @@ import { useAsync } from '../components/useAsync'
 import { Avatar, Button, Card, EmptyState, NumberField, Spinner } from '../components/ui'
 import { CheckIcon } from '../components/icons'
 import { MoveApplicantMenu } from '../components/groups/MoveApplicantMenu'
-import type { MoveTargetGroup } from '../lib/groupMoves'
+import { countSeatedNoShows, type MoveTargetGroup } from '../lib/groupMoves'
 import { useCycle } from '../context/CycleContext'
 import { useAuthedSession } from '../context/SessionContext'
 import {
@@ -111,6 +114,13 @@ export default function Groups() {
     [groupable, groupedAppIds],
   )
 
+  // Null until attendance loads — the same guard as checkedInAppIds. An empty
+  // set would read as "nobody came" and make the sweep offer to empty the round.
+  const seatedNoShowCount = useMemo(
+    () => countSeatedNoShows(groups ?? [], checkedInAppIds),
+    [groups, checkedInAppIds],
+  )
+
   async function handleGenerate() {
     if (!cycle || !stage) return
     setGenerating(true)
@@ -169,6 +179,77 @@ export default function Groups() {
       setMessage(err instanceof Error ? err.message : 'Failed to move applicant.')
     } finally {
       setMovingAppId(null)
+    }
+  }
+
+  // Trading two applicants rather than moving one: the only way into a group
+  // that has no seat left, since a swap is net-zero and never trips capacity.
+  async function handleSwap(applicationId: string, partnerApplicationId: string) {
+    if (!stage) return
+    setMovingAppId(applicationId)
+    setMessage(null)
+    try {
+      const result = await swapPnmGroupMembers(applicationId, partnerApplicationId, stage)
+      const parts = ['Swapped the two applicants.']
+      if (result.a_from_group_pool === 'mixed' || result.b_from_group_pool === 'mixed') {
+        parts.push('One or both groups now hold both pools and are marked Mixed.')
+      }
+      if (result.assignments_removed > 0 || result.assignments_created > 0) {
+        parts.push(
+          `Grading assignments updated (${result.assignments_removed} cleared, ${result.assignments_created} added).`,
+        )
+      }
+      setMessage(parts.join(' '))
+      await refetch()
+    } catch (err) {
+      setMessage(err instanceof Error ? err.message : 'Failed to swap applicants.')
+    } finally {
+      setMovingAppId(null)
+    }
+  }
+
+  // Out of the group, into the not-checked-in list. They keep their place in
+  // the round, so checking in late and being re-seated is an ordinary move.
+  async function handleRemoveNoShow(applicationId: string, applicantName: string) {
+    if (!stage) return
+    setMovingAppId(applicationId)
+    setMessage(null)
+    try {
+      const result = await removePnmGroupMember(applicationId, stage)
+      setMessage(
+        result.removed
+          ? `Moved ${applicantName} out of their group (${result.assignments_removed} grading assignment${result.assignments_removed === 1 ? '' : 's'} cleared).`
+          : `${applicantName} was already out of a group.`,
+      )
+      await refetch()
+    } catch (err) {
+      setMessage(err instanceof Error ? err.message : 'Failed to remove the applicant.')
+    } finally {
+      setMovingAppId(null)
+    }
+  }
+
+  async function handleClearNoShows() {
+    if (!cycle || !stage || !seatedNoShowCount) return
+    if (
+      !window.confirm(
+        `Move ${seatedNoShowCount} applicant${seatedNoShowCount === 1 ? '' : 's'} with no check-in out of their groups? They stay in the round and can be placed again if they turn up.`,
+      )
+    ) {
+      return
+    }
+    setGenerating(true)
+    setMessage(null)
+    try {
+      const result = await clearNotCheckedInPnmMembers(cycle.id, stage)
+      setMessage(
+        `Moved ${result.removed} applicant${result.removed === 1 ? '' : 's'} out of their groups.`,
+      )
+      await refetch()
+    } catch (err) {
+      setMessage(err instanceof Error ? err.message : 'Failed to clear the no-shows.')
+    } finally {
+      setGenerating(false)
     }
   }
 
@@ -240,6 +321,27 @@ export default function Groups() {
                 className="w-16 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm text-slate-800 outline-none transition focus:border-bruin-800 focus:ring-1 focus:ring-bruin-800"
               />
             </label>
+            {/* Disabled until attendance has loaded and someone is actually
+                missing: before check-in opens this would empty the round, and
+                the server refuses that case outright too. */}
+            {groupRows.length > 0 && canMove && (
+              <Button
+                variant="secondary"
+                onClick={handleClearNoShows}
+                disabled={generating || !seatedNoShowCount}
+                title={
+                  seatedNoShowCount === null
+                    ? 'Waiting for check-in data'
+                    : seatedNoShowCount === 0
+                      ? 'Everyone in a group has checked in'
+                      : undefined
+                }
+              >
+                {seatedNoShowCount
+                  ? `Clear ${seatedNoShowCount} no-show${seatedNoShowCount === 1 ? '' : 's'}`
+                  : 'Clear no-shows'}
+              </Button>
+            )}
             {groupRows.length === 0 ? (
               <Button onClick={handleGenerate} disabled={generating}>
                 {generating ? 'Generating...' : 'Generate groups'}
@@ -325,6 +427,8 @@ export default function Groups() {
               moveTargets={moveTargets}
               movingAppId={movingAppId}
               onMove={handleMove}
+              onSwap={handleSwap}
+              onRemoveNoShow={handleRemoveNoShow}
             />
           ))}
         </div>
@@ -345,6 +449,8 @@ function GroupCard({
   moveTargets,
   movingAppId,
   onMove,
+  onSwap,
+  onRemoveNoShow,
 }: {
   group: PnmGroup
   currentUserId: string
@@ -358,6 +464,8 @@ function GroupCard({
   moveTargets: MoveTargetGroup[]
   movingAppId: string | null
   onMove: (applicationId: string, toGroupId: string) => void
+  onSwap: (applicationId: string, partnerApplicationId: string) => void
+  onRemoveNoShow: (applicationId: string, applicantName: string) => void
 }) {
   const chosen = group.hosts.some((host) => host.member_id === currentUserId)
   const checkedInCount = group.members.filter((m) =>
@@ -430,14 +538,29 @@ function GroupCard({
                     decided={phase !== undefined && phase !== 'setup'}
                   />
                 )}
+                {/* Only offered for someone who has NOT checked in, and only
+                    once attendance has loaded — otherwise it would invite
+                    pulling out applicants who are standing in the room. */}
+                {canMove && checkedInAppIds && !checkedInAppIds.has(member.application_id) && (
+                  <button
+                    type="button"
+                    onClick={() => onRemoveNoShow(member.application_id, member.full_name)}
+                    disabled={movingAppId === member.application_id}
+                    className="inline-flex items-center rounded-lg border border-warning/40 bg-warning-bg px-2 py-1 text-[11px] font-semibold text-warning-fg transition hover:bg-warning-bg/70 disabled:cursor-not-allowed disabled:opacity-45 cursor-pointer"
+                  >
+                    Not checked in
+                  </button>
+                )}
                 {canMove && (
                   <MoveApplicantMenu
                     applicantName={member.full_name}
                     applicantPool={member.pool}
+                    applicationId={member.application_id}
                     currentGroupId={group.id}
                     groups={moveTargets}
                     busy={movingAppId === member.application_id}
                     onMove={(toGroupId) => onMove(member.application_id, toGroupId)}
+                    onSwap={(partnerId) => onSwap(member.application_id, partnerId)}
                   />
                 )}
               </div>
@@ -462,10 +585,13 @@ function GroupCard({
 }
 
 /**
- * Applicants eligible for this round who are in no group — almost always
- * candidates who advanced after the draw. Before per-applicant moves existed,
- * the only way to seat them was a full regenerate, which wipes every host
- * claim for the round; now they can be placed one at a time.
+ * The not-checked-in pool: applicants eligible for this round who are in no
+ * group. Removal is what puts them here, so this list needs no state of its own
+ * — pnm_group_members is unique on (stage, application_id), and the page
+ * already derives it as groupable minus grouped.
+ *
+ * Anyone who turns up after being pulled out is re-seated from here with an
+ * ordinary move, which is why the destination picker stays on every row.
  */
 function UnassignedCard({
   applicants,
@@ -484,11 +610,11 @@ function UnassignedCard({
     <Card className="overflow-hidden border-gold-300/60">
       <div className="border-b border-slate-200 bg-gold-50/50 px-5 py-4">
         <h2 className="text-base font-semibold text-slate-900">
-          Not in a group ({applicants.length})
+          Not checked in ({applicants.length})
         </h2>
         <p className="mt-1 text-xs text-slate-600">
-          Eligible for {STAGE_LABELS[stage]} but never drawn — usually candidates who advanced
-          after groups were generated. Place them without reshuffling the round.
+          Eligible for {STAGE_LABELS[stage]} but sitting in no group. If one of them turns
+          up, place them straight back without reshuffling the round.
         </p>
       </div>
 
@@ -516,6 +642,7 @@ function UnassignedCard({
               <MoveApplicantMenu
                 applicantName={applicant.full_name}
                 applicantPool={applicant.pool}
+                applicationId={applicant.application_id}
                 currentGroupId={null}
                 groups={moveTargets}
                 busy={movingAppId === applicant.application_id}

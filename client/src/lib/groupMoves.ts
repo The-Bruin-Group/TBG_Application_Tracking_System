@@ -170,3 +170,24 @@ export function poolsAfterSwap(input: {
     to: derivePoolFromMembers(toPools, toGroup.pool),
   }
 }
+
+/**
+ * How many seated applicants never checked in — the number the bulk sweep
+ * would pull out.
+ *
+ * Returns **null** while attendance has not loaded, which is the whole point:
+ * an empty Set and an unloaded Set are the same shape but opposite meanings,
+ * and treating "not loaded yet" as "nobody came" would offer to empty every
+ * group in the round. The database refuses that case too, but the button
+ * should never get that far.
+ */
+export function countSeatedNoShows(
+  groups: { members: { application_id: string }[] }[],
+  checkedInAppIds: Set<string> | null,
+): number | null {
+  if (!checkedInAppIds) return null
+  return groups.reduce(
+    (n, group) => n + group.members.filter((m) => !checkedInAppIds.has(m.application_id)).length,
+    0,
+  )
+}
