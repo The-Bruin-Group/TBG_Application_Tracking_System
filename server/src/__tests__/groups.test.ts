@@ -13,6 +13,7 @@ const USERS = [ADMIN, MEMBER, INACTIVE_MEMBER, APPLICANT]
 const CYCLE_ID = crypto.randomUUID()
 const GROUP_ID = crypto.randomUUID()
 const APP_ID = crypto.randomUUID()
+const APP_B_ID = crypto.randomUUID()
 
 interface Captured {
   rpcs: { name: string; body: any }[]
@@ -28,6 +29,18 @@ const RESULTS: Record<string, unknown> = {
   move_pnm_group_member_for_actor: {
     moved: true, from_group_id: 'g-old', to_group_id: GROUP_ID, to_group_pool: 'freshman',
     assignments_removed: 1, assignments_created: 2,
+  },
+  remove_pnm_group_member_for_actor: {
+    removed: true, from_group_id: 'g-old', assignments_removed: 2,
+  },
+  clear_not_checked_in_pnm_members_for_actor: {
+    removed: 7, assignments_removed: 9, application_ids: [APP_ID, APP_B_ID],
+  },
+  swap_pnm_group_members_for_actor: {
+    swapped: true,
+    a_from_group_id: 'g-a', a_to_group_id: 'g-b', a_from_group_pool: 'mixed',
+    b_from_group_id: 'g-b', b_to_group_id: 'g-a', b_from_group_pool: 'mixed',
+    assignments_removed: 2, assignments_created: 2,
   },
 }
 
@@ -55,6 +68,9 @@ const GENERATE = { cycle_id: CYCLE_ID, stage: 'coffee_chat', size: 5 }
 const CLAIM = { group_id: GROUP_ID }
 const RESET = { cycle_id: CYCLE_ID, stage: 'coffee_chat' }
 const MOVE = { application_id: APP_ID, to_group_id: GROUP_ID }
+const REMOVE = { application_id: APP_ID, stage: 'coffee_chat' }
+const CLEAR = { cycle_id: CYCLE_ID, stage: 'coffee_chat' }
+const SWAP = { application_a_id: APP_ID, application_b_id: APP_B_ID, stage: 'coffee_chat' }
 
 describe('groups', () => {
   beforeEach(() => {
@@ -71,8 +87,11 @@ describe('groups', () => {
     assert.equal((await call('POST', '/api/groups/claim', null, CLAIM)).status, 401)
   })
 
-  it('generate, reset and move are admin only — a member gets 403 and nothing is called', async () => {
-    for (const [path, body] of [['generate', GENERATE], ['reset', RESET], ['move', MOVE]] as const) {
+  it('every write is admin only — a member gets 403 and nothing is called', async () => {
+    for (const [path, body] of [
+      ['generate', GENERATE], ['reset', RESET], ['move', MOVE],
+      ['remove', REMOVE], ['clear-no-shows', CLEAR], ['swap', SWAP],
+    ] as const) {
       const res = await call('POST', `/api/groups/${path}`, MEMBER.id, body)
       assert.equal(res.status, 403, path)
       assert.deepEqual(await res.json(), { detail: 'admin only' })
@@ -111,6 +130,69 @@ describe('groups', () => {
     assert.deepEqual(await reset.json(), { groups_removed: 4 })
     assert.deepEqual(captured.rpcs.map((r) => r.name), ['generate_pnm_groups', 'reset_pnm_groups'])
     assert.deepEqual(captured.rpcs[0].body, { p_cycle: CYCLE_ID, p_stage: 'coffee_chat', p_size: 5 })
+  })
+
+  it('remove drops one applicant into the no-show pool, with the stage and the actor', async () => {
+    const res = await call('POST', '/api/groups/remove', ADMIN.id, REMOVE)
+    assert.equal(res.status, 200)
+    assert.deepEqual(captured.rpcs, [{
+      name: 'remove_pnm_group_member_for_actor',
+      body: { p_application: APP_ID, p_stage: 'coffee_chat', p_actor: ADMIN.id },
+    }])
+    assert.deepEqual(await res.json(), RESULTS.remove_pnm_group_member_for_actor)
+  })
+
+  it('clearing the no-shows is ONE rpc, however many applicants it removes', async () => {
+    const res = await call('POST', '/api/groups/clear-no-shows', ADMIN.id, CLEAR)
+    assert.equal(res.status, 200)
+    // The Workers free plan allows 50 subrequests; a removal per applicant
+    // would blow that on a real round, so the loop stays in the database.
+    assert.equal(captured.rpcs.length, 1)
+    assert.deepEqual(captured.rpcs[0], {
+      name: 'clear_not_checked_in_pnm_members_for_actor',
+      body: { p_cycle: CYCLE_ID, p_stage: 'coffee_chat', p_actor: ADMIN.id },
+    })
+    const body = await res.json() as { removed: number; application_ids: string[] }
+    assert.equal(body.removed, 7)
+    assert.deepEqual(body.application_ids, [APP_ID, APP_B_ID])
+  })
+
+  it('swap passes both applicants and returns both groups\' new pools', async () => {
+    const res = await call('POST', '/api/groups/swap', ADMIN.id, SWAP)
+    assert.equal(res.status, 200)
+    assert.deepEqual(captured.rpcs, [{
+      name: 'swap_pnm_group_members_for_actor',
+      body: { p_app_a: APP_ID, p_app_b: APP_B_ID, p_stage: 'coffee_chat', p_actor: ADMIN.id },
+    }])
+    assert.deepEqual(await res.json(), RESULTS.swap_pnm_group_members_for_actor)
+  })
+
+  it('the actor is always the caller — a spoofed actor in the body is ignored', async () => {
+    await call('POST', '/api/groups/swap', ADMIN.id, { ...SWAP, p_actor: MEMBER.id, actor_id: MEMBER.id })
+    assert.equal(captured.rpcs[0].body.p_actor, ADMIN.id)
+  })
+
+  it('a stage outside coffee_chat/group_showcase is rejected before any rpc', async () => {
+    for (const [path, body] of [
+      ['remove', { ...REMOVE, stage: 'final_round' }],
+      ['clear-no-shows', { ...CLEAR, stage: 'application' }],
+      ['swap', { ...SWAP, stage: 'decision' }],
+    ] as const) {
+      const res = await call('POST', `/api/groups/${path}`, ADMIN.id, body)
+      assert.equal(res.status, 422, path)
+      // A schema rejection and a database refusal are both 422; only the schema
+      // one carries zod's issues array, so assert the shape as well as the code.
+      const { detail } = await res.json() as { detail: unknown }
+      assert.ok(Array.isArray(detail), path)
+    }
+    assert.equal(captured.rpcs.length, 0)
+  })
+
+  it('the no-show sweep\'s own refusal reaches the admin as 422 with its message', async () => {
+    rpcError = { code: 'P0001', message: 'no one has been checked in for this round yet' }
+    const res = await call('POST', '/api/groups/clear-no-shows', ADMIN.id, CLEAR)
+    assert.equal(res.status, 422)
+    assert.deepEqual(await res.json(), { detail: 'no one has been checked in for this round yet' })
   })
 
   it('the functions\' own refusals (P0001) reach the admin as 422 with their message', async () => {

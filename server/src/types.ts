@@ -688,6 +688,57 @@ export const MoveGroupMemberSchema = z.object({
 })
 export type MoveGroupMemberPayload = z.infer<typeof MoveGroupMemberSchema>
 
+/**
+ * Removal and the swap take the stage explicitly: a move derives it from the
+ * target group, but these have no target group to derive it from.
+ */
+export const RemoveGroupMemberSchema = z.object({
+  applicationId: z.string().uuid().optional(),
+  application_id: z.string().uuid().optional(),
+  stage: AttendanceStageEnum,
+}).transform((data) => {
+  const applicationId = data.applicationId || data.application_id
+  if (!applicationId) throw new Error('Missing applicationId')
+  return {
+    application_id: applicationId,
+    stage: data.stage,
+  }
+})
+export type RemoveGroupMemberPayload = z.infer<typeof RemoveGroupMemberSchema>
+
+export const SwapGroupMembersSchema = z.object({
+  applicationAId: z.string().uuid().optional(),
+  application_a_id: z.string().uuid().optional(),
+  applicationBId: z.string().uuid().optional(),
+  application_b_id: z.string().uuid().optional(),
+  stage: AttendanceStageEnum,
+}).transform((data) => {
+  const a = data.applicationAId || data.application_a_id
+  if (!a) throw new Error('Missing applicationAId')
+  const b = data.applicationBId || data.application_b_id
+  if (!b) throw new Error('Missing applicationBId')
+  return {
+    application_a_id: a,
+    application_b_id: b,
+    stage: data.stage,
+  }
+})
+export type SwapGroupMembersPayload = z.infer<typeof SwapGroupMembersSchema>
+
+export const ClearNotCheckedInSchema = z.object({
+  cycleId: z.string().uuid().optional(),
+  cycle_id: z.string().uuid().optional(),
+  stage: AttendanceStageEnum,
+}).transform((data) => {
+  const cycleId = data.cycleId || data.cycle_id
+  if (!cycleId) throw new Error('Missing cycleId')
+  return {
+    cycle_id: cycleId,
+    stage: data.stage,
+  }
+})
+export type ClearNotCheckedInPayload = z.infer<typeof ClearNotCheckedInSchema>
+
 export const NotifyCandidatesSchema = z.object({
   appIds: z.array(z.string().uuid()).max(2000).optional(),
   app_ids: z.array(z.string().uuid()).max(2000).optional(),

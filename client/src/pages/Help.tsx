@@ -142,8 +142,9 @@ function FaqItem({ faq }: { faq: any }) {
   )
 }
 
-const ADMIN_VIDEO_ID = 'YOUTUBE_VIDEO_ID_ADMIN'
-const MEMBER_VIDEO_ID = 'YOUTUBE_VIDEO_ID_MEMBER'
+// YouTube IDs from the unlisted walkthrough recordings.
+const ADMIN_VIDEO_ID = '4DdRS9r098Y'
+const MEMBER_VIDEO_ID = 'bUIuCsX1z_Y'
 
 function isRealVideoId(id: string) {
   return Boolean(id && !id.includes('YOUTUBE_VIDEO_ID'))

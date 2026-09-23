@@ -3,14 +3,27 @@ import type { AppContext } from '../types'
 import { CycleStageQuerySchema } from '../types'
 import {
   ClaimGroupSchema,
+  ClearNotCheckedInSchema,
   GenerateGroupsSchema,
   MoveGroupMemberSchema,
+  RemoveGroupMemberSchema,
   ResetGroupsSchema,
+  SwapGroupMembersSchema,
 } from '../types'
 import { authMiddleware } from '../middleware/auth'
 import { actorMiddleware } from '../authz/actor'
 import { readBody, readQuery } from '../lib/http'
-import { claimGroup, generateGroups, groupableApplicants, listGroups, moveGroupMember, resetGroups } from '../data/groups'
+import {
+  claimGroup,
+  clearNotCheckedIn,
+  generateGroups,
+  groupableApplicants,
+  listGroups,
+  moveGroupMember,
+  removeGroupMember,
+  resetGroups,
+  swapGroupMembers,
+} from '../data/groups'
 
 const router = new Hono<AppContext>()
 
@@ -61,6 +74,37 @@ router.post('/move', async (c) => {
   const [payload, err] = await readBody(c, MoveGroupMemberSchema)
   if (err) return err
   return c.json(await moveGroupMember(c.env, c.get('actor'), payload))
+})
+
+/**
+ * POST /api/groups/remove: take one applicant out of their group for the round
+ * — the no-show pool (admin only). They stay in the round, so re-seating a late
+ * arrival is an ordinary /move.
+ */
+router.post('/remove', async (c) => {
+  const [payload, err] = await readBody(c, RemoveGroupMemberSchema)
+  if (err) return err
+  return c.json(await removeGroupMember(c.env, c.get('actor'), payload))
+})
+
+/**
+ * POST /api/groups/clear-no-shows: every applicant with no check-in out of the
+ * round's groups, in one call (admin only).
+ */
+router.post('/clear-no-shows', async (c) => {
+  const [payload, err] = await readBody(c, ClearNotCheckedInSchema)
+  if (err) return err
+  return c.json(await clearNotCheckedIn(c.env, c.get('actor'), payload))
+})
+
+/**
+ * POST /api/groups/swap: two applicants trade groups (admin only). Unlike
+ * /move this works when the other group is full, because it is net-zero.
+ */
+router.post('/swap', async (c) => {
+  const [payload, err] = await readBody(c, SwapGroupMembersSchema)
+  if (err) return err
+  return c.json(await swapGroupMembers(c.env, c.get('actor'), payload))
 })
 
 export default router
