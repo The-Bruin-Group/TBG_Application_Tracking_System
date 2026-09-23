@@ -90,7 +90,13 @@ export default function Groups() {
         label: group.label,
         pool: group.pool,
         capacity: group.capacity,
-        memberPools: group.members.map((m) => m.pool),
+        // Identities, not just pools: the picker offers a swap with a named
+        // member, which is the only way into a group that has no seat left.
+        members: group.members.map((m) => ({
+          application_id: m.application_id,
+          full_name: m.full_name,
+          pool: m.pool,
+        })),
       })),
     [groups],
   )

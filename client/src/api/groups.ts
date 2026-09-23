@@ -123,6 +123,91 @@ export async function movePnmGroupMember(
   })
 }
 
+export interface RemoveGroupMemberResult {
+  removed: boolean
+  from_group_id: string | null
+  assignments_removed: number
+}
+
+/**
+ * Take one applicant out of their group for the round — the not-checked-in
+ * pool. They keep their place in the round, so they reappear in the page's
+ * unassigned list and a late arrival is re-seated with an ordinary move.
+ *
+ * Idempotent: removing someone who is already ungrouped reports removed: false
+ * rather than failing, so a double-tap is harmless.
+ */
+export async function removePnmGroupMember(
+  applicationId: string,
+  stage: Stage,
+): Promise<RemoveGroupMemberResult> {
+  return await apiPost<RemoveGroupMemberResult>('/api/groups/remove', {
+    applicationId,
+    stage,
+  })
+}
+
+export interface ClearNotCheckedInResult {
+  removed: number
+  assignments_removed: number
+  application_ids: string[]
+}
+
+/**
+ * Empty the round's groups of everyone with no check-in, in one request.
+ *
+ * The server refuses outright while nobody at all has been checked in — before
+ * the door opens this would clear every group — so callers should also keep the
+ * action disabled until attendance has actually loaded.
+ */
+export async function clearNotCheckedInPnmMembers(
+  cycleId: string,
+  stage: Stage,
+): Promise<ClearNotCheckedInResult> {
+  return await apiPost<ClearNotCheckedInResult>('/api/groups/clear-no-shows', {
+    cycleId,
+    stage,
+  })
+}
+
+export interface SwapGroupMembersResult {
+  swapped: boolean
+  a_from_group_id: string | null
+  a_to_group_id: string | null
+  /** The pool of the group A started in, after the trade. */
+  a_from_group_pool: GroupPool | null
+  b_from_group_id: string | null
+  b_to_group_id: string | null
+  /** The pool of the group B started in, after the trade. */
+  b_from_group_pool: GroupPool | null
+  assignments_removed: number
+  assignments_created: number
+}
+
+/**
+ * Two applicants trade groups.
+ *
+ * Unlike a move this works when the other group is FULL: a swap is net-zero on
+ * both groups, so the capacity trigger never sees either over its cap. Both
+ * must already be seated — with one side ungrouped the server refuses and says
+ * to move instead.
+ *
+ * Grading claims follow both applicants, and hosts who already submitted keep
+ * their assignment. Both pool badges come back, because a cross-pool trade
+ * flips both groups to 'mixed', not just one.
+ */
+export async function swapPnmGroupMembers(
+  applicationAId: string,
+  applicationBId: string,
+  stage: Stage,
+): Promise<SwapGroupMembersResult> {
+  return await apiPost<SwapGroupMembersResult>('/api/groups/swap', {
+    applicationAId,
+    applicationBId,
+    stage,
+  })
+}
+
 /**
  * Everyone eligible for this round's groups, grouped or not. The page subtracts
  * the ids already in a group to find the applicants who advanced after the draw
