@@ -467,6 +467,7 @@ function GroupCard({
   onSwap: (applicationId: string, partnerApplicationId: string) => void
   onRemoveNoShow: (applicationId: string, applicantName: string) => void
 }) {
+  const [confirmingRemoveId, setConfirmingRemoveId] = useState<string | null>(null)
   const chosen = group.hosts.some((host) => host.member_id === currentUserId)
   const checkedInCount = group.members.filter((m) =>
     checkedInAppIds?.has(m.application_id),
@@ -505,12 +506,26 @@ function GroupCard({
 
       <ul className="divide-y divide-slate-100">
         {group.members.map((member) => {
+          // Clicking the person opens their actions. Offered only for someone
+          // who has NOT checked in, and only once attendance has loaded —
+          // otherwise the row would invite pulling out applicants who are
+          // standing in the room.
+          const removable =
+            canMove && checkedInAppIds !== null && !checkedInAppIds.has(member.application_id)
+          const confirming = confirmingRemoveId === member.application_id
+
+          const details = (
+            <>
+              <p className="truncate text-sm font-medium text-slate-900">{member.full_name}</p>
+              <p className="truncate text-xs text-slate-500">
+                {member.majors ?? 'Undeclared'} · Class of {member.grad_year}
+              </p>
+            </>
+          )
 
           return (
-            <li
-              key={member.application_id}
-              className="flex flex-wrap items-center gap-x-3 gap-y-2 px-5 py-3"
-            >
+            <li key={member.application_id} className="px-5 py-3">
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
               <Avatar
                 name={member.full_name}
                 size="sm"
@@ -518,12 +533,25 @@ function GroupCard({
                   stageRevealsIdentity(group.stage) ? member.headshot_url : undefined
                 }
               />
-              <div className="min-w-0 flex-1">
-                <p className="truncate text-sm font-medium text-slate-900">{member.full_name}</p>
-                <p className="truncate text-xs text-slate-500">
-                  {member.majors ?? 'Undeclared'} · Class of {member.grad_year}
-                </p>
-              </div>
+              {removable ? (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setConfirmingRemoveId(confirming ? null : member.application_id)
+                  }
+                  aria-expanded={confirming}
+                  // The visible text is the name alone, which tells a screen
+                  // reader nothing about what clicking does.
+                  aria-label={`${member.full_name} is not checked in — remove from ${group.label}`}
+                  className={`-mx-1 min-w-0 flex-1 rounded-md px-1 py-0.5 text-left transition cursor-pointer ${
+                    confirming ? 'bg-warning-bg' : 'hover:bg-slate-100'
+                  }`}
+                >
+                  {details}
+                </button>
+              ) : (
+                <div className="min-w-0 flex-1">{details}</div>
+              )}
               {/* Below `sm` this cluster is wider than the row it sits in, so it
                   wraps to its own line, indented past the avatar to stay read as
                   part of the same person. It only rides alongside the name once
@@ -538,26 +566,6 @@ function GroupCard({
                     decided={phase !== undefined && phase !== 'setup'}
                   />
                 )}
-                {/* Only offered for someone who has NOT checked in, and only
-                    once attendance has loaded — otherwise it would invite
-                    pulling out applicants who are standing in the room.
-                    Labelled as the verb, not the status: AttendanceBadge above
-                    already says "Not checked in" (or "Not Present" once the
-                    round is under way), and a second chip with the same words
-                    read as a duplicate tag rather than a control. Shaped like
-                    the Move button beside it, because in this row pills are
-                    statuses and rounded-lg buttons are actions. */}
-                {canMove && checkedInAppIds && !checkedInAppIds.has(member.application_id) && (
-                  <button
-                    type="button"
-                    onClick={() => onRemoveNoShow(member.application_id, member.full_name)}
-                    disabled={movingAppId === member.application_id}
-                    title={`Take ${member.full_name} out of ${group.label}. They stay in the round and can be placed again if they turn up.`}
-                    className="inline-flex items-center rounded-lg border border-slate-300 bg-white px-2 py-1 text-[11px] font-semibold text-slate-600 transition hover:border-warning/50 hover:bg-warning-bg hover:text-warning-fg disabled:cursor-not-allowed disabled:opacity-45 cursor-pointer"
-                  >
-                    Remove
-                  </button>
-                )}
                 {canMove && (
                   <MoveApplicantMenu
                     applicantName={member.full_name}
@@ -571,6 +579,36 @@ function GroupCard({
                   />
                 )}
               </div>
+              </div>
+
+              {confirming && (
+                <div className="mt-2 flex flex-wrap items-center justify-end gap-2 rounded-lg border border-warning/30 bg-warning-bg/60 px-3 py-2 sm:ml-11">
+                  <p className="min-w-0 flex-1 text-xs text-slate-700">
+                    <span className="font-semibold">{member.full_name}</span> never checked in.
+                    Take them out of {group.label}? They stay in the round, and can be placed
+                    again if they turn up.
+                  </p>
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    onClick={() => setConfirmingRemoveId(null)}
+                    disabled={movingAppId === member.application_id}
+                  >
+                    Cancel
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="danger"
+                    onClick={() => {
+                      setConfirmingRemoveId(null)
+                      onRemoveNoShow(member.application_id, member.full_name)
+                    }}
+                    disabled={movingAppId === member.application_id}
+                  >
+                    {movingAppId === member.application_id ? 'Removing…' : 'Remove from group'}
+                  </Button>
+                </div>
+              )}
             </li>
           )
         })}

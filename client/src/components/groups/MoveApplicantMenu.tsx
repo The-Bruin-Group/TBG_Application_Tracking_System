@@ -1,4 +1,5 @@
-import { useCallback, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import {
   buildMoveTargets,
   poolsAfterSwap,
@@ -8,6 +9,10 @@ import {
 import type { ApplicantPool } from '../../types'
 import { ArrowRightIcon } from '../icons'
 import { useDismiss } from '../useDismiss'
+
+/** w-72, in px — the placement maths needs the number the class encodes. */
+const MENU_WIDTH = 288
+const GUTTER = 8
 
 const POOL_LABELS: Record<string, string> = {
   freshman: 'Freshman',
@@ -47,6 +52,10 @@ function Chevron({ open }: { open: boolean }) {
  *
  * Cross-pool destinations are offered but flagged: the groups are drawn pure,
  * and a trade across pools turns BOTH groups 'mixed', not just the one.
+ *
+ * The panel is portalled to the body and positioned against the trigger, not
+ * absolutely inside it: GroupCard is a `overflow-hidden` Card, which clipped
+ * the popover at the card's edge and hid the swap list entirely.
  */
 export function MoveApplicantMenu({
   applicantName,
@@ -72,12 +81,57 @@ export function MoveApplicantMenu({
 }) {
   const [open, setOpen] = useState(false)
   const [expandedId, setExpandedId] = useState<string | null>(null)
+  const [pos, setPos] = useState<{
+    left: number
+    top?: number
+    bottom?: number
+    maxHeight: number
+  } | null>(null)
   const containerRef = useRef<HTMLDivElement>(null)
+  const triggerRef = useRef<HTMLButtonElement>(null)
+  const menuRef = useRef<HTMLDivElement>(null)
   const close = useCallback(() => {
     setOpen(false)
     setExpandedId(null)
   }, [])
-  useDismiss(containerRef, open, close)
+
+  // The panel is portalled, so it is not inside containerRef — without naming
+  // it here, a click on a destination would count as "outside" and dismiss the
+  // menu before the click landed.
+  const dismissRefs = useMemo(() => [containerRef, menuRef], [])
+  useDismiss(dismissRefs, open, close)
+
+  const place = useCallback(() => {
+    const r = triggerRef.current?.getBoundingClientRect()
+    if (!r) return
+    // Right-aligned to the trigger, then pulled back inside the viewport so the
+    // panel never hangs off the edge on a phone.
+    const left = Math.max(
+      GUTTER,
+      Math.min(r.right - MENU_WIDTH, window.innerWidth - MENU_WIDTH - GUTTER),
+    )
+    const below = window.innerHeight - r.bottom - GUTTER
+    const above = r.top - GUTTER
+    // Prefer opening downwards; flip up only when there is materially more room.
+    if (below >= 220 || below >= above) {
+      setPos({ left, top: r.bottom + 6, maxHeight: below - 6 })
+    } else {
+      setPos({ left, bottom: window.innerHeight - r.top + 6, maxHeight: above - 6 })
+    }
+  }, [])
+
+  // Re-measure while open: the row can move under a scroll or a resize, and a
+  // fixed panel does not follow its trigger on its own.
+  useEffect(() => {
+    if (!open) return
+    place()
+    window.addEventListener('scroll', place, true)
+    window.addEventListener('resize', place)
+    return () => {
+      window.removeEventListener('scroll', place, true)
+      window.removeEventListener('resize', place)
+    }
+  }, [open, place])
 
   const targets = buildMoveTargets(applicantPool, currentGroupId, groups)
   const fromGroup = useMemo(
@@ -108,6 +162,7 @@ export function MoveApplicantMenu({
   return (
     <div ref={containerRef} className="relative">
       <button
+        ref={triggerRef}
         type="button"
         onClick={() => setOpen((v) => !v)}
         disabled={busy || targets.length === 0}
@@ -120,19 +175,28 @@ export function MoveApplicantMenu({
         <ArrowRightIcon className="h-3 w-3 text-slate-400" />
       </button>
 
-      {open && (
+      {open && pos && createPortal(
         <div
+          ref={menuRef}
           role="menu"
-          className="absolute right-0 z-20 mt-1.5 w-72 max-w-[calc(100vw-2rem)] overflow-hidden rounded-xl border border-slate-200 bg-white shadow-lg"
+          style={{
+            position: 'fixed',
+            left: pos.left,
+            top: pos.top,
+            bottom: pos.bottom,
+            maxHeight: pos.maxHeight,
+            width: MENU_WIDTH,
+          }}
+          className="z-50 flex max-w-[calc(100vw-1rem)] flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-lg"
         >
-          <div className="border-b border-slate-100 px-3 py-2">
+          <div className="shrink-0 border-b border-slate-100 px-3 py-2">
             <p className="truncate text-xs font-semibold text-slate-900">{applicantName}</p>
             <p className="mt-0.5 text-[11px] text-slate-500">
               Move to · {POOL_LABELS[applicantPool] ?? applicantPool} applicant
             </p>
           </div>
 
-          <ul className="max-h-72 overflow-y-auto py-1">
+          <ul className="min-h-0 flex-1 overflow-y-auto py-1">
             {targets.map((target) => {
               const expanded = expandedId === target.id
               const canSwap = Boolean(onSwap) && target.swapTargets.length > 0
@@ -143,6 +207,11 @@ export function MoveApplicantMenu({
                       type="button"
                       role="menuitem"
                       disabled={target.moveDisabled}
+                      aria-label={
+                        target.moveDisabled
+                          ? `${target.label} is full`
+                          : `Move to ${target.label}, ${target.memberCount} of ${target.capacity} seats taken`
+                      }
                       onClick={() => {
                         close()
                         onMove(target.id)
@@ -196,6 +265,7 @@ export function MoveApplicantMenu({
                           <button
                             type="button"
                             role="menuitem"
+                            aria-label={`Swap places with ${partner.fullName} in ${target.label}`}
                             onClick={() => {
                               close()
                               onSwap?.(partner.applicationId)
@@ -224,7 +294,8 @@ export function MoveApplicantMenu({
               )
             })}
           </ul>
-        </div>
+        </div>,
+        document.body,
       )}
     </div>
   )
