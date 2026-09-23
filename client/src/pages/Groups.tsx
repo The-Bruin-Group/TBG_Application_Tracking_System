@@ -540,15 +540,22 @@ function GroupCard({
                 )}
                 {/* Only offered for someone who has NOT checked in, and only
                     once attendance has loaded — otherwise it would invite
-                    pulling out applicants who are standing in the room. */}
+                    pulling out applicants who are standing in the room.
+                    Labelled as the verb, not the status: AttendanceBadge above
+                    already says "Not checked in" (or "Not Present" once the
+                    round is under way), and a second chip with the same words
+                    read as a duplicate tag rather than a control. Shaped like
+                    the Move button beside it, because in this row pills are
+                    statuses and rounded-lg buttons are actions. */}
                 {canMove && checkedInAppIds && !checkedInAppIds.has(member.application_id) && (
                   <button
                     type="button"
                     onClick={() => onRemoveNoShow(member.application_id, member.full_name)}
                     disabled={movingAppId === member.application_id}
-                    className="inline-flex items-center rounded-lg border border-warning/40 bg-warning-bg px-2 py-1 text-[11px] font-semibold text-warning-fg transition hover:bg-warning-bg/70 disabled:cursor-not-allowed disabled:opacity-45 cursor-pointer"
+                    title={`Take ${member.full_name} out of ${group.label}. They stay in the round and can be placed again if they turn up.`}
+                    className="inline-flex items-center rounded-lg border border-slate-300 bg-white px-2 py-1 text-[11px] font-semibold text-slate-600 transition hover:border-warning/50 hover:bg-warning-bg hover:text-warning-fg disabled:cursor-not-allowed disabled:opacity-45 cursor-pointer"
                   >
-                    Not checked in
+                    Remove
                   </button>
                 )}
                 {canMove && (
