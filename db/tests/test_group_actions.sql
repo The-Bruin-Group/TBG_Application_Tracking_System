@@ -15,6 +15,19 @@
 --   G6. Same as G4 for move_pnm_group_member_core: a member cannot move anyone.
 --   G7. The auth.uid() wrappers are gone (stage 3).
 --   G8. The phase window still holds.
+--   N1. Swap and remove refuse outside setup/grading.
+--   N2. A swap trades two applicants between two FULL groups -- net-zero, so
+--       the capacity trigger never sees either group over its cap.
+--   N3. A host who already submitted keeps their assignment across a swap.
+--   N4. A cross-pool swap marks BOTH groups mixed.
+--   N5. Swapping against an ungrouped applicant is refused (that is a move).
+--   N6. An applicant cannot be swapped with themselves.
+--   N7. Remove drops one applicant into the no-show pool and clears the
+--       old hosts' assignments.
+--   N8. The bulk clear refuses while nobody has been checked in at all.
+--   N9. The bulk clear removes exactly the applicants with no attendance row.
+--  N10. A member calling the new cores directly is stopped by their own rights.
+--  N11. The new *_for_actor entry points refuse a non-service caller.
 -- ===========================================================================
 
 begin;
@@ -87,6 +100,42 @@ insert into pnm_group_members (group_id, stage, application_id) values
   ('96000000-0000-4000-8000-0000000000e1', 'coffee_chat', '96000000-0000-4000-8000-0000000000a1'),
   ('96000000-0000-4000-8000-0000000000e1', 'coffee_chat', '96000000-0000-4000-8000-0000000000a2');
 
+-- Fixture for the no-show pool and swap cases. Its own applicants and groups,
+-- because G1-G8 mutate the ones above. Groups 3-5 are drawn at capacity 2 and
+-- filled, so a swap into them is only possible because it is net-zero.
+-- Pool is derived from standing by sync_application_cohort_pool, so 'sophomore'
+-- is how Group 5 becomes a sophomore_plus group.
+insert into applications (id, cycle_id, first_name, last_name, email, grad_year, standing,
+                          cohort, pool, majors, gpa, gpa_type, stage, status)
+values
+  ('96000000-0000-4000-8000-0000000000a3', '96000000-0000-4000-8000-0000000000c1', 'Cy', 'Three', 'cy@x.test',
+   2037, 'freshman', 'freshman', 'freshman', 'Econ', 3.6, 'high_school', 'coffee_chat', 'in_progress'),
+  ('96000000-0000-4000-8000-0000000000a4', '96000000-0000-4000-8000-0000000000c1', 'Di', 'Four', 'di@x.test',
+   2037, 'freshman', 'freshman', 'freshman', 'Econ', 3.6, 'high_school', 'coffee_chat', 'in_progress'),
+  ('96000000-0000-4000-8000-0000000000a5', '96000000-0000-4000-8000-0000000000c1', 'Ed', 'Five', 'ed@x.test',
+   2036, 'sophomore', 'sophomore', 'sophomore_plus', 'Econ', 3.6, 'college', 'coffee_chat', 'in_progress'),
+  ('96000000-0000-4000-8000-0000000000a6', '96000000-0000-4000-8000-0000000000c1', 'Fay', 'Six', 'fay@x.test',
+   2037, 'freshman', 'freshman', 'freshman', 'Econ', 3.6, 'high_school', 'coffee_chat', 'in_progress'),
+  ('96000000-0000-4000-8000-0000000000a7', '96000000-0000-4000-8000-0000000000c1', 'Gus', 'Seven', 'gus@x.test',
+   2037, 'freshman', 'freshman', 'freshman', 'Econ', 3.6, 'high_school', 'coffee_chat', 'in_progress'),
+  ('96000000-0000-4000-8000-0000000000a8', '96000000-0000-4000-8000-0000000000c1', 'Hal', 'Eight', 'hal@x.test',
+   2036, 'sophomore', 'sophomore', 'sophomore_plus', 'Econ', 3.6, 'college', 'coffee_chat', 'in_progress'),
+  ('96000000-0000-4000-8000-0000000000a9', '96000000-0000-4000-8000-0000000000c1', 'Ivy', 'Nine', 'ivy@x.test',
+   2037, 'freshman', 'freshman', 'freshman', 'Econ', 3.6, 'high_school', 'coffee_chat', 'in_progress');
+
+insert into pnm_groups (id, cycle_id, stage, label, pool, capacity) values
+  ('96000000-0000-4000-8000-0000000000e3', '96000000-0000-4000-8000-0000000000c1', 'coffee_chat', 'Group 3', 'freshman', 2),
+  ('96000000-0000-4000-8000-0000000000e4', '96000000-0000-4000-8000-0000000000c1', 'coffee_chat', 'Group 4', 'freshman', 2),
+  ('96000000-0000-4000-8000-0000000000e5', '96000000-0000-4000-8000-0000000000c1', 'coffee_chat', 'Group 5', 'sophomore_plus', 2);
+
+insert into pnm_group_members (group_id, stage, application_id) values
+  ('96000000-0000-4000-8000-0000000000e3', 'coffee_chat', '96000000-0000-4000-8000-0000000000a3'),
+  ('96000000-0000-4000-8000-0000000000e3', 'coffee_chat', '96000000-0000-4000-8000-0000000000a4'),
+  ('96000000-0000-4000-8000-0000000000e4', 'coffee_chat', '96000000-0000-4000-8000-0000000000a6'),
+  ('96000000-0000-4000-8000-0000000000e4', 'coffee_chat', '96000000-0000-4000-8000-0000000000a7'),
+  ('96000000-0000-4000-8000-0000000000e5', 'coffee_chat', '96000000-0000-4000-8000-0000000000a5'),
+  ('96000000-0000-4000-8000-0000000000e5', 'coffee_chat', '96000000-0000-4000-8000-0000000000a8');
+
 select ats_test._test_reset();
 
 do $$
@@ -99,6 +148,18 @@ declare
   v_g1       uuid := '96000000-0000-4000-8000-0000000000e1';
   v_g2       uuid := '96000000-0000-4000-8000-0000000000e2';
   v_a1       uuid := '96000000-0000-4000-8000-0000000000a1';
+  v_e3       uuid := '96000000-0000-4000-8000-0000000000e3';
+  v_e4       uuid := '96000000-0000-4000-8000-0000000000e4';
+  v_e5       uuid := '96000000-0000-4000-8000-0000000000e5';
+  v_a3       uuid := '96000000-0000-4000-8000-0000000000a3';
+  v_a4       uuid := '96000000-0000-4000-8000-0000000000a4';
+  v_a5       uuid := '96000000-0000-4000-8000-0000000000a5';
+  v_a6       uuid := '96000000-0000-4000-8000-0000000000a6';
+  v_a7       uuid := '96000000-0000-4000-8000-0000000000a7';
+  v_a9       uuid := '96000000-0000-4000-8000-0000000000a9';
+  v_cycle    uuid := '96000000-0000-4000-8000-0000000000c1';
+  v_n        integer;
+  v_state2   text;
   v_result   jsonb;
   v_state    text;
   v_tests    int := 0;
@@ -201,6 +262,168 @@ begin
     v_passed := v_passed + 1; raise notice '  [PASS] G8: claims outside setup/grading are refused';
   else
     raise exception '  [FAIL] G8: sqlstate=%', v_state;
+  end if;
+
+  -- N1. G8 left the cycle 'closed', so the new operations are refused too.
+  v_tests := v_tests + 1; v_state := null; v_state2 := null;
+  perform ats_test._test_as('service_role');
+  begin perform public.swap_pnm_group_members_for_actor(v_a3, v_a6, 'coffee_chat', v_admin);
+  exception when others then v_state := sqlstate; end;
+  begin perform public.remove_pnm_group_member_for_actor(v_a3, 'coffee_chat', v_admin);
+  exception when others then v_state2 := sqlstate; end;
+  perform ats_test._test_reset();
+  if v_state = 'P0001' and v_state2 = 'P0001'
+     and exists (select 1 from pnm_group_members where application_id = v_a3 and group_id = v_e3) then
+    v_passed := v_passed + 1; raise notice '  [PASS] N1: swap and remove are refused outside setup/grading';
+  else
+    raise exception '  [FAIL] N1: swap=% remove=%', v_state, v_state2;
+  end if;
+
+  -- Back into the round for the rest, and give Group 3 a host who has already
+  -- submitted on Cy — the assignment that must survive a swap.
+  update cycles set current_phase = 'grading' where id = v_cycle;
+  perform ats_test._test_as('service_role');
+  perform public.claim_pnm_group_for_actor(v_e3, v_member2);
+  perform ats_test._test_reset();
+  insert into reviews (application_id, reviewer_id, stage, scores, submitted_at)
+  values (v_a3, v_member2, 'coffee_chat', '{}'::jsonb, now());
+
+  -- N2. Both groups are at capacity 2. A move here is impossible; a swap is not.
+  v_tests := v_tests + 1;
+  perform ats_test._test_as('service_role');
+  v_result := public.swap_pnm_group_members_for_actor(v_a3, v_a6, 'coffee_chat', v_admin);
+  perform ats_test._test_reset();
+  if (v_result ->> 'swapped')::boolean
+     and exists (select 1 from pnm_group_members where application_id = v_a3 and group_id = v_e4)
+     and exists (select 1 from pnm_group_members where application_id = v_a6 and group_id = v_e3)
+     and (select count(*) from pnm_group_members where group_id = v_e3) = 2
+     and (select count(*) from pnm_group_members where group_id = v_e4) = 2
+     and exists (select 1 from application_events
+                  where application_id = v_a3 and actor_id = v_admin
+                    and note like 'Swapped from Group 3 to Group 4%') then
+    v_passed := v_passed + 1; raise notice '  [PASS] N2: a swap trades two applicants between two FULL groups';
+  else
+    raise exception '  [FAIL] N2: %', v_result;
+  end if;
+
+  -- N3. Cy left Group 3, whose host already graded them: that assignment stays.
+  v_tests := v_tests + 1;
+  -- N7 covers the other side: an assignment with NO submitted review is cleared.
+  if exists (select 1 from review_assignments
+              where application_id = v_a3 and reviewer_id = v_member2 and stage = 'coffee_chat') then
+    v_passed := v_passed + 1; raise notice '  [PASS] N3: a submitted grade keeps its assignment across a swap';
+  else
+    raise exception '  [FAIL] N3: the submitted host assignment was dropped';
+  end if;
+
+  -- N4. Group 3 is freshman, Group 5 sophomore_plus: trading one each way
+  -- leaves both holding both pools.
+  v_tests := v_tests + 1;
+  perform ats_test._test_as('service_role');
+  v_result := public.swap_pnm_group_members_for_actor(v_a4, v_a5, 'coffee_chat', v_admin);
+  perform ats_test._test_reset();
+  if (v_result ->> 'swapped')::boolean
+     and (select pool from pnm_groups where id = v_e3) = 'mixed'
+     and (select pool from pnm_groups where id = v_e5) = 'mixed' then
+    v_passed := v_passed + 1; raise notice '  [PASS] N4: a cross-pool swap marks both groups mixed';
+  else
+    raise exception '  [FAIL] N4: e3=% e5=% %',
+      (select pool from pnm_groups where id = v_e3), (select pool from pnm_groups where id = v_e5), v_result;
+  end if;
+
+  -- N5 / N6. The two shapes that are not a swap.
+  v_tests := v_tests + 1; v_state := null; v_state2 := null;
+  perform ats_test._test_as('service_role');
+  begin perform public.swap_pnm_group_members_for_actor(v_a3, v_a9, 'coffee_chat', v_admin);
+  exception when others then v_state := sqlstate; end;
+  begin perform public.swap_pnm_group_members_for_actor(v_a3, v_a3, 'coffee_chat', v_admin);
+  exception when others then v_state2 := sqlstate; end;
+  perform ats_test._test_reset();
+  if v_state = 'P0001' and v_state2 = 'P0001'
+     and not exists (select 1 from pnm_group_members where application_id = v_a9) then
+    v_passed := v_passed + 1; raise notice '  [PASS] N5/N6: swapping an ungrouped applicant, or one with themselves, is refused';
+  else
+    raise exception '  [FAIL] N5/N6: ungrouped=% self=%', v_state, v_state2;
+  end if;
+
+  -- N7. Remove: out of the group, out of its hosts' queues, still in the round.
+  v_tests := v_tests + 1;
+  perform ats_test._test_as('service_role');
+  v_result := public.remove_pnm_group_member_for_actor(v_a6, 'coffee_chat', v_admin);
+  perform ats_test._test_reset();
+  if (v_result ->> 'removed')::boolean
+     and (v_result ->> 'from_group_id')::uuid = v_e3
+     and not exists (select 1 from pnm_group_members where application_id = v_a6)
+     and not exists (select 1 from review_assignments
+                      where application_id = v_a6 and reviewer_id = v_member2 and stage = 'coffee_chat')
+     and exists (select 1 from application_events
+                  where application_id = v_a6 and note like 'Removed from Group 3%not checked in') then
+    v_passed := v_passed + 1; raise notice '  [PASS] N7: remove drops one applicant into the no-show pool';
+  else
+    raise exception '  [FAIL] N7: %', v_result;
+  end if;
+
+  -- N8. Nobody is checked in yet: the sweep would empty every group, so it stops.
+  v_tests := v_tests + 1; v_state := null;
+  perform ats_test._test_as('service_role');
+  begin perform public.clear_not_checked_in_pnm_members_for_actor(v_cycle, 'coffee_chat', v_admin);
+  exception when others then v_state := sqlstate; end;
+  perform ats_test._test_reset();
+  if v_state = 'P0001'
+     and (select count(*) from pnm_group_members m join pnm_groups g on g.id = m.group_id
+           where g.cycle_id = v_cycle and g.stage = 'coffee_chat') > 0 then
+    v_passed := v_passed + 1; raise notice '  [PASS] N8: the bulk clear refuses while nobody has been checked in';
+  else
+    raise exception '  [FAIL] N8: sqlstate=%', v_state;
+  end if;
+
+  -- N9. Check two in; everyone else in a group for this round goes.
+  insert into round_attendance (cycle_id, application_id, stage, checked_in_by)
+  values (v_cycle, v_a3, 'coffee_chat', v_admin),
+         (v_cycle, v_a5, 'coffee_chat', v_admin);
+
+  v_tests := v_tests + 1;
+  perform ats_test._test_as('service_role');
+  v_result := public.clear_not_checked_in_pnm_members_for_actor(v_cycle, 'coffee_chat', v_admin);
+  perform ats_test._test_reset();
+  select count(*) into v_n
+    from pnm_group_members m join pnm_groups g on g.id = m.group_id
+   where g.cycle_id = v_cycle and g.stage = 'coffee_chat';
+  if (v_result ->> 'removed')::int > 0
+     and v_n = 2
+     and not exists (
+       select 1 from pnm_group_members m join pnm_groups g on g.id = m.group_id
+        where g.cycle_id = v_cycle and g.stage = 'coffee_chat'
+          and not exists (select 1 from round_attendance ra
+                           where ra.application_id = m.application_id and ra.stage = 'coffee_chat')) then
+    v_passed := v_passed + 1; raise notice '  [PASS] N9: the bulk clear removes exactly the no-shows (% left)', v_n;
+  else
+    raise exception '  [FAIL] N9: % left=%', v_result, v_n;
+  end if;
+
+  -- N10. The cores are SECURITY INVOKER and revoked from every role.
+  v_tests := v_tests + 1; v_state := null;
+  perform ats_test._test_as('authenticated', v_member);
+  begin perform public.swap_pnm_group_members_core(v_a3, v_a5, 'coffee_chat', v_member);
+  exception when others then v_state := sqlstate; end;
+  perform ats_test._test_reset();
+  if v_state is not null
+     and exists (select 1 from pnm_group_members where application_id = v_a3 and group_id = v_e4) then
+    v_passed := v_passed + 1; raise notice '  [PASS] N10: a member calling the swap core directly is stopped (%)', v_state;
+  else
+    raise exception '  [FAIL] N10: direct core call went through';
+  end if;
+
+  -- N11. And the entry points check the caller is the service role.
+  v_tests := v_tests + 1; v_state := null;
+  perform ats_test._test_as('authenticated', v_member2);
+  begin perform public.remove_pnm_group_member_for_actor(v_a3, 'coffee_chat', v_member2);
+  exception when others then v_state := sqlstate; end;
+  perform ats_test._test_reset();
+  if v_state = '42501' then
+    v_passed := v_passed + 1; raise notice '  [PASS] N11: the new entry points refuse a non-service caller';
+  else
+    raise exception '  [FAIL] N11: sqlstate=%', v_state;
   end if;
 
   raise notice '=======================================================';
