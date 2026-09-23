@@ -1,9 +1,12 @@
 import type {
   Bindings,
   ClaimGroupPayload,
+  ClearNotCheckedInPayload,
   GenerateGroupsPayload,
   MoveGroupMemberPayload,
+  RemoveGroupMemberPayload,
   ResetGroupsPayload,
+  SwapGroupMembersPayload,
 } from '../types'
 import type { Actor } from '../authz/actor'
 import { HttpError } from '../authz/errors'
@@ -94,6 +97,89 @@ export async function moveGroupMember(env: Bindings, actor: Actor, input: MoveGr
     from_group_id: result?.from_group_id ?? null,
     to_group_id: String(result?.to_group_id || input.to_group_id),
     to_group_pool: result?.to_group_pool ?? null,
+    assignments_removed: result?.assignments_removed ?? 0,
+    assignments_created: result?.assignments_created ?? 0,
+  }
+}
+
+/**
+ * Take one applicant out of their group for the round — the no-show pool (admin
+ * only). They keep their place in the round itself, so the Groups page lists
+ * them as unassigned and a late arrival is re-seated with an ordinary move.
+ * Idempotent: removing someone already ungrouped reports removed: false.
+ */
+export async function removeGroupMember(env: Bindings, actor: Actor, input: RemoveGroupMemberPayload) {
+  requireAdmin(actor)
+  const { data, error } = await serviceClient(env).rpc('remove_pnm_group_member_for_actor', {
+    p_application: input.application_id,
+    p_stage: input.stage,
+    p_actor: actor.id,
+  })
+  if (error) throw refusal('group member removal', error)
+
+  const result = parse(data)
+  return {
+    removed: result?.removed ?? false,
+    from_group_id: result?.from_group_id ?? null,
+    assignments_removed: result?.assignments_removed ?? 0,
+  }
+}
+
+/**
+ * Empty every group in the round of everyone with no check-in (admin only).
+ *
+ * One RPC with its loop inside the database rather than a removal per
+ * applicant: a round of 200 would be 200 subrequests, well past the Workers
+ * free plan's 50. The function refuses outright while nobody at all has been
+ * checked in, since that sweep would empty every group.
+ */
+export async function clearNotCheckedIn(env: Bindings, actor: Actor, input: ClearNotCheckedInPayload) {
+  requireAdmin(actor)
+  const { data, error } = await serviceClient(env).rpc('clear_not_checked_in_pnm_members_for_actor', {
+    p_cycle: input.cycle_id,
+    p_stage: input.stage,
+    p_actor: actor.id,
+  })
+  if (error) throw refusal('no-show clear', error)
+
+  const result = parse(data)
+  return {
+    removed: result?.removed ?? 0,
+    assignments_removed: result?.assignments_removed ?? 0,
+    application_ids: (result?.application_ids ?? []) as string[],
+  }
+}
+
+/**
+ * Two applicants trade groups (admin only).
+ *
+ * A swap is net-zero on both groups, so unlike a move it can target a FULL
+ * one — which is the whole point of having it. Both must already be in a group;
+ * with one side ungrouped the function refuses and says to move instead.
+ *
+ * The two pools come back because a cross-pool swap flips BOTH badges to
+ * 'mixed': a_from_group_pool is the pool of the group A started in (the one B
+ * lands in), b_from_group_pool the other.
+ */
+export async function swapGroupMembers(env: Bindings, actor: Actor, input: SwapGroupMembersPayload) {
+  requireAdmin(actor)
+  const { data, error } = await serviceClient(env).rpc('swap_pnm_group_members_for_actor', {
+    p_app_a: input.application_a_id,
+    p_app_b: input.application_b_id,
+    p_stage: input.stage,
+    p_actor: actor.id,
+  })
+  if (error) throw refusal('group swap', error)
+
+  const result = parse(data)
+  return {
+    swapped: result?.swapped ?? false,
+    a_from_group_id: result?.a_from_group_id ?? null,
+    a_to_group_id: result?.a_to_group_id ?? null,
+    a_from_group_pool: result?.a_from_group_pool ?? null,
+    b_from_group_id: result?.b_from_group_id ?? null,
+    b_to_group_id: result?.b_to_group_id ?? null,
+    b_from_group_pool: result?.b_from_group_pool ?? null,
     assignments_removed: result?.assignments_removed ?? 0,
     assignments_created: result?.assignments_created ?? 0,
   }
