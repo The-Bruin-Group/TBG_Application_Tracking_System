@@ -7,6 +7,7 @@ import type {
   DocSyncMessage,
   DocumentKind,
   GpaType,
+  HearAbout,
   ImportIssue,
   ImportRowOutcome,
   Standing,
@@ -395,6 +396,8 @@ export interface FormApplication {
   minor: string | null
   gpa: number
   gpa_type: string
+  /** Omitted when no question matched, so a resubmission cannot erase one. */
+  hear_about?: HearAbout[]
 }
 
 /**

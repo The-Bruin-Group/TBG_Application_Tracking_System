@@ -264,6 +264,43 @@ describe('POST /api/webhooks/google-form', () => {
     assert.equal(captured.applications.length, 0)
   })
 
+  it('maps a "how did you hear" answer onto the enum', async () => {
+    const res = await post(
+      { ...VALID_PAYLOAD, 'How did you hear about The Bruin Group': 'Consulting Connect Showcase' },
+      'right-secret',
+    )
+    assert.equal(res.status, 200)
+    assert.deepEqual(captured.applications[0].hear_about, ['tbg_event'])
+  })
+
+  it('splits a multi-select answer and keeps every value', async () => {
+    const res = await post(
+      { ...VALID_PAYLOAD, 'How did you hear about The Bruin Group': 'EAF, Word of Mouth, TBG Instagram/Website' },
+      'right-secret',
+    )
+    assert.equal(res.status, 200)
+    assert.deepEqual(captured.applications[0].hear_about.sort(), ['eaf', 'friend', 'social_media'])
+  })
+
+  it('folds an unrecognised answer into other rather than sending raw text', async () => {
+    // hear_about is an array of a Postgres ENUM: raw text would make PostgREST
+    // refuse the whole row and lose the submission, not just the field.
+    const res = await post(
+      { ...VALID_PAYLOAD, 'How did you hear about The Bruin Group': 'My roommate\'s cousin' },
+      'right-secret',
+    )
+    assert.equal(res.status, 200)
+    assert.deepEqual(captured.applications[0].hear_about, ['other'])
+  })
+
+  it('omits hear_about entirely when no question matched', async () => {
+    // Sending [] would erase a value an admin had set by hand, because the
+    // upsert updates a resubmission in place.
+    const res = await post(VALID_PAYLOAD, 'right-secret')
+    assert.equal(res.status, 200)
+    assert.equal('hear_about' in captured.applications[0], false)
+  })
+
   it('refuses a submission no question matched a GPA for', async () => {
     const { GPA: _gpa, ...rest } = VALID_PAYLOAD
     const res = await post(rest, 'right-secret')

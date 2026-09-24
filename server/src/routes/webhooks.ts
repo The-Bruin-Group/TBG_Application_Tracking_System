@@ -1,5 +1,5 @@
 import { Hono } from 'hono'
-import type { AppContext, DocSyncMessage, GpaType, Standing } from '../types'
+import type { AppContext, DocSyncMessage, GpaType, HearAbout, Standing } from '../types'
 import { CycleOptionalQuerySchema, CycleQuerySchema } from '../types'
 import { readBody, readQuery } from '../lib/http'
 import { rotateWebhookSecret, webhookConfig } from '../data/cycles'
@@ -32,6 +32,42 @@ const STANDING_WORDS: [Standing, string[]][] = [
   ['junior', ['junior', '3rd']],
   ['senior', ['senior', '4th']],
 ]
+
+/**
+ * How an answer to "how did you hear about us" maps onto the `hear_about`
+ * enum, most specific phrase first.
+ *
+ * The column is `hear_about[]` — an array of a Postgres ENUM — so this mapping
+ * has to be TOTAL. A fragment passed through as raw text is not a cosmetic
+ * wart: PostgREST refuses the whole row, the webhook answers 500, and the
+ * applicant's entire submission is lost over one unrecognised option. Anything
+ * unmatched, including whatever someone typed into "Other:", becomes 'other'.
+ */
+const HEAR_ABOUT_WORDS: [HearAbout, string[]][] = [
+  ['eaf', ['eaf']],
+  ['tbg_event', ['showcase', 'consulting connect', 'event', 'fair', 'info session', 'workshop']],
+  ['social_media', ['instagram', 'website', 'social', 'linkedin', 'tiktok', 'facebook']],
+  ['friend', ['word of mouth', 'friend', 'referral', 'member', 'peer']],
+  ['other', ['newsletter', 'career center', 'email list']],
+]
+
+/**
+ * The enum values an answer names. A checkbox question answers with several,
+ * which the Apps Script joins with ', ' — so split before matching, or "EAF,
+ * Word of Mouth" would resolve to whichever phrase happened to be checked
+ * first and the rest would be dropped.
+ */
+function parseHearAbout(answer: string | undefined): HearAbout[] {
+  if (!answer) return []
+  const found = new Set<HearAbout>()
+  for (const part of answer.split(',')) {
+    const norm = part.toLowerCase().trim()
+    if (!norm) continue
+    const hit = HEAR_ABOUT_WORDS.find(([, words]) => words.some((w) => norm.includes(w)))
+    found.add(hit ? hit[0] : 'other')
+  }
+  return [...found]
+}
 
 const webhooksRouter = new Hono<AppContext>()
 
@@ -227,6 +263,12 @@ webhooksRouter.post('/google-form', async (c) => {
       ? 'college'
       : deriveGpaType(standing, cycle)
   
+  // "How did you hear about us". Unlike every other field here this one is
+  // omitted entirely when nothing matched, rather than sent empty: the upsert
+  // updates a resubmission in place, and an empty array would erase a value an
+  // admin had set by hand.
+  const hearAbout = parseHearAbout(findValue(['hear about', 'how did you hear', 'find out about', 'referral source']))
+
   // Blind first — see the note on `consumed`.
   const nameBlockedDoc = findDocument(['blind', 'block', 'redact'])
   const resumeDoc = findDocument(['resume', 'cv'])
@@ -249,6 +291,7 @@ webhooksRouter.post('/google-form', async (c) => {
       minor,
       gpa,
       gpa_type: gpaType,
+      ...(hearAbout.length > 0 ? { hear_about: hearAbout } : {}),
     })
   } catch (err) {
     console.error('webhook:', err)
