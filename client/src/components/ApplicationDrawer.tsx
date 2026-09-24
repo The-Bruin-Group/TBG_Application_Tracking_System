@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { Application, Review, Stage, User } from '../types'
-import { COHORT_STAGES, ROUND_CONFIG, STAGE_LABELS, VOTE_LEVELS, reviewCategories } from '../types'
+import { COHORT_STAGES, HEAR_ABOUT_LABELS, ROUND_CONFIG, STAGE_LABELS, VOTE_LEVELS, reviewCategories } from '../types'
 import {
   Avatar,
   Button,
@@ -241,6 +241,16 @@ export default function ApplicationDrawer({
             {isAdmin && <StatusBadge status={app.status} />}
             <span className="text-xs text-slate-400">Applied {formatDate(app.submitted_at)}</span>
           </div>
+
+          {/* Where they heard about TBG. Collected on every application, served
+              on every payload that feeds this drawer, and until now rendered
+              nowhere a staff member could see it. It says nothing about who the
+              applicant is, so it shows whether or not names do. */}
+          {app.hear_about && app.hear_about.length > 0 && (
+            <p className="mt-2 text-xs text-slate-400">
+              Heard via {app.hear_about.map((h) => HEAR_ABOUT_LABELS[h] ?? h).join(' · ')}
+            </p>
+          )}
         </div>
 
         <div className="flex-1 space-y-7 px-6 py-6">
