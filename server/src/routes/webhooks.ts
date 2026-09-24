@@ -1,5 +1,5 @@
 import { Hono } from 'hono'
-import type { AppContext, DocSyncMessage } from '../types'
+import type { AppContext, DocSyncMessage, GpaType, Standing } from '../types'
 import { CycleOptionalQuerySchema, CycleQuerySchema } from '../types'
 import { readBody, readQuery } from '../lib/http'
 import { rotateWebhookSecret, webhookConfig } from '../data/cycles'
@@ -9,12 +9,29 @@ import { requireAdmin } from '../authz/policies'
 import { driveAccessToken, driveConfigured, driveFileIdFromUrl } from '../lib/drive'
 import {
   cycleQuestions,
+  deriveGpaType,
+  deriveStanding,
   driveDocumentRow,
   findActiveCycle,
   upsertFormApplication,
   upsertFormDocuments,
   upsertFormResponses,
 } from '../data/intake'
+
+/**
+ * Words a standing question's answer may use, checked in this order.
+ *
+ * The inline derivation this sits beside had no freshman branch at all, so a
+ * form that *did* ask for standing and was answered "Freshman" fell through to
+ * the derived value — harmless while the two agreed, wrong the moment they did
+ * not.
+ */
+const STANDING_WORDS: [Standing, string[]][] = [
+  ['freshman', ['freshman', 'first-year', 'first year', '1st']],
+  ['sophomore', ['sophomore', '2nd']],
+  ['junior', ['junior', '3rd']],
+  ['senior', ['senior', '4th']],
+]
 
 const webhooksRouter = new Hono<AppContext>()
 
@@ -144,27 +161,71 @@ webhooksRouter.post('/google-form', async (c) => {
   const gradYearMatch = gradYearStr?.match(/[0-9]{4}/)
   const gradYear = gradYearMatch ? parseInt(gradYearMatch[0], 10) : cycle.year + 4
 
+  // Standing: the form's own answer when it asked, otherwise derived from the
+  // graduation year by the same helper the spreadsheet import uses.
+  //
+  // What stood here was a second, inline copy of that derivation counting from
+  // the cycle's CALENDAR year rather than its academic year. It agreed with the
+  // import for fall cycles and put every winter and spring applicant a year
+  // ahead — the exact off-by-one deriveStanding's own comment records having
+  // fixed once already, still live on the path that ingests every applicant.
+  //
+  // Standing is not cosmetic: sync_application_cohort_pool derives cohort and
+  // then pool from it on every write, and pool is the bracket a candidate is
+  // compared in for the rest of the cycle.
   const standingStr = findValue(['standing', 'year in school'])?.toLowerCase() || ''
-  let standing = 'freshman'
-  if (gradYear - cycle.year >= 4) standing = 'freshman'
-  else if (gradYear - cycle.year === 3) standing = 'sophomore'
-  else if (gradYear - cycle.year === 2) standing = 'junior'
-  else standing = 'senior'
-  
-  if (standingStr.includes('sophomore') || standingStr.includes('2nd')) standing = 'sophomore'
-  if (standingStr.includes('junior') || standingStr.includes('3rd')) standing = 'junior'
-  if (standingStr.includes('senior') || standingStr.includes('4th')) standing = 'senior'
+  const stated = STANDING_WORDS.find(([, words]) => words.some((w) => standingStr.includes(w)))
+  const standing: Standing = stated ? stated[0] : deriveStanding(gradYear, cycle)
 
   const majors = findValue(['major', 'field of study', 'course of study']) || 'Undeclared'
   const minor = findValue(['minor']) || null
 
-  const gpaStr = findValue(['gpa', 'grade point'])
-  const gpaMatch = gpaStr?.match(/[0-9]+\.?[0-9]*/)
-  let gpa = gpaMatch ? parseFloat(gpaMatch[0]) : 3.50
-  if (isNaN(gpa) || gpa < 0 || gpa > 4.3) gpa = 4.00
+  // GPA: matched by keyword the way the import matches its column, and held to
+  // the same 0–4.30 the column's own CHECK allows.
+  //
+  // What changed is the failure. An unreadable or out-of-range answer used to
+  // become 4.00 and a missing one 3.50, so a mistyped "38" made that applicant
+  // the highest GPA in the pool and nothing, anywhere, said so. The column is
+  // NOT NULL and GPA feeds the ranking, so there is no honest placeholder to
+  // fall back to: an answer that cannot be read is refused the way a malformed
+  // UID is, naming the question and leaving the response in the Form for the
+  // admin to correct.
+  const gpaEntry = findEntry(['gpa', 'grade point'])
+  if (!gpaEntry) {
+    return c.json(
+      {
+        ok: false,
+        error:
+          'No form question matched GPA. Check the question titles below against the ATS Google Form setup page.',
+        missing: ['GPA'],
+        received_questions: Object.keys(payload),
+      },
+      400,
+    )
+  }
 
+  const gpaMatch = gpaEntry.value.match(/[0-9]+(?:\.[0-9]+)?/)
+  const gpa = gpaMatch ? parseFloat(gpaMatch[0]) : NaN
+  if (!Number.isFinite(gpa) || gpa < 0 || gpa > 4.3) {
+    return c.json(
+      {
+        ok: false,
+        error: `The question "${gpaEntry.key}" did not hold a GPA between 0 and 4.30.`,
+        question: gpaEntry.key,
+      },
+      400,
+    )
+  }
+
+  // An explicit answer wins, as it does on an import row carrying a gpa_type
+  // column; otherwise it follows from standing and season. This lookup used to
+  // be made and then thrown away — the derived value was assigned regardless.
   const gpaTypeStr = findValue(['gpa type'])?.toLowerCase() || ''
-  const gpaType = (standing === 'freshman' && cycle.season === 'fall') ? 'high_school' : 'college'
+  const gpaType: GpaType = gpaTypeStr.includes('high school') || gpaTypeStr.includes('high_school')
+    ? 'high_school'
+    : gpaTypeStr.includes('college')
+      ? 'college'
+      : deriveGpaType(standing, cycle)
   
   // Blind first — see the note on `consumed`.
   const nameBlockedDoc = findDocument(['blind', 'block', 'redact'])
