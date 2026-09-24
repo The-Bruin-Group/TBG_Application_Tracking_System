@@ -75,7 +75,10 @@ function json(body: unknown, status = 200): Response {
  * Install a fetch stub emulating PostgREST for one active cycle. `cycleSecret`
  * lets a test set what the stored secret is, to drive the mismatch branch.
  */
-function installStub(cycleSecret = ACTIVE_CYCLE.webhook_secret) {
+function installStub(
+  cycleSecret = ACTIVE_CYCLE.webhook_secret,
+  cycleOverrides: Partial<typeof ACTIVE_CYCLE> = {},
+) {
   captured = { applications: [], documents: [], responses: [], enqueued: [] }
 
   globalThis.fetch = (async (input: any, init?: RequestInit): Promise<Response> => {
@@ -85,7 +88,7 @@ function installStub(cycleSecret = ACTIVE_CYCLE.webhook_secret) {
     const body = init?.body ? JSON.parse(init.body as string) : undefined
 
     if (url.includes('/rest/v1/cycles')) {
-      return json({ ...ACTIVE_CYCLE, webhook_secret: cycleSecret })
+      return json({ ...ACTIVE_CYCLE, ...cycleOverrides, webhook_secret: cycleSecret })
     }
     if (url.includes('/rest/v1/users')) {
       // No pre-existing user for this UCLA UID: PostgREST answers .single() with
@@ -218,6 +221,94 @@ describe('POST /api/webhooks/google-form', () => {
     assert.equal(appRow.gpa, 3.85)
     // grad 2027 is two years past the 2025 cycle → junior.
     assert.equal(appRow.standing, 'junior')
+  })
+
+  it('derives standing from the academic year, not the calendar year', async () => {
+    // The class of 2029 started in fall 2025 and is midway through its first
+    // year when a Winter 2026 cycle opens: freshman. The inline derivation this
+    // replaced counted 2029 - 2026 = 3 and called them a sophomore — and
+    // standing is what sync_application_cohort_pool turns into `pool`, so the
+    // whole cohort was being compared in the wrong bracket.
+    installStub(ACTIVE_CYCLE.webhook_secret, { season: 'winter', year: 2026 })
+    const res = await post({ ...VALID_PAYLOAD, 'Graduation year': '2029' }, 'right-secret')
+    assert.equal(res.status, 200)
+    assert.equal(captured.applications[0].standing, 'freshman')
+    // Winter, so even a freshman has a college quarter behind them.
+    assert.equal(captured.applications[0].gpa_type, 'college')
+  })
+
+  it('labels an entering fall freshman as reporting a high school GPA', async () => {
+    const res = await post({ ...VALID_PAYLOAD, 'Graduation year': '2029' }, 'right-secret')
+    assert.equal(res.status, 200)
+    assert.equal(captured.applications[0].standing, 'freshman')
+    assert.equal(captured.applications[0].gpa_type, 'high_school')
+  })
+
+  it('lets a stated standing win over the derived one', async () => {
+    // grad 2027 in the Fall 2025 cycle derives to junior. A form that asked
+    // outright is the better source — and 'freshman' in particular had no
+    // branch at all before, so this answer used to be discarded.
+    const res = await post({ ...VALID_PAYLOAD, 'Year in school': 'Freshman' }, 'right-secret')
+    assert.equal(res.status, 200)
+    assert.equal(captured.applications[0].standing, 'freshman')
+  })
+
+  it('refuses an out-of-range GPA rather than inventing a 4.00', async () => {
+    // '38' is '3.8' mistyped. It used to be clamped to 4.00, silently making
+    // this applicant the top GPA in the pool.
+    const res = await post({ ...VALID_PAYLOAD, GPA: '38' }, 'right-secret')
+    assert.equal(res.status, 400)
+    const body = (await res.json()) as { question: string; error: string }
+    assert.equal(body.question, 'GPA')
+    assert.match(body.error, /4\.30/)
+    assert.equal(captured.applications.length, 0)
+  })
+
+  it('maps a "how did you hear" answer onto the enum', async () => {
+    const res = await post(
+      { ...VALID_PAYLOAD, 'How did you hear about The Bruin Group': 'Consulting Connect Showcase' },
+      'right-secret',
+    )
+    assert.equal(res.status, 200)
+    assert.deepEqual(captured.applications[0].hear_about, ['tbg_event'])
+  })
+
+  it('splits a multi-select answer and keeps every value', async () => {
+    const res = await post(
+      { ...VALID_PAYLOAD, 'How did you hear about The Bruin Group': 'EAF, Word of Mouth, TBG Instagram/Website' },
+      'right-secret',
+    )
+    assert.equal(res.status, 200)
+    assert.deepEqual(captured.applications[0].hear_about.sort(), ['eaf', 'friend', 'social_media'])
+  })
+
+  it('folds an unrecognised answer into other rather than sending raw text', async () => {
+    // hear_about is an array of a Postgres ENUM: raw text would make PostgREST
+    // refuse the whole row and lose the submission, not just the field.
+    const res = await post(
+      { ...VALID_PAYLOAD, 'How did you hear about The Bruin Group': 'My roommate\'s cousin' },
+      'right-secret',
+    )
+    assert.equal(res.status, 200)
+    assert.deepEqual(captured.applications[0].hear_about, ['other'])
+  })
+
+  it('omits hear_about entirely when no question matched', async () => {
+    // Sending [] would erase a value an admin had set by hand, because the
+    // upsert updates a resubmission in place.
+    const res = await post(VALID_PAYLOAD, 'right-secret')
+    assert.equal(res.status, 200)
+    assert.equal('hear_about' in captured.applications[0], false)
+  })
+
+  it('refuses a submission no question matched a GPA for', async () => {
+    const { GPA: _gpa, ...rest } = VALID_PAYLOAD
+    const res = await post(rest, 'right-secret')
+    assert.equal(res.status, 400)
+    const body = (await res.json()) as { missing: string[]; received_questions: string[] }
+    assert.deepEqual(body.missing, ['GPA'])
+    assert.ok(body.received_questions.includes('Major'), 'lists the titles it did receive')
+    assert.equal(captured.applications.length, 0)
   })
 
   it('a resubmission cannot reset a candidate or unlink their account', async () => {
