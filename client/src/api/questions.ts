@@ -17,6 +17,8 @@ export interface QuestionDraft {
   help_text?: string | null
   is_scored: boolean
   is_required: boolean
+  /** Whether a name-blind reviewer may read the answer. Not is_scored. */
+  blind_visible: boolean
   word_limit?: number | null
   type: 'text' | 'multiple_choice' | 'checkbox' | 'dropdown'
   options: string[]
@@ -39,6 +41,7 @@ export async function saveCycleQuestions(
     help_text: q.help_text ?? null,
     is_scored: q.is_scored,
     is_required: q.is_required,
+    blind_visible: q.blind_visible,
     word_limit: q.word_limit ?? null,
     type: q.type,
     options: q.options,

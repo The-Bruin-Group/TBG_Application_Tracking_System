@@ -24,6 +24,9 @@ interface Row {
   help_text: string
   is_scored: boolean
   is_required: boolean
+  /** Whether a name-blind reviewer may read the answer. Not the same as
+   *  is_scored: the fun prompt is unscored and still read in the blind round. */
+  blind_visible: boolean
   /** Kept as a string so the input can be cleared; parsed to a number on save. */
   word_limit: string
   type: 'text' | 'multiple_choice' | 'checkbox' | 'dropdown'
@@ -40,6 +43,7 @@ function blankRow(): Row {
     help_text: '',
     is_scored: true,
     is_required: true,
+    blind_visible: true,
     word_limit: '250',
     type: 'text',
     options: [],
@@ -110,6 +114,7 @@ export default function ApplicationDesigner() {
             prompt: q.prompt,
             help_text: q.help_text ?? '',
             is_scored: q.is_scored,
+            blind_visible: q.blind_visible ?? true,
             is_required: q.is_required,
             word_limit: q.word_limit != null ? String(q.word_limit) : '',
             type: q.type ?? 'text',
@@ -189,6 +194,7 @@ export default function ApplicationDesigner() {
       prompt: r.prompt.trim(),
       help_text: r.help_text.trim() || null,
       is_scored: r.is_scored,
+      blind_visible: r.blind_visible,
       is_required: r.is_required,
       word_limit: r.word_limit.trim() ? Number(r.word_limit) : null,
       type: r.type,
@@ -204,6 +210,7 @@ export default function ApplicationDesigner() {
           prompt: q.prompt,
           help_text: q.help_text ?? '',
           is_scored: q.is_scored,
+          blind_visible: q.blind_visible ?? true,
           is_required: q.is_required,
           word_limit: q.word_limit != null ? String(q.word_limit) : '',
           type: q.type ?? 'text',
@@ -365,6 +372,16 @@ export default function ApplicationDesigner() {
                       checked={row.is_required}
                       onChange={(v) => patch(row.uid, { is_required: v })}
                       label="Required"
+                    />
+
+                    {/* The resume round is judged name-blind. An answer about
+                        circumstances usually names the person writing it, so
+                        this keeps it out of the compare screen while leaving it
+                        on the deliberation dossier. */}
+                    <Toggle
+                      checked={row.blind_visible}
+                      onChange={(v) => patch(row.uid, { blind_visible: v })}
+                      label="Show in blind review"
                     />
 
                     {row.type === 'text' && (

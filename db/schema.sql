@@ -193,6 +193,10 @@ create table questions (
   prompt     text not null,
   help_text  text,
   is_scored  boolean not null default true,
+  -- Whether a name-blind reviewer may read the answer. Independent of
+  -- is_scored, which decides whether it is graded: the fun prompt is unscored
+  -- and still read in the blind round; additional comments must not be.
+  blind_visible boolean not null default true,
   is_required boolean not null default true,
   word_limit smallint,
   type       text not null default 'text' check (type in ('text', 'multiple_choice', 'checkbox', 'dropdown')),
@@ -1645,6 +1649,7 @@ begin
         prompt      = coalesce(nullif(item ->> 'prompt', ''), prompt),
         help_text   = nullif(item ->> 'help_text', ''),
         is_scored   = coalesce((item ->> 'is_scored')::boolean, is_scored),
+        blind_visible = coalesce((item ->> 'blind_visible')::boolean, blind_visible),
         is_required = coalesce((item ->> 'is_required')::boolean, is_required),
         word_limit  = nullif(item ->> 'word_limit', '')::smallint,
         type        = coalesce(nullif(item ->> 'type', ''), 'text'),
@@ -1658,7 +1663,8 @@ begin
         'q_' || substr(md5(gen_random_uuid()::text), 1, 10)
       );
       insert into questions (
-        cycle_id, key, position, prompt, help_text, is_scored, is_required, word_limit, type, options
+        cycle_id, key, position, prompt, help_text, is_scored, is_required, word_limit, type, options,
+        blind_visible
       ) values (
         p_cycle,
         new_key,
@@ -1669,7 +1675,8 @@ begin
         coalesce((item ->> 'is_required')::boolean, true),
         nullif(item ->> 'word_limit', '')::smallint,
         coalesce(nullif(item ->> 'type', ''), 'text'),
-        coalesce(item -> 'options', '[]'::jsonb)
+        coalesce(item -> 'options', '[]'::jsonb),
+        coalesce((item ->> 'blind_visible')::boolean, true)
       ) returning id into q_id;
       keep_ids := keep_ids || q_id;
     end if;
@@ -1769,18 +1776,18 @@ begin
   );
 
   if source is not null then
-    insert into questions (cycle_id, key, position, prompt, help_text, is_scored, is_required, word_limit, type, options)
-    select new_id, key, position, prompt, help_text, is_scored, is_required, word_limit, type, options
+    insert into questions (cycle_id, key, position, prompt, help_text, is_scored, is_required, word_limit, type, options, blind_visible)
+    select new_id, key, position, prompt, help_text, is_scored, is_required, word_limit, type, options, blind_visible
     from questions where cycle_id = source;
     get diagnostics copied = row_count;
   end if;
 
   if copied = 0 then
-    insert into questions (cycle_id, key, position, prompt, is_scored, is_required, word_limit, type, options) values
-      (new_id, 'why_tbg', 0, 'Why The Bruin Group?', true, true, 250, 'text', '[]'::jsonb),
-      (new_id, 'why_consulting', 1, 'Why Consulting?', true, true, 250, 'text', '[]'::jsonb),
-      (new_id, 'fun', 2, 'Tell us something about you that would not show up on a resume.', false, false, 150, 'text', '[]'::jsonb),
-      (new_id, 'additional_comments', 3, 'Anything else you would like us to know?', false, false, 200, 'text', '[]'::jsonb);
+    insert into questions (cycle_id, key, position, prompt, is_scored, is_required, word_limit, type, options, blind_visible) values
+      (new_id, 'why_tbg', 0, 'Why The Bruin Group?', true, true, 250, 'text', '[]'::jsonb, true),
+      (new_id, 'why_consulting', 1, 'Why Consulting?', true, true, 250, 'text', '[]'::jsonb, true),
+      (new_id, 'fun', 2, 'Tell us something about you that would not show up on a resume.', false, false, 150, 'text', '[]'::jsonb, true),
+      (new_id, 'additional_comments', 3, 'Anything else you would like us to know?', false, false, 200, 'text', '[]'::jsonb, false);
     copied := 4;
   end if;
 
