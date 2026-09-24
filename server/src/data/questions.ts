@@ -12,7 +12,7 @@ import { serviceClient } from './client'
 export async function listQuestions(env: Bindings, _actor: Actor, cycleId: string) {
   const { data, error } = await serviceClient(env)
     .from('questions')
-    .select('id, cycle_id, key, position, prompt, help_text, is_scored, is_required, word_limit, type, options')
+    .select('id, cycle_id, key, position, prompt, help_text, is_scored, is_required, word_limit, type, options, blind_visible')
     .eq('cycle_id', cycleId)
     .order('position', { ascending: true })
   if (error) throw new Error(`questions read failed: ${error.message}`)

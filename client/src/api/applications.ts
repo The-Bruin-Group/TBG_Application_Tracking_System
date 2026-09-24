@@ -75,6 +75,8 @@ export interface Question {
   help_text?: string | null
   is_scored: boolean
   is_required: boolean
+  /** Whether a name-blind reviewer may read the answer. Not is_scored. */
+  blind_visible: boolean
   word_limit?: number | null
   type: 'text' | 'multiple_choice' | 'checkbox' | 'dropdown'
   options: string[]

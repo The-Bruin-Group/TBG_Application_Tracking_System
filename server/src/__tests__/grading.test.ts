@@ -78,7 +78,13 @@ function installStub() {
       )
     }
     if (table === 'application_responses') {
-      return Response.json(inList(u, 'application_id').map((id) => ({ application_id: id, answer: 'Because.', question: { id: 'q1', prompt: 'Why?', position: 1 } })))
+      // Two prompts: one every reviewer may read, one only a named surface may.
+      return Response.json(
+        inList(u, 'application_id').flatMap((id) => [
+          { application_id: id, answer: 'Because.', question: { id: 'q1', prompt: 'Why?', position: 1, blind_visible: true } },
+          { application_id: id, answer: 'I was in hospital in March.', question: { id: 'q2', prompt: 'Anything else?', position: 2, blind_visible: false } },
+        ]),
+      )
     }
     if (table === 'documents') return Response.json(docs.filter((d) => inList(u, 'application_id').includes(d.application_id)))
     if (table === 'reviews') return Response.json([])
@@ -172,6 +178,26 @@ describe('GET /api/reviews/queue', () => {
     const [row] = (await queue(MEMBER.id, 'application')).filter((r) => r.id === A1)
     assert.equal(row.resume_url, '')
     assert.deepEqual(signed, [])
+  })
+
+  it('resume round, member: an answer marked not blind-visible is withheld', async () => {
+    // The structured fields on this surface are blinded one by one; responses
+    // are an open set an admin defines, so a new prompt used to walk past that.
+    const [row] = await queue(MEMBER.id, 'application')
+    assert.deepEqual(row.responses.map((r: any) => r.prompt), ['Why?'])
+  })
+
+  it('from coffee chat on, the same answer is shown — blinding is what withheld it', async () => {
+    cycle.current_stage = 'coffee_chat'
+    assignments = assignments.map((a) => ({ ...a, stage: 'coffee_chat' }))
+    apps = Object.fromEntries(Object.entries(apps).map(([id, a]) => [id, { ...(a as any), stage: 'coffee_chat' }]))
+    const [row] = await queue(MEMBER.id, 'coffee_chat')
+    assert.deepEqual(row.responses.map((r: any) => r.prompt), ['Why?', 'Anything else?'])
+  })
+
+  it('an admin reads every answer, names being visible to them throughout', async () => {
+    const [row] = await queue(ADMIN.id, 'application')
+    assert.deepEqual(row.responses.map((r: any) => r.prompt), ['Why?', 'Anything else?'])
   })
 
   it('from coffee chat on, member: names, and the named resume', async () => {
@@ -298,6 +324,17 @@ describe('GET /api/pairwise/queue', () => {
       for (const side of [item.application_a, item.application_b]) {
         assert.match(side.display_code, /^Candidate [0-9A-F]{4}$/)
         for (const field of ['full_name', 'first_name', 'last_name', 'email', 'phone']) assert.equal(field in side, false, field)
+      }
+    }
+  })
+
+  it('withholds a non-blind-visible answer from everyone, admins included', async () => {
+    // "Candidates carry no names at all, for anyone" is this queue's contract,
+    // so unlike the grading queue it does not soften for an admin.
+    for (const who of [MEMBER, ADMIN]) {
+      const [item] = await pairwise(who.id, who === ADMIN ? `&reviewer_id=${MEMBER.id}` : '')
+      for (const side of [item.application_a, item.application_b]) {
+        assert.deepEqual(side.responses.map((r: any) => r.prompt), ['Why?'], `for ${who.role}`)
       }
     }
   })

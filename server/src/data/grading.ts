@@ -144,18 +144,31 @@ function usableDoc(actor: Actor, app: { id: string; applicant_id: string | null 
     : undefined
 }
 
-async function loadResponses(env: Bindings, ids: string[]) {
-  const rows = await inChunks<{ application_id: string; answer: unknown; question: { id: string; prompt: string; position: number } | null }>(
+/**
+ * An application's answers, keyed by application.
+ *
+ * `blind` drops the questions marked not blind-visible. Every structured field
+ * on a name-blind surface is filtered one by one — name, email, phone, which
+ * resume — but responses are an open set defined by whatever an admin typed
+ * into the Designer, so the blinding could not reason about them and a new
+ * prompt walked straight past it. The additional-comments prompt is where an
+ * applicant writes about an illness, a job, or the club they run.
+ */
+async function loadResponses(env: Bindings, ids: string[], blind = false) {
+  const rows = await inChunks<{ application_id: string; answer: unknown; question: { id: string; prompt: string; position: number; blind_visible: boolean } | null }>(
     ids,
     (b) =>
       serviceClient(env)
         .from('application_responses')
-        .select('application_id, answer, question:questions(id, prompt, position)')
+        .select('application_id, answer, question:questions(id, prompt, position, blind_visible)')
         .in('application_id', b) as any,
   )
   const byApp = new Map<string, { prompt_id: string; prompt: string; answer: unknown; position: number }[]>()
   for (const r of rows) {
     if (!r.question) continue
+    // Default to hidden when the column is somehow absent: a blind surface
+    // failing closed shows one prompt too few, failing open de-anonymises.
+    if (blind && r.question.blind_visible !== true) continue
     const list = byApp.get(r.application_id) ?? []
     list.push({ prompt_id: r.question.id, prompt: r.question.prompt, answer: r.answer, position: r.question.position })
     byApp.set(r.application_id, list)
@@ -196,6 +209,10 @@ export async function gradingQueue(env: Bindings, actor: Actor, q: QueueQuery) {
   const ids = [...new Set(await queueApplicationIds(env, actor, q))]
   if (ids.length === 0) return []
 
+  // Answers are blinded on the same condition names are, and for the same
+  // reason — this queue is name-blind for members during the resume round.
+  const blindHere = !namesVisible(actor, cycle as CycleFacts)
+
   const [apps, assignments, responsesOf, docsOf] = await Promise.all([
     inChunks<AppRow>(ids, (b) =>
       db
@@ -206,7 +223,7 @@ export async function gradingQueue(env: Bindings, actor: Actor, q: QueueQuery) {
     inChunks<{ application_id: string; reviewer_id: string }>(ids, (b) =>
       db.from('review_assignments').select('application_id, reviewer_id').eq('stage', q.stage).in('application_id', b),
     ),
-    loadResponses(env, ids),
+    loadResponses(env, ids, blindHere),
     loadDocs(env, ids),
   ])
 
@@ -337,7 +354,9 @@ export async function pairwiseQueue(env: Bindings, actor: Actor, cycleId: string
     inChunks<{ id: string; applicant_id: string | null; cohort: string; pool: string; grad_year: number; standing: string; majors: string; gpa: string | number; submitted_at: string }>(ids, (b) =>
       db.from('applications').select('id, applicant_id, cohort, pool, grad_year, standing, majors, gpa, submitted_at').in('id', b),
     ),
-    loadResponses(env, ids),
+    // Unconditionally blind, admins included: "Candidates carry no names at
+    // all, for anyone" is this queue's whole contract.
+    loadResponses(env, ids, true),
     loadDocs(env, ids),
   ])
 
