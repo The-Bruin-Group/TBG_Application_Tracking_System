@@ -6,8 +6,11 @@ import type {
   Bindings,
   DocSyncMessage,
   DocumentKind,
+  GpaType,
+  HearAbout,
   ImportIssue,
   ImportRowOutcome,
+  Standing,
 } from '../types'
 import { ApplicationImportRowSchema } from '../types'
 import type { Actor } from '../authz/actor'
@@ -106,11 +109,28 @@ export function rowIssues(error: z.ZodError): ImportIssue[] {
 export function deriveStanding(
   gradYear: number,
   cycle: { season: string; year: number | null },
-): NonNullable<ApplicationImportRow['standing']> {
+): Standing {
   const cycleYear = cycle.year || new Date().getFullYear()
   const graduatingClass = cycle.season === 'fall' ? cycleYear + 1 : cycleYear
   const yearsLeft = gradYear - graduatingClass
   return yearsLeft <= 0 ? 'senior' : yearsLeft === 1 ? 'junior' : yearsLeft === 2 ? 'sophomore' : 'freshman'
+}
+
+/**
+ * The kind of GPA an applicant who was not asked which kind they reported must
+ * have given.
+ *
+ * A freshman applying in a fall cycle is weeks into their first quarter and has
+ * no college record yet, so the number they gave is a high school GPA; everyone
+ * else has a college one to report. Note this reads the applicant's *standing*,
+ * so it is only as right as `deriveStanding` was — a standing off by a year
+ * mislabels the GPA too.
+ *
+ * Shared with the Google Form webhook, which has to answer the same question
+ * from the same two inputs.
+ */
+export function deriveGpaType(standing: Standing, cycle: { season: string }): GpaType {
+  return standing === 'freshman' && cycle.season === 'fall' ? 'high_school' : 'college'
 }
 
 /**
@@ -231,7 +251,7 @@ export async function importApplications(
     }
 
     const standing = row.standing || deriveStanding(row.grad_year, cycle)
-    const gpaType = row.gpa_type || (standing === 'freshman' && cycle.season === 'fall' ? 'high_school' : 'college')
+    const gpaType = row.gpa_type || deriveGpaType(standing, cycle)
 
     // Pre-generated so children can be linked in one bulk write per table.
     const appId = existingId ?? crypto.randomUUID()
@@ -376,6 +396,8 @@ export interface FormApplication {
   minor: string | null
   gpa: number
   gpa_type: string
+  /** Omitted when no question matched, so a resubmission cannot erase one. */
+  hear_about?: HearAbout[]
 }
 
 /**

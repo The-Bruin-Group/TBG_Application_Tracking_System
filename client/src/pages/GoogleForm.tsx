@@ -336,10 +336,12 @@ export default function GoogleForm() {
                     <code className="font-mono text-slate-900">student id</code>.
                   </li>
                   <li>
-                    <strong className="font-semibold text-slate-900">Full Name</strong>{' '}
-                    <span className="font-medium text-slate-500">(Recommended)</span> — Question title should include{' '}
-                    <code className="font-mono text-slate-900">first name</code>,{' '}
-                    <code className="font-mono text-slate-900">last name</code>, or full name.
+                    <strong className="font-semibold text-slate-900">First / Last Name</strong>{' '}
+                    <span className="font-medium text-slate-500">(Recommended)</span> — Two separate questions,
+                    titled with{' '}
+                    <code className="font-mono text-slate-900">first name</code> and{' '}
+                    <code className="font-mono text-slate-900">last name</code>. A single "Full Name" question
+                    matches neither, and the applicant is filed under their email prefix instead.
                   </li>
                   <li>
                     <strong className="font-semibold text-slate-900">Major</strong>{' '}
@@ -347,11 +349,30 @@ export default function GoogleForm() {
                     <code className="font-mono text-slate-900">major</code>. Please make it a drop down of all valid UCLA majors.
                   </li>
                   <li>
-                    <strong className="font-semibold text-slate-900">Academic Information</strong>{' '}
-                    <span className="font-medium text-slate-500">(Optional)</span> — Keyword matches include{' '}
+                    <strong className="font-semibold text-slate-900">GPA</strong>{' '}
+                    <span className="font-semibold text-rose-600">(Required)</span> — Question title must contain{' '}
+                    <code className="font-mono text-slate-900">gpa</code> or{' '}
+                    <code className="font-mono text-slate-900">grade point</code>, and the answer must be a number
+                    between 0 and 4.30. Set the question's Response validation to{' '}
+                    <strong className="font-semibold text-slate-900">Number → Between 0 and 4.3</strong> so a typo is
+                    caught before the applicant submits — a GPA the ATS cannot read rejects the whole submission
+                    rather than guessing at one.
+                  </li>
+                  <li>
+                    <strong className="font-semibold text-slate-900">Graduation Year</strong>{' '}
+                    <span className="font-medium text-slate-500">(Recommended)</span> — Question title must contain{' '}
                     <code className="font-mono text-slate-900">grad year</code>,{' '}
-                    <code className="font-mono text-slate-900">standing</code>, and{' '}
-                    <code className="font-mono text-slate-900">gpa</code>.
+                    <code className="font-mono text-slate-900">graduation</code>, or{' '}
+                    <code className="font-mono text-slate-900">class of</code>. Standing is worked out from this and
+                    the cycle's own season, so a separate{' '}
+                    <code className="font-mono text-slate-900">standing</code> question is optional.
+                  </li>
+                  <li>
+                    <strong className="font-semibold text-slate-900">How They Heard About TBG</strong>{' '}
+                    <span className="font-medium text-slate-500">(Optional)</span> — Question title must contain{' '}
+                    <code className="font-mono text-slate-900">hear about</code>. Answers are sorted into EAF, TBG
+                    event, social media, word of mouth, or other; anything unrecognised — including a free-text
+                    "Other" — is filed as other.
                   </li>
                 </ul>
               </div>
