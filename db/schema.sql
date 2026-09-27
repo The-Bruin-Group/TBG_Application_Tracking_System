@@ -3654,13 +3654,17 @@ alter table email_templates enable row level security;
 -- storage.objects policies that let browser sessions reach the files directly
 -- were dropped in stage 4c.
 
+-- image/webp matches the avatars bucket, which has allowed it since it was
+-- created. HEIF is deliberately absent: Chrome and Firefox cannot render it, so
+-- admitting it would store files that look 'ready' and display as nothing. See
+-- db/migrations/20260927000200_documents_bucket_webp.sql.
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
 values (
   'documents',
   'documents',
   false,
   10485760,
-  array['application/pdf', 'image/png', 'image/jpeg']
+  array['application/pdf', 'image/png', 'image/jpeg', 'image/webp']
 )
 on conflict (id) do nothing;
 
