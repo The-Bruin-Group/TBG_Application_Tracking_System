@@ -53,7 +53,7 @@ describe('Applicant Portal V2 Test Suite', () => {
         Boolean(form.standing) &&
         Boolean(form.majors.trim()) &&
         form.gpa > 0 &&
-        form.gpa <= 4.3
+        form.gpa <= 4.0
       )
     }
 

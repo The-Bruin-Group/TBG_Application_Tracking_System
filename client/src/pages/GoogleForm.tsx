@@ -367,8 +367,8 @@ export default function GoogleForm() {
                     <span className="font-medium text-slate-500">(Recommended)</span> — Question title must contain{' '}
                     <code className="font-mono text-slate-900">gpa</code> or{' '}
                     <code className="font-mono text-slate-900">grade point</code>, and the answer should be a number
-                    between 0 and 4.30. Where you can, set the question's Response validation to{' '}
-                    <strong className="font-semibold text-slate-900">Number → Between 0 and 4.3</strong> so a typo is
+                    between 0 and 4.00. Where you can, set the question's Response validation to{' '}
+                    <strong className="font-semibold text-slate-900">Number → Between 0 and 4</strong> so a typo is
                     caught before the applicant submits. An answer the ATS cannot read — blank, "n/a", or a
                     percentage — no longer rejects the submission: the application is recorded with the GPA marked{' '}
                     <strong className="font-semibold text-slate-900">not reported</strong>, and the reason is logged

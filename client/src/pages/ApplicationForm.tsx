@@ -359,7 +359,7 @@ export default function ApplicationForm() {
       Boolean(form.standing) &&
       hasMajor &&
       form.gpa > 0 &&
-      form.gpa <= 4.3
+      form.gpa <= 4.0
     )
   }, [form])
 
@@ -837,7 +837,7 @@ export default function ApplicationForm() {
                     type="number"
                     step="0.01"
                     min="0"
-                    max="4.3"
+                    max="4.0"
                     value={form.gpa || ''}
                     onChange={(e) => updateField('gpa', Number(e.target.value))}
                     className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:ring-1 focus:ring-bruin-500"

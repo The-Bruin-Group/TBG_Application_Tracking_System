@@ -40,10 +40,12 @@ describe('ApplicationUpdateSchema.gpa', () => {
     assert.equal(parsed.success && parsed.data.gpa, null)
   })
 
-  it('accepts a real GPA and still holds it to 0-4.30', () => {
+  it('accepts a real GPA and still holds it to 0-4.00', () => {
     assert.equal(ApplicationUpdateSchema.safeParse({ gpa: 3.85 }).success, true)
-    assert.equal(ApplicationUpdateSchema.safeParse({ gpa: 4.3 }).success, true)
-    assert.equal(ApplicationUpdateSchema.safeParse({ gpa: 4.31 }).success, false)
+    assert.equal(ApplicationUpdateSchema.safeParse({ gpa: 4.0 }).success, true)
+    // 4.01-4.30 was admitted until 20260927000100. A weighted high-school GPA
+    // is a second scale in a column that is compared across candidates.
+    assert.equal(ApplicationUpdateSchema.safeParse({ gpa: 4.3 }).success, false)
     assert.equal(ApplicationUpdateSchema.safeParse({ gpa: -1 }).success, false)
   })
 

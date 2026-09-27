@@ -49,7 +49,7 @@ const STANDARD_FIELDS: FieldDef[] = [
   { key: 'grad_year', label: 'Graduation Year', required: true, description: '4-digit year (e.g. 2028)', matchers: ['grad year', 'graduation year', 'grad_year', 'class of'] },
   { key: 'majors', label: 'Major(s)', required: true, description: 'Primary & secondary majors', matchers: ['major', 'majors', 'field of study', 'primary major'] },
   { key: 'minor', label: 'Minor', required: false, description: 'Academic minor', matchers: ['minor'] },
-  { key: 'gpa', label: 'GPA', required: false, unmappedWarning: 'every row will import with GPA 4.0', description: '0.00 - 4.30 scale (defaults to 4.0)', matchers: ['gpa', 'cumulative gpa', 'grade point average'] },
+  { key: 'gpa', label: 'GPA', required: false, unmappedWarning: 'every row will import with GPA 4.0', description: '0.00 - 4.00 scale (defaults to 4.0)', matchers: ['gpa', 'cumulative gpa', 'grade point average'] },
   { key: 'standing', label: 'Standing', required: false, description: 'freshman / sophomore / junior / senior', matchers: ['standing', 'class standing', 'year in school'] },
   { key: 'resume_url', label: 'Resume (Drive Link)', required: true, description: 'Google Drive URL for standard resume', matchers: ['resume', 'cv', 'standard resume'], excludeMatchers: ['blind', 'name blocked', 'name-blocked', 'redacted'] },
   { key: 'name_blocked_resume_url', label: 'Name-Blocked Resume (Drive Link)', required: true, description: 'Google Drive URL for blind resume', matchers: ['blind', 'name blocked', 'name-blocked', 'redacted', 'blind resume', 'name_blocked_resume'] },

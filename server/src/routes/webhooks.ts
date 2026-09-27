@@ -223,7 +223,7 @@ webhooksRouter.post('/google-form', async (c) => {
   const minor = findValue(['minor']) || null
 
   // GPA: matched by keyword the way the import matches its column, and held to
-  // the same 0–4.30 the column's own CHECK allows.
+  // the same 0–4.00 the column's own CHECK allows.
   //
   // An answer that cannot be read is recorded as NULL — "not reported" — rather
   // than rejected or guessed at. All three have been tried:
@@ -259,7 +259,7 @@ webhooksRouter.post('/google-form', async (c) => {
   } else {
     const gpaMatch = gpaEntry.value.match(/[0-9]+(?:\.[0-9]+)?/)
     const parsed = gpaMatch ? parseFloat(gpaMatch[0]) : NaN
-    if (Number.isFinite(parsed) && parsed >= 0 && parsed <= 4.3) {
+    if (Number.isFinite(parsed) && parsed >= 0 && parsed <= 4.0) {
       gpa = parsed
     } else {
       // The answer is echoed here, unlike the UID's, because it is the only way
@@ -267,7 +267,7 @@ webhooksRouter.post('/google-form', async (c) => {
       // student ID, a GPA tells the form's owner nothing they cannot already
       // read in their own response sheet.
       warnings.push(
-        `The question "${gpaEntry.key}" did not hold a GPA between 0 and 4.30 ` +
+        `The question "${gpaEntry.key}" did not hold a GPA between 0 and 4.00 ` +
           `(answer: "${gpaEntry.value}"). Recorded as not reported.`,
       )
     }
