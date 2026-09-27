@@ -73,6 +73,20 @@ function onFormSubmit(e) {
     // authorization scope; the message above is also kept in Executions.
     throw new Error(detail);
   }
+
+  // A 200 can still carry warnings: the application WAS recorded, but something
+  // in it could not be read -- most often a GPA that was blank or not a number,
+  // which is stored as "not reported" rather than guessed at. Deliberately NOT
+  // thrown: throwing would email you about an application that synced fine, and
+  // the follow-up belongs in the ATS, not in the form.
+  try {
+    const body = JSON.parse(response.getContentText());
+    if (body && body.warnings && body.warnings.length) {
+      body.warnings.forEach(function (w) { console.warn('ATS sync warning: ' + w); });
+    }
+  } catch (err) {
+    // A 200 that isn't JSON is not worth failing a good submission over.
+  }
 }`
 }
 
@@ -350,13 +364,16 @@ export default function GoogleForm() {
                   </li>
                   <li>
                     <strong className="font-semibold text-slate-900">GPA</strong>{' '}
-                    <span className="font-semibold text-rose-600">(Required)</span> — Question title must contain{' '}
+                    <span className="font-medium text-slate-500">(Recommended)</span> — Question title must contain{' '}
                     <code className="font-mono text-slate-900">gpa</code> or{' '}
-                    <code className="font-mono text-slate-900">grade point</code>, and the answer must be a number
-                    between 0 and 4.30. Set the question's Response validation to{' '}
+                    <code className="font-mono text-slate-900">grade point</code>, and the answer should be a number
+                    between 0 and 4.30. Where you can, set the question's Response validation to{' '}
                     <strong className="font-semibold text-slate-900">Number → Between 0 and 4.3</strong> so a typo is
-                    caught before the applicant submits — a GPA the ATS cannot read rejects the whole submission
-                    rather than guessing at one.
+                    caught before the applicant submits. An answer the ATS cannot read — blank, "n/a", or a
+                    percentage — no longer rejects the submission: the application is recorded with the GPA marked{' '}
+                    <strong className="font-semibold text-slate-900">not reported</strong>, and the reason is logged
+                    to the Apps Script Executions page. Leave this question optional so an applicant with no GPA to
+                    report can still submit.
                   </li>
                   <li>
                     <strong className="font-semibold text-slate-900">Graduation Year</strong>{' '}
