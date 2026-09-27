@@ -18,7 +18,7 @@ import {
   storagePathBelongsTo,
   type StoragePathOwner,
 } from '../authz/policies'
-import { pick } from './shape'
+import { numericOrNull, pick } from './shape'
 import { serviceClient } from './client'
 
 /**
@@ -363,7 +363,7 @@ async function loadApplicationView(env: Bindings, appId: string) {
     major: app.majors,
     majors: app.majors,
     minor: app.minor,
-    gpa: Number(app.gpa),
+    gpa: numericOrNull(app.gpa),
     gpa_type: app.gpa_type,
     hear_about: app.hear_about || [],
     submitted_at: app.submitted_at,

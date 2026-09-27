@@ -235,7 +235,12 @@ create table applications (
   pool                applicant_pool not null,
   majors              text not null,
   minor               text,
-  gpa                 numeric(3,2) not null check (gpa >= 0 and gpa <= 4.30),
+  -- Null means the applicant reported no GPA, never zero. The check admits a
+  -- null (`null >= 0` is null, not false), so a reported GPA is still held to
+  -- the range and only an absent one is exempt. 4.00, not 4.30: this column is
+  -- compared across candidates, so it holds one scale. See migrations
+  -- 20260927000000_nullable_gpa.sql and 20260927000100_gpa_cap_four.sql.
+  gpa                 numeric(3,2) constraint applications_gpa_range check (gpa >= 0 and gpa <= 4.00),
   gpa_type            gpa_type not null,
   hear_about          hear_about[] not null default '{}',
 

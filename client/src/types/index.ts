@@ -218,7 +218,8 @@ export interface Application {
   major: string
   majors?: string
   minor?: string
-  gpa: number
+  /** Null when the applicant reported no GPA. Never coerce it — 0 is a real GPA. */
+  gpa: number | null
   /** Whether `gpa` is a high-school or college GPA — a freshman in a fall cycle reports HS. */
   gpa_type?: GpaType
   hear_about?: HearAbout[]
@@ -268,7 +269,8 @@ export interface PairwiseApplicationSummary {
   cohort: GradeCohort
   grad_year: number
   major: string
-  gpa: number
+  /** Null when the applicant reported no GPA. */
+  gpa: number | null
   name_blocked_resume_url: string
   name_blocked_resume_sync_status?: DocumentSyncStatus
   responses: EssayResponse[]

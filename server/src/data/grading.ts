@@ -11,7 +11,7 @@ import {
 } from '../authz/policies'
 import { serviceClient } from './client'
 import { signObjects } from './documents'
-import { chunks } from './shape'
+import { chunks, numericOrNull } from './shape'
 
 /**
  * The grading screen's reads: who is in the caller's queue for a round, what
@@ -112,7 +112,7 @@ interface AppRow {
   standing: string
   majors: string
   minor: string | null
-  gpa: string | number
+  gpa: string | number | null
   gpa_type: string
   hear_about: string[] | null
   stage: Stage
@@ -272,7 +272,7 @@ export async function gradingQueue(env: Bindings, actor: Actor, q: QueueQuery) {
       major: r.majors || 'Undeclared',
       majors: r.majors,
       minor: r.minor,
-      gpa: Number(r.gpa),
+      gpa: numericOrNull(r.gpa),
       gpa_type: r.gpa_type,
       hear_about: r.hear_about ?? [],
       submitted_at: r.submitted_at,
@@ -351,7 +351,7 @@ export async function pairwiseQueue(env: Bindings, actor: Actor, cycleId: string
 
   const ids = [...new Set(comparisons.flatMap((c) => [c.application_a_id, c.application_b_id]))]
   const [apps, responsesOf, docsOf] = await Promise.all([
-    inChunks<{ id: string; applicant_id: string | null; cohort: string; pool: string; grad_year: number; standing: string; majors: string; gpa: string | number; submitted_at: string }>(ids, (b) =>
+    inChunks<{ id: string; applicant_id: string | null; cohort: string; pool: string; grad_year: number; standing: string; majors: string; gpa: string | number | null; submitted_at: string }>(ids, (b) =>
       db.from('applications').select('id, applicant_id, cohort, pool, grad_year, standing, majors, gpa, submitted_at').in('id', b),
     ),
     // Unconditionally blind, admins included: "Candidates carry no names at
@@ -381,7 +381,7 @@ export async function pairwiseQueue(env: Bindings, actor: Actor, cycleId: string
           cohort: a.cohort,
           grad_year: a.grad_year,
           major: a.majors || 'Undeclared',
-          gpa: Number(a.gpa),
+          gpa: numericOrNull(a.gpa),
           name_blocked_resume_url: doc ? signed[doc.storage_path] ?? '#' : '#',
           name_blocked_resume_sync_status: doc?.sync_status,
           responses: responsesOf(a.id),

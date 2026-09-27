@@ -216,12 +216,16 @@ export default function ApplicationDrawer({
               <div>
                 <h2 className="font-display text-xl font-semibold text-bruin-900">{app.full_name}</h2>
                 <p className="text-sm text-slate-500">
-                  {[
-                    app.major,
-                    `Class of ${app.grad_year}`,
-                  ]
-                    .filter(Boolean)
-                    .join(' · ')}
+                  {[app.major, `Class of ${app.grad_year}`].filter(Boolean).join(' · ')}
+                  {' · '}
+                  {/* The only place a missing GPA is visible to an admin. The webhook
+                      records one it could not read as null rather than refusing the
+                      submission, so without this the application looks complete. */}
+                  {app.gpa === null ? (
+                    <span className="font-medium text-amber-700">GPA not reported</span>
+                  ) : (
+                    `GPA ${app.gpa.toFixed(2)}`
+                  )}
                 </p>
                 <p className="text-sm text-slate-500">{app.email}</p>
               </div>

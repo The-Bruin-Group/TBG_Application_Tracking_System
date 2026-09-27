@@ -145,6 +145,12 @@ webhooksRouter.post('/google-form', async (c) => {
     return null
   }
 
+  // Things the admin should know about that are not worth losing a submission
+  // over. These ride back on the 200, where the Apps Script logs them to
+  // Executions; a 4xx is reserved for what actually stops an application being
+  // recorded (see the UID and email checks below).
+  const warnings: string[] = []
+
   // Extract fields
   const emailEntry = findEntry(['email', 'e-mail'])
   const uidEntry = findEntry(['ucla id', 'uid', 'student id'])
@@ -217,40 +223,54 @@ webhooksRouter.post('/google-form', async (c) => {
   const minor = findValue(['minor']) || null
 
   // GPA: matched by keyword the way the import matches its column, and held to
-  // the same 0–4.30 the column's own CHECK allows.
+  // the same 0–4.00 the column's own CHECK allows.
   //
-  // What changed is the failure. An unreadable or out-of-range answer used to
-  // become 4.00 and a missing one 3.50, so a mistyped "38" made that applicant
-  // the highest GPA in the pool and nothing, anywhere, said so. The column is
-  // NOT NULL and GPA feeds the ranking, so there is no honest placeholder to
-  // fall back to: an answer that cannot be read is refused the way a malformed
-  // UID is, naming the question and leaving the response in the Form for the
-  // admin to correct.
+  // An answer that cannot be read is recorded as NULL — "not reported" — rather
+  // than rejected or guessed at. All three have been tried:
+  //
+  //   Guessing came first: unreadable became 4.00 and missing became 3.50, so a
+  //   mistyped "38" made that applicant the highest GPA in the pool and nothing
+  //   anywhere said so.
+  //
+  //   Rejecting replaced it, and is right about the number — there is no honest
+  //   placeholder — but wrong about the cost. It throws away the entire
+  //   submission: resume, headshot, every essay answer, over one field. Two
+  //   applicants were lost that way on 2026-09-26, one of whom had answered
+  //   correctly ("na", to a question then titled "Overall College GPA", as an
+  //   incoming freshman with no college record).
+  //
+  // NULL is the third option and only became available in 20260927000000. It
+  // keeps the application, records no number the applicant did not give, and
+  // shows as "not reported" wherever a GPA is displayed. The submission is
+  // accepted and the reason travels back in `warnings`, which Apps Script logs
+  // to Executions without failing the trigger.
+  //
+  // An absent GPA and a blank one are the same thing here: Forms omits an
+  // unanswered question from the response entirely, so a question left blank
+  // and a question that does not exist arrive identically. That rules out
+  // rejecting on a missing question too — it would reject every blank answer.
   const gpaEntry = findEntry(['gpa', 'grade point'])
+  let gpa: number | null = null
   if (!gpaEntry) {
-    return c.json(
-      {
-        ok: false,
-        error:
-          'No form question matched GPA. Check the question titles below against the ATS Google Form setup page.',
-        missing: ['GPA'],
-        received_questions: Object.keys(payload),
-      },
-      400,
+    warnings.push(
+      'No form question matched GPA, or the question was left blank. Recorded as not reported. ' +
+        'If every submission says this, check the question titles against the ATS Google Form setup page.',
     )
-  }
-
-  const gpaMatch = gpaEntry.value.match(/[0-9]+(?:\.[0-9]+)?/)
-  const gpa = gpaMatch ? parseFloat(gpaMatch[0]) : NaN
-  if (!Number.isFinite(gpa) || gpa < 0 || gpa > 4.3) {
-    return c.json(
-      {
-        ok: false,
-        error: `The question "${gpaEntry.key}" did not hold a GPA between 0 and 4.30.`,
-        question: gpaEntry.key,
-      },
-      400,
-    )
+  } else {
+    const gpaMatch = gpaEntry.value.match(/[0-9]+(?:\.[0-9]+)?/)
+    const parsed = gpaMatch ? parseFloat(gpaMatch[0]) : NaN
+    if (Number.isFinite(parsed) && parsed >= 0 && parsed <= 4.0) {
+      gpa = parsed
+    } else {
+      // The answer is echoed here, unlike the UID's, because it is the only way
+      // to tell a typo from a percentage from an honest "n/a" — and unlike a
+      // student ID, a GPA tells the form's owner nothing they cannot already
+      // read in their own response sheet.
+      warnings.push(
+        `The question "${gpaEntry.key}" did not hold a GPA between 0 and 4.00 ` +
+          `(answer: "${gpaEntry.value}"). Recorded as not reported.`,
+      )
+    }
   }
 
   // An explicit answer wins, as it does on an import row carrying a gpa_type
@@ -356,7 +376,8 @@ webhooksRouter.post('/google-form', async (c) => {
     ok: true,
     application_id: appId,
     email,
-    ucla_uid: uclaUid
+    ucla_uid: uclaUid,
+    ...(warnings.length > 0 ? { warnings } : {}),
   })
 })
 

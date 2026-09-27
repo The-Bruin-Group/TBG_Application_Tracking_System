@@ -394,7 +394,8 @@ export interface FormApplication {
   standing: string
   majors: string
   minor: string | null
-  gpa: number
+  /** Null when the applicant reported no readable GPA. Never 0 — see the note in routes/webhooks. */
+  gpa: number | null
   gpa_type: string
   /** Omitted when no question matched, so a resubmission cannot erase one. */
   hear_about?: HearAbout[]

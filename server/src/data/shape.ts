@@ -32,3 +32,16 @@ export function chunks<T>(items: readonly T[], size = 150): T[][] {
   for (let i = 0; i < items.length; i += size) out.push(items.slice(i, i + size))
   return out
 }
+
+/**
+ * A nullable numeric column read back from PostgREST.
+ *
+ * `numeric` arrives as a string, so every read of one is coerced on the way
+ * out. Since `applications.gpa` became nullable, a missing value arrives as
+ * null -- and `Number(null)` is `0`, which for a GPA is not a missing value but
+ * the worst possible real one. The null therefore has to be checked before the
+ * coercion, never after it.
+ */
+export function numericOrNull(value: string | number | null | undefined): number | null {
+  return value === null || value === undefined ? null : Number(value)
+}

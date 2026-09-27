@@ -253,15 +253,39 @@ describe('POST /api/webhooks/google-form', () => {
     assert.equal(captured.applications[0].standing, 'freshman')
   })
 
-  it('refuses an out-of-range GPA rather than inventing a 4.00', async () => {
-    // '38' is '3.8' mistyped. It used to be clamped to 4.00, silently making
-    // this applicant the top GPA in the pool.
+  it('records an out-of-range GPA as not reported, keeping the application', async () => {
+    // '38' is '3.8' mistyped. It was once clamped to 4.00, silently making this
+    // applicant the top GPA in the pool; then it was refused, which threw away
+    // the resume and every essay answer over one field. Now it is null.
     const res = await post({ ...VALID_PAYLOAD, GPA: '38' }, 'right-secret')
-    assert.equal(res.status, 400)
-    const body = (await res.json()) as { question: string; error: string }
-    assert.equal(body.question, 'GPA')
-    assert.match(body.error, /4\.30/)
-    assert.equal(captured.applications.length, 0)
+    assert.equal(res.status, 200)
+    assert.equal(captured.applications.length, 1)
+    assert.equal(captured.applications[0].gpa, null)
+  })
+
+  it('never lets an unreadable GPA become 0.00', async () => {
+    // The whole reason the column is nullable. 0.00 passes its CHECK, so a null
+    // coerced anywhere on the way in would be a real and terrible GPA.
+    const res = await post({ ...VALID_PAYLOAD, GPA: 'n/a' }, 'right-secret')
+    assert.equal(res.status, 200)
+    assert.equal(captured.applications[0].gpa, null)
+    assert.notEqual(captured.applications[0].gpa, 0)
+  })
+
+  it('says why in warnings, echoing the answer so a typo can be told from an "n/a"', async () => {
+    const res = await post({ ...VALID_PAYLOAD, GPA: '97/100' }, 'right-secret')
+    assert.equal(res.status, 200)
+    const body = (await res.json()) as { warnings?: string[] }
+    assert.equal(body.warnings?.length, 1)
+    assert.match(body.warnings![0], /97\/100/)
+    assert.match(body.warnings![0], /not reported/)
+  })
+
+  it('carries no warnings when the GPA read cleanly', async () => {
+    const res = await post(VALID_PAYLOAD, 'right-secret')
+    assert.equal(res.status, 200)
+    const body = (await res.json()) as { warnings?: string[] }
+    assert.equal('warnings' in body, false)
   })
 
   it('maps a "how did you hear" answer onto the enum', async () => {
@@ -301,14 +325,17 @@ describe('POST /api/webhooks/google-form', () => {
     assert.equal('hear_about' in captured.applications[0], false)
   })
 
-  it('refuses a submission no question matched a GPA for', async () => {
+  it('accepts a submission no question matched a GPA for', async () => {
+    // Forms omits an unanswered question from the response entirely, so a GPA
+    // question left blank and a GPA question that does not exist arrive
+    // identically. Rejecting on this would reject every blank answer.
     const { GPA: _gpa, ...rest } = VALID_PAYLOAD
     const res = await post(rest, 'right-secret')
-    assert.equal(res.status, 400)
-    const body = (await res.json()) as { missing: string[]; received_questions: string[] }
-    assert.deepEqual(body.missing, ['GPA'])
-    assert.ok(body.received_questions.includes('Major'), 'lists the titles it did receive')
-    assert.equal(captured.applications.length, 0)
+    assert.equal(res.status, 200)
+    assert.equal(captured.applications.length, 1)
+    assert.equal(captured.applications[0].gpa, null)
+    const body = (await res.json()) as { warnings?: string[] }
+    assert.match(body.warnings![0], /blank|No form question matched GPA/)
   })
 
   it('a resubmission cannot reset a candidate or unlink their account', async () => {

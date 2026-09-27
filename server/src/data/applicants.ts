@@ -4,7 +4,7 @@ import { notFound } from '../authz/errors'
 import { isAdmin, isStaff, ownsApplication, requireStaff, storagePathBelongsTo } from '../authz/policies'
 import { serviceClient } from './client'
 import { signObjects } from './documents'
-import { chunks } from './shape'
+import { chunks, numericOrNull } from './shape'
 
 /**
  * The Applicants screen and the applicant drawer.
@@ -72,7 +72,7 @@ export async function listApplications(env: Bindings, actor: Actor, cycleId: str
   return apps.map((r) => ({
     ...r,
     major: r.majors,
-    gpa: Number(r.gpa),
+    gpa: numericOrNull(r.gpa),
     hear_about: r.hear_about ?? [],
     resume_url: '',
     responses: [],

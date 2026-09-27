@@ -142,8 +142,8 @@ export function validateImportRows({
       error('bad_grad_year', 'grad_year', rawGradYear ? `Invalid graduation year "${rawGradYear}"` : 'Missing graduation year')
     }
     if (!majors) error('missing_field', 'majors', 'Missing major')
-    if (rawGpa && (isNaN(parsedGpa) || parsedGpa < 0 || parsedGpa > 4.3)) {
-      error('bad_gpa', 'gpa', 'GPA must be between 0.00 and 4.30')
+    if (rawGpa && (isNaN(parsedGpa) || parsedGpa < 0 || parsedGpa > 4.0)) {
+      error('bad_gpa', 'gpa', 'GPA must be between 0.00 and 4.00')
     } else if (!rawGpa) {
       // Unmapped is the likelier case — an older sheet with no GPA column — and
       // it defaults every row, so it warns on every row rather than on none.
