@@ -654,7 +654,8 @@ function CandidateCard({
             </div>
             <p className="mt-0.5 text-xs text-slate-500">
               <span className="font-semibold text-slate-700">{cohortLabel}</span> ·{' '}
-              {candidate.major} · GPA {candidate.gpa.toFixed(2)}
+              {candidate.major} ·{' '}
+              {candidate.gpa === null ? 'GPA not reported' : `GPA ${candidate.gpa.toFixed(2)}`}
             </p>
           </div>
         </div>

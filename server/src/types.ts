@@ -276,7 +276,11 @@ export const ApplicationUpdateSchema = z.object({
   standing: StandingEnum.optional(),
   majors: z.string().min(1).max(200).transform((v) => v.trim()).optional(),
   minor: z.string().max(200).nullable().optional().transform((v) => (v ? v.trim() : null)),
-  gpa: z.number().min(0).max(4.30).optional(),
+  // Nullable as well as optional, and the two mean different things here:
+  // omitting `gpa` leaves the stored value alone (see `pick` in data/shape),
+  // while sending null clears it to "not reported". Admin-only -- the
+  // applicant-facing submission schema above still requires a number.
+  gpa: z.number().min(0).max(4.30).nullable().optional(),
   gpa_type: GpaTypeEnum.optional(),
   hear_about: z.array(HearAboutEnum).max(10).optional(),
   additional_comments: z.string().max(5000).nullable().optional(),
