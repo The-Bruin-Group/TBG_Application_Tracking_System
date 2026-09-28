@@ -1,5 +1,6 @@
 import { uploadToSignedUrl } from './supabase'
 import { apiDelete, apiPost, apiPut } from './api'
+import { imageFormatError } from './imageUploads'
 
 /**
  * Staff profile photos.
@@ -12,20 +13,13 @@ import { apiDelete, apiPost, apiPut } from './api'
  */
 
 const MAX_AVATAR_SIZE = 5 * 1024 * 1024 // 5MB — matches the bucket's own limit
-const ALLOWED_TYPES = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp']
-const ALLOWED_EXTS = ['jpg', 'jpeg', 'png', 'webp']
 
 export function validateAvatarFile(file: File): string | null {
-  const ext = file.name.split('.').pop()?.toLowerCase() ?? ''
+  // Format rules are shared with applicant headshots (lib/imageUploads.ts) so
+  // the two cannot drift from each other or from the buckets.
+  const badFormat = imageFormatError(file)
+  if (badFormat) return badFormat
 
-  // Accept on either signal, but never on the ABSENCE of both: some browsers
-  // report an empty type for a drag-and-dropped file, and guarding the whole
-  // check behind `file.type &&` would wave those through on any extension.
-  const typeAllowed = file.type ? ALLOWED_TYPES.includes(file.type) : false
-  const extAllowed = ALLOWED_EXTS.includes(ext)
-  if (!typeAllowed && !extAllowed) {
-    return 'Choose a JPG, PNG, or WEBP image.'
-  }
   if (file.size > MAX_AVATAR_SIZE) {
     return `That image is ${(file.size / (1024 * 1024)).toFixed(1)}MB. The limit is 5MB.`
   }
