@@ -1,5 +1,6 @@
 import { uploadToSignedUrl } from './supabase'
 import { apiPost } from './api'
+import { imageFormatError } from './imageUploads'
 import type { DocumentKind } from '../types'
 
 export interface UploadedDocumentResult {
@@ -37,10 +38,13 @@ export async function uploadApplicationDocument(
       throw new Error(`File is too large (${(file.size / (1024 * 1024)).toFixed(1)}MB). Max PDF size is 10MB.`)
     }
   } else {
-    const validImageTypes = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp']
-    if (file.type && !validImageTypes.includes(file.type) && !['jpg', 'jpeg', 'png', 'webp'].includes(ext)) {
-      throw new Error('Only JPG, PNG, or WEBP images are accepted for headshots.')
-    }
+    // Shared with staff profile photos (lib/imageUploads.ts), and it names HEIC
+    // specifically: an iPhone shoots it by default and nothing downstream can
+    // render it, so the applicant needs the setting to change, not the list of
+    // formats they missed.
+    const badFormat = imageFormatError(file)
+    if (badFormat) throw new Error(badFormat)
+
     if (file.size > MAX_IMAGE_SIZE) {
       throw new Error(`Image is too large (${(file.size / (1024 * 1024)).toFixed(1)}MB). Max image size is 5MB.`)
     }

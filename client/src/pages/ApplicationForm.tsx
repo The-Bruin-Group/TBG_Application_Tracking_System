@@ -11,6 +11,7 @@ import {
   type Question,
 } from '../api/applications'
 import { uploadApplicationDocument } from '../lib/documents'
+import { IMAGE_ACCEPT } from '../lib/imageUploads'
 import { UCLA_MAJORS, UCLA_MINORS } from '../lib/uclaData'
 import { useAsync } from '../components/useAsync'
 import { Card, EmptyState, SectionHeading, Skeleton } from '../components/ui'
@@ -1006,7 +1007,9 @@ export default function ApplicationForm() {
                 <div className="rounded-xl border border-slate-200 bg-slate-50/50 p-4 flex flex-col justify-between">
                   <div className="space-y-1">
                     <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">Headshot Photo *</span>
-                    <p className="text-[11px] text-slate-400">Professional portrait photo (JPG, PNG, WEBP).</p>
+                    <p className="text-[11px] text-slate-400">
+                      Professional portrait photo (JPG, PNG, WEBP). iPhone .HEIC photos are not supported.
+                    </p>
                   </div>
                   <div className="mt-4 space-y-2">
                     {form.headshot_filename ? (
@@ -1019,7 +1022,7 @@ export default function ApplicationForm() {
                       {uploadingKind === 'headshot' ? 'Uploading…' : form.headshot_filename ? 'Replace Photo' : 'Choose Photo'}
                       <input
                         type="file"
-                        accept="image/*"
+                        accept={IMAGE_ACCEPT}
                         disabled={uploadingKind === 'headshot'}
                         className="sr-only"
                         onChange={(e) => {

@@ -33,6 +33,11 @@ describe('validateAvatarFile', () => {
     assert.match(msg ?? '', /JPG, PNG, or WEBP/)
   })
 
+  it('passes the HEIC warning through from the shared validator', () => {
+    const msg = validateAvatarFile(fakeFile('IMG_1.HEIC', '', 1 * MB))
+    assert.match(msg ?? '', /HEIC/)
+  })
+
   it('rejects SVG, which can carry script', () => {
     assert.notEqual(validateAvatarFile(fakeFile('x.svg', 'image/svg+xml', 1024)), null)
   })

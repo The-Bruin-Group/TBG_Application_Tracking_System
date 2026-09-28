@@ -3,6 +3,7 @@ import { Button, Card, SectionHeading } from '../components/ui'
 import { useSession } from '../context/SessionContext'
 import { updateOwnName } from '../api/team'
 import { getSignedAvatarUrl, removeOwnAvatar, uploadOwnAvatar } from '../lib/avatars'
+import { IMAGE_ACCEPT } from '../lib/imageUploads'
 
 const ROLE_LABELS: Record<string, string> = {
   admin: 'Admin',
@@ -146,7 +147,7 @@ export default function Settings() {
 
               <input
                 type="file"
-                accept="image/jpeg,image/png,image/webp"
+                accept={IMAGE_ACCEPT}
                 onChange={choosePhoto}
                 disabled={photoBusy}
                 aria-label={avatarUrl ? 'Change your profile photo' : 'Upload a profile photo'}
