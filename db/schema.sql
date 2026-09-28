@@ -3660,7 +3660,7 @@ values (
   'documents',
   false,
   10485760,
-  array['application/pdf', 'image/png', 'image/jpeg']
+  array['application/pdf', 'image/png', 'image/jpeg', 'image/webp']
 )
 on conflict (id) do nothing;
 

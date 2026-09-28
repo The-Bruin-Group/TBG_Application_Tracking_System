@@ -131,6 +131,12 @@ jobs:
           echo "Asserting a fresh cycle auto-seeds its rubric (empty database)..."
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f db/tests/test_round_config_seed.sql
 
+      - name: Verify Storage Bucket Formats
+        id: storage_buckets
+        run: |
+          echo "Asserting the documents/avatars buckets accept the formats the client validates..."
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f db/tests/test_storage_buckets.sql
+
       - name: Run SQL RLS Security Verification Suite
         id: rls
         run: |
