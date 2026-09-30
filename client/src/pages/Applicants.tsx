@@ -193,6 +193,52 @@ function rosterLayout(columns: Columns) {
 }
 
 /**
+ * Sizing for the roster, above `md`. One chain: this page is exactly as tall as
+ * `<main>`'s content box, the card takes what the heading leaves, and the table
+ * takes what the filter bar leaves. `<main>` is then left with nothing of its
+ * own to scroll, so the table is the only scroller on the screen — where it
+ * used to be an 800px box inside a page that could also scroll, so one gesture
+ * drove two scrollers and the hand-off between them was invisible until you
+ * hit it.
+ *
+ * The height belongs here rather than on the card because the card is not
+ * alone: a SectionHeading sits above it, with 24px of `space-y-6` between. A
+ * card that claimed the whole viewport for itself pushed the heading's height
+ * back out as page scroll — the second scroller, returned by a different door.
+ * As a flex column nothing here has to know how tall that heading is.
+ *
+ * `3rem` is the `md:py-6` AppLayout puts around the outlet, and resolves
+ * against the root font size (16px), not the 14px body text — `rem` never
+ * reads `body`.
+ *
+ * Below `md` none of this applies: the card list is not virtualized, wants no
+ * cap, and scrolls with the page.
+ */
+const ROSTER_PAGE = 'flex flex-col space-y-6 md:h-[calc(100dvh-3rem)]'
+
+const ROSTER_CARD = 'overflow-hidden md:flex md:flex-col md:min-h-0 md:flex-1'
+
+/**
+ * `min-h-0` is load-bearing in both of the above and here: a flex item's
+ * default `min-height: auto` refuses to shrink below its content, so without it
+ * the table pushes the card past the screen and hands the page a scrollbar
+ * again — the exact thing this sizing exists to remove.
+ *
+ * `relative` is load-bearing too, for a less obvious reason. `sr-only` is
+ * `position: absolute`, and an `overflow` box only clips descendants it is also
+ * the containing block for. Unpositioned, this box clipped neither: every
+ * per-row screen-reader label was laid out against whatever positioned ancestor
+ * it could find, far outside here, at its in-flow offset measured from there.
+ * With 340 applicants the last one landed thousands of pixels below a shell one
+ * viewport tall, and the element that did contain them grew to cover them —
+ * blank space you could scroll into past the bottom of the page. Positioning
+ * this box fixes it because this box also clips; positioning an ancestor
+ * further out only moves the empty space from one scroller to another.
+ */
+const ROSTER_SCROLLER =
+  'relative md:min-h-0 md:flex-1 md:overflow-x-auto md:overflow-y-auto'
+
+/**
  * The full applicant table — search, filter, and the per-applicant drawer where
  * advance/accept/reject happen. Cycle-level state lives on /cycles; this screen
  * is about individuals.
@@ -233,7 +279,7 @@ export default function Applicants() {
 
   if (cycleLoading || !cycle) {
     return (
-      <div className="space-y-6">
+      <div className={ROSTER_PAGE}>
         <SectionHeading title="Applicants" />
         {cycleLoading ? (
           <RosterSkeleton columns={columns} />
@@ -252,7 +298,7 @@ export default function Applicants() {
   }
 
   return (
-    <div className="space-y-6">
+    <div className={ROSTER_PAGE}>
       <SectionHeading title="Applicants" />
       <ErrorBoundary>
         <Suspense fallback={<RosterSkeleton columns={columns} />}>
@@ -578,8 +624,8 @@ function Roster({
 
   return (
     <>
-      <Card className="overflow-hidden">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 bg-white px-5 py-4">
+      <Card className={ROSTER_CARD}>
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-slate-100 bg-white px-5 py-4">
           <div className="flex flex-wrap items-center gap-3">
             <input
               type="search"
@@ -630,14 +676,12 @@ function Roster({
           </span>
         </div>
 
-        {/* The cap and the scroll belong to the virtualized table: it needs a
-            bounded scroll element to measure against. The card list is not
-            virtualized and has no such need, and an 800px scroller inside a
-            ~650px phone viewport just traps the page's own scrolling. */}
-        <div
-          className={isMobile ? '' : 'overflow-x-auto overflow-y-auto max-h-[800px]'}
-          ref={parentRef}
-        >
+        {/* The virtualizer measures against this box, so above `md` it has to be
+            the scroll element — but it is now sized by the card rather than by
+            a fixed cap, so it is the *only* thing on the page that scrolls.
+            Below `md` the card list is not virtualized, wants no bounded
+            scroller, and scrolls with the page. */}
+        <div className={ROSTER_SCROLLER} ref={parentRef}>
           {isMobile ? (
             <ul className="divide-y divide-slate-100">
               {ordered.length === 0 ? (
@@ -856,15 +900,18 @@ function RosterSkeleton({ columns }: { columns: Columns }) {
   const { showReviewers, showReferrals } = columns
   const layout = rosterLayout(columns)
   return (
-    <Card className="overflow-hidden">
+    <Card className={ROSTER_CARD}>
       <p role="status" className="sr-only">
         Loading applicants…
       </p>
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 bg-white px-5 py-4">
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-slate-100 bg-white px-5 py-4">
         <Skeleton className="h-8 w-72 max-w-full rounded-xl" />
         <Skeleton className="h-4 w-24" />
       </div>
-      <div className="overflow-hidden" aria-busy>
+      {/* Same box the real roster will claim, so the card does not resize under
+          the reader when the data lands. The placeholder rows overflow it
+          rather than scrolling — there is nothing here worth scrolling to. */}
+      <div className="md:min-h-0 md:flex-1 overflow-hidden" aria-busy>
         <table className="w-full table-fixed text-left text-sm" style={{ minWidth: layout.minWidth }}>
           {layout.colgroup}
           <tbody className="divide-y divide-slate-100">
