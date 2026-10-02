@@ -25,15 +25,14 @@ begin
 end;
 $$;
 
-insert into staff_allowlist (email, role, full_name) values
-  ('keep.admin@bruingroup.org',  'admin',  'Keep Admin'),
-  ('keep.member@bruingroup.org', 'member', 'Keep Member')
-on conflict (email) do nothing;
-
 insert into auth.users (id, email, raw_user_meta_data) values
   ('ad000000-0000-4000-8000-000000000001', 'keep.admin@bruingroup.org',  '{"first_name":"Keep","last_name":"Admin"}'),
   ('ad000000-0000-4000-8000-000000000002', 'keep.member@bruingroup.org', '{"first_name":"Keep","last_name":"Member"}'),
   ('ad000000-0000-4000-8000-000000000003', 'keep.applicant@uclabruin.test', '{"first_name":"Keep","last_name":"Applicant"}');
+
+-- Staff roles are granted by promotion after signup (no allowlist).
+update public.users set role = 'admin' where email = 'keep.admin@bruingroup.org';
+update public.users set role = 'member' where email = 'keep.member@bruingroup.org';
 
 do $$
 declare

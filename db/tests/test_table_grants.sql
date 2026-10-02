@@ -42,13 +42,12 @@ insert into cycles (id, name, season, year, current_stage, current_phase,
 values ('7a000000-0000-4000-8000-0000000000c1', 'Grants Cycle', 'fall', 2041, 'application', 'setup',
         now() - interval '1 day', now() + interval '9 days');
 
-insert into staff_allowlist (email, role, full_name) values
-  ('grants.member@bruingroup.org', 'member', 'Gus Grants')
-on conflict (email) do nothing;
-
 insert into auth.users (id, email, raw_user_meta_data) values
   ('7a000000-0000-4000-8000-000000000002', 'grants.member@bruingroup.org', '{"first_name":"Gus","last_name":"Grants"}'),
   ('7a000000-0000-4000-8000-000000000003', 'grants.applicant@uclabruin.test', '{"first_name":"Gia","last_name":"Grants"}');
+
+-- Staff roles are granted by promotion after signup (no allowlist).
+update public.users set role = 'member' where email = 'grants.member@bruingroup.org';
 
 insert into applications (id, cycle_id, applicant_id, first_name, last_name, email, grad_year, standing, cohort, pool, majors, gpa, gpa_type)
 values ('7a000000-0000-4000-8000-0000000000a1', '7a000000-0000-4000-8000-0000000000c1',
@@ -71,7 +70,7 @@ declare
     'application_events', 'application_responses', 'applications', 'cycles', 'deliberation_votes',
     'documents', 'pairwise_comparisons', 'pnm_group_hosts', 'pnm_group_members',
     'pnm_groups', 'questions', 'referrals', 'review_assignments', 'reviews', 'round_attendance',
-    'staff_allowlist', 'users'
+    'users'
   ];
 begin
   -- W1
@@ -156,12 +155,11 @@ begin
   v_tests := v_tests + 1;
   select role::text into v_got from users where id = '7a000000-0000-4000-8000-000000000002';
   if v_got = 'member'
-     and exists (select 1 from users where id = '7a000000-0000-4000-8000-000000000003' and role = 'applicant')
-     and (select claimed_at from staff_allowlist where email = 'grants.member@bruingroup.org') is not null then
+     and exists (select 1 from users where id = '7a000000-0000-4000-8000-000000000003' and role = 'applicant') then
     v_passed := v_passed + 1;
-    raise notice '  [PASS] W6: an invited signup is a member; anyone else an applicant';
+    raise notice '  [PASS] W6: a promoted account is a member; anyone else an applicant';
   else
-    raise exception '  [FAIL] W6: the invited signup got role %', coalesce(v_got, '(no users row)');
+    raise exception '  [FAIL] W6: the promoted account got role %', coalesce(v_got, '(no users row)');
   end if;
 
   -- W7

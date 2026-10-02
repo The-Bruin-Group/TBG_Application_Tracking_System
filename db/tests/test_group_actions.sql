@@ -59,19 +59,18 @@ $$;
 -- New functions aren't executable by client roles (stage 3b's default privileges).
 grant execute on function ats_test._test_as(text, uuid), ats_test._test_reset() to public;
 
-insert into staff_allowlist (email, role, full_name) values
-  ('grp.admin@bruingroup.org',    'admin',  'Grp Admin'),
-  ('grp.member@bruingroup.org',   'member', 'Grp Member'),
-  ('grp.member2@bruingroup.org',  'member', 'Grp Member Two'),
-  ('grp.inactive@bruingroup.org', 'member', 'Grp Inactive')
-on conflict (email) do nothing;
-
 insert into auth.users (id, email, raw_user_meta_data) values
   ('96000000-0000-4000-8000-000000000001', 'grp.admin@bruingroup.org',    '{"first_name":"Grp","last_name":"Admin"}'),
   ('96000000-0000-4000-8000-000000000002', 'grp.member@bruingroup.org',   '{"first_name":"Grp","last_name":"Member"}'),
   ('96000000-0000-4000-8000-000000000003', 'grp.member2@bruingroup.org',  '{"first_name":"Grp","last_name":"Two"}'),
   ('96000000-0000-4000-8000-000000000004', 'grp.inactive@bruingroup.org', '{"first_name":"Grp","last_name":"Inactive"}'),
   ('96000000-0000-4000-8000-000000000005', 'grp.applicant@uclabruin.test','{"first_name":"Grp","last_name":"Applicant"}');
+
+-- Staff roles are granted by promotion after signup (no allowlist).
+update public.users set role = 'admin' where email = 'grp.admin@bruingroup.org';
+update public.users set role = 'member' where email = 'grp.member@bruingroup.org';
+update public.users set role = 'member' where email = 'grp.member2@bruingroup.org';
+update public.users set role = 'member' where email = 'grp.inactive@bruingroup.org';
 
 -- Fixture writes that the protection triggers reserve for admins (stage,
 -- is_active) go through as the service role, the way the Worker writes them.

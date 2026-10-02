@@ -17,16 +17,15 @@
 
 begin;
 
-insert into staff_allowlist (email, role, full_name) values
-  ('pw.admin@bruingroup.org',  'admin',  'PW Admin'),
-  ('pw.member@bruingroup.org', 'member', 'PW Member'),
-  ('pw.other@bruingroup.org',  'member', 'PW Other')
-on conflict (email) do nothing;
-
 insert into auth.users (id, email, raw_user_meta_data) values
   ('b0000000-0000-4000-8000-000000000001', 'pw.admin@bruingroup.org',  '{"first_name":"PW","last_name":"Admin"}'),
   ('b0000000-0000-4000-8000-000000000002', 'pw.member@bruingroup.org', '{"first_name":"PW","last_name":"Member"}'),
   ('b0000000-0000-4000-8000-000000000003', 'pw.other@bruingroup.org',  '{"first_name":"PW","last_name":"Other"}');
+
+-- Staff roles are granted by promotion after signup (no allowlist).
+update public.users set role = 'admin' where email = 'pw.admin@bruingroup.org';
+update public.users set role = 'member' where email = 'pw.member@bruingroup.org';
+update public.users set role = 'member' where email = 'pw.other@bruingroup.org';
 
 -- Fixture writes the phase and immutability triggers reserve for admins go
 -- through as the service role, the way the Worker makes them.

@@ -8,9 +8,10 @@ import type { Role, User } from '../types'
  * Real auth, backed by Supabase.
  *
  * `role` comes from the `users` row, never from the client — a signup can ask
- * to be an admin all it likes, the trigger assigns from `staff_allowlist` and
- * ignores the request. Everything in the UI that keys off `role` is cosmetic
- * anyway; the Worker enforces the same rules independently.
+ * to be an admin all it likes, the trigger always creates an applicant and
+ * ignores the request; a staff role is granted later by an admin. Everything in
+ * the UI that keys off `role` is cosmetic anyway; the Worker enforces the same
+ * rules independently.
  */
 
 interface SessionValue {
@@ -116,7 +117,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
           email: email.trim(),
           password,
           // The trigger reads these for the profile row. Role is never taken
-          // from here — see staff_allowlist.
+          // from here — every signup is an applicant until an admin promotes it.
           options: {
             data: {
               first_name: firstName.trim(),

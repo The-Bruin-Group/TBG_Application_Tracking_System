@@ -61,14 +61,10 @@ grant execute on function ats_test._test_set_auth_context(uuid, text), ats_test.
 -- This suite creates every account, cycle, and application it acts on, inside
 -- this transaction — it depends on no external seed data, so it runs against any
 -- schema-loaded database and the closing ROLLBACK discards it all. Roles flow
--- through the real staff_allowlist + handle_new_user() path so the seed exercises
--- role assignment too. The IDs are stable so the [PASS] notices stay readable.
+-- Signup creates an applicant via handle_new_user(); staff roles are then
+-- granted by promotion (an admin updating users.role), which this seed does just
+-- below. The IDs are stable so the [PASS] notices stay readable.
 -- ---------------------------------------------------------------------------
-
-insert into staff_allowlist (email, role, full_name) values
-  ('priya.raman@bruingroup.org', 'admin',  'Priya Raman'),
-  ('marcus.webb@bruingroup.org', 'member', 'Marcus Webb')
-on conflict (email) do nothing;
 
 -- Inserting into auth.users fires on_auth_user_created, creating public.users.
 insert into auth.users (id, email, raw_user_meta_data) values
@@ -81,6 +77,11 @@ insert into auth.users (id, email, raw_user_meta_data) values
   ('f42bd945-a421-0f8a-5a76-ce48ef279f07', 'avery.chen@uclabruin.test',
      '{"first_name":"Avery","last_name":"Chen"}'::jsonb)
 on conflict (id) do nothing;
+
+-- Promote the two staff (the post-signup grant path). Jordan and Avery stay
+-- applicants, as the suite's applicant actors.
+update public.users set role = 'admin'  where id = '0077ee7a-934a-9566-24ff-30e69dad8fbd';
+update public.users set role = 'member' where id = '92f73694-3e5b-cc8a-2b34-ab3f398adf95';
 
 insert into cycles (
   id, name, season, year, current_stage,

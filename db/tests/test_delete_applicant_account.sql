@@ -43,14 +43,13 @@ $$;
 -- New functions aren't executable by client roles (stage 3b's default privileges).
 grant execute on function ats_test._test_as(text, uuid), ats_test._test_reset() to public;
 
-insert into staff_allowlist (email, role, full_name) values
-  ('del.member@bruingroup.org', 'member', 'Del Member')
-on conflict (email) do nothing;
-
 insert into auth.users (id, email, raw_user_meta_data) values
   ('de100000-0000-4000-8000-000000000001', 'del.applicant@uclabruin.test', '{"first_name":"Del","last_name":"Applicant"}'),
   ('de100000-0000-4000-8000-000000000002', 'del.member@bruingroup.org',    '{"first_name":"Del","last_name":"Member"}'),
   ('de100000-0000-4000-8000-000000000003', 'del.other@uclabruin.test',     '{"first_name":"Del","last_name":"Other"}');
+
+-- Staff roles are granted by promotion after signup (no allowlist).
+update public.users set role = 'member' where email = 'del.member@bruingroup.org';
 
 insert into cycles (id, name, season, year, current_stage, applications_open_at, applications_close_at)
 values ('de100000-0000-4000-8000-0000000000c1', 'Delete Test Cycle', 'fall', 2033, 'application',

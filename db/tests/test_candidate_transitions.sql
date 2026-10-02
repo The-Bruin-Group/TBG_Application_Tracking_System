@@ -19,14 +19,13 @@
 
 begin;
 
-insert into staff_allowlist (email, role, full_name) values
-  ('tr.admin@bruingroup.org',  'admin',  'TR Admin'),
-  ('tr.member@bruingroup.org', 'member', 'TR Member')
-on conflict (email) do nothing;
-
 insert into auth.users (id, email, raw_user_meta_data) values
   ('c7000000-0000-4000-8000-000000000001', 'tr.admin@bruingroup.org',  '{"first_name":"TR","last_name":"Admin"}'),
   ('c7000000-0000-4000-8000-000000000002', 'tr.member@bruingroup.org', '{"first_name":"TR","last_name":"Member"}');
+
+-- Staff roles are granted by promotion after signup (no allowlist).
+update public.users set role = 'admin' where email = 'tr.admin@bruingroup.org';
+update public.users set role = 'member' where email = 'tr.member@bruingroup.org';
 
 insert into cycles (id, name, season, year, current_stage, current_phase,
                     applications_open_at, applications_close_at)

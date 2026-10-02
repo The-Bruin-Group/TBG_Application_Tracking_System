@@ -5,9 +5,9 @@ import { Button } from '../components/ui'
 /**
  * The only screen an unauthenticated visitor can reach.
  *
- * Signing up here always produces an applicant account. Club roles come from
- * `staff_allowlist`, assigned by the database at signup — so a UCLA student who
- * finds this page and registers sees nothing but their own application.
+ * Signing up here always produces an applicant account. Club roles are granted
+ * afterwards by an admin promoting the account from the Team screen — so a UCLA
+ * student who finds this page and registers sees nothing but their own application.
  */
 
 type Mode = 'signin' | 'signup' | 'forgot' | 'recovery'

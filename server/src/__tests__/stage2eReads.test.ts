@@ -74,7 +74,7 @@ const ADMIN_ONLY: Route[] = [
   ['GET', '/api/webhooks/secret'],
   ['POST', '/api/webhooks/secret/rotate', { cycle_id: CYCLE_ID }],
   ['GET', `/api/applications/existing?cycle_id=${CYCLE_ID}`],
-  ['GET', '/api/team/allowlist'],
+  ['GET', '/api/team/users/search?q=ab'],
   ['PATCH', `/api/team/users/${crypto.randomUUID()}/name`, { first_name: 'Jo', last_name: 'Bruin' }],
 ]
 

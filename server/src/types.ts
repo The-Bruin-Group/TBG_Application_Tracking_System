@@ -545,47 +545,17 @@ export type ReferralSavePayload = z.infer<typeof ReferralSaveSchema>
 // 'Cher Cher') — so the two halves now travel independently and are never
 // inferred. fullName/full_name stay accepted for older clients and are split
 // only as a fallback.
-export const TeamInviteSchema = z.object({
-  email: z.string().email().transform((v) => v.trim().toLowerCase()),
-  role: StaffRoleEnum,
-  firstName: z.string().max(100).optional(),
-  first_name: z.string().max(100).optional(),
-  lastName: z.string().max(100).optional(),
-  last_name: z.string().max(100).optional(),
-  fullName: z.string().max(200).optional(),
-  full_name: z.string().max(200).optional(),
-}).transform((data) => {
-  const first = (data.first_name ?? data.firstName ?? '').trim()
-  const last = (data.last_name ?? data.lastName ?? '').trim()
-  const legacy = (data.full_name ?? data.fullName ?? '').trim().replace(/\s+/g, ' ')
-
-  if (first || last) {
-    return {
-      email: data.email,
-      role: data.role,
-      first_name: first,
-      last_name: last,
-      full_name: [first, last].filter(Boolean).join(' ') || null,
-    }
-  }
-
-  // Legacy single field: everything before the first space is the given name,
-  // the rest is the surname, and a lone word has NO surname.
-  const gap = legacy.indexOf(' ')
-  return {
-    email: data.email,
-    role: data.role,
-    first_name: gap === -1 ? legacy : legacy.slice(0, gap),
-    last_name: gap === -1 ? '' : legacy.slice(gap + 1),
-    full_name: legacy || null,
-  }
-})
-export type TeamInvitePayload = z.infer<typeof TeamInviteSchema>
-
 export const TeamSetRoleSchema = z.object({
   role: StaffRoleEnum,
 })
 export type TeamSetRolePayload = z.infer<typeof TeamSetRoleSchema>
+
+// Search term for promoting an existing account to staff. Bounded so it cannot
+// be used to scan the whole user table, and trimmed before the min-length check.
+export const TeamUserSearchSchema = z.object({
+  q: z.string().trim().min(2).max(100),
+})
+export type TeamUserSearchQuery = z.infer<typeof TeamUserSearchSchema>
 
 export const DeliberationAdvanceSchema = z.object({
   appIds: z.array(z.string().uuid()).optional(),

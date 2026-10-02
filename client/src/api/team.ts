@@ -1,18 +1,13 @@
 import type { Role, Stage, User } from '../types'
-import { apiDelete, apiGet, apiPatch, apiPost } from '../lib/api'
+import { apiGet, apiPatch } from '../lib/api'
 
 /**
  * Team and access management.
  *
- * Two different lists that are easy to conflate:
- *
- *   - the **roster** is people who already have accounts and a club role
- *   - the **allowlist** is email addresses permitted to get one
- *
- * Someone invited but not yet signed up exists only on the allowlist. Someone
- * who signed up before being invited is an applicant until an admin promotes
- * them. Both are shown, because "I invited them and nothing happened" is
- * otherwise impossible to diagnose.
+ * Everyone signs up as an applicant; staff access is granted by an admin raising
+ * an existing account's role (`setUserRole`). There is no email allowlist — to
+ * make someone staff, you find their existing account with `searchUsers` and
+ * promote it.
  */
 
 export interface TeamRow {
@@ -21,15 +16,16 @@ export interface TeamRow {
   complete: number
 }
 
-export interface AllowlistRow {
-  email: string
-  role: Role
+/** An applicant an admin can promote to staff (see `searchUsers`). */
+export interface PromotableUser {
+  id: string
   full_name: string | null
   first_name: string | null
   last_name: string | null
-  invited_at: string
-  claimed_at: string | null
-  note: string | null
+  email: string
+  ucla_uid: string | null
+  /** They also have an application in the active cycle — a conflict of interest the UI warns on. */
+  active_application: boolean
 }
 
 export async function listTeam(
@@ -42,39 +38,9 @@ export async function listTeam(
   return apiGet<TeamRow[]>(`/api/team/members?${params}`)
 }
 
-export async function listAllowlist(): Promise<AllowlistRow[]> {
-  return apiGet<AllowlistRow[]>('/api/team/allowlist')
-}
-
-
-export async function inviteStaff(input: {
-  email: string
-  role: Role
-  firstName: string
-  lastName: string
-}): Promise<{ error: string | null; warning?: string | null }> {
-  try {
-    // On full success the server returns 204 (undefined here). If the invite was
-    // saved but the email could not be sent, it returns 200 with a `warning`.
-    const res = await apiPost<{ warning?: string } | undefined>('/api/team/invite', input)
-    return { error: null, warning: res?.warning ?? null }
-  } catch (err: any) {
-    return { error: err.message || String(err) }
-  }
-}
-
-/**
- * Withdrawing an invitation does not touch an account that already claimed it —
- * removing someone's access is a role change on the roster, which is a separate
- * and more consequential action.
- */
-export async function revokeInvite(email: string): Promise<{ error: string | null }> {
-  try {
-    await apiDelete(`/api/team/invite/${email}`)
-    return { error: null }
-  } catch (err: any) {
-    return { error: err.message || String(err) }
-  }
+/** Applicants an admin can promote to staff, matched by name or email (admin). */
+export async function searchUsers(q: string): Promise<PromotableUser[]> {
+  return apiGet<PromotableUser[]>(`/api/team/users/search?q=${encodeURIComponent(q)}`)
 }
 
 export async function setUserRole(

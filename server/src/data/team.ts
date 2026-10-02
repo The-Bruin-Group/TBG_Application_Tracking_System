@@ -1,4 +1,4 @@
-import type { Bindings, StaffRole, TeamInvitePayload } from '../types'
+import type { Bindings, StaffRole } from '../types'
 import type { Actor } from '../authz/actor'
 import { forgetActor } from '../authz/actor'
 import { HttpError, conflict, notFound } from '../authz/errors'
@@ -17,43 +17,6 @@ function domainRefusal(error: { code?: string; message?: string }): HttpError | 
     return new HttpError(422, 'That address is not on an approved club email domain.')
   }
   return null
-}
-
-/** Put an address on the staff allowlist (or update its invite). Admin only. */
-export async function saveInvite(env: Bindings, actor: Actor, invite: TeamInvitePayload): Promise<void> {
-  requireAdmin(actor)
-
-  const { error } = await serviceClient(env)
-    .from('staff_allowlist')
-    .upsert(
-      {
-        email: invite.email.toLowerCase(),
-        role: invite.role,
-        full_name: invite.full_name,
-        first_name: invite.first_name,
-        last_name: invite.last_name,
-        invited_by: actor.id,
-        invited_at: new Date().toISOString(),
-      },
-      { onConflict: 'email' },
-    )
-
-  if (error) throw domainRefusal(error) ?? new HttpError(422, error.message)
-}
-
-/**
- * Take an address off the allowlist. Admin only. Idempotent: revoking an invite
- * that isn't there leaves the address uninvited, which is what was asked.
- */
-export async function revokeInvite(env: Bindings, actor: Actor, email: string): Promise<void> {
-  requireAdmin(actor)
-
-  const { error } = await serviceClient(env)
-    .from('staff_allowlist')
-    .delete()
-    .eq('email', email.toLowerCase())
-
-  if (error) throw new HttpError(422, error.message)
 }
 
 /**
@@ -131,15 +94,60 @@ export async function listTeamMembers(env: Bindings, actor: Actor, cycleId?: str
   }))
 }
 
-/** The staff allowlist, newest invite first (admin — staff_allowlist_admin_read). */
-export async function listAllowlist(env: Bindings, actor: Actor) {
+export interface PromotableUser {
+  id: string
+  full_name: string | null
+  first_name: string | null
+  last_name: string | null
+  email: string
+  ucla_uid: string | null
+  /** True when they have an application in the active cycle — a conflict-of-interest
+   * signal the UI warns on (members are normally from past cycles). */
+  active_application: boolean
+}
+
+/**
+ * Applicants an admin could promote to staff, matched by name or email (admin).
+ * Staff are granted by raising an existing account's role, so this is how an
+ * admin finds the right account — including the applicant they are hiring, who
+ * may have signed up under a different address than anyone expected.
+ */
+export async function searchPromotableUsers(env: Bindings, actor: Actor, q: string): Promise<PromotableUser[]> {
   requireAdmin(actor)
-  const { data, error } = await serviceClient(env)
-    .from('staff_allowlist')
-    .select('email, role, full_name, first_name, last_name, invited_at, claimed_at, note')
-    .order('invited_at', { ascending: false })
-  if (error) throw new Error(`allowlist read failed: ${error.message}`)
-  return data ?? []
+  const db = serviceClient(env)
+
+  // Sanitize before the term reaches PostgREST's or() filter string, where a
+  // comma separates conditions, parentheses group them and * / % are wildcards.
+  // Stripping those means a search term can never inject an extra filter.
+  const safe = q.replace(/[,()*%]/g, ' ').replace(/\s+/g, ' ').trim()
+  if (safe.length < 2) return []
+  const pattern = `*${safe}*`
+
+  const { data: users, error } = await db
+    .from('users')
+    .select('id, full_name, first_name, last_name, email, ucla_uid')
+    .eq('role', 'applicant')
+    .or(`email.ilike.${pattern},full_name.ilike.${pattern}`)
+    .order('full_name')
+    .limit(20)
+  if (error) throw new Error(`user search failed: ${error.message}`)
+
+  const rows = users ?? []
+  if (rows.length === 0) return []
+
+  // Flag anyone who also has an application in the active cycle.
+  const activeIds = new Set<string>()
+  const { data: cycle } = await db.from('cycles').select('id').eq('is_active', true).maybeSingle()
+  if (cycle?.id) {
+    const { data: apps } = await db
+      .from('applications')
+      .select('applicant_id')
+      .eq('cycle_id', cycle.id)
+      .in('applicant_id', rows.map((u) => u.id))
+    for (const a of (apps ?? []) as { applicant_id: string }[]) activeIds.add(a.applicant_id)
+  }
+
+  return rows.map((u) => ({ ...u, active_application: activeIds.has(u.id) }))
 }
 
 /** A name as update_own_name accepted it: trimmed, a first name, 100 characters each at most. */
