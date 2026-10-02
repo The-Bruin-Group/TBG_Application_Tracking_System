@@ -60,14 +60,9 @@ grant execute on function ats_test._test_set_auth_context(uuid, text), ats_test.
 -- Seeds the three accounts this suite impersonates and one live (active) cycle,
 -- inside this transaction, so the suite depends on no external seed data and the
 -- closing ROLLBACK discards it. The disposable non-live cycle under deletion is
--- built inside the runner below. Roles flow through staff_allowlist +
--- handle_new_user(). The live cycle guarantees Test 4 runs instead of skipping.
+-- built inside the runner below. Signups are applicants; the two staff are then
+-- promoted. The live cycle guarantees Test 4 runs instead of skipping.
 -- ---------------------------------------------------------------------------
-
-insert into staff_allowlist (email, role, full_name) values
-  ('priya.raman@bruingroup.org', 'admin',  'Priya Raman'),
-  ('marcus.webb@bruingroup.org', 'member', 'Marcus Webb')
-on conflict (email) do nothing;
 
 insert into auth.users (id, email, raw_user_meta_data) values
   ('0077ee7a-934a-9566-24ff-30e69dad8fbd', 'priya.raman@bruingroup.org',
@@ -77,6 +72,10 @@ insert into auth.users (id, email, raw_user_meta_data) values
   ('553ac317-f9ba-be33-1016-91e2ad3c9423', 'jordan.ellis@uclabruin.test',
      '{"first_name":"Jordan","last_name":"Ellis"}'::jsonb)
 on conflict (id) do nothing;
+
+-- Staff roles are granted by promotion after signup (no allowlist).
+update public.users set role = 'admin' where email = 'priya.raman@bruingroup.org';
+update public.users set role = 'member' where email = 'marcus.webb@bruingroup.org';
 
 -- A live cycle so the "cannot delete the live cycle" guard is actually exercised.
 insert into cycles (

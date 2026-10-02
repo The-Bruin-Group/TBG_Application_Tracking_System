@@ -158,22 +158,23 @@ The scratch database was dropped afterward.
 
 ## Who is allowed to be staff
 
-`staff_allowlist` decides it, and nothing else can. At signup the trigger looks the new
-email up there and assigns that role; everyone else becomes an `applicant`. A crafted
-signup asking for `role: "admin"` in its metadata is ignored — verified.
+Every signup becomes an `applicant` — the trigger never reads a role from signup metadata,
+so a crafted signup asking for `role: "admin"` is ignored. A club role is granted
+afterwards by an admin promoting an existing account from the Team screen (an ordinary
+`users.role` update, guarded by `enforce_staff_email_domain` and the keep-an-active-admin
+rule). There is no email allowlist and no invite email.
 
 That is what stops a UCLA student who finds the URL from seeing anything. They can create
-an account, but an applicant account reaches exactly one record: their own application,
-which does not exist.
+an account, but an applicant account reaches exactly one record: their own application.
 
-To grant club access, add the address before the person signs up:
+To grant club access, the person signs up first, then an admin promotes them:
 
 ```sql
-insert into staff_allowlist (email, role, full_name)
-values ('you@bruingroup.org', 'admin', 'Your Name');
+update public.users set role = 'admin' where email = 'you@bruingroup.org';
 ```
 
-Their role is applied automatically when they register. `claimed_at` records when.
+(The email-invite / `staff_allowlist` mechanism was retired in
+`20261002000000_retire_staff_allowlist.sql`.)
 
 **Email confirmation must stay on** (Supabase → Authentication → Providers → Email). An
 imported application links itself to whoever signs up with its email address, so

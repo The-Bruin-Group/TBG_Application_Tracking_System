@@ -22,12 +22,11 @@
 
 begin;
 
-insert into staff_allowlist (email, role, full_name) values
-  ('rk.admin@bruingroup.org', 'admin', 'RK Admin')
-on conflict (email) do nothing;
-
 insert into auth.users (id, email, raw_user_meta_data) values
   ('c0000000-0000-4000-8000-000000000001', 'rk.admin@bruingroup.org', '{"first_name":"RK","last_name":"Admin"}');
+
+-- Staff roles are granted by promotion after signup (no allowlist).
+update public.users set role = 'admin' where email = 'rk.admin@bruingroup.org';
 
 -- Fixture writes go through as the service role, the way the Worker makes them.
 select set_config('request.jwt.claims', '{"role":"service_role"}', true);
