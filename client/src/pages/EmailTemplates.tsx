@@ -19,7 +19,6 @@ const TEMPLATE_TYPES = [
   { id: 'group_showcase', label: 'Group Showcase + Final Round Invite' },
   { id: 'accepted', label: 'Acceptance' },
   { id: 'rejected', label: 'Rejection' },
-  { id: 'team_invite', label: 'Team Invite (Global)' },
 ]
 
 const VARIABLES = [
@@ -29,13 +28,10 @@ const VARIABLES = [
   { tag: '{{stage}}', desc: 'Current Stage (e.g. "Coffee Chat")' },
   { tag: '{{status}}', desc: 'Decision Status (e.g. "Accepted")' },
   { tag: '{{cycle_name}}', desc: 'Current Recruitment Cycle' },
-  { tag: '{{name}}', desc: 'Team Member Name (Team Invite only)' },
 ]
 
 const DEFAULT_HTML =
   '<p>Dear {{first_name}},</p><p>We have an update regarding your application.</p><p>Best,</p>'
-const DEFAULT_INVITE_HTML =
-  '<p>Welcome {{name}} to The Bruin Group Recruitment Platform.</p><p>We are happy to have you on board. Click on the link below and create your account and you will have access to the system!</p><p><a href="/login?mode=signup">Create your account</a></p>'
 
 export default function EmailManagement() {
   const { cycle } = useCycle()
@@ -85,13 +81,8 @@ export default function EmailManagement() {
       setSubject(tpl.subject)
       setHtmlBody(tpl.html_body)
     } else {
-      if (selectedType === 'team_invite') {
-        setSubject('Invitation to join The Bruin Group ATS')
-        setHtmlBody(DEFAULT_INVITE_HTML)
-      } else {
-        setSubject('Update regarding your application')
-        setHtmlBody(DEFAULT_HTML)
-      }
+      setSubject('Update regarding your application')
+      setHtmlBody(DEFAULT_HTML)
     }
     setNotification(null)
   }, [selectedType, templates])
@@ -230,15 +221,12 @@ export default function EmailManagement() {
     e.preventDefault()
     setNotification(null)
 
-    const isGlobal = selectedType === 'team_invite'
-    if (!isGlobal && !cycle?.id) return
-
-    const targetCycleId = isGlobal ? 'global' : cycle!.id
+    if (!cycle?.id) return
 
     setSaving(true)
     try {
-      const updated = await updateEmailTemplate(targetCycleId, selectedType, {
-        cycle_id: isGlobal ? undefined : cycle!.id,
+      const updated = await updateEmailTemplate(cycle.id, selectedType, {
+        cycle_id: cycle.id,
         template_type: selectedType,
         subject,
         html_body: htmlBody,
@@ -419,7 +407,7 @@ export default function EmailManagement() {
               <div className="flex items-center justify-between">
                 <h2 className="text-base font-semibold text-slate-900">Template</h2>
                 <span className="text-xs font-medium text-slate-500">
-                  {selectedType === 'team_invite' ? 'Global Template' : `${cycle?.name || 'Cycle'} Template`}
+                  {`${cycle?.name || 'Cycle'} Template`}
                 </span>
               </div>
 

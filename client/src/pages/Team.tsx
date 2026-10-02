@@ -4,16 +4,14 @@ import { useCycle } from '../context/CycleContext'
 import type { Role } from '../types'
 import { useAsync } from '../components/useAsync'
 import {
-  inviteStaff,
-  listAllowlist,
   listTeam,
-  revokeInvite,
+  searchUsers,
   setUserName,
   setUserRole,
-  type AllowlistRow,
+  type PromotableUser,
   type TeamRow,
 } from '../api/team'
-import { Avatar, Button, Card, SectionHeading, Spinner, formatDate } from '../components/ui'
+import { Avatar, Button, Card, SectionHeading, Spinner } from '../components/ui'
 import { getSignedAvatarUrls } from '../lib/avatars'
 
 const ASSIGNABLE: { value: Role; label: string; blurb: string }[] = [
@@ -45,12 +43,6 @@ export default function Team() {
     () => listTeam(cycle?.id ?? null, cycle?.current_stage ?? null),
     [cycle?.id, cycle?.current_stage],
   )
-
-  const {
-    data: allowlist,
-    loading: allowLoading,
-    refetch: refetchAllowlist,
-  } = useAsync<AllowlistRow[]>(listAllowlist, [])
 
   const [saving, setSaving] = useState<string | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
@@ -87,7 +79,6 @@ export default function Team() {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [avatarKey])
-  const invites = allowlist ?? []
   const adminCount = rows.filter((r) => r.user.role === 'admin').length
 
   async function changeRole(userId: string, role: Role) {
@@ -112,7 +103,7 @@ export default function Team() {
         </Card>
       )}
 
-      <div className="grid gap-4 sm:grid-cols-3">
+      <div className="grid gap-4 sm:grid-cols-2">
         {ASSIGNABLE.map((role) => (
           <Card key={role.value} className="px-5 py-4">
             <div className="flex items-baseline justify-between">
@@ -124,15 +115,6 @@ export default function Team() {
             <p className="mt-0.5 text-xs text-slate-500">{role.blurb}</p>
           </Card>
         ))}
-        <Card className="px-5 py-4">
-          <div className="flex items-baseline justify-between">
-            <span className="text-sm font-semibold text-slate-900">Invited</span>
-            <span className="tabular text-2xl font-semibold text-slate-900">
-              {invites.filter((i) => !i.claimed_at).length}
-            </span>
-          </div>
-          <p className="mt-0.5 text-xs text-slate-500">Allowed to join, not signed up yet</p>
-        </Card>
       </div>
 
       {/* ---- the roster -------------------------------------------------- */}
@@ -257,162 +239,173 @@ export default function Team() {
         )}
       </Card>
 
-      {/* ---- the allowlist ----------------------------------------------- */}
+      {/* ---- promote an existing account --------------------------------- */}
       <Card className="px-0 py-0">
         <div className="border-b border-slate-200 px-5 py-4">
-          <h3 className="text-base font-semibold text-slate-900">Who is allowed to join</h3>
+          <h3 className="text-base font-semibold text-slate-900">Add an existing member</h3>
           <p className="text-sm text-slate-500">
-            Only these addresses can hold a club role. Anyone else who signs up gets an
-            applicant account and sees nothing but their own application.
+            Find an account below and give them a club role.
           </p>
         </div>
 
-        <InviteForm
-          onDone={() => {
-            refetchAllowlist()
-            refetch()
-          }}
-        />
-
-        {allowLoading ? (
-          <div className="px-5 py-6">
-            <Spinner label="Loading invitations" />
-          </div>
-        ) : invites.length === 0 ? (
-          <p className="px-5 py-6 text-sm text-slate-600">
-            No invitations yet. Anyone added here gets their role automatically when they
-            create an account.
-          </p>
-        ) : (
-          <ul className="divide-y divide-slate-100">
-            {invites.map((row) => (
-              <li key={row.email} className="flex flex-wrap items-center gap-3 px-5 py-3">
-                <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-semibold text-slate-800">
-                      {row.full_name || row.email}
-                    </span>
-                    <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium uppercase tracking-wide text-slate-600">
-                      {row.role === 'admin' ? 'Admin' : 'Member'}
-                    </span>
-                    {row.claimed_at ? (
-                      <span className="rounded-full bg-success-bg px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-success-fg">
-                        Joined
-                      </span>
-                    ) : (
-                      <span className="rounded-full bg-warning-bg px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-warning-fg">
-                        Awaiting signup
-                      </span>
-                    )}
-                  </div>
-                  <p className="truncate text-sm text-slate-500">
-                    {row.full_name ? `${row.email} · ` : ''}
-                    {row.claimed_at
-                      ? `joined ${formatDate(row.claimed_at)}`
-                      : `invited ${formatDate(row.invited_at)}`}
-                  </p>
-                </div>
-
-                {!row.claimed_at && (
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    onClick={async () => {
-                      await revokeInvite(row.email)
-                      refetchAllowlist()
-                    }}
-                  >
-                    Withdraw
-                  </Button>
-                )}
-              </li>
-            ))}
-          </ul>
-        )}
+        <PromoteExistingForm onPromoted={refetch} />
       </Card>
     </div>
   )
 }
 
-function InviteForm({ onDone }: { onDone: () => void }) {
-  const [form, setForm] = useState({ email: '', firstName: '', lastName: '', role: 'member' as Role })
+/**
+ * Search applicants by name or email and raise one to a staff role. This is the
+ * only way to grant access: there is no pre-authorized allowlist, so the person
+ * must already have signed up. Matching by name and email (not a single address)
+ * is what stops the old "invited the wrong email" mistake.
+ */
+function PromoteExistingForm({ onPromoted }: { onPromoted: () => void }) {
+  const [q, setQ] = useState('')
+  const [results, setResults] = useState<PromotableUser[]>([])
+  const [loading, setLoading] = useState(false)
+  const [searched, setSearched] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [warning, setWarning] = useState<string | null>(null)
-  const [busy, setBusy] = useState(false)
+  const [roles, setRoles] = useState<Record<string, Role>>({})
+  const [confirming, setConfirming] = useState<string | null>(null)
+  const [busy, setBusy] = useState<string | null>(null)
+
+  // Debounced search; a term under two characters clears the list rather than
+  // asking the server to match everything.
+  useEffect(() => {
+    const term = q.trim()
+    if (term.length < 2) {
+      setResults([])
+      setSearched(false)
+      setLoading(false)
+      return
+    }
+    setLoading(true)
+    const timer = setTimeout(async () => {
+      try {
+        const rows = await searchUsers(term)
+        setResults(rows)
+        setSearched(true)
+        setError(null)
+      } catch (err) {
+        setError(err instanceof Error ? err.message : 'Search failed')
+      } finally {
+        setLoading(false)
+      }
+    }, 300)
+    return () => clearTimeout(timer)
+  }, [q])
+
+  async function promote(u: PromotableUser) {
+    setBusy(u.id)
+    setError(null)
+    const { error } = await setUserRole(u.id, roles[u.id] ?? 'member')
+    setBusy(null)
+    setConfirming(null)
+    if (error) {
+      setError(error)
+      return
+    }
+    // Drop the promoted person from the list; they now live on the roster above.
+    setResults((rs) => rs.filter((r) => r.id !== u.id))
+    onPromoted()
+  }
 
   const field =
     'w-full rounded-md border border-slate-300 px-3 py-2 text-sm outline-none focus:border-bruin-500'
 
-  async function submit(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    setBusy(true)
-    setError(null)
-    setWarning(null)
-    const { error, warning } = await inviteStaff(form)
-    setBusy(false)
-    if (error) setError(error)
-    else {
-      setForm({ email: '', firstName: '', lastName: '', role: 'member' })
-      if (warning) setWarning(warning)
-      onDone()
-    }
-  }
-
   return (
-    <form onSubmit={submit} className="border-b border-slate-200 bg-slate-50/60 px-5 py-4">
-      <div className="grid gap-3 sm:grid-cols-[2fr_1.2fr_1.2fr_1fr_auto] sm:items-end">
-        <label className="flex flex-col gap-1.5">
-          <span className="text-xs font-medium text-slate-600">Email</span>
-          <input
-            required
-            type="email"
-            value={form.email}
-            onChange={(e) => setForm({ ...form, email: e.target.value })}
-            placeholder="them@bruingroup.org"
-            className={field}
-          />
-        </label>
+    <>
+      <div className="border-b border-slate-200 bg-slate-50/60 px-5 py-4">
         <label className="flex flex-col gap-1.5">
           <span className="text-xs font-medium text-slate-600">
-            First name <span className="text-slate-400">(optional)</span>
+            Search applicants by name or email
           </span>
           <input
-            value={form.firstName}
-            onChange={(e) => setForm({ ...form, firstName: e.target.value })}
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            placeholder="e.g. John, or johndoe@g.ucla.edu"
             className={field}
           />
         </label>
-        <label className="flex flex-col gap-1.5">
-          <span className="text-xs font-medium text-slate-600">
-            Last name <span className="text-slate-400">(optional)</span>
-          </span>
-          <input
-            value={form.lastName}
-            onChange={(e) => setForm({ ...form, lastName: e.target.value })}
-            className={field}
-          />
-        </label>
-        <label className="flex flex-col gap-1.5">
-          <span className="text-xs font-medium text-slate-600">Role</span>
-          <select
-            value={form.role}
-            onChange={(e) => setForm({ ...form, role: e.target.value as Role })}
-            className={field}
-          >
-            <option value="member">Club member</option>
-            <option value="admin">Admin</option>
-          </select>
-        </label>
-        <Button type="submit" disabled={busy}>
-          {busy ? 'Inviting…' : 'Invite'}
-        </Button>
+        {error && <p className="mt-2 text-sm text-danger-fg">{error}</p>}
       </div>
-      {error && <p className="mt-2 text-sm text-danger-fg">{error}</p>}
-      {warning && <p className="mt-2 text-sm text-warning-fg">{warning}</p>}
-      <p className="mt-2 text-xs text-slate-500">
-        They keep their role the moment they create an account with this address. An invitation
-        email is sent automatically.
-      </p>
-    </form>
+
+      {loading ? (
+        <div className="px-5 py-6">
+          <Spinner label="Searching" />
+        </div>
+      ) : searched && results.length === 0 ? (
+        <p className="px-5 py-6 text-sm text-slate-600">
+          No applicant accounts match that. They have to sign up before they can be made staff.
+        </p>
+      ) : results.length === 0 ? (
+        <p className="px-5 py-6 text-sm text-slate-600">
+          Type a name or email to find someone to promote.
+        </p>
+      ) : (
+        <ul className="divide-y divide-slate-100">
+          {results.map((row) => (
+            <li key={row.id} className="flex flex-wrap items-center gap-3 px-5 py-3">
+              <Avatar name={row.full_name || row.email} />
+              <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-semibold text-slate-800">{row.full_name || row.email}</span>
+                  {row.active_application && (
+                    <span className="rounded-full bg-warning-bg px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-warning-fg">
+                      Applying this cycle
+                    </span>
+                  )}
+                </div>
+                <p className="truncate text-sm text-slate-500">
+                  {row.email}
+                  {row.ucla_uid ? ` · UID ${row.ucla_uid}` : ''}
+                </p>
+              </div>
+
+              {confirming === row.id ? (
+                <div className="flex items-center gap-2">
+                  <span className="text-xs text-warning-fg">
+                    Has an application this cycle — promote anyway?
+                  </span>
+                  <Button size="sm" onClick={() => promote(row)} disabled={busy === row.id}>
+                    {busy === row.id ? 'Promoting…' : 'Yes, promote'}
+                  </Button>
+                  <button
+                    type="button"
+                    onClick={() => setConfirming(null)}
+                    className="text-sm text-slate-500 hover:text-slate-800"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              ) : (
+                <div className="flex items-center gap-2">
+                  <select
+                    aria-label="Role"
+                    value={roles[row.id] ?? 'member'}
+                    onChange={(e) => setRoles({ ...roles, [row.id]: e.target.value as Role })}
+                    className="rounded-md border border-slate-300 px-2.5 py-1.5 text-sm text-slate-700"
+                  >
+                    {ASSIGNABLE.map((r) => (
+                      <option key={r.value} value={r.value}>
+                        {r.label}
+                      </option>
+                    ))}
+                  </select>
+                  <Button
+                    size="sm"
+                    onClick={() => (row.active_application ? setConfirming(row.id) : promote(row))}
+                    disabled={busy === row.id}
+                  >
+                    {busy === row.id ? 'Promoting…' : 'Promote'}
+                  </Button>
+                </div>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+    </>
   )
 }

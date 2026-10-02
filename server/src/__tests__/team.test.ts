@@ -1,9 +1,9 @@
 import { describe, it, beforeEach, afterEach } from 'node:test'
 import assert from 'node:assert/strict'
 import crypto from 'node:crypto'
-import { app } from '../index'
 import { clearActorCache } from '../authz/actor'
 import { ENV, SERVICE_KEY, eqFilter, makeToken, pgrst, pgrstError, user, type UserRow } from './support/worker'
+import { app } from '../index'
 
 const ADMIN = user('admin')
 const MEMBER = user('member')
@@ -11,18 +11,17 @@ const APPLICANT = user('applicant')
 let users: UserRow[]
 
 interface Captured {
-  allowlistUpserts: { url: string; body: any }[]
-  allowlistDeletes: string[]
   roleUpdates: { url: string; body: any }[]
-  templateReads: string[]
-  emails: any[]
+  userSearches: string[]
   userLookups: Record<string, number>
   headers: Headers[]
 }
 let captured: Captured
 let dbError: { code: string; message: string } | null
-let resendFails: boolean
-let template: { subject: string; html_body: string } | null
+// Staff roles are granted by promoting an existing account; these drive the
+// conflict-of-interest flag the search returns.
+let activeCycle: { id: string } | null
+let activeAppApplicantIds: string[]
 
 const DOMAIN_ERROR = {
   code: '42501',
@@ -32,49 +31,51 @@ const DOMAIN_ERROR = {
 const realFetch = globalThis.fetch
 
 function installStub() {
-  captured = { allowlistUpserts: [], allowlistDeletes: [], roleUpdates: [], templateReads: [], emails: [], userLookups: {}, headers: [] }
+  captured = { roleUpdates: [], userSearches: [], userLookups: {}, headers: [] }
 
   globalThis.fetch = (async (input: any, init?: RequestInit): Promise<Response> => {
     const url = typeof input === 'string' ? input : input.url
     const method = (init?.method || 'GET').toUpperCase()
     const body = init?.body ? JSON.parse(init.body as string) : undefined
 
-    if (url.includes('api.resend.com')) {
-      captured.emails.push(body)
-      if (resendFails) return new Response('boom', { status: 500 })
-      return new Response(JSON.stringify({ id: 'email-1' }), { status: 200 })
-    }
-
     captured.headers.push(new Headers(init?.headers))
 
     if (url.includes('/rest/v1/users')) {
-      const id = eqFilter(url, 'id')!
       if (method === 'PATCH') {
         captured.roleUpdates.push({ url, body })
         if (dbError) return pgrstError(403, dbError)
+        const id = eqFilter(url, 'id')!
         const target = users.find((u) => u.id === id)
         if (target) target.role = body.role
         return pgrst(init, target ? [{ id }] : [])
       }
+      // The promote search: an or() filter over name/email, scoped to applicants.
+      if (url.includes('or=')) {
+        captured.userSearches.push(url)
+        const applicants = users
+          .filter((u) => u.role === 'applicant')
+          .map((u) => ({
+            id: u.id,
+            full_name: 'Test Applicant',
+            first_name: 'Test',
+            last_name: 'Applicant',
+            email: `${u.id}@g.ucla.edu`,
+            ucla_uid: null,
+          }))
+        return pgrst(init, applicants)
+      }
+      // Otherwise it is the actor lookup by id.
+      const id = eqFilter(url, 'id')!
       captured.userLookups[id] = (captured.userLookups[id] ?? 0) + 1
       return pgrst(init, users.find((u) => u.id === id) ?? null)
     }
 
-    if (url.includes('/rest/v1/staff_allowlist')) {
-      if (method === 'POST') {
-        captured.allowlistUpserts.push({ url, body })
-        if (dbError) return pgrstError(403, dbError)
-        return new Response(null, { status: 201 })
-      }
-      if (method === 'DELETE') {
-        captured.allowlistDeletes.push(url)
-        return new Response(null, { status: 204 })
-      }
+    if (url.includes('/rest/v1/cycles')) {
+      return pgrst(init, activeCycle)
     }
 
-    if (url.includes('/rest/v1/email_templates')) {
-      captured.templateReads.push(url)
-      return pgrst(init, template)
+    if (url.includes('/rest/v1/applications')) {
+      return pgrst(init, activeAppApplicantIds.map((applicant_id) => ({ applicant_id })))
     }
 
     return pgrst(init, null)
@@ -87,16 +88,13 @@ function call(method: string, path: string, userId: string | null, body?: unknow
   return Promise.resolve(app.request(path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) }, env))
 }
 
-const WITH_EMAIL = { ...ENV, RESEND_API_KEY: 're_test' }
-const INVITE = { email: 'New.Member@BruinGroup.org', role: 'member', first_name: 'New', last_name: 'Member' }
-
 describe('team', () => {
   beforeEach(() => {
     clearActorCache()
     users = [ADMIN, MEMBER, APPLICANT].map((u) => ({ ...u }))
     dbError = null
-    resendFails = false
-    template = null
+    activeCycle = { id: 'cycle-1' }
+    activeAppApplicantIds = []
     installStub()
   })
 
@@ -105,67 +103,53 @@ describe('team', () => {
   })
 
   it('401 without a token, 403 "admin only" for a member on every endpoint', async () => {
-    assert.equal((await call('POST', '/api/team/invite', null, INVITE)).status, 401)
+    assert.equal((await call('GET', '/api/team/users/search?q=ab', null)).status, 401)
     const attempts = [
-      call('POST', '/api/team/invite', MEMBER.id, INVITE),
-      call('DELETE', '/api/team/invite/someone%40bruingroup.org', MEMBER.id),
+      call('GET', '/api/team/users/search?q=ab', MEMBER.id),
       call('PATCH', `/api/team/roles/${APPLICANT.id}`, MEMBER.id, { role: 'admin' }),
     ]
     for (const res of await Promise.all(attempts)) {
       assert.equal(res.status, 403)
       assert.deepEqual(await res.json(), { detail: 'admin only' })
     }
-    assert.equal(captured.allowlistUpserts.length + captured.allowlistDeletes.length + captured.roleUpdates.length, 0)
+    // Neither request reached the database: authorization is checked first.
+    assert.equal(captured.userSearches.length + captured.roleUpdates.length, 0)
   })
 
-  describe('POST /api/team/invite', () => {
-    it('allowlists the address, lower-cased, invited by the admin', async () => {
-      await call('POST', '/api/team/invite', ADMIN.id, { ...INVITE, invited_by: MEMBER.id }, WITH_EMAIL)
-      const { body, url } = captured.allowlistUpserts[0]
-      assert.equal(body.email, 'new.member@bruingroup.org')
-      assert.equal(body.role, 'member')
-      assert.equal(body.invited_by, ADMIN.id)
-      assert.match(url, /on_conflict=email/)
-    })
-
-    it('sends the invite with the global team_invite template and answers 204', async () => {
-      template = { subject: 'Join us, {{first_name}}', html_body: '<p>Hi {{name}}</p>' }
-      const res = await call('POST', '/api/team/invite', ADMIN.id, INVITE, WITH_EMAIL)
-      assert.equal(res.status, 204)
-      assert.equal(new URL(captured.templateReads[0]).searchParams.get('cycle_id'), 'is.null')
-      assert.equal(eqFilter(captured.templateReads[0], 'template_type'), 'team_invite')
-      assert.equal(captured.emails.length, 1)
-      assert.equal(captured.emails[0].subject, 'Join us, New')
-    })
-
-    it('without email configured, saves the invite and answers 200 with a warning', async () => {
-      const res = await call('POST', '/api/team/invite', ADMIN.id, INVITE)
+  describe('GET /api/team/users/search', () => {
+    it('returns applicant accounts and scopes the query to role=applicant', async () => {
+      const res = await call('GET', '/api/team/users/search?q=test', ADMIN.id)
       assert.equal(res.status, 200)
-      assert.match(((await res.json()) as { warning: string }).warning, /email is not configured/)
-      assert.equal(captured.allowlistUpserts.length, 1)
+      const rows = (await res.json()) as { id: string }[]
+      assert.equal(rows.length, 1)
+      assert.equal(rows[0].id, APPLICANT.id)
+      assert.equal(eqFilter(captured.userSearches[0], 'role'), 'applicant')
     })
 
-    it('when sending fails, the invite stands and the answer is 200 with a warning', async () => {
-      resendFails = true
-      const res = await call('POST', '/api/team/invite', ADMIN.id, INVITE, WITH_EMAIL)
-      assert.equal(res.status, 200)
-      assert.match(((await res.json()) as { warning: string }).warning, /could not be sent/)
+    it('flags an applicant who has an application in the active cycle', async () => {
+      activeAppApplicantIds = [APPLICANT.id]
+      const res = await call('GET', '/api/team/users/search?q=test', ADMIN.id)
+      const rows = (await res.json()) as { active_application: boolean }[]
+      assert.equal(rows[0].active_application, true)
     })
 
-    it('an off-domain address gets the friendly message the old route never managed to show', async () => {
-      dbError = DOMAIN_ERROR
-      const res = await call('POST', '/api/team/invite', ADMIN.id, { ...INVITE, email: 'someone@gmail.com' }, WITH_EMAIL)
-      assert.equal(res.status, 422)
-      assert.deepEqual(await res.json(), { detail: 'That address is not on an approved club email domain.' })
-      assert.equal(captured.emails.length, 0)
+    it('does not flag an applicant with no active-cycle application', async () => {
+      const res = await call('GET', '/api/team/users/search?q=test', ADMIN.id)
+      const rows = (await res.json()) as { active_application: boolean }[]
+      assert.equal(rows[0].active_application, false)
     })
-  })
 
-  describe('DELETE /api/team/invite/:email', () => {
-    it('removes the lower-cased address and is idempotent', async () => {
-      assert.equal((await call('DELETE', '/api/team/invite/Someone%40BruinGroup.org', ADMIN.id)).status, 204)
-      assert.equal((await call('DELETE', '/api/team/invite/Someone%40BruinGroup.org', ADMIN.id)).status, 204)
-      assert.equal(eqFilter(captured.allowlistDeletes[0], 'email'), 'someone@bruingroup.org')
+    it('sanitizes the term so it cannot inject extra PostgREST filters', async () => {
+      await call('GET', `/api/team/users/search?q=${encodeURIComponent('al,(ice)')}`, ADMIN.id)
+      const or = new URL(captured.userSearches[0]).searchParams.get('or')
+      // The comma and parens are stripped, so the or() still holds exactly the
+      // two intended ilike conditions — the user's comma cannot add a third.
+      assert.equal(or, '(email.ilike.*al ice*,full_name.ilike.*al ice*)')
+    })
+
+    it('rejects a term shorter than two characters', async () => {
+      assert.equal((await call('GET', '/api/team/users/search?q=a', ADMIN.id)).status, 422)
+      assert.equal(captured.userSearches.length, 0)
     })
   })
 
@@ -198,12 +182,12 @@ describe('team', () => {
 
     it('a promotion takes effect on the promoted user\'s very next request, not after the cache expires', async () => {
       // Cache MEMBER as a member: they are refused an admin-only action.
-      assert.equal((await call('DELETE', '/api/team/invite/x%40bruingroup.org', MEMBER.id)).status, 403)
+      assert.equal((await call('GET', '/api/team/users/search?q=ab', MEMBER.id)).status, 403)
 
       assert.equal((await call('PATCH', `/api/team/roles/${MEMBER.id}`, ADMIN.id, { role: 'admin' })).status, 204)
 
       const lookupsBefore = captured.userLookups[MEMBER.id]
-      assert.equal((await call('DELETE', '/api/team/invite/x%40bruingroup.org', MEMBER.id)).status, 204)
+      assert.equal((await call('GET', '/api/team/users/search?q=ab', MEMBER.id)).status, 200)
       assert.equal(captured.userLookups[MEMBER.id], lookupsBefore + 1)
     })
 

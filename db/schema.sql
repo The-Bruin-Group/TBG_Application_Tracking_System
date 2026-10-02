@@ -1578,26 +1578,10 @@ alter table application_events          enable row level security;
 -- ---------------------------------------------------------------------------
 -- Who is allowed to be staff
 -- ---------------------------------------------------------------------------
-
-create table if not exists staff_allowlist (
-  email      citext primary key,
-  role       role not null default 'member',
-  -- full_name is the legacy single field; first/last are what the invite form
-  -- now collects, so signup never has to guess where a name splits.
-  full_name  text,
-  first_name text,
-  last_name  text,
-  invited_by uuid references users(id) on delete set null,
-  invited_at timestamptz not null default now(),
-  claimed_at timestamptz,
-  note       text,
-  constraint staff_allowlist_role_check check (role in ('admin', 'member'))
-);
-
-comment on table staff_allowlist is
-  'Emails permitted to hold a staff role. Consulted by handle_new_user() at signup.';
-
-alter table staff_allowlist enable row level security;
+-- There is no email allowlist. Everyone signs up as an applicant (see
+-- handle_new_user), and an admin grants a staff role afterwards by updating
+-- users.role from the Team screen. The old staff_allowlist table and its
+-- signup-time lookup were retired in 20261002000000_retire_staff_allowlist.sql.
 
 
 -- ---------------------------------------------------------------------------
@@ -2014,23 +1998,16 @@ create trigger users_staff_domain
   before insert or update of role, email on users
   for each row execute function enforce_staff_email_domain();
 
-drop trigger if exists staff_allowlist_domain on staff_allowlist;
-create trigger staff_allowlist_domain
-  before insert or update of role, email on staff_allowlist
-  for each row execute function enforce_staff_email_domain();
-
 -- ---------------------------------------------------------------------------
--- Signup: an off-domain address quietly becomes an applicant
+-- Signup: every new account is an applicant
 -- ---------------------------------------------------------------------------
 
--- Downgrading rather than raising matters: raising here would abort the signup
--- itself, so a stale allowlist row would leave someone unable to create any
--- account at all.
 -- Best-effort first/last split for legacy single-field names. A name with no
 -- space is all first name and an EMPTY surname: the old inline version used
 -- substr(n, strpos(n,' ') + 1), and strpos returns 0 when there is no space, so
 -- 'Cher' came back as first 'Cher', last 'Cher' and stored as "Cher Cher".
--- New invites carry both parts separately and must not call this.
+-- No longer called at signup (names come straight from the form); retained for
+-- any remaining callers of the single-field split.
 create or replace function split_full_name(p_name text)
 returns table (first_name text, last_name text)
 language sql immutable as $$
@@ -2050,46 +2027,23 @@ $$;
 create or replace function handle_new_user() returns trigger
 language plpgsql security definer set search_path = public, pg_temp as $$
 declare
-  allowed_role role;
   first_name   text := btrim(coalesce(new.raw_user_meta_data ->> 'first_name', ''));
   last_name    text := btrim(coalesce(new.raw_user_meta_data ->> 'last_name', ''));
   new_ucla_uid varchar(9) := new.raw_user_meta_data ->> 'ucla_uid';
 begin
-  select a.role into allowed_role
-  from staff_allowlist a
-  where a.email = new.email;
-
-  -- Belt and braces: the allowlist should never hold an off-domain address, but
-  -- if one predates the rule it does not grant anything.
-  if allowed_role is not null and not email_domain_allows_staff(new.email::citext) then
-    allowed_role := null;
-  end if;
-
-  -- The signup form supplies its own names; only reach for the invite when it
-  -- did not. Explicit allowlist columns win over the legacy single field.
-  if first_name = '' and allowed_role is not null then
-    select btrim(coalesce(a.first_name, s.first_name)),
-           btrim(coalesce(a.last_name,  s.last_name))
-      into first_name, last_name
-    from staff_allowlist a
-    cross join lateral split_full_name(a.full_name) s
-    where a.email = new.email;
-  end if;
-
+  -- Every signup is an applicant. Staff roles are granted afterwards by an admin
+  -- updating users.role, never at account creation. Names come only from the
+  -- signup form.
   insert into public.users (id, first_name, last_name, email, role, ucla_uid)
   values (
     new.id,
     coalesce(nullif(first_name, ''), split_part(new.email, '@', 1)),
     coalesce(last_name, ''),
     new.email,
-    coalesce(allowed_role, 'applicant'),
+    'applicant',
     new_ucla_uid
   )
   on conflict (id) do nothing;
-
-  if allowed_role is not null then
-    update staff_allowlist set claimed_at = now() where email = new.email;
-  end if;
 
   if new_ucla_uid is not null then
     update applications
@@ -3564,7 +3518,6 @@ grant execute on function reset_candidate_stage_status_for_actor(uuid, stage, uu
 create index if not exists idx_pnm_group_hosts_member on pnm_group_hosts(member_id);
 create index if not exists idx_round_attendance_checked_in_by on round_attendance(checked_in_by);
 create index if not exists idx_application_events_actor on application_events(actor_id);
-create index if not exists idx_staff_allowlist_invited_by on staff_allowlist(invited_by);
 create index if not exists idx_pairwise_comparisons_winner on pairwise_comparisons(winner_application_id);
 create index if not exists idx_application_responses_question on application_responses(question_id);
 
