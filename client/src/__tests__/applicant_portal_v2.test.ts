@@ -306,7 +306,9 @@ describe('Applicant Portal V2 Test Suite', () => {
 
     it('permits immediate responses insert during submission when submitted_at is timestamped', () => {
       const user = { id: 'user-abc', role: 'applicant' }
-      const cycle = { id: 'cycle-1', applications_close_at: '2026-10-01T23:59:59Z' }
+      // Open cycle: a deadline in the future relative to now, so this asserts the
+      // "open" branch regardless of the date the suite runs.
+      const cycle = { id: 'cycle-1', applications_close_at: new Date(Date.now() + 86_400_000).toISOString() }
       const app = {
         id: 'app-xyz',
         applicant_id: 'user-abc',
