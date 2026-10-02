@@ -117,6 +117,18 @@ export default function Team() {
         ))}
       </div>
 
+      {/* ---- promote an existing account --------------------------------- */}
+      <Card className="px-0 py-0">
+        <div className="border-b border-slate-200 px-5 py-4">
+          <h3 className="text-base font-semibold text-slate-900">Add an existing member</h3>
+          <p className="text-sm text-slate-500">
+            Find an account below and give them a club role.
+          </p>
+        </div>
+
+        <PromoteExistingForm onPromoted={refetch} />
+      </Card>
+
       {/* ---- the roster -------------------------------------------------- */}
       <Card className="px-0 py-0">
         <div className="border-b border-slate-200 px-5 py-4">
@@ -238,18 +250,6 @@ export default function Team() {
           </ul>
         )}
       </Card>
-
-      {/* ---- promote an existing account --------------------------------- */}
-      <Card className="px-0 py-0">
-        <div className="border-b border-slate-200 px-5 py-4">
-          <h3 className="text-base font-semibold text-slate-900">Add an existing member</h3>
-          <p className="text-sm text-slate-500">
-            Find an account below and give them a club role.
-          </p>
-        </div>
-
-        <PromoteExistingForm onPromoted={refetch} />
-      </Card>
     </div>
   )
 }
@@ -306,7 +306,7 @@ function PromoteExistingForm({ onPromoted }: { onPromoted: () => void }) {
       setError(error)
       return
     }
-    // Drop the promoted person from the list; they now live on the roster above.
+    // Drop the promoted person from the list; they now live on the roster below.
     setResults((rs) => rs.filter((r) => r.id !== u.id))
     onPromoted()
   }
