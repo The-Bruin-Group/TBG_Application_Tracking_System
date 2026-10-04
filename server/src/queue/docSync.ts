@@ -1,5 +1,11 @@
 import type { Bindings, DocSyncMessage } from '../types'
-import { DriveAuthError, driveAccessToken, driveConfigured, driveDownloadUrl } from '../lib/drive'
+import {
+  DriveAuthError,
+  driveAccessToken,
+  driveConfigured,
+  driveDownloadUrl,
+  driveJpegRendition,
+} from '../lib/drive'
 import {
   findSyncTarget,
   recordSyncFailure,
@@ -18,6 +24,24 @@ export function resetDocSyncState(): void {
 
 /** How long a run of 404s must get before we stop believing them. */
 const NOT_FOUND_STREAK_LIMIT = 5
+
+/**
+ * The image types the documents bucket accepts (db/schema.sql). A headshot
+ * served as anything else is landed as Drive's JPEG rendition instead.
+ *
+ * An allowlist rather than a denylist, so a format nobody has seen yet routes
+ * to the rendition rather than failing. This is a fifth place the accepted
+ * formats are stated — see the header of db/tests/test_storage_buckets.sql.
+ */
+const BUCKET_IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp'])
+
+/**
+ * Attempts to spend waiting for Drive to generate a rendition before calling
+ * its absence permanent. Drive makes one within seconds, but a submission can
+ * reach this consumer first, so the wait has to exist — and it has to be
+ * bounded, or a genuinely previewless file is re-driven by the sweep forever.
+ */
+const RENDITION_PATIENCE = 3
 
 /**
  * Consumer for the `doc-sync` queue: pulls a Google Form upload out of the
@@ -100,24 +124,79 @@ export async function handleDocSync(
         continue
       }
 
+      // Drive sniffs content server-side, so its Content-Type beats the guess
+      // the webhook made from the question title — a headshot is as likely to
+      // be a PNG as a JPEG.
+      const served =
+        source.headers.get('content-type')?.split(';')[0].trim() || row.content_type
+
+      // An image Storage accepts goes up as it arrived. Anything else — a
+      // HEIC/HEIF straight off an iPhone, a TIFF — cannot be decoded by any
+      // browser but Safari, so widening the bucket would only move the failure
+      // to the review screen. Land Drive's JPEG rendition instead.
+      //
+      // Headshots only, and that restriction is load-bearing: a photographed
+      // resume's storage path ends `.pdf`, so a JPEG written there would be a
+      // row marked 'ready' that PdfViewer fails on silently — worse than the
+      // readable failure it gets today.
+      let response: Response = source
+      let contentType = served
+
+      if (
+        body.kind === 'headshot' &&
+        served.startsWith('image/') &&
+        !BUCKET_IMAGE_TYPES.has(served)
+      ) {
+        // Nothing has been read yet: a Worker resolves fetch on headers and
+        // streams the body on demand, so cancelling here means the original
+        // never transfers. The branch costs a round trip, not a download.
+        await source.body?.cancel()
+
+        const rendition = await driveJpegRendition(env, row.source_file_id)
+        if (!rendition) {
+          // Absence is not proof: Drive may not have generated the preview yet,
+          // which is likeliest for the submission that arrived a second ago. Be
+          // patient first, or a deadline-night upload is exactly the one written
+          // off. Only once it has had several chances is there something an
+          // admin can act on.
+          if (attempts >= RENDITION_PATIENCE) {
+            await recordSyncFailure(
+              env,
+              body,
+              attempts,
+              `drive served ${served} and still has no JPEG preview after ${attempts} attempts — ` +
+                'ask the applicant to re-upload as JPEG or PNG',
+            )
+            message.ack()
+            continue
+          }
+          await recordSyncRetry(env, body, attempts, `awaiting a JPEG rendition for ${served}`)
+          message.retry({ delaySeconds: 300 })
+          continue
+        }
+
+        const rendered = await fetch(rendition)
+        if (!rendered.ok) {
+          await recordSyncRetry(env, body, attempts, `drive rendition ${rendered.status}`)
+          message.retry({ delaySeconds: 60 })
+          continue
+        }
+        response = rendered
+        contentType = rendered.headers.get('content-type')?.split(';')[0].trim() || 'image/jpeg'
+      }
+
       // Content-Length is what lets the body stream straight through to Storage,
       // which Supabase requires for a streamed upload. Without it we have to
       // buffer — fine for one file, which is why it is the fallback and not the
       // default: a batch of ten buffered 10 MB PDFs would crowd the Worker's
       // 128 MB ceiling.
-      const contentLength = source.headers.get('content-length')
+      const contentLength = response.headers.get('content-length')
       const payload: BodyInit = contentLength
-        ? (source.body as ReadableStream)
-        : await source.arrayBuffer()
+        ? (response.body as ReadableStream)
+        : await response.arrayBuffer()
       const byteSize = contentLength
         ? Number(contentLength)
         : (payload as ArrayBuffer).byteLength
-
-      // Drive sniffs content server-side, so its Content-Type beats the guess
-      // the webhook made from the question title — a headshot is as likely to
-      // be a PNG as a JPEG.
-      const contentType =
-        source.headers.get('content-type')?.split(';')[0].trim() || row.content_type
 
       const uploaded = await uploadDocumentObject(env, row.storage_path, payload, contentType, contentLength)
 

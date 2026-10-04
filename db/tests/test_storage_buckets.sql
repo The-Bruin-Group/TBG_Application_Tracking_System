@@ -2,11 +2,14 @@
 -- Storage bucket format/limit test.
 --
 -- Guards the gap migration 20260928000000 closed. The formats a photo upload
--- may use are stated in four places that nothing compares:
+-- may use are stated in five places that nothing compares:
 --
 --   client/src/lib/imageUploads.ts     what the browser validates
 --   UPLOAD_EXTENSIONS (authz/policies) what path extensions the Worker signs
 --   CONTENT_TYPES (data/applications)  what content_type the row records
+--   BUCKET_IMAGE_TYPES (queue/docSync) which types the doc-sync consumer
+--                                      uploads as served, rather than swapping
+--                                      for Drive's JPEG rendition
 --   storage.buckets.allowed_mime_types what Storage will actually accept
 --
 -- Only the last one is enforcement, and it is checked at the PUT — after the
