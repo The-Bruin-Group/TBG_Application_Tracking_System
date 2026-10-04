@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { useQuery } from '@tanstack/react-query'
-import { usersQuery } from '../lib/queries'
-import { listPairwiseQueue, submitPairwiseComparison } from '../api/pairwise'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { pairwiseQueueQuery, usersQuery } from '../lib/queries'
+import { submitPairwiseComparison } from '../api/pairwise'
 import { useAuthedSession } from '../context/SessionContext'
 import { useCycle } from '../context/CycleContext'
 import { resolveDocumentUrl } from '../lib/documents'
@@ -85,12 +85,12 @@ export default function ApplicationCompare() {
    * as well, so switching reviewers is a different cache entry rather than a
    * reason to discard the current one.
    */
-  const { data, isPending, dataUpdatedAt } = useQuery<PairwiseComparisonQueueItem[]>({
-    queryKey: ['pairwise-queue', cycle?.id, user.id, role, targetReviewerId],
-    queryFn: () =>
-      cycle
-        ? listPairwiseQueue(cycle.id, user.id, role, targetReviewerId)
-        : Promise.resolve([]),
+  const queryClient = useQueryClient()
+  // Disabled without a cycle rather than resolving [], now that the member
+  // home reads this key too (lib/queries.ts).
+  const { data, isLoading, dataUpdatedAt } = useQuery({
+    ...pairwiseQueueQuery(cycle?.id, user.id, role, targetReviewerId),
+    enabled: !!cycle,
   })
 
   /**
@@ -227,6 +227,15 @@ export default function ApplicationCompare() {
         notes: submission.notes,
       })
       analytics.submitComparison({ pool: submission.pool })
+      // Mark every cached queue for this cycle stale WITHOUT refetching it
+      // (refetchType: 'none'). The patch above is this screen's record of the
+      // submission, but it lives in component state and dies on unmount — so a
+      // reviewer who left and came back within staleTime was shown the cached
+      // pre-submission queue, with the pair they just judged unfinished again.
+      // Stale means the next mount refetches; the screen in use refetches nothing.
+      if (cycle) {
+        queryClient.invalidateQueries({ queryKey: ['pairwise-queue', cycle.id], refetchType: 'none' })
+      }
     } catch (err) {
       // Drop just this patch and return focus to the failing comparison. Other
       // in-flight submissions keep theirs, which the whole-array rollback this
@@ -241,9 +250,10 @@ export default function ApplicationCompare() {
     }
   }
 
-  // isPending, not isFetching: a background refresh of a queue we already have
-  // should not replace the pair on screen with a spinner mid-review.
-  if (isPending) {
+  // isLoading, not isFetching: a background refresh of a queue we already have
+  // should not replace the pair on screen with a spinner mid-review. (Not
+  // isPending either, which stays true for a disabled query.)
+  if (isLoading) {
     return (
       <Card>
         <Spinner label="Loading comparison queue" />

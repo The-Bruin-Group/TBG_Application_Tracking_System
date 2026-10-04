@@ -1,14 +1,17 @@
-import type { ReactNode } from 'react'
+import { useMemo, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
-import { listPairwiseQueue } from '../api/pairwise'
-import { listGradingQueue, listReviewsForReviewer } from '../api/reviews'
-import { getRoundCategories } from '../api/scoring'
+import { useQuery } from '@tanstack/react-query'
+import {
+  gradingQueueQuery,
+  myReviewsQuery,
+  pairwiseQueueQuery,
+  roundCategoriesQuery,
+} from '../lib/queries'
 import { useAuthedSession } from '../context/SessionContext'
 import { useCycle } from '../context/CycleContext'
-import type { Role, Stage } from '../types'
+import type { Stage } from '../types'
 import { STAGE_LABELS, reviewRouteForStage } from '../types'
 import { summarizeMemberQueue, type MemberQueueStats } from '../lib/memberQueue'
-import { useAsync } from '../components/useAsync'
 import RoundTimeline from '../components/RoundTimeline'
 import { Button, Spinner } from '../components/ui'
 
@@ -28,21 +31,65 @@ export default function MemberHome() {
   const cycle = activeCycle ?? viewedCycle
   const stage = cycle?.current_stage ?? null
 
-  const { data: stats, loading: statsLoading, error, refetch } = useAsync<MemberQueueStats>(
-    () => {
-      if (!cycle || !stage) {
-        return Promise.resolve({
-          stage: 'application',
-          mode: 'pairwise',
-          assigned: 0,
-          done: 0,
-          remaining: 0,
-        })
-      }
-      return fetchMemberQueue(cycle.id, stage, user.id, role)
-    },
-    [cycle?.id, stage, user.id, role],
-  )
+  /**
+   * The progress card's reads go through the same keys as the screens the
+   * card links to (lib/queries.ts), so landing here after reviewing — or
+   * opening the queue from here — reuses one copy instead of fetching it
+   * twice. That matters most in the application round: the pairwise queue
+   * carries every pair's essays and resume links, and this card used to
+   * download all of it on every visit just to count the pairs.
+   *
+   * Each read is enabled only in the round that uses it, and disabled (never
+   * resolved to []) otherwise, since an empty answer under a shared key would
+   * blank the real screen's copy.
+   */
+  const isPairwiseRound = stage === 'application'
+  const isGradedRound =
+    stage === 'coffee_chat' || stage === 'group_showcase' || stage === 'final_round'
+  const hasCycle = !!cycle
+
+  // A member's filter is ignored server-side; their own id lands on the same
+  // entry the Compare screen uses.
+  const pairwise = useQuery({
+    ...pairwiseQueueQuery(cycle?.id, user.id, role, user.id),
+    enabled: hasCycle && isPairwiseRound,
+  })
+  const gradingQueue = useQuery({
+    ...gradingQueueQuery(cycle?.id, stage, user.id, role),
+    enabled: hasCycle && isGradedRound,
+  })
+  const myReviews = useQuery({
+    ...myReviewsQuery(user.id, stage),
+    enabled: hasCycle && isGradedRound,
+  })
+  const categories = useQuery({
+    ...roundCategoriesQuery(cycle?.id, stage),
+    enabled: hasCycle && isGradedRound,
+  })
+
+  const reads = [pairwise, gradingQueue, myReviews, categories]
+  const statsLoading = reads.some((q) => q.isLoading)
+  const failed = reads.find((q) => q.error)?.error
+  const error = failed ? (failed instanceof Error ? failed.message : 'Something went wrong.') : null
+  const refetch = () => {
+    for (const q of reads) if (q.error) q.refetch()
+  }
+
+  const stats = useMemo<MemberQueueStats | null>(() => {
+    if (!stage) return null
+    if (isPairwiseRound) {
+      return pairwise.data ? summarizeMemberQueue(stage, { pairwiseItems: pairwise.data }) : null
+    }
+    if (isGradedRound) {
+      if (!gradingQueue.data || !myReviews.data || !categories.data) return null
+      return summarizeMemberQueue(stage, {
+        apps: gradingQueue.data,
+        reviews: myReviews.data,
+        categoryKeys: categories.data.map((c) => c.key),
+      })
+    }
+    return summarizeMemberQueue(stage, {})
+  }, [stage, isPairwiseRound, isGradedRound, pairwise.data, gradingQueue.data, myReviews.data, categories.data])
 
   const name = user.full_name ? user.full_name.split(' ')[0] : 'Member'
 
@@ -174,39 +221,4 @@ function roundBrief(stage: Stage, caughtUp: boolean) {
         cta: null,
       }
   }
-}
-
-/**
- * Loads member-specific evaluation queue from live Supabase tables.
- */
-async function fetchMemberQueue(
-  cycleId: string,
-  stage: Stage,
-  userId: string,
-  role: Role,
-): Promise<MemberQueueStats> {
-  if (stage === 'application') {
-    const queue = await listPairwiseQueue(cycleId, userId, role)
-    return summarizeMemberQueue(stage, { pairwiseItems: queue })
-  }
-
-  if (
-    stage === 'coffee_chat' ||
-    stage === 'group_showcase' ||
-    stage === 'final_round'
-  ) {
-    const [apps, reviews, categories] = await Promise.all([
-      listGradingQueue(cycleId, stage, userId, role),
-      listReviewsForReviewer(userId, stage),
-      getRoundCategories(cycleId, stage),
-    ])
-
-    return summarizeMemberQueue(stage, {
-      apps,
-      reviews,
-      categoryKeys: categories.map((c) => c.key),
-    })
-  }
-
-  return summarizeMemberQueue(stage, {})
 }

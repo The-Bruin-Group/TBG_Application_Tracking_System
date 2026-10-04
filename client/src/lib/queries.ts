@@ -2,8 +2,30 @@ import { listApplications, listUsers } from '../api/applications'
 import { listAttendance, type AttendanceRecord } from '../api/attendance'
 import { listPnmGroups, type PnmGroup } from '../api/groups'
 import { listReferrals } from '../api/referrals'
-import { getAdjustedScores, type AdjustedScore } from '../api/scoring'
-import type { Application, Referral, Stage, User } from '../types'
+import { listGradingQueue, listReviewsForReviewer } from '../api/reviews'
+import { listPairwiseQueue } from '../api/pairwise'
+import {
+  getAdjustedScores,
+  getApplicationRankings,
+  getApplicationScores,
+  getRoundCategories,
+  getRubricBands,
+  type AdjustedScore,
+  type ApplicationScore,
+  type RankingRow,
+  type RoundCategory,
+  type RubricBand,
+} from '../api/scoring'
+import {
+  getCandidateDeliberationDetail,
+  getDeliberationAdjustedScores,
+  getStageDeliberationData,
+  toCohortStage,
+  type DeliberationAdjustedScore,
+  type DeliberationCandidateDetail,
+  type DeliberationStageData,
+} from '../api/deliberation'
+import type { Application, PairwiseComparisonQueueItem, Referral, Review, Role, Stage, User } from '../types'
 
 /**
  * Query keys and fetchers for the reads more than one screen makes.
@@ -110,5 +132,145 @@ export function adjustedScoresQuery(cycleId: string | undefined, stage: Stage) {
   return {
     queryKey: ['adjusted-scores', cycleId, stage] as const,
     queryFn: (): Promise<AdjustedScore[]> => getAdjustedScores(cycleId!, stage),
+  }
+}
+
+/**
+ * Per-round rubric means for every candidate in a cycle (every round at once).
+ * Read by the roster and the ranked tables.
+ */
+export function scoresQuery(cycleId: string | undefined) {
+  return {
+    queryKey: ['scores', cycleId] as const,
+    queryFn: (): Promise<ApplicationScore[]> => getApplicationScores(cycleId!),
+  }
+}
+
+/**
+ * Bradley-Terry strength for the application round, across both pools. Read by
+ * the roster and the pairwise generator.
+ */
+export function rankingsQuery(cycleId: string | undefined) {
+  return {
+    queryKey: ['rankings', cycleId] as const,
+    queryFn: (): Promise<RankingRow[]> => getApplicationRankings(cycleId!),
+  }
+}
+
+/**
+ * The caller's grading queue for a round (optionally one group of it). Read by
+ * the grading sheet and the member home's progress card.
+ *
+ * The server decides whose queue it is from the token, so the user and role are
+ * in the key (rule 2). The group is in the key too, and a caller with no group
+ * to show must DISABLE rather than resolve []: the null-group entry is the
+ * member home's whole-round queue, and an empty answer written there would
+ * zero its progress.
+ */
+export function gradingQueueQuery(
+  cycleId: string | undefined,
+  stage: Stage | null,
+  userId: string,
+  role: Role,
+  groupId: string | null = null,
+) {
+  return {
+    queryKey: ['grading-queue', cycleId, stage, userId, role, groupId] as const,
+    queryFn: (): Promise<Application[]> => listGradingQueue(cycleId!, stage!, userId, role, groupId),
+  }
+}
+
+/**
+ * The caller's own reviews for one round. A save folds its returned row into
+ * this entry (setQueryData) rather than refetching the round.
+ */
+export function myReviewsQuery(userId: string, stage: Stage | null) {
+  return {
+    queryKey: ['my-reviews', userId, stage] as const,
+    queryFn: (): Promise<Review[]> => listReviewsForReviewer(userId, stage!),
+  }
+}
+
+/** A round's rubric categories. Admin-configured, rarely changes mid-round. */
+export function roundCategoriesQuery(cycleId: string | undefined, stage: Stage | null) {
+  return {
+    queryKey: ['round-categories', cycleId, stage] as const,
+    queryFn: (): Promise<RoundCategory[]> => getRoundCategories(cycleId!, stage!),
+  }
+}
+
+/** A round's rubric guidance bands. */
+export function rubricBandsQuery(cycleId: string | undefined, stage: Stage | null) {
+  return {
+    queryKey: ['rubric-bands', cycleId, stage] as const,
+    queryFn: (): Promise<RubricBand[]> => getRubricBands(cycleId!, stage!),
+  }
+}
+
+/**
+ * The deliberation roster for a round (admin only). Every candidate at the
+ * cohort stage, with scores and headshots — the heaviest read on that screen.
+ *
+ * Keyed on the cohort stage, which is what the fetcher actually sends.
+ */
+export function deliberationRosterQuery(cycleId: string | undefined, stage: Stage) {
+  const cohortStage = toCohortStage(stage)
+  return {
+    queryKey: ['deliberation-roster', cycleId, cohortStage] as const,
+    queryFn: (): Promise<DeliberationStageData> => getStageDeliberationData(cycleId!, cohortStage),
+  }
+}
+
+/**
+ * Vote-adjusted deliberation scores for a round. Group Showcase reads its own
+ * round and the final round together, as the deliberation screen shows them.
+ *
+ * Votes are cast from the applicant drawer, which invalidates this key by its
+ * ['deliberation-adjusted-scores', cycleId] prefix.
+ */
+export function deliberationAdjustedScoresQuery(cycleId: string | undefined, stage: Stage) {
+  return {
+    queryKey: ['deliberation-adjusted-scores', cycleId, stage] as const,
+    queryFn: (): Promise<DeliberationAdjustedScore[]> =>
+      stage === 'group_showcase'
+        ? Promise.all([
+            getDeliberationAdjustedScores(cycleId!, 'group_showcase'),
+            getDeliberationAdjustedScores(cycleId!, 'final_round'),
+          ]).then(([a, b]) => [...a, ...b])
+        : getDeliberationAdjustedScores(cycleId!, stage),
+  }
+}
+
+/** One candidate's deliberation detail: reviews, essays, a signed resume link. */
+export function deliberationDetailQuery(applicationId: string | null) {
+  return {
+    queryKey: ['deliberation-detail', applicationId] as const,
+    queryFn: (): Promise<DeliberationCandidateDetail> => getCandidateDeliberationDetail(applicationId!),
+  }
+}
+
+/**
+ * A reviewer's pairwise comparison queue — every pair with both candidates'
+ * essays and signed resume links, so the heaviest per-user read in the app.
+ * Read by the Compare screen and the member home's progress card.
+ *
+ * The server decides whose queue it is from the token, so the user and role
+ * are in the key; `filterReviewerId` is the admin's "show only mine" switch
+ * (null = everyone's). A member's filter is ignored server-side, so members
+ * should always pass their own id to land on one entry.
+ *
+ * A submission does not refetch this (Compare overlays it optimistically), but
+ * it does mark the key stale so the next screen to mount reads it fresh.
+ */
+export function pairwiseQueueQuery(
+  cycleId: string | undefined,
+  userId: string,
+  role: Role,
+  filterReviewerId: string | null,
+) {
+  return {
+    queryKey: ['pairwise-queue', cycleId, userId, role, filterReviewerId] as const,
+    queryFn: (): Promise<PairwiseComparisonQueueItem[]> =>
+      listPairwiseQueue(cycleId!, userId, role, filterReviewerId),
   }
 }
