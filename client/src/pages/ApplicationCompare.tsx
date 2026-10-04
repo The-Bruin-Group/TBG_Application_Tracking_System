@@ -1103,7 +1103,7 @@ const HOW_THIS_SCREEN_WORKS = [
 function ReviewGuidelinesDrawer({ onClose }: { onClose: () => void }) {
   return (
     <Drawer label="Application review rubric" onClose={onClose} className="max-w-lg">
-      <div className="border-b border-slate-200 px-6 py-4">
+      <div className="shrink-0 border-b border-slate-200 px-6 py-4">
         <div className="flex items-start justify-between gap-4">
           <div>
             <h2 className="font-display text-lg font-bold text-slate-900">Application rubric</h2>
@@ -1121,7 +1121,7 @@ function ReviewGuidelinesDrawer({ onClose }: { onClose: () => void }) {
         </div>
       </div>
 
-      <div className="divide-y divide-slate-100">
+      <div className="flex-1 overflow-y-auto divide-y divide-slate-100">
         {REVIEW_GUIDELINES.map((section) => (
           <section key={section.heading} className="px-6 py-4">
             <h3 className="text-sm font-semibold text-slate-900">{section.heading}</h3>
