@@ -11,12 +11,17 @@ export function ApplicationRankingsTable({
   targetCoverage,
   assignedCounts,
   cohortSelect,
+  photoToggle,
+  showHeadshots,
   loading,
 }: {
   applicationRows: { ranking: RankingRow; app: Application }[]
   targetCoverage: number
   assignedCounts?: Map<string, number> | null
   cohortSelect: ReactNode
+  photoToggle: ReactNode
+  /** Photos are full-size uploads; the page owns the preference. See lib/headshots.ts. */
+  showHeadshots: boolean
   loading: boolean
 }) {
   return (
@@ -29,6 +34,7 @@ export function ApplicationRankingsTable({
         </div>
         <div className="flex items-center gap-3">
           {cohortSelect}
+          {photoToggle}
         </div>
       </div>
 
@@ -63,7 +69,11 @@ export function ApplicationRankingsTable({
                   </td>
                   <td className="px-4 py-3">
                     <div className="flex items-center gap-2.5">
-                      <Avatar name={app.full_name} size="sm" headshotUrl={app.headshot_url} />
+                      <Avatar
+                        name={app.full_name}
+                        size="sm"
+                        headshotUrl={showHeadshots ? app.headshot_url : undefined}
+                      />
                       <div>
                         <div className="font-semibold text-slate-800">
                           {app.full_name}
@@ -110,6 +120,8 @@ export function ApplicationRankingsTable({
 export function CoffeeChatRankingsTable({
   coffeeChatRows,
   cohortSelect,
+  photoToggle,
+  showHeadshots,
   loading,
 }: {
   coffeeChatRows: {
@@ -120,6 +132,8 @@ export function CoffeeChatRankingsTable({
     adjusted: number | null
   }[]
   cohortSelect: ReactNode
+  photoToggle: ReactNode
+  showHeadshots: boolean
   loading: boolean
 }) {
   return (
@@ -135,6 +149,7 @@ export function CoffeeChatRankingsTable({
         </div>
         <div className="flex items-center gap-3">
           {cohortSelect}
+          {photoToggle}
           <Link
             to="/deliberation"
             className="text-xs font-semibold text-bruin-600 hover:text-bruin-800 underline"
@@ -177,7 +192,11 @@ export function CoffeeChatRankingsTable({
                   </td>
                   <td className="px-4 py-3">
                     <div className="flex items-center gap-2.5">
-                      <Avatar name={app.full_name} size="sm" headshotUrl={app.headshot_url} />
+                      <Avatar
+                        name={app.full_name}
+                        size="sm"
+                        headshotUrl={showHeadshots ? app.headshot_url : undefined}
+                      />
                       <div>
                         <div className="font-semibold text-slate-800">
                           {app.full_name}
@@ -230,10 +249,14 @@ export function CoffeeChatRankingsTable({
 export function FinalRoundRankingsTable({
   finalRoundRows,
   cohortSelect,
+  photoToggle,
+  showHeadshots,
   loading,
 }: {
   finalRoundRows: { app: Application; mean: number | null; totalReviews: number }[]
   cohortSelect: ReactNode
+  photoToggle: ReactNode
+  showHeadshots: boolean
   loading: boolean
 }) {
   return (
@@ -247,6 +270,7 @@ export function FinalRoundRankingsTable({
         </div>
         <div className="flex items-center gap-3">
           {cohortSelect}
+          {photoToggle}
           <Link
             to="/deliberation"
             className="text-xs font-semibold text-bruin-600 hover:text-bruin-800 underline"
@@ -287,7 +311,11 @@ export function FinalRoundRankingsTable({
                     </td>
                     <td className="px-4 py-3">
                       <div className="flex items-center gap-2.5">
-                        <Avatar name={app.full_name} size="sm" headshotUrl={app.headshot_url} />
+                        <Avatar
+                          name={app.full_name}
+                          size="sm"
+                          headshotUrl={showHeadshots ? app.headshot_url : undefined}
+                        />
                         <div>
                           <div className="font-semibold text-slate-800">
                             {app.full_name}

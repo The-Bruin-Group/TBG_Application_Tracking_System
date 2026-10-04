@@ -11,6 +11,7 @@ import { STAGE_LABELS } from '../types'
 import { useCycle } from '../context/CycleContext'
 import { useBodyScrollLock } from '../lib/useBodyScrollLock'
 import { headshotThumbUrl } from '../lib/headshots'
+import { PersonIcon } from './icons'
 
 /** Small shared primitives. Kept in one file until any of them earns its own. */
 
@@ -186,11 +187,15 @@ export function StatusBadge({ status }: { status: ApplicationStatus }) {
 
 /**
  * Candidate/person avatar. Shows initials by default; when `headshotUrl` is
- * provided it renders a small thumbnail sized to the avatar (never the full
- * image — see headshotThumbUrl) and falls back to initials if the image is
- * missing or fails to load. Headshots are gated by the caller: they appear on
- * the admin Rankings page and, for candidates, once the round reaches
- * coffee_chat — never in the name-blind reviewer flows.
+ * provided it renders that image in the circle and falls back to initials if it
+ * is missing or fails to load.
+ *
+ * The image is the FULL uploaded object — nothing resizes it, whatever this
+ * docstring used to claim. A caller rendering many of these at once is asking
+ * for many megabytes, so the list screens gate it behind a preference
+ * (ROSTER_HEADSHOTS_KEY) and pass undefined when it is off. Who may see a
+ * headshot at all is decided server-side; this is only about how much it costs
+ * to show.
  */
 export function Avatar({
   name,
@@ -211,7 +216,8 @@ export function Avatar({
     .toUpperCase()
 
   const dims = size === 'sm' ? 'h-7 w-7 text-[11px]' : 'h-9 w-9 text-xs'
-  const thumb = headshotUrl ? headshotThumbUrl(headshotUrl, size === 'sm' ? 64 : 96) : null
+  const px = size === 'sm' ? 28 : 36
+  const thumb = headshotUrl ? headshotThumbUrl(headshotUrl) : null
 
   return (
     <span
@@ -223,6 +229,11 @@ export function Avatar({
           src={thumb}
           alt=""
           loading="lazy"
+          decoding="async"
+          // Intrinsic size, so the browser reserves the circle before the
+          // bytes land and never reflows the row around a decoded photo.
+          width={px}
+          height={px}
           onError={() => setImgFailed(true)}
           className="h-full w-full object-cover"
         />
@@ -230,6 +241,43 @@ export function Avatar({
         initials
       )}
     </span>
+  )
+}
+
+/**
+ * Turns photos on or off for a list of people (the roster, the rankings
+ * tables). Off by default and worth the control rather than a silent default:
+ * every photo is a full-size upload, so a roster in photos is hundreds of
+ * megabytes, and the title says so where someone deciding can read it.
+ */
+export function ShowPhotosToggle({
+  checked,
+  onToggle,
+  count,
+}: {
+  checked: boolean
+  onToggle: () => void
+  /** How many photos turning this on would load, if the caller knows. */
+  count?: number
+}) {
+  return (
+    <Button
+      variant={checked ? 'secondary' : 'primary'}
+      size="sm"
+      onClick={onToggle}
+      className="flex items-center gap-1.5 text-xs py-2"
+      title={
+        checked
+          ? 'Hide photos'
+          : count
+            ? `Show photos — loads ${count} full-size images`
+            : 'Show photos — loads full-size images'
+      }
+      aria-pressed={checked}
+    >
+      <PersonIcon className="h-3.5 w-3.5" />
+      <span>{checked ? 'Hide photos' : 'Show photos'}</span>
+    </Button>
   )
 }
 
