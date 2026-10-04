@@ -1011,7 +1011,7 @@ const RUBRIC_YES: string[] = [
   'High leadership experience.',
   'Demonstrated initiative.',
   'Multiple clubs or sports.',
-  'Shows they actually spent time getting to know TBG — attending events, name dropping, personalising it.',
+  'Shows they actually spent time getting to know TBG: attending events, name dropping, personalising it.',
   'Mentions working with startups.',
   'Interest in consulting.',
   'Good personality.',
@@ -1047,7 +1047,7 @@ const GRADE_GUIDANCE: { heading: string; yes: string[]; no?: string[] }[] = [
     ],
   },
   {
-    heading: 'Sophomores',
+    heading: 'Sophomore+',
     yes: [
       'Consulting. We are a consulting club at the end of the day.',
       'Has established themselves at UCLA, with minimal things from high school.',
@@ -1113,16 +1113,8 @@ function ReviewGuidelinesDrawer({ onClose }: { onClose: () => void }) {
           </div>
           <RubricList points={RUBRIC_YES} tone="yes" />
 
-          <div className="mt-3 rounded-lg bg-slate-50 px-3 py-2.5">
-            <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">GPA</p>
-            <ul className="mt-1 space-y-1">
-              {GPA_THRESHOLDS.map((point) => (
-                <li key={point} className="text-xs leading-relaxed text-slate-600">
-                  {point}
-                </li>
-              ))}
-            </ul>
-          </div>
+          <p className="mt-4 text-xs font-semibold text-slate-900">GPA:</p>
+          <RubricList points={GPA_THRESHOLDS} tone="yes" />
         </section>
 
         <section className="px-6 py-4">
