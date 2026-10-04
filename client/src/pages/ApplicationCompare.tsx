@@ -44,6 +44,7 @@ export default function ApplicationCompare() {
   const { cycle } = useCycle()
   const [showOnlyMine, setShowOnlyMine] = useState(true)
   const [queueOpen, setQueueOpen] = useState(false)
+  const [guidelinesOpen, setGuidelinesOpen] = useState(false)
   const [celebrating, setCelebrating] = useState(false)
 
   function handleCelebrate() {
@@ -259,6 +260,25 @@ export default function ApplicationCompare() {
               </div>
             )}
 
+            {/* What this round is judged on. A drawer rather than inline text:
+                the two resume panes below already own the screen, and guidance
+                is read once or twice and then recalled. */}
+            <button
+              type="button"
+              onClick={() => setGuidelinesOpen(true)}
+              className="inline-flex items-center gap-2 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 shadow-sm hover:bg-slate-50 hover:text-slate-900 cursor-pointer transition"
+            >
+              <svg className="h-4 w-4 text-slate-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  strokeWidth={2}
+                  d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253"
+                />
+              </svg>
+              <span>Guidelines</span>
+            </button>
+
             {/* View Queue Button — its badge is the round's progress count (the
                 top bar's "done" circle used to repeat it). */}
             <button
@@ -341,6 +361,8 @@ export default function ApplicationCompare() {
           onClose={() => setQueueOpen(false)}
         />
       )}
+
+      {guidelinesOpen && <ReviewGuidelinesDrawer onClose={() => setGuidelinesOpen(false)} />}
     </div>
   )
 }
@@ -957,6 +979,216 @@ function ComparisonQueueDrawer({
             })
           )}
         </div>
+
+    </Drawer>
+  )
+}
+
+// ---------------------------------------------------------------------------
+// Review guidelines
+// ---------------------------------------------------------------------------
+
+/**
+ * The Application Rubric (Application_RubricF26), tightened for this screen.
+ *
+ * The document is a reference: organised by category, unordered within each,
+ * and deliberately thorough. This screen uses it as an instrument — one
+ * reviewer applies it a few hundred times under time pressure — so the same
+ * content is reshaped around the decision being made.
+ *
+ * Three changes from the document, all agreed with the officers:
+ *
+ *   - Formatting was stated six times across the categories, which reads as
+ *     emphasis rather than repetition. It is stated once on each side now.
+ *   - Half the red flags were the priorities negated ("doesn't follow basic
+ *     format" is the absence of "followed our format"). AGAINST now carries
+ *     only what a weak FOR would not already tell you.
+ *   - FOR is held in rough priority order. It is rendered as a plain list, so
+ *     the order is a convention among whoever edits this file rather than
+ *     something a reviewer can see; the document gives no weighting either.
+ *
+ * Pass/fail bars are separated from comparative evidence: a bar is checked once
+ * per application, a gradient is weighed against the other one, and mixing them
+ * made both harder to apply.
+ *
+ * Kept as a constant rather than seeded into `rubric_bands` because round
+ * config has no admin editor — every /api/scoring route is a GET — so the
+ * wording changes by deploy either way, and this keeps it in one obvious file.
+ */
+const RUBRIC_FOR: string[] = [
+  'A solid professional experience, or several okay ones.',
+  'Leadership and initiative: things they started or ran, not just joined.',
+  'Quantified bullet points.',
+  'Specific interest in TBG: events attended, people named, details only an attendee would know.',
+  'Used a question to show something they actually care about.',
+  'Multiple clubs or sports.',
+  'Clean, professional resume formatting.',
+]
+
+const RUBRIC_AGAINST: string[] = [
+  'Very broad resume points that probably mean they did nothing.',
+  'Using the wrong club name.',
+  'Cookie-cutter, or evidently AI.',
+  "Didn't meet the minimum response length.",
+]
+
+/** Checked once per application. Not a comparison. */
+const GPA_THRESHOLDS: string[] = [
+  '4.0+ high school unweighted',
+  '3.7+ business',
+  '3.5+ STEM',
+]
+
+/** Guidance that applies to one grade rather than to every applicant. */
+const GRADE_GUIDANCE: { heading: string; for: string[]; against?: string[] }[] = [
+  {
+    heading: 'Freshmen',
+    for: [
+      'Made the most out of their time in high school.',
+      "Doesn't necessarily have to be an internship, but they did what they were passionate about and seem intelligent enough to contribute to the club positively.",
+    ],
+  },
+  {
+    heading: 'Sophomore+',
+    for: [
+      'Consulting. We are a consulting club at the end of the day.',
+      'Has established themselves at UCLA, with minimal things from high school.',
+      'Had some sort of experience over the summer.',
+    ],
+    against: [
+      'No business involvement.',
+      'In a finance club.',
+      'Very evidently going into CS.',
+      'Does not have an internship or substantial experience during their time at college.',
+    ],
+  },
+]
+
+const DOT: Record<'for' | 'against' | 'bar', string> = {
+  for: 'bg-emerald-500',
+  against: 'bg-rose-500',
+  bar: 'bg-slate-300',
+}
+
+/**
+ * A group heading: one tier above the section headings beneath it.
+ *
+ * Tinted and bordered rather than just larger, because the sections it covers
+ * already use the only two weights available at this size. `first:border-t-0`
+ * keeps it from doubling the drawer header's own bottom border.
+ */
+function GroupHeading({ label }: { label: string }) {
+  return (
+    <h3 className="border-y border-slate-200 bg-slate-50 px-6 py-2 text-xs font-semibold uppercase tracking-wider text-slate-500 first:border-t-0">
+      {label}
+    </h3>
+  )
+}
+
+/**
+ * The ✓ For / ✕ Against heading.
+ *
+ * Shared by the general lists and the per-grade ones so the two cannot drift:
+ * a grade's For means the same thing as the general For, and looking different
+ * would imply it did not.
+ */
+function ToneHeading({ tone }: { tone: 'for' | 'against' }) {
+  const isFor = tone === 'for'
+  return (
+    <div className="flex items-baseline gap-2">
+      <span
+        className={`flex h-5 w-5 shrink-0 items-center justify-center self-center rounded-md text-xs font-bold text-white ${
+          isFor ? 'bg-emerald-600' : 'bg-rose-600'
+        }`}
+      >
+        {isFor ? '✓' : '✕'}
+      </span>
+      <h4 className={`text-sm font-semibold ${isFor ? 'text-emerald-800' : 'text-rose-800'}`}>
+        {isFor ? 'For' : 'Against'}
+      </h4>
+    </div>
+  )
+}
+
+/** One list of rubric points. */
+function RubricList({ points, tone }: { points: string[]; tone: 'for' | 'against' | 'bar' }) {
+  return (
+    <ul className="mt-2 space-y-1.5">
+      {points.map((point) => (
+        <li key={point} className="flex gap-2 text-xs leading-relaxed text-slate-700">
+          <span aria-hidden className={`mt-1.5 h-1 w-1 shrink-0 rounded-full ${DOT[tone]}`} />
+          <span>{point}</span>
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+/** The guidelines panel. Same slide-over the comparison queue uses. */
+function ReviewGuidelinesDrawer({ onClose }: { onClose: () => void }) {
+  return (
+    <Drawer label="Application review rubric" onClose={onClose} className="max-w-lg">
+      <div className="shrink-0 border-b border-slate-200 px-6 py-4">
+        <div className="flex items-start justify-between gap-4">
+          <h2 className="font-display text-lg font-bold text-slate-900">Application rubric</h2>
+          <button
+            type="button"
+            onClick={onClose}
+            className="shrink-0 rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-500 hover:bg-slate-50 hover:text-slate-900"
+          >
+            Close
+          </button>
+        </div>
+      </div>
+
+      <div className="flex-1 overflow-y-auto">
+        <GroupHeading label="General guidance" />
+
+        <div className="divide-y divide-slate-100">
+          <section className="px-6 py-4">
+            <ToneHeading tone="for" />
+            <RubricList points={RUBRIC_FOR} tone="for" />
+          </section>
+
+          <section className="px-6 py-4">
+            <ToneHeading tone="against" />
+            <RubricList points={RUBRIC_AGAINST} tone="against" />
+          </section>
+        </div>
+
+        <GroupHeading label="GPA and response guidance" />
+
+        <div className="divide-y divide-slate-100">
+          <section className="px-6 py-4">
+            <h3 className="text-sm font-semibold text-slate-900">Clears the bar</h3>
+            <RubricList points={['Meets the minimum response length.']} tone="bar" />
+            <p className="mt-3 text-xs font-semibold text-slate-900">GPA:</p>
+            <RubricList points={GPA_THRESHOLDS} tone="bar" />
+          </section>
+        </div>
+
+        <GroupHeading label="Grade specific" />
+
+        <div className="divide-y divide-slate-100">
+          {GRADE_GUIDANCE.map((grade) => (
+            <section key={grade.heading} className="px-6 py-4">
+              <h3 className="text-sm font-semibold text-slate-900">{grade.heading}</h3>
+
+              <div className="mt-3">
+                <ToneHeading tone="for" />
+                <RubricList points={grade.for} tone="for" />
+              </div>
+
+              {grade.against && (
+                <div className="mt-4">
+                  <ToneHeading tone="against" />
+                  <RubricList points={grade.against} tone="against" />
+                </div>
+              )}
+            </section>
+          ))}
+        </div>
+      </div>
 
     </Drawer>
   )
