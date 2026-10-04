@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { listApplications } from '../api/applications'
+import { useQuery } from '@tanstack/react-query'
 import { listPnmGroups } from '../api/groups'
 import { checkIn, listAttendance, undoCheckIn } from '../api/attendance'
 import { useCycle } from '../context/CycleContext'
@@ -8,6 +8,7 @@ import type { Application, Stage } from '../types'
 import { STAGE_LABELS, stageRevealsIdentity } from '../types'
 import { useAsync } from '../components/useAsync'
 import { usePersistedToggle } from '../components/usePersistedToggle'
+import { applicationsQuery } from '../lib/queries'
 import { ROSTER_HEADSHOTS_KEY } from '../lib/headshots'
 import {
   Avatar,
@@ -43,10 +44,17 @@ export default function CheckIn() {
   const stage = cycle?.current_stage ?? null
   const active = stage ? CHECKIN_STAGES.includes(stage) : false
 
-  const { data: apps, loading: appsLoading } = useAsync<Application[]>(
-    () => (cycle && active ? listApplications(cycle.id) : Promise.resolve([])),
-    [cycle?.id, active],
-  )
+  // The shared roster read (lib/queries.ts), so arriving here from Applicants
+  // or the ranked tables reuses the cohort they already loaded instead of
+  // fetching every application and re-signing every headshot. Disabled outside
+  // an in-person round rather than resolving an empty list, which under a
+  // shared key would blank the roster for the screens that do want it.
+  const { data: apps, isPending: appsLoading } = useQuery({
+    ...applicationsQuery(cycle?.id),
+    // Not merely an optimisation: resolving [] outside an in-person round would
+    // write an empty roster into the key Applicants and the ranked tables read.
+    enabled: !!cycle && active,
+  })
   const { data: groups } = useAsync(
     () => (cycle && active && stage ? listPnmGroups(cycle.id, stage) : Promise.resolve([])),
     [cycle?.id, stage, active],

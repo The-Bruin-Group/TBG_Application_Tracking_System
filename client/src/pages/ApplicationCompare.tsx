@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
+import { usersQuery } from '../lib/queries'
 import { listPairwiseQueue, submitPairwiseComparison } from '../api/pairwise'
-import { listUsers } from '../api/applications'
 import { useAuthedSession } from '../context/SessionContext'
 import { useCycle } from '../context/CycleContext'
 import { resolveDocumentUrl } from '../lib/documents'
@@ -87,9 +87,9 @@ export default function ApplicationCompare() {
     }
   }, [data])
 
-  // Same key the roster and the other screens use, so this is usually already
-  // in the cache by the time a reviewer reaches this page.
-  const { data: users } = useQuery<User[]>({ queryKey: ['users'], queryFn: listUsers })
+  // Same key the roster and the other screens use (lib/queries.ts), so this is
+  // usually already in the cache by the time a reviewer reaches this page.
+  const { data: users } = useQuery(usersQuery())
   const userById = useMemo(
     () => new Map((users ?? []).map((u) => [u.id, u])),
     [users],

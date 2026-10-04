@@ -87,6 +87,32 @@ describe('client architecture', () => {
     assert.deepEqual(ungated, [])
   })
 
+  /**
+   * The roster and the staff list are read by several screens. They share a
+   * cache entry only while every caller produces the SAME query key, and a
+   * screen that spells its key slightly differently gets its own entry and
+   * shares nothing — with no error, no warning, and no symptom beyond the app
+   * being as slow as it was before. So the keys live in lib/queries.ts and
+   * nowhere else.
+   */
+  it('shared reads name their query key in one place', () => {
+    const offenders = files
+      .filter((f) => f.path !== 'lib/queries.ts')
+      .filter((f) => /queryKey:\s*\[\s*'(applications|users)'/.test(f.code))
+      .map((f) => f.path)
+    assert.deepEqual(offenders, [])
+  })
+
+  it('screens read the roster through the shared query, not the api directly', () => {
+    // A direct listApplications call in a screen is an uncached fetch on mount,
+    // which is what the shared query exists to stop.
+    const offenders = files
+      .filter((f) => f.path.startsWith('pages/') || f.path.startsWith('components/'))
+      .filter((f) => /\blistApplications\s*\(/.test(f.code))
+      .map((f) => f.path)
+    assert.deepEqual(offenders, [])
+  })
+
   it('the photo preference is one key, so the screens cannot disagree', () => {
     const keys = files
       .filter((f) => f.path !== 'lib/headshots.ts')

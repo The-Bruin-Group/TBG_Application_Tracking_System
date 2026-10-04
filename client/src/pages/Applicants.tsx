@@ -2,10 +2,7 @@ import { Suspense, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useSuspenseQueries } from '@tanstack/react-query'
 import { useVirtualizer } from '@tanstack/react-virtual'
-import {
-  listApplications,
-  listUsers,
-} from '../api/applications'
+import { applicationsQuery, usersQuery } from '../lib/queries'
 import {
   getAdjustedScores,
   getApplicationRankings,
@@ -349,14 +346,11 @@ function Roster({
     { data: referrals, refetch: refetchReferrals },
   ] = useSuspenseQueries({
     queries: [
-      {
-        queryKey: ['applications', cycle.id],
-        queryFn: () => listApplications(cycle.id),
-      },
-      {
-        queryKey: ['users'],
-        queryFn: listUsers,
-      },
+      // Both shared with Check-in and the ranked tables (lib/queries.ts); the
+      // key lives there so the three screens cannot drift apart and silently
+      // stop sharing a cache entry.
+      applicationsQuery(cycle.id),
+      usersQuery(),
       {
         queryKey: ['scores', cycle.id],
         queryFn: () => getApplicationScores(cycle.id),

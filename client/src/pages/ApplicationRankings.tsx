@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
+import { useQuery } from '@tanstack/react-query'
 import {
   generatePairwiseAssignments,
   getAssignedComparisonCounts,
@@ -14,7 +15,7 @@ import { listTeam, type TeamRow } from '../api/team'
 import type { PairwisePlanResult } from '../lib/pairwiseMatching'
 import { PreFlightPreviewModal } from '../components/pairwise/PreFlightPreviewModal'
 import { ActiveReviewerModal } from '../components/pairwise/ActiveReviewerModal'
-import { listApplications } from '../api/applications'
+import { applicationsQuery } from '../lib/queries'
 import {
   getApplicationRankings,
   getApplicationScores,
@@ -61,10 +62,12 @@ export default function ApplicationRankings() {
   const currentStage: Stage = cycle ? toCohortStage(cycle.current_stage) : 'application'
   const isApplicationReview = currentStage === 'application'
 
-  const { data: apps, loading: appsLoading } = useAsync<Application[]>(
-    () => (cycle ? listApplications(cycle.id) : Promise.resolve([])),
-    [cycle?.id],
-  )
+  // Shared with Applicants and Check-in (lib/queries.ts): the same cohort, the
+  // same key, fetched once across all three.
+  const { data: apps, isPending: appsLoading } = useQuery({
+    ...applicationsQuery(cycle?.id),
+    enabled: !!cycle,
+  })
 
   // The cohort dropdown only filters the ranked-pool table below; generation,
   // rebalance, and the coverage summary all operate across every cohort.
