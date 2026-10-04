@@ -1,7 +1,9 @@
 import { listApplications, listUsers } from '../api/applications'
 import { listAttendance, type AttendanceRecord } from '../api/attendance'
 import { listPnmGroups, type PnmGroup } from '../api/groups'
-import type { Application, Stage, User } from '../types'
+import { listReferrals } from '../api/referrals'
+import { getAdjustedScores, type AdjustedScore } from '../api/scoring'
+import type { Application, Referral, Stage, User } from '../types'
 
 /**
  * Query keys and fetchers for the reads more than one screen makes.
@@ -77,5 +79,36 @@ export function groupsQuery(cycleId: string | undefined, stage: Stage | null) {
   return {
     queryKey: ['groups', cycleId, stage] as const,
     queryFn: (): Promise<PnmGroup[]> => listPnmGroups(cycleId!, stage!),
+  }
+}
+
+/**
+ * Every referral in a cycle. The roster reads it to mark rows, and the drawer
+ * reads it to show one candidate's — and the drawer opens FROM the roster, so
+ * before this it refetched the whole cycle's referrals on every open to filter
+ * them down to one applicant client-side.
+ */
+export function referralsQuery(cycleId: string | undefined) {
+  return {
+    queryKey: ['referrals', cycleId] as const,
+    queryFn: (): Promise<Referral[]> => listReferrals(cycleId!),
+  }
+}
+
+/**
+ * Bias-adjusted scores for one review round.
+ *
+ * Read per stage by the drawer, the ranked tables and deliberation. The RPC
+ * behind it is staffRpc, so an admin and a member get the same rows and the
+ * role does NOT belong in this key — but a caller that wants nothing still has
+ * to disable rather than resolve [], or its empty answer becomes everyone's.
+ *
+ * Not to be confused with the roster's own aggregate, which fetches every
+ * review round at once and shapes them differently.
+ */
+export function adjustedScoresQuery(cycleId: string | undefined, stage: Stage) {
+  return {
+    queryKey: ['adjusted-scores', cycleId, stage] as const,
+    queryFn: (): Promise<AdjustedScore[]> => getAdjustedScores(cycleId!, stage),
   }
 }

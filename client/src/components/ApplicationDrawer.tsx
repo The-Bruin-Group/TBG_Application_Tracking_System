@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import type { Application, Review, Stage, User } from '../types'
+import type { Application, Stage, User } from '../types'
 import { HEAR_ABOUT_LABELS, ROUND_CONFIG, STAGE_LABELS, VOTE_LEVELS, reviewCategories } from '../types'
 import {
   Avatar,
@@ -11,16 +11,15 @@ import {
 } from './ui'
 import { XIcon } from './icons'
 import { HeadshotLightbox } from './HeadshotLightbox'
-import { useAsync } from './useAsync'
 import { useSession } from '../context/SessionContext'
 import { useCycle } from '../context/CycleContext'
 import { getApplicationResponses, listReviews } from '../api/applications'
-import { getAdjustedScores, getRoundReviewNotes } from '../api/scoring'
-import { listReferrals } from '../api/referrals'
+import { getRoundReviewNotes } from '../api/scoring'
 import { castDeliberationVote, getMyDeliberationVotes, type DeliberationVote } from '../api/deliberation'
 import { WordCloud } from './WordCloud'
 import { extractKeywords, type WordFrequency } from '../lib/wordCloud'
-import { useQueryClient } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { adjustedScoresQuery, applicationsQuery, referralsQuery } from '../lib/queries'
 
 interface Props {
   application: Application
@@ -55,7 +54,10 @@ export default function ApplicationDrawer({
     if (!cycle) {
       return
     }
-    const queryKey = ['applications', cycle.id]
+    // The roster's own key (lib/queries.ts), not a second spelling of it: this
+    // has to target the entry the roster actually holds, or the refetch below
+    // refreshes nothing.
+    const { queryKey } = applicationsQuery(cycle.id)
     const signedAt = queryClient.getQueryState(queryKey)?.dataUpdatedAt ?? 0
 
     if (Date.now() - signedAt < 55 * 60 * 1000) {
@@ -71,10 +73,26 @@ export default function ApplicationDrawer({
   const isReviewRound = REVIEW_ROUNDS.includes(scorecardStage)
   const isApplicationRound = scorecardStage === 'application'
 
-  const { data: reviews } = useAsync<Review[]>(
-    () => listReviews(app.id),
-    [app.id],
-  )
+  /**
+   * The drawer's reads, cached.
+   *
+   * Only two of these are about the applicant. The rest — referrals, the
+   * round's note corpus, the adjusted scores, this reviewer's votes — are
+   * scoped to the CYCLE and filtered down to one candidate in the browser, so
+   * every one was re-fetched whole on every open. Walking twenty applicants off
+   * the roster, which is the normal way to use this screen, meant a hundred
+   * requests for data that barely changes, against a Worker budget the app is
+   * already economising on (main.tsx).
+   *
+   * Keyed per applicant where the answer is per applicant, per cycle where it
+   * is not, so reopening someone is free and the cycle-wide reads are fetched
+   * once between them. Referrals share the roster's own key — and the drawer
+   * opens from the roster, so that one is usually already in hand.
+   */
+  const { data: reviews } = useQuery({
+    queryKey: ['reviews', app.id],
+    queryFn: () => listReviews(app.id),
+  })
   // Written responses are the decision-stage fallback only, and admin-only.
   //
   // The application round used to show them too, inline and in full. It no
@@ -83,37 +101,43 @@ export default function ApplicationDrawer({
   // to match, so the drawer stops pulling every essay over the wire during the
   // round with the most candidates in it.
   const showResponses = isAdmin && !isReviewRound && !isApplicationRound
-  const { data: responses } = useAsync(
-    () => (showResponses ? getApplicationResponses(app.id) : Promise.resolve([])),
-    [app.id, showResponses],
-  )
-  const { data: referrals } = useAsync(
-    () => (isApplicationRound && cycle ? listReferrals(cycle.id) : Promise.resolve([])),
-    [isApplicationRound, cycle?.id],
-  )
+  const { data: responses } = useQuery({
+    queryKey: ['application-responses', app.id],
+    queryFn: () => getApplicationResponses(app.id),
+    // Disabled rather than resolving []: an empty answer cached under this
+    // applicant's key would survive into a round that does want the responses.
+    enabled: showResponses,
+  })
+  const { data: referrals } = useQuery({
+    ...referralsQuery(cycle?.id),
+    enabled: isApplicationRound && !!cycle,
+  })
   // Aggregate note text across the round powers the word cloud (target = this
   // candidate, corpus = everyone else). Staff-only security-definer RPC.
-  const { data: roundNotes } = useAsync(
-    () => {
-      if (!isReviewRound || !cycle) return Promise.resolve([])
-      if (scorecardStage === 'group_showcase') {
-        return Promise.all([
-          getRoundReviewNotes(cycle.id, 'group_showcase'),
-          getRoundReviewNotes(cycle.id, 'final_round')
-        ]).then(([a, b]) => [...a, ...b])
-      }
-      return getRoundReviewNotes(cycle.id, scorecardStage)
-    },
-    [isReviewRound, cycle?.id, scorecardStage],
-  )
-  const { data: adjusted } = useAsync(
-    () => (isReviewRound && cycle ? getAdjustedScores(cycle.id, scorecardStage) : Promise.resolve([])),
-    [isReviewRound, cycle?.id, scorecardStage],
-  )
-  const { data: adjustedFinalRound } = useAsync(
-    () => (scorecardStage === 'group_showcase' && cycle ? getAdjustedScores(cycle.id, 'final_round') : Promise.resolve([])),
-    [scorecardStage, cycle?.id],
-  )
+  // The whole round's note text, for the word cloud's corpus. The most
+  // expensive read here and the least applicant-specific, so caching it per
+  // round is where most of the saving is.
+  const { data: roundNotes } = useQuery({
+    queryKey: ['round-review-notes', cycle?.id, scorecardStage],
+    queryFn: () =>
+      // Group showcase and final round are graded as one cohort, so its corpus
+      // is both rounds' notes together.
+      scorecardStage === 'group_showcase'
+        ? Promise.all([
+            getRoundReviewNotes(cycle!.id, 'group_showcase'),
+            getRoundReviewNotes(cycle!.id, 'final_round'),
+          ]).then(([a, b]) => [...a, ...b])
+        : getRoundReviewNotes(cycle!.id, scorecardStage),
+    enabled: isReviewRound && !!cycle,
+  })
+  const { data: adjusted } = useQuery({
+    ...adjustedScoresQuery(cycle?.id, scorecardStage),
+    enabled: isReviewRound && !!cycle,
+  })
+  const { data: adjustedFinalRound } = useQuery({
+    ...adjustedScoresQuery(cycle?.id, 'final_round'),
+    enabled: scorecardStage === 'group_showcase' && !!cycle,
+  })
 
   const [selectedTerm, setSelectedTerm] = useState<WordFrequency | null>(null)
 
@@ -153,10 +177,13 @@ export default function ApplicationDrawer({
     setVoteMsg(null)
   }, [app.id])
 
-  const { data: myVotes, refetch: refetchVotes } = useAsync<DeliberationVote[]>(
-    () => (cycle && user ? getMyDeliberationVotes(cycle.id, user.id) : Promise.resolve([])),
-    [cycle?.id, user?.id],
-  )
+  // This reviewer's votes for the whole cycle, filtered to one candidate below
+  // — so it is per (cycle, reviewer), not per applicant.
+  const { data: myVotes, refetch: refetchVotes } = useQuery<DeliberationVote[]>({
+    queryKey: ['my-deliberation-votes', cycle?.id, user?.id],
+    queryFn: () => getMyDeliberationVotes(cycle!.id, user!.id),
+    enabled: !!cycle && !!user,
+  })
 
   const existingVote = useMemo(() => {
     const v = (myVotes ?? []).find(

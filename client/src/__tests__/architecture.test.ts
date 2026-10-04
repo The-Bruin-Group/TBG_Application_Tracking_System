@@ -97,8 +97,15 @@ describe('client architecture', () => {
    */
   it('shared reads name their query key in one place', () => {
     const offenders = files
-      .filter((f) => f.path !== 'lib/queries.ts')
-      .filter((f) => /queryKey:\s*\[\s*'(applications|users|attendance|groups)'/.test(f.code))
+      // Screens are where React Query is used; api/ is the transport layer and
+      // defines no keys, while its indexed-access types (Snapshot['applications'])
+      // read like key literals.
+      .filter((f) => f.path.startsWith('pages/') || f.path.startsWith('components/'))
+      // Deliberately matches the ARRAY, not `queryKey:` — a key is also written
+      // as a bare literal to hand to getQueryState or invalidateQueries, and
+      // the drawer had exactly that: a second spelling of the roster's key,
+      // which this guard missed until it was tightened.
+      .filter((f) => /\[\s*'(applications|users|attendance|groups|referrals|adjusted-scores)'\s*[,\]]/.test(f.code))
       .map((f) => f.path)
     assert.deepEqual(offenders, [])
   })
