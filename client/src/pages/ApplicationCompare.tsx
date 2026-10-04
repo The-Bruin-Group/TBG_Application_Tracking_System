@@ -1085,6 +1085,31 @@ function GroupHeading({ label }: { label: string }) {
   )
 }
 
+/**
+ * The ✓ For / ✕ Against heading.
+ *
+ * Shared by the general lists and the per-grade ones so the two cannot drift:
+ * a grade's For means the same thing as the general For, and looking different
+ * would imply it did not.
+ */
+function ToneHeading({ tone }: { tone: 'for' | 'against' }) {
+  const isFor = tone === 'for'
+  return (
+    <div className="flex items-baseline gap-2">
+      <span
+        className={`flex h-5 w-5 shrink-0 items-center justify-center self-center rounded-md text-xs font-bold text-white ${
+          isFor ? 'bg-emerald-600' : 'bg-rose-600'
+        }`}
+      >
+        {isFor ? '✓' : '✕'}
+      </span>
+      <h4 className={`text-sm font-semibold ${isFor ? 'text-emerald-800' : 'text-rose-800'}`}>
+        {isFor ? 'For' : 'Against'}
+      </h4>
+    </div>
+  )
+}
+
 /** One list of rubric points. */
 function RubricList({ points, tone }: { points: string[]; tone: 'for' | 'against' | 'bar' }) {
   return (
@@ -1121,22 +1146,12 @@ function ReviewGuidelinesDrawer({ onClose }: { onClose: () => void }) {
 
         <div className="divide-y divide-slate-100">
           <section className="px-6 py-4">
-            <div className="flex items-baseline gap-2">
-              <span className="flex h-5 w-5 shrink-0 items-center justify-center self-center rounded-md bg-emerald-600 text-xs font-bold text-white">
-                ✓
-              </span>
-              <h3 className="text-sm font-semibold text-emerald-800">For</h3>
-            </div>
+            <ToneHeading tone="for" />
             <RubricList points={RUBRIC_FOR} tone="for" />
           </section>
 
           <section className="px-6 py-4">
-            <div className="flex items-baseline gap-2">
-              <span className="flex h-5 w-5 shrink-0 items-center justify-center self-center rounded-md bg-rose-600 text-xs font-bold text-white">
-                ✕
-              </span>
-              <h3 className="text-sm font-semibold text-rose-800">Against</h3>
-            </div>
+            <ToneHeading tone="against" />
             <RubricList points={RUBRIC_AGAINST} tone="against" />
           </section>
         </div>
@@ -1159,21 +1174,16 @@ function ReviewGuidelinesDrawer({ onClose }: { onClose: () => void }) {
             <section key={grade.heading} className="px-6 py-4">
               <h3 className="text-sm font-semibold text-slate-900">{grade.heading}</h3>
 
-              {/* Labelled rather than left to dot colour alone: a grade section
-                  carries both sides, and colour is the one cue a reviewer
-                  cannot rely on. */}
-              <p className="mt-3 text-xs font-semibold uppercase tracking-wide text-emerald-700">
-                For
-              </p>
-              <RubricList points={grade.for} tone="for" />
+              <div className="mt-3">
+                <ToneHeading tone="for" />
+                <RubricList points={grade.for} tone="for" />
+              </div>
 
               {grade.against && (
-                <>
-                  <p className="mt-3 text-xs font-semibold uppercase tracking-wide text-rose-700">
-                    Against
-                  </p>
+                <div className="mt-4">
+                  <ToneHeading tone="against" />
                   <RubricList points={grade.against} tone="against" />
-                </>
+                </div>
               )}
             </section>
           ))}
