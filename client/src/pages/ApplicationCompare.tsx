@@ -1132,8 +1132,23 @@ function ReviewGuidelinesDrawer({ onClose }: { onClose: () => void }) {
         {GRADE_GUIDANCE.map((grade) => (
           <section key={grade.heading} className="px-6 py-4">
             <h3 className="text-sm font-semibold text-slate-900">{grade.heading}</h3>
+
+            {/* Labelled rather than left to dot colour alone: a grade section
+                carries both sides, and colour is the one cue a reviewer cannot
+                rely on. */}
+            <p className="mt-3 text-xs font-semibold uppercase tracking-wide text-emerald-700">
+              For
+            </p>
             <RubricList points={grade.for} tone="for" />
-            {grade.against && <RubricList points={grade.against} tone="against" />}
+
+            {grade.against && (
+              <>
+                <p className="mt-3 text-xs font-semibold uppercase tracking-wide text-rose-700">
+                  Against
+                </p>
+                <RubricList points={grade.against} tone="against" />
+              </>
+            )}
           </section>
         ))}
       </div>
