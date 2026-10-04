@@ -21,6 +21,20 @@ import PdfViewer from '../components/PdfViewer'
 import { MOBILE_QUERY, useMediaQuery } from '../lib/useMediaQuery'
 import { analytics } from '../lib/analytics'
 
+/**
+ * A submitted choice, applied over the server's copy of a pair until the server
+ * answers for itself.
+ *
+ * `against` is the `dataUpdatedAt` the patch was made on top of. Any later
+ * response supersedes it — that single comparison is how the patch retires,
+ * rather than by matching fields, which would have to get the notes and the
+ * reason tags right too and would strand a patch whenever it didn't.
+ */
+type SubmittedPatch = Pick<
+  PairwiseComparisonQueueItem['comparison'],
+  'winner_application_id' | 'reason_tags' | 'notes' | 'submitted_at'
+> & { against: number }
+
 function getPairComparisonLabel(item: PairwiseComparisonQueueItem): string {
   const cohortA =
     item.application_a.cohort
@@ -71,7 +85,7 @@ export default function ApplicationCompare() {
    * as well, so switching reviewers is a different cache entry rather than a
    * reason to discard the current one.
    */
-  const { data, isPending } = useQuery<PairwiseComparisonQueueItem[]>({
+  const { data, isPending, dataUpdatedAt } = useQuery<PairwiseComparisonQueueItem[]>({
     queryKey: ['pairwise-queue', cycle?.id, user.id, role, targetReviewerId],
     queryFn: () =>
       cycle
@@ -79,13 +93,28 @@ export default function ApplicationCompare() {
         : Promise.resolve([]),
   })
 
-  const [localQueue, setLocalQueue] = useState<PairwiseComparisonQueueItem[]>([])
-
-  useEffect(() => {
-    if (data) {
-      setLocalQueue(data)
-    }
-  }, [data])
+  /**
+   * Submitted choices waiting on the server, keyed by comparison id.
+   *
+   * A choice has to read as submitted before the write lands. The obvious shape
+   * for that is a full copy of the queue in state, seeded from the server copy
+   * by an effect — and that is what this was, which a cached queue breaks in
+   * two ways. The copy starts empty while `data` is already present, so the
+   * first frame says "no comparisons assigned" to a reviewer who just came
+   * back; and the copy is not scoped to the query key, so an admin toggling
+   * `showOnlyMine` back to a cached entry renders the *other* filter's queue
+   * until the effect catches up.
+   *
+   * A patch per comparison has neither problem: there is one source of truth
+   * for which pairs exist (the server copy, whichever filter it is for) and the
+   * patch applies to the pair it was made for and to nothing else.
+   *
+   * Nothing invalidates this queue's key on submit, deliberately — re-fetching
+   * every essay in the queue to learn one timestamp is the cost this screen is
+   * trying not to pay. So the patch IS the record of the submission until a
+   * refetch happens for its own reasons.
+   */
+  const [patches, setPatches] = useState<Map<string, SubmittedPatch>>(new Map())
 
   // Same key the roster and the other screens use (lib/queries.ts), so this is
   // usually already in the cache by the time a reviewer reaches this page.
@@ -95,17 +124,18 @@ export default function ApplicationCompare() {
     [users],
   )
 
-  /**
-   * localQueue is the optimistic mirror: a submitted choice lands there first
-   * and the server catches up behind it. It starts empty and the effect above
-   * fills it, which was invisible while every mount showed a spinner — but a
-   * cached queue renders immediately, so for one frame there would be data and
-   * an empty mirror, i.e. a flash of "no comparisons assigned" at a reviewer
-   * who just came back to the page. Fall back to the server copy until the
-   * mirror has it. The mirror only ever maps over the queue, so a non-empty one
-   * never becomes empty and this cannot mask a genuinely empty queue.
-   */
-  const queue = localQueue.length > 0 ? localQueue : (data ?? [])
+  const queue = useMemo(() => {
+    const rows = data ?? []
+    if (patches.size === 0) return rows
+    return rows.map((item) => {
+      const patch = patches.get(item.comparison.id)
+      // A response newer than the patch has the submission in it (or a change
+      // made elsewhere, which should win), so the patch stops applying.
+      if (!patch || patch.against !== dataUpdatedAt) return item
+      const { against: _against, ...fields } = patch
+      return { ...item, comparison: { ...item.comparison, ...fields } }
+    })
+  }, [data, dataUpdatedAt, patches])
   const unfinished = queue.filter((item) => !item.comparison.submitted_at)
   const completed = queue.length - unfinished.length
   const allCompleted = queue.length > 0 && unfinished.length === 0
@@ -158,26 +188,33 @@ export default function ApplicationCompare() {
     notes: string
     pool: ApplicantPool
   }) {
-    const prevQueue = localQueue
     const now = new Date().toISOString()
+    const existing = queue.find((item) => item.comparison.id === submission.comparisonId)
 
-    // 1. Optimistically update localQueue
-    const nextQueue = localQueue.map((item) => {
-      if (item.comparison.id !== submission.comparisonId) return item
-      return {
-        ...item,
-        comparison: {
-          ...item.comparison,
-          winner_application_id: submission.winnerApplicationId,
-          reason_tags: submission.reasonTags,
-          notes: submission.notes,
-          submitted_at: item.comparison.submitted_at ?? now,
-        },
-      }
-    })
-    setLocalQueue(nextQueue)
+    // 1. Optimistically mark this one comparison submitted
+    const patch: SubmittedPatch = {
+      winner_application_id: submission.winnerApplicationId,
+      reason_tags: submission.reasonTags,
+      notes: submission.notes,
+      // A re-submission keeps the original timestamp, as this screen has always
+      // done: changing a recorded choice is allowed (canSubmit does not exclude
+      // a submitted pair) and does not make it a new submission.
+      submitted_at: existing?.comparison.submitted_at ?? now,
+      against: dataUpdatedAt,
+    }
+    setPatches((curr) => new Map(curr).set(submission.comparisonId, patch))
 
     // 2. Immediate celebration & advance to next pair (0ms perceived latency)
+    //
+    // goNext reads the queue, and `patches` won't be applied until the next
+    // render, so hand it the patched snapshot or it would pick the pair just
+    // submitted as the next unfinished one.
+    const { against: _against, ...fields } = patch
+    const nextQueue = queue.map((item) =>
+      item.comparison.id === submission.comparisonId
+        ? { ...item, comparison: { ...item.comparison, ...fields } }
+        : item,
+    )
     handleCelebrate()
     goNext(submission.comparisonId, nextQueue)
 
@@ -191,8 +228,14 @@ export default function ApplicationCompare() {
       })
       analytics.submitComparison({ pool: submission.pool })
     } catch (err) {
-      // Rollback optimistic state and return focus to failing comparison
-      setLocalQueue(prevQueue)
+      // Drop just this patch and return focus to the failing comparison. Other
+      // in-flight submissions keep theirs, which the whole-array rollback this
+      // replaced could not manage: it restored a snapshot taken before them.
+      setPatches((curr) => {
+        const next = new Map(curr)
+        next.delete(submission.comparisonId)
+        return next
+      })
       setSelectedId(submission.comparisonId)
       throw err
     }
