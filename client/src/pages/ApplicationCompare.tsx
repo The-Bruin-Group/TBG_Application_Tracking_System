@@ -44,6 +44,7 @@ export default function ApplicationCompare() {
   const { cycle } = useCycle()
   const [showOnlyMine, setShowOnlyMine] = useState(true)
   const [queueOpen, setQueueOpen] = useState(false)
+  const [guidelinesOpen, setGuidelinesOpen] = useState(false)
   const [celebrating, setCelebrating] = useState(false)
 
   function handleCelebrate() {
@@ -259,6 +260,25 @@ export default function ApplicationCompare() {
               </div>
             )}
 
+            {/* What this round is judged on. A drawer rather than inline text:
+                the two resume panes below already own the screen, and guidance
+                is read once or twice and then recalled. */}
+            <button
+              type="button"
+              onClick={() => setGuidelinesOpen(true)}
+              className="inline-flex items-center gap-2 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 shadow-sm hover:bg-slate-50 hover:text-slate-900 cursor-pointer transition"
+            >
+              <svg className="h-4 w-4 text-slate-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  strokeWidth={2}
+                  d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253"
+                />
+              </svg>
+              <span>Guidelines</span>
+            </button>
+
             {/* View Queue Button — its badge is the round's progress count (the
                 top bar's "done" circle used to repeat it). */}
             <button
@@ -341,6 +361,8 @@ export default function ApplicationCompare() {
           onClose={() => setQueueOpen(false)}
         />
       )}
+
+      {guidelinesOpen && <ReviewGuidelinesDrawer onClose={() => setGuidelinesOpen(false)} />}
     </div>
   )
 }
@@ -958,6 +980,152 @@ function ComparisonQueueDrawer({
           )}
         </div>
 
+    </Drawer>
+  )
+}
+
+// ---------------------------------------------------------------------------
+// Review guidelines
+// ---------------------------------------------------------------------------
+
+/**
+ * What this round is judged on, as reviewer-facing prose.
+ *
+ * Deliberately comparative rather than score-anchored. `rubric_bands` answers
+ * "what does a 4 mean", which is the right question on the grading screen and
+ * the wrong one here — nobody assigns a number on this screen, they pick the
+ * stronger of two applications. So guidance is organised by what the reviewer
+ * can actually see in the two panes, not by a 1-5 scale.
+ *
+ * Scoped to the Application / Resume round only, which is the one round this
+ * screen serves. It lives here as a constant rather than in `rubric_bands`
+ * because there is no admin editor for round config — all of it is SQL-seeded
+ * — so a constant is the honest place for text that changes by deploy either
+ * way, and it keeps the wording in one obvious file.
+ */
+const REVIEW_GUIDELINES: {
+  heading: string
+  body?: string
+  look?: string[]
+  discount?: string[]
+}[] = [
+  {
+    heading: 'You are comparing, not grading',
+    body:
+      'Pick the stronger of the two applications in front of you. There is no score to assign and no quota — a pair where both are excellent still has a stronger one, and so does a pair where neither is. Judge only the pair on screen; do not try to stay consistent with pairs you reviewed earlier. The ranking is computed across every reviewer’s comparisons, so calibration is handled for you.',
+  },
+  {
+    heading: 'The resume',
+    look: [
+      'Depth over breadth — sustained involvement with visible progression beats a long list of brief memberships.',
+      'Evidence of impact: something they built, ran, grew or measurably changed, ideally with a number attached.',
+      'Ownership and initiative, especially work they started rather than joined.',
+      'Analytical or quantitative substance, in coursework, work experience or projects.',
+    ],
+    discount: [
+      'Brand names on their own. A well-known employer is not evidence of what they did there.',
+      'Formatting polish, template choice, or density of bullet points.',
+      'Length. A focused one-page resume is not weaker than a crowded one.',
+    ],
+  },
+  {
+    heading: 'Why The Bruin Group?',
+    look: [
+      'Specificity — references to work, teams or values that are actually ours, not generic consulting-club language.',
+      'Evidence they looked into us before applying.',
+      'What they intend to contribute, not only what they hope to receive.',
+    ],
+    discount: [
+      'Volume of enthusiasm, flattery, or how much they want it.',
+      'Answers that would read identically if addressed to any other organisation.',
+    ],
+  },
+  {
+    heading: 'Why consulting?',
+    look: [
+      'A reason connected to their own experience rather than a recited definition of the industry.',
+      'Self-awareness about the trade-offs they are making and what they want to learn.',
+      'Coherence with the rest of the application.',
+    ],
+    discount: [
+      'Prestige or compensation framing.',
+      'Buzzword density. Fluency in the vocabulary is not evidence of interest.',
+    ],
+  },
+  {
+    heading: 'The context fields',
+    body:
+      'Standing, graduation year, major and GPA are shown for context, not as the decision. A GPA reading "not reported" means the applicant was not asked or left it blank — it is not a low GPA and should not be read as one. Treat an unreported GPA as absent information, and weigh the rest of the application accordingly.',
+  },
+  {
+    heading: 'This round is name-blind',
+    body:
+      'Names, emails and phone numbers are masked, and the resume you are shown is the redacted copy. That is deliberate. Do not try to work out who a candidate is, and do not let a guess influence the pick. If you realise you know an applicant, say so to an admin rather than quietly adjusting for it — a reassignment is cheap, a biased comparison is not.',
+  },
+]
+
+/** The guidelines panel. Same slide-over the comparison queue uses. */
+function ReviewGuidelinesDrawer({ onClose }: { onClose: () => void }) {
+  return (
+    <Drawer label="Resume and application review guidelines" onClose={onClose} className="max-w-lg">
+      <div className="border-b border-slate-200 px-6 py-4">
+        <div className="flex items-start justify-between gap-4">
+          <div>
+            <h2 className="font-display text-lg font-bold text-slate-900">Review guidelines</h2>
+            <p className="mt-0.5 text-xs text-slate-500">
+              Application / Resume round — name-blind comparison
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="shrink-0 rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-500 hover:bg-slate-50 hover:text-slate-900"
+          >
+            Close
+          </button>
+        </div>
+      </div>
+
+      <div className="divide-y divide-slate-100">
+        {REVIEW_GUIDELINES.map((section) => (
+          <section key={section.heading} className="px-6 py-4">
+            <h3 className="text-sm font-semibold text-slate-900">{section.heading}</h3>
+            {section.body && (
+              <p className="mt-1.5 text-xs leading-relaxed text-slate-600">{section.body}</p>
+            )}
+            {section.look && (
+              <>
+                <p className="mt-3 text-xs font-semibold uppercase tracking-wide text-emerald-700">
+                  Weigh heavily
+                </p>
+                <ul className="mt-1.5 space-y-1.5">
+                  {section.look.map((point) => (
+                    <li key={point} className="flex gap-2 text-xs leading-relaxed text-slate-600">
+                      <span aria-hidden className="mt-1.5 h-1 w-1 shrink-0 rounded-full bg-emerald-500" />
+                      <span>{point}</span>
+                    </li>
+                  ))}
+                </ul>
+              </>
+            )}
+            {section.discount && (
+              <>
+                <p className="mt-3 text-xs font-semibold uppercase tracking-wide text-slate-400">
+                  Discount
+                </p>
+                <ul className="mt-1.5 space-y-1.5">
+                  {section.discount.map((point) => (
+                    <li key={point} className="flex gap-2 text-xs leading-relaxed text-slate-500">
+                      <span aria-hidden className="mt-1.5 h-1 w-1 shrink-0 rounded-full bg-slate-300" />
+                      <span>{point}</span>
+                    </li>
+                  ))}
+                </ul>
+              </>
+            )}
+          </section>
+        ))}
+      </div>
     </Drawer>
   )
 }
