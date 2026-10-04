@@ -1,8 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { listGradingQueue, listReviewsForReviewer } from '../api/reviews'
-import { claimPnmGroupReviews, listPnmGroups, type PnmGroup } from '../api/groups'
-import { listAttendance } from '../api/attendance'
+import { claimPnmGroupReviews } from '../api/groups'
 import {
   buildQueueGroups,
   groupProgress,
@@ -15,7 +14,9 @@ import { useAuthedSession } from '../context/SessionContext'
 import { useCycle } from '../context/CycleContext'
 import type { Application, Review, RubricBand } from '../types'
 import { ROUND_CONFIG, STAGE_LABELS, isComplete } from '../types'
+import { useQuery } from '@tanstack/react-query'
 import { useAsync } from '../components/useAsync'
+import { attendanceQuery, groupsQuery } from '../lib/queries'
 import { Button, Card, EmptyState, Spinner } from '../components/ui'
 import { ArrowRightIcon } from '../components/icons'
 import {
@@ -80,46 +81,42 @@ export default function GradingScreen() {
   // The real groups drawn on the server. Coffee Chat and Group Showcase are the
   // only rounds that have them; their size is chosen by an admin, so it must be
   // read rather than assumed.
+  // Both shared with check-in and the group screen (lib/queries.ts). Disabled
+  // rather than resolving [] outside a group round, so this screen never writes
+  // an empty answer into a key the others read.
+  const roundOpen = !!cycle && !!stage && isGroupStage
   const {
     data: pnmGroups,
-    loading: groupsLoading,
+    isPending: groupsLoading,
     refetch: refetchGroups,
-  } = useAsync<PnmGroup[]>(
-    () => (cycle && stage && isGroupStage ? listPnmGroups(cycle.id, stage) : Promise.resolve([])),
-    [cycle?.id, stage, isGroupStage],
-  )
+  } = useQuery({ ...groupsQuery(cycle?.id, stage), enabled: roundOpen })
 
-  // Who is checked in, for the Not Present badge and the group submit rule.
+  /**
+   * Who is checked in, for the Not Present badge and the group submit rule.
+   *
+   * Admins check people in at the door while graders already have the sheet
+   * open, so this one polls — but the interval, the pause while the tab is
+   * hidden, and the refresh on coming back into view are all query options now
+   * rather than a hand-rolled setInterval plus a visibilitychange listener and
+   * a ref to dodge the stale closure. refetchOnWindowFocus is set here on
+   * purpose: the app turns it off globally (main.tsx), and this is the one read
+   * that genuinely wants it.
+   *
+   * Data is kept during a background refetch, so badges still don't flicker
+   * between polls.
+   */
+  const { data: attendance } = useQuery({
+    ...attendanceQuery(cycle?.id, stage),
+    enabled: roundOpen,
+    refetchInterval: cycle?.current_phase === 'grading' ? 30_000 : false,
+    refetchIntervalInBackground: false,
+    refetchOnWindowFocus: true,
+  })
   // Null until loaded: an empty set would read as "nobody came".
-  const { data: attendance, refetch: refetchAttendance } = useAsync(
-    () => (cycle && stage && isGroupStage ? listAttendance(cycle.id, stage) : Promise.resolve([])),
-    [cycle?.id, stage, isGroupStage],
-  )
   const checkedInAppIds = useMemo(
     () => (attendance ? new Set(attendance.map((a) => a.application_id)) : null),
     [attendance],
   )
-
-  // Admins check people in at the door while graders already have the sheet
-  // open, so keep it current: every 30s while the tab is visible, and at once
-  // when it comes back into view. useAsync keeps the old data during a refetch,
-  // so badges don't flicker between polls.
-  const refetchAttendanceRef = useRef(refetchAttendance)
-  useEffect(() => {
-    refetchAttendanceRef.current = refetchAttendance
-  })
-  useEffect(() => {
-    if (!isGroupStage || cycle?.current_phase !== 'grading') return
-    function refresh() {
-      if (document.visibilityState === 'visible') refetchAttendanceRef.current()
-    }
-    const timer = window.setInterval(refresh, 30_000)
-    document.addEventListener('visibilitychange', refresh)
-    return () => {
-      window.clearInterval(timer)
-      document.removeEventListener('visibilitychange', refresh)
-    }
-  }, [isGroupStage, cycle?.current_phase])
 
   const categories: GradeCategory[] = useMemo(() => {
     return (rawCategories ?? []).map((c) => ({ id: c.key, label: c.label }))

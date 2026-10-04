@@ -1,5 +1,7 @@
 import { listApplications, listUsers } from '../api/applications'
-import type { Application, User } from '../types'
+import { listAttendance, type AttendanceRecord } from '../api/attendance'
+import { listPnmGroups, type PnmGroup } from '../api/groups'
+import type { Application, Stage, User } from '../types'
 
 /**
  * Query keys and fetchers for the reads more than one screen makes.
@@ -52,5 +54,28 @@ export function usersQuery() {
   return {
     queryKey: ['users'] as const,
     queryFn: (): Promise<User[]> => listUsers(),
+  }
+}
+
+/**
+ * Who has arrived for an in-person round. Read by check-in, the grading sheet
+ * and the group screen — the three places open at once on a round day, which is
+ * exactly when sharing one copy is worth most.
+ *
+ * Stage is in the key because the answer is per round: keyed by cycle alone,
+ * walking from Coffee Chat to Group Showcase would show the wrong arrivals.
+ */
+export function attendanceQuery(cycleId: string | undefined, stage: Stage | null) {
+  return {
+    queryKey: ['attendance', cycleId, stage] as const,
+    queryFn: (): Promise<AttendanceRecord[]> => listAttendance(cycleId!, stage!),
+  }
+}
+
+/** The round's groups, read by the same three screens. Also per stage. */
+export function groupsQuery(cycleId: string | undefined, stage: Stage | null) {
+  return {
+    queryKey: ['groups', cycleId, stage] as const,
+    queryFn: (): Promise<PnmGroup[]> => listPnmGroups(cycleId!, stage!),
   }
 }

@@ -98,17 +98,19 @@ describe('client architecture', () => {
   it('shared reads name their query key in one place', () => {
     const offenders = files
       .filter((f) => f.path !== 'lib/queries.ts')
-      .filter((f) => /queryKey:\s*\[\s*'(applications|users)'/.test(f.code))
+      .filter((f) => /queryKey:\s*\[\s*'(applications|users|attendance|groups)'/.test(f.code))
       .map((f) => f.path)
     assert.deepEqual(offenders, [])
   })
 
-  it('screens read the roster through the shared query, not the api directly', () => {
-    // A direct listApplications call in a screen is an uncached fetch on mount,
-    // which is what the shared query exists to stop.
+  it('screens read the shared data through the shared queries, not the api directly', () => {
+    // A direct call in a screen is an uncached fetch on mount, which is what
+    // the shared queries exist to stop. Each of these is read by three or four
+    // screens, so a direct call is also a second cache entry nobody notices.
+    const shared = /\b(listApplications|listAttendance|listPnmGroups)\s*\(/
     const offenders = files
       .filter((f) => f.path.startsWith('pages/') || f.path.startsWith('components/'))
-      .filter((f) => /\blistApplications\s*\(/.test(f.code))
+      .filter((f) => shared.test(f.code))
       .map((f) => f.path)
     assert.deepEqual(offenders, [])
   })

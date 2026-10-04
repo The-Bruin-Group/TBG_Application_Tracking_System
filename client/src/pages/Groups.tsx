@@ -6,7 +6,6 @@ import {
   DEFAULT_GROUP_SIZE,
   generatePnmGroups,
   listGroupableApplicants,
-  listPnmGroups,
   MAX_GROUP_SIZE,
   MIN_GROUP_SIZE,
   movePnmGroupMember,
@@ -17,8 +16,9 @@ import {
   type PnmGroup,
   type PnmGroupMember,
 } from '../api/groups'
-import { listAttendance } from '../api/attendance'
+import { useQuery } from '@tanstack/react-query'
 import { useAsync } from '../components/useAsync'
+import { attendanceQuery, groupsQuery } from '../lib/queries'
 import { usePersistedToggle } from '../components/usePersistedToggle'
 import { ROSTER_HEADSHOTS_KEY } from '../lib/headshots'
 import {
@@ -79,15 +79,25 @@ export default function Groups() {
    */
   const [showPhotos, toggleShowPhotos] = usePersistedToggle(ROSTER_HEADSHOTS_KEY, () => false)
 
-  const { data: groups, loading, error, refetch } = useAsync<PnmGroup[]>(
-    () => (cycle && stage && canGroup ? listPnmGroups(cycle.id, stage) : Promise.resolve([])),
-    [cycle?.id, stage, canGroup],
-  )
+  // Shared with check-in and the grading sheet (lib/queries.ts) — the three
+  // screens open at once on a round day. Disabled rather than resolving [] when
+  // this screen cannot group, so it never writes an empty answer into a key the
+  // others read.
+  const groupsEnabled = !!cycle && !!stage && canGroup
+  const {
+    data: groups,
+    isPending: loading,
+    error: groupsError,
+    refetch,
+  } = useQuery({ ...groupsQuery(cycle?.id, stage), enabled: groupsEnabled })
+  // The banner below renders this as text; useQuery hands back an Error where
+  // useAsync handed back a message.
+  const error = groupsError instanceof Error ? groupsError.message : null
 
-  const { data: attendance } = useAsync(
-    () => (cycle && stage && canGroup ? listAttendance(cycle.id, stage) : Promise.resolve([])),
-    [cycle?.id, stage, canGroup],
-  )
+  const { data: attendance } = useQuery({
+    ...attendanceQuery(cycle?.id, stage),
+    enabled: groupsEnabled,
+  })
 
   // Null until loaded, so an empty set never reads as "nobody came".
   const checkedInAppIds = useMemo(
