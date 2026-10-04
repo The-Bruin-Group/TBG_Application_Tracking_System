@@ -7,12 +7,15 @@ import { useSession } from '../context/SessionContext'
 import type { Application, Stage } from '../types'
 import { STAGE_LABELS, stageRevealsIdentity } from '../types'
 import { useAsync } from '../components/useAsync'
+import { usePersistedToggle } from '../components/usePersistedToggle'
+import { ROSTER_HEADSHOTS_KEY } from '../lib/headshots'
 import {
   Avatar,
   Button,
   Card,
   EmptyState,
   SectionHeading,
+  ShowPhotosToggle,
   Spinner,
   StageBadge,
 } from '../components/ui'
@@ -112,6 +115,17 @@ export default function CheckIn() {
 
   const revealName = stage ? stageRevealsIdentity(stage) : false
 
+  /**
+   * Photos on the door list, off by default and sharing the roster's key.
+   *
+   * This table is the whole round's cohort and is not virtualized, so one
+   * headshot per row is one full-size upload per candidate (see
+   * lib/headshots.ts) — on every staff device at the door at once. The identity
+   * gate above decides whether a face may be shown at all; this decides whether
+   * it is worth the bytes, and the two compose.
+   */
+  const [showPhotos, toggleShowPhotos] = usePersistedToggle(ROSTER_HEADSHOTS_KEY, () => false)
+
   async function toggle(app: Application) {
     if (!cycle || !stage) return
     const wasPresent = present.has(app.id)
@@ -191,9 +205,21 @@ export default function CheckIn() {
             />
             <StageBadge stage={stage} />
           </div>
-          <span className="text-xs font-medium text-slate-500 tabular">
-            {checkedInCount} of {roster.length} checked in
-          </span>
+          <div className="flex items-center gap-3">
+            {/* Only where identity is revealed: anywhere else the gate below
+                hides photos regardless, and a control that changes nothing is
+                worse than no control. */}
+            {revealName && (
+              <ShowPhotosToggle
+                checked={showPhotos}
+                onToggle={toggleShowPhotos}
+                count={visible.filter((app) => app.headshot_url).length}
+              />
+            )}
+            <span className="text-xs font-medium text-slate-500 tabular">
+              {checkedInCount} of {roster.length} checked in
+            </span>
+          </div>
         </div>
 
         {appsLoading ? (
@@ -230,7 +256,7 @@ export default function CheckIn() {
                           <Avatar
                             name={app.full_name}
                             size="sm"
-                            headshotUrl={revealName ? app.headshot_url : undefined}
+                            headshotUrl={revealName && showPhotos ? app.headshot_url : undefined}
                           />
                           <div>
                             <div className="text-xs font-semibold text-slate-900">{app.full_name}</div>

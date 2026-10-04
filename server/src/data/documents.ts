@@ -25,6 +25,79 @@ const SIGNED_URL_SECONDS = 3600
 const LOOKUP_CHUNK = 100
 
 /**
+ * Minted read URLs, remembered per isolate so the same object yields the same
+ * URL string for a while.
+ *
+ * Signing mints a fresh token every call, so the URL changed on every request
+ * and the browser — which caches by full URL — re-downloaded bytes it already
+ * held. The pairwise screen is the worst of it: ApplicationCompare loads its
+ * queue through useAsync, which has no cache, so every mount re-signed every
+ * pair's resume, and merely toggling "show only mine" rotated the lot. Handing
+ * back the same string lets the browser serve from its own disk cache instead,
+ * and the Worker skips a subrequest.
+ *
+ * Deliberately NOT durable. An isolate is evicted when idle and is not shared
+ * between colos, so this is best-effort: hot during a grading block or a
+ * deliberation meeting, empty on a cold start, which is exactly the behaviour
+ * it replaces. Never a correctness dependency.
+ *
+ * TTL is well under SIGNED_URL_SECONDS for two reasons. A URL must still be
+ * comfortably valid when handed out — a token with a minute left fails in the
+ * user's face — and a stable URL is how a re-upload (upsert, same path) can go
+ * unnoticed, since the browser keeps the old bytes under it. Fifteen minutes
+ * captures the churn that matters (mount, filter, revisit a pair) while keeping
+ * that window short. See forgetSignedUrl for the other half.
+ *
+ * Keyed by storage path, for the `documents` bucket only. Never by actor:
+ * authorization happens in the callers, before this file is reached, and is
+ * never cached — see signDocumentUrls versus signObjects below.
+ */
+const MEMO_TTL_MS = 15 * 60 * 1000
+const MEMO_MAX_ENTRIES = 2000
+const urlMemo = new Map<string, { url: string; expiresAt: number }>()
+
+function memoizedUrl(path: string): string | undefined {
+  const hit = urlMemo.get(path)
+  if (!hit) return undefined
+  if (hit.expiresAt <= Date.now()) {
+    urlMemo.delete(path)
+    return undefined
+  }
+  return hit.url
+}
+
+function rememberUrl(path: string, url: string): void {
+  // A Map iterates in insertion order, so the leading keys are the oldest.
+  // Drop what has expired before evicting anything still usable.
+  if (urlMemo.size >= MEMO_MAX_ENTRIES) {
+    const now = Date.now()
+    for (const [key, entry] of urlMemo) if (entry.expiresAt <= now) urlMemo.delete(key)
+    for (const key of urlMemo.keys()) {
+      if (urlMemo.size < MEMO_MAX_ENTRIES) break
+      urlMemo.delete(key)
+    }
+  }
+  urlMemo.set(path, { url, expiresAt: Date.now() + MEMO_TTL_MS })
+}
+
+/**
+ * Forgets one path, so the next read signs it again.
+ *
+ * Called where an object is about to be overwritten. Best-effort by nature —
+ * the upload may be minted by one isolate and the stale entry held by another —
+ * so it shortens the window rather than closing it. The TTL above is the actual
+ * bound.
+ */
+function forgetSignedUrl(path: string): void {
+  urlMemo.delete(path)
+}
+
+/** Test hook: start each case with an empty memo. */
+export function clearSignedUrlMemo(): void {
+  urlMemo.clear()
+}
+
+/**
  * A URL the browser can upload one file to (the successor to the bucket's
  * insert policy, documents_bucket_insert).
  *
@@ -63,6 +136,9 @@ export async function createUploadUrl(env: Bindings, actor: Actor, input: Upload
   }
 
   const path = `${folder}/${input.kind}.${input.ext}`
+  // This upload upserts, so whatever is at `path` is about to be replaced and
+  // any URL we are still handing out for it points at the old bytes.
+  forgetSignedUrl(path)
   const { data, error } = await serviceClient(env)
     .storage.from('documents')
     .createSignedUploadUrl(path, { upsert: true })
@@ -143,14 +219,29 @@ export async function signDocumentUrls(
  */
 export async function signObjects(env: Bindings, paths: string[]): Promise<Record<string, string>> {
   if (paths.length === 0) return {}
-  const { data, error } = await serviceClient(env)
-    .storage.from('documents')
-    .createSignedUrls(paths, SIGNED_URL_SECONDS)
-  if (error) throw new Error(`signed urls failed: ${error.message}`)
 
   const urls: Record<string, string> = {}
+  const unsigned: string[] = []
+  for (const path of new Set(paths)) {
+    const remembered = memoizedUrl(path)
+    if (remembered) urls[path] = remembered
+    else unsigned.push(path)
+  }
+  // Every path was still in hand: no request leaves the Worker at all.
+  if (unsigned.length === 0) return urls
+
+  const { data, error } = await serviceClient(env)
+    .storage.from('documents')
+    .createSignedUrls(unsigned, SIGNED_URL_SECONDS)
+  if (error) throw new Error(`signed urls failed: ${error.message}`)
+
   for (const item of data ?? []) {
-    if (item.path && item.signedUrl && !item.error) urls[item.path] = item.signedUrl
+    if (item.path && item.signedUrl && !item.error) {
+      urls[item.path] = item.signedUrl
+      // A path that failed to sign is deliberately not remembered, so the next
+      // read retries it rather than inheriting the failure.
+      rememberUrl(item.path, item.signedUrl)
+    }
   }
   return urls
 }

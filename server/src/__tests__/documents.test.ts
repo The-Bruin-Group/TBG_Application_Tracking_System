@@ -2,6 +2,7 @@ import { describe, it, beforeEach, afterEach } from 'node:test'
 import assert from 'node:assert/strict'
 import crypto from 'node:crypto'
 import { clearActorCache } from '../authz/actor'
+import { clearSignedUrlMemo } from '../data/documents'
 import { SERVICE_KEY, answerUsers, call, pgrst, user } from './support/worker'
 
 // Stage 2b: who may upload into and read out of the documents bucket, now that
@@ -26,6 +27,7 @@ let docs: { kind: string; storage_path: string; application_id: string }[]
 let uploadsSigned: string[]
 let readsSigned: string[]
 let headers: Headers[]
+let mints: number
 
 const realFetch = globalThis.fetch
 
@@ -33,6 +35,7 @@ function installStub() {
   uploadsSigned = []
   readsSigned = []
   headers = []
+  mints = 0
   globalThis.fetch = (async (input: any, init?: RequestInit): Promise<Response> => {
     const url = typeof input === 'string' ? input : input.url
     const method = (init?.method || 'GET').toUpperCase()
@@ -47,7 +50,12 @@ function installStub() {
     if (url.endsWith('/storage/v1/object/sign/documents') && method === 'POST') {
       const { paths } = JSON.parse(init!.body as string) as { paths: string[] }
       readsSigned.push(...paths)
-      return Response.json(paths.map((path) => ({ path, signedURL: `/object/sign/documents/${path}?token=r`, error: null })))
+      // A fresh token per mint, like the real thing. That is what makes a
+      // memoized URL distinguishable from a re-signed one: the browser caches
+      // by full URL, so the token changing is the whole problem.
+      return Response.json(
+        paths.map((path) => ({ path, signedURL: `/object/sign/documents/${path}?token=r${++mints}`, error: null })),
+      )
     }
     if (url.includes('/rest/v1/users')) return answerUsers(url, init, USERS)
     if (url.includes('/rest/v1/applications')) {
@@ -68,15 +76,18 @@ function installStub() {
 }
 
 const uploadUrl = (who: string | null, body: unknown) => call('POST', '/api/documents/upload-url', who, body)
-const signedUrls = async (who: string, paths: string[]) => {
+const signedUrlMap = async (who: string, paths: string[]) => {
   const res = await call('POST', '/api/documents/signed-urls', who, { paths })
   assert.equal(res.status, 200)
-  return Object.keys((await res.json()) as Record<string, string>).sort()
+  return (await res.json()) as Record<string, string>
 }
+const signedUrls = async (who: string, paths: string[]) =>
+  Object.keys(await signedUrlMap(who, paths)).sort()
 
 describe('POST /api/documents/upload-url', () => {
   beforeEach(() => {
     clearActorCache()
+    clearSignedUrlMemo()
     cycle = { current_stage: 'application', applications_close_at: OPEN }
     apps = { [APP_ID]: { id: APP_ID, applicant_id: APPLICANT.id } }
     docs = []
@@ -138,6 +149,7 @@ describe('POST /api/documents/signed-urls', () => {
 
   beforeEach(() => {
     clearActorCache()
+    clearSignedUrlMemo()
     cycle = { current_stage: 'application', applications_close_at: OPEN }
     apps = {
       [APP_ID]: { id: APP_ID, applicant_id: APPLICANT.id },
@@ -206,5 +218,60 @@ describe('POST /api/documents/signed-urls', () => {
     await signedUrls(MEMBER.id, [blind])
     await uploadUrl(APPLICANT.id, { kind: 'resume', ext: 'pdf' })
     for (const h of headers) assert.equal(h.get('apikey'), SERVICE_KEY)
+  })
+
+  /**
+   * Signing used to mint a new token per call, so the URL changed on every
+   * request and the browser re-downloaded bytes it already held. These pin the
+   * memo that fixes it (data/documents.ts) — and, more importantly, pin that it
+   * is only ever a cache of URL STRINGS, never of who may have one.
+   */
+  describe('the signed-URL memo', () => {
+    it('hands back the same URL rather than minting a second one', async () => {
+      const first = await signedUrlMap(ADMIN.id, [resume])
+      const second = await signedUrlMap(ADMIN.id, [resume])
+
+      // Byte-identical, which is what lets the browser serve from its cache.
+      assert.equal(second[resume], first[resume])
+      // And nothing was asked of Storage the second time.
+      assert.deepEqual(readsSigned, [resume])
+      assert.equal(mints, 1)
+    })
+
+    it('signs only the paths it is missing, not the whole batch again', async () => {
+      await signedUrlMap(ADMIN.id, [resume])
+      readsSigned.length = 0
+
+      const both = await signedUrlMap(ADMIN.id, [resume, headshot])
+      assert.deepEqual(readsSigned, [headshot])
+      assert.ok(both[resume] && both[headshot])
+    })
+
+    it('is never a substitute for authorization', async () => {
+      // An admin primes every path; authorization still runs per request, so
+      // the applicant who owns none of them gets none of them back.
+      const primed = await signedUrlMap(ADMIN.id, [blind, resume, headshot, strayed])
+      assert.equal(Object.keys(primed).length, 4)
+
+      // Exactly what authorization allows and nothing more: `strayed` is this
+      // applicant's own resume, the other three belong to APP_ID.
+      assert.deepEqual(await signedUrls(OTHER_APPLICANT.id, [blind, resume, headshot, strayed]), [strayed])
+      // During the resume round a member still may not open the named resume,
+      // memo or no memo.
+      assert.deepEqual(await signedUrls(MEMBER.id, [blind, resume, headshot]), [blind, headshot].sort())
+    })
+
+    it('forgets a path when an upload is about to overwrite it', async () => {
+      const own = `${APPLICANT.id}/resume.pdf`
+      const before = await signedUrlMap(APPLICANT.id, [own])
+
+      // The upload upserts, so the bytes behind `own` are about to change and
+      // the URL we were handing out points at the old ones.
+      assert.equal((await uploadUrl(APPLICANT.id, { kind: 'resume', ext: 'pdf' })).status, 200)
+
+      const after = await signedUrlMap(APPLICANT.id, [own])
+      assert.notEqual(after[own], before[own])
+      assert.equal(mints, 2)
+    })
   })
 })

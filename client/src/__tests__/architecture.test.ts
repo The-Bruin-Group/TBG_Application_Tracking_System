@@ -52,17 +52,28 @@ describe('client architecture', () => {
   /**
    * A headshot URL is a full-size upload (lib/headshots.ts), so a list of
    * people that passes one per row asks Storage for hundreds of megabytes — the
-   * egress failure of 2026-10-03. The list screens must put every headshotUrl
-   * behind the preference; the one-photo-at-a-time screens (the drawer, the
-   * lightbox, the deliberation panel, the in-person grading sheets) may pass it
-   * outright, so they are not in scope here.
+   * egress failure of 2026-10-03. Every screen that lists people must put its
+   * headshotUrl behind the preference; the one-photo-at-a-time screens (the
+   * drawer, the lightbox, the deliberation panel, the in-person grading sheets)
+   * may pass it outright, so they are not in scope here.
+   *
+   * A composed gate counts: `revealName && showPhotos ? …` satisfies this, so
+   * an identity gate and the cost gate can both apply to the same avatar.
    *
    * Matching on the prop expression rather than on a call graph keeps this
    * honest about what it checks: a gate named something else fails it, which is
    * the right way round for a guard that exists to be noticed.
    */
-  it('the roster and rankings tables gate every headshot behind the photo preference', () => {
-    const listScreens = ['pages/Applicants.tsx', 'components/rankings/RankingsTable.tsx']
+  it('every list of people gates its headshots behind the photo preference', () => {
+    const listScreens = [
+      'pages/Applicants.tsx',
+      'components/rankings/RankingsTable.tsx',
+      // Both render a whole round's cohort and neither is virtualized, so they
+      // cost what the roster used to. Their stageRevealsIdentity gates decide
+      // whether a face may be shown, which is not the same question.
+      'pages/CheckIn.tsx',
+      'pages/Groups.tsx',
+    ]
     const ungated: string[] = []
 
     for (const path of listScreens) {
