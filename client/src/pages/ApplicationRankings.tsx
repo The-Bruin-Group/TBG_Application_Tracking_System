@@ -15,12 +15,10 @@ import { listTeam, type TeamRow } from '../api/team'
 import type { PairwisePlanResult } from '../lib/pairwiseMatching'
 import { PreFlightPreviewModal } from '../components/pairwise/PreFlightPreviewModal'
 import { ActiveReviewerModal } from '../components/pairwise/ActiveReviewerModal'
-import { applicationsQuery } from '../lib/queries'
+import { adjustedScoresQuery, applicationsQuery } from '../lib/queries'
 import {
   getApplicationRankings,
   getApplicationScores,
-  getAdjustedScores,
-  type AdjustedScore,
   type ApplicationScore,
   type RankingRow,
 } from '../api/scoring'
@@ -92,10 +90,13 @@ export default function ApplicationRankings() {
   // candidate with the leniency of whoever happened to review them; the additive
   // model in Postgres separates the two. Shown alongside the mean, never instead
   // of it, so a large gap between the pair is itself visible.
-  const { data: coffeeChatAdjusted } = useAsync<AdjustedScore[]>(
-    () => (cycle ? getAdjustedScores(cycle.id, 'coffee_chat') : Promise.resolve([])),
-    [cycle?.id],
-  )
+  // Shared per stage with the applicant drawer and deliberation (lib/queries.ts).
+  // Disabled rather than resolving [], which under a shared key would serve this
+  // screen's empty answer to theirs.
+  const { data: coffeeChatAdjusted } = useQuery({
+    ...adjustedScoresQuery(cycle?.id, 'coffee_chat'),
+    enabled: !!cycle,
+  })
 
   // 2. Multi-Stage Rubric Scores
   const {

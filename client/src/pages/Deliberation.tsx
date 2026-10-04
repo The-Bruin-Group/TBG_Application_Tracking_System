@@ -12,10 +12,11 @@ import {
   toCohortStage,
   type DeliberationCandidateDetail,
 } from '../api/deliberation'
-import { getAdjustedScores } from '../api/scoring'
 import { useCycle } from '../context/CycleContext'
 import { COHORT_STAGES, type GradeCohort, type Stage } from '../types'
+import { useQuery } from '@tanstack/react-query'
 import { useAsync } from '../components/useAsync'
+import { adjustedScoresQuery } from '../lib/queries'
 import { usePersistedToggle } from '../components/usePersistedToggle'
 import { extractKeywords, type WordFrequency } from '../lib/wordCloud'
 import { deliberationNotes, notesMatching } from '../lib/deliberationNotes'
@@ -82,22 +83,20 @@ export default function Deliberation() {
     [cycle?.id, currentStage],
   )
 
-  // Fetch bias-adjusted scores for candidates in the current deliberation stage
-  const { data: adjustedRows } = useAsync(
-    () => {
-      if (!cycle) return Promise.resolve([])
-      return getAdjustedScores(cycle.id, currentStage)
-    },
-    [cycle?.id, currentStage],
-  )
+  // Bias-adjusted scores for candidates in the current deliberation stage.
+  // Shared per stage with the applicant drawer and the ranked tables
+  // (lib/queries.ts), so arriving here from either reuses what they loaded.
+  // Disabled rather than resolving [], which under a shared key would serve this
+  // screen's empty answer to theirs.
+  const { data: adjustedRows } = useQuery({
+    ...adjustedScoresQuery(cycle?.id, currentStage),
+    enabled: !!cycle,
+  })
 
-  const { data: finalRoundAdjustedRows } = useAsync(
-    () => {
-      if (!cycle || currentStage !== 'group_showcase') return Promise.resolve([])
-      return getAdjustedScores(cycle.id, 'final_round')
-    },
-    [cycle?.id, currentStage],
-  )
+  const { data: finalRoundAdjustedRows } = useQuery({
+    ...adjustedScoresQuery(cycle?.id, 'final_round'),
+    enabled: !!cycle && currentStage === 'group_showcase',
+  })
 
   const adjustedByApp = useMemo(() => {
     const map = new Map<string, { raw_mean: number | null; adjusted_mean: number | null; n_reviews: number }>()

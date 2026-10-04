@@ -114,10 +114,26 @@ describe('client architecture', () => {
     // A direct call in a screen is an uncached fetch on mount, which is what
     // the shared queries exist to stop. Each of these is read by three or four
     // screens, so a direct call is also a second cache entry nobody notices.
-    const shared = /\b(listApplications|listAttendance|listPnmGroups)\s*\(/
+    //
+    // One entry per fetcher lib/queries.ts wraps, so the guard and the module
+    // can't drift: a fetcher added there and forgotten here is one this never
+    // checks, which is how getAdjustedScores stayed directly called on two
+    // screens after it was given a shared query.
+    const shared =
+      /\b(listApplications|listAttendance|listPnmGroups|listUsers|listReferrals|getAdjustedScores)\s*\(/g
+    // Exemptions by file AND function, rather than by leaving the fetcher out of
+    // the pattern: the roster builds an every-round aggregate out of
+    // getAdjustedScores — a differently shaped payload under its own key
+    // (`adjusted-scores-by-round`) that no shared query covers. Scoped this
+    // tightly so a direct call to anything else in that same file still fails.
+    const exempt: Record<string, RegExp> = {
+      'pages/Applicants.tsx': /^getAdjustedScores$/,
+    }
     const offenders = files
       .filter((f) => f.path.startsWith('pages/') || f.path.startsWith('components/'))
-      .filter((f) => shared.test(f.code))
+      .filter((f) =>
+        [...f.code.matchAll(shared)].some(([, name]) => !exempt[f.path]?.test(name)),
+      )
       .map((f) => f.path)
     assert.deepEqual(offenders, [])
   })
