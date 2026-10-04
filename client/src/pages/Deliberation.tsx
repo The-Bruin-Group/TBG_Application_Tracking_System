@@ -16,6 +16,7 @@ import { getAdjustedScores } from '../api/scoring'
 import { useCycle } from '../context/CycleContext'
 import { COHORT_STAGES, type GradeCohort, type Stage } from '../types'
 import { useAsync } from '../components/useAsync'
+import { usePersistedToggle } from '../components/usePersistedToggle'
 import { extractKeywords, type WordFrequency } from '../lib/wordCloud'
 import { deliberationNotes, notesMatching } from '../lib/deliberationNotes'
 import { analytics } from '../lib/analytics'
@@ -71,32 +72,6 @@ function noteTextsFrom(reviews: DeliberationReview[]): string[] {
   return texts
 }
 
-/** A boolean saved per browser. Storage can throw (private mode, blocked site data), so it only ever falls back to the default. */
-function usePersistedToggle(key: string, getDefault: () => boolean) {
-  const [value, setValue] = useState(() => {
-    try {
-      const saved = localStorage.getItem(key)
-      if (saved !== null) return saved === 'true'
-    } catch {
-      // fall through to the default
-    }
-    return getDefault()
-  })
-
-  function toggle() {
-    setValue((prev) => {
-      const next = !prev
-      try {
-        localStorage.setItem(key, String(next))
-      } catch {
-        // the toggle still works for this visit
-      }
-      return next
-    })
-  }
-
-  return [value, toggle] as const
-}
 
 export default function Deliberation() {
   const { cycle } = useCycle()

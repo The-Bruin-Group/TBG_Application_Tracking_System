@@ -32,6 +32,9 @@ import {
 } from '../types'
 import { toCohortStage } from '../api/deliberation'
 import { useAsync } from '../components/useAsync'
+import { usePersistedToggle } from '../components/usePersistedToggle'
+import { ROSTER_HEADSHOTS_KEY } from '../lib/headshots'
+import { ShowPhotosToggle } from '../components/ui'
 import {
   ApplicationRankingsTable,
   CoffeeChatRankingsTable,
@@ -417,6 +420,14 @@ export default function ApplicationRankings() {
     }
   }
 
+  /**
+   * Photos in the ranked tables, off by default and sharing the roster's
+   * preference. None of these tables is virtualized, so one scroll with photos
+   * on fetches every candidate's full-size upload — see lib/headshots.ts.
+   */
+  const [showHeadshots, toggleHeadshots] = usePersistedToggle(ROSTER_HEADSHOTS_KEY, () => false)
+  const photoToggle = <ShowPhotosToggle checked={showHeadshots} onToggle={toggleHeadshots} />
+
   // Cohort filter — lives in each ranked-table header (its "topbar"), not the page header.
   const cohortSelect = (
     <select
@@ -512,6 +523,8 @@ export default function ApplicationRankings() {
             targetCoverage={targetCoverage}
             assignedCounts={assignedCounts}
             cohortSelect={cohortSelect}
+            photoToggle={photoToggle}
+            showHeadshots={showHeadshots}
             loading={loading}
           />
         </div>
@@ -537,6 +550,8 @@ export default function ApplicationRankings() {
           <CoffeeChatRankingsTable
             coffeeChatRows={coffeeChatRows}
             cohortSelect={cohortSelect}
+            photoToggle={photoToggle}
+            showHeadshots={showHeadshots}
             loading={loading}
           />
         </div>
@@ -562,6 +577,8 @@ export default function ApplicationRankings() {
           <FinalRoundRankingsTable
             finalRoundRows={finalRoundRows}
             cohortSelect={cohortSelect}
+            photoToggle={photoToggle}
+            showHeadshots={showHeadshots}
             loading={loading}
           />
         </div>

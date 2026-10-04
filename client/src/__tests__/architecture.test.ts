@@ -48,4 +48,40 @@ describe('client architecture', () => {
       .map((f) => f.path)
     assert.deepEqual(offenders, [])
   })
+
+  /**
+   * A headshot URL is a full-size upload (lib/headshots.ts), so a list of
+   * people that passes one per row asks Storage for hundreds of megabytes — the
+   * egress failure of 2026-10-03. The list screens must put every headshotUrl
+   * behind the preference; the one-photo-at-a-time screens (the drawer, the
+   * lightbox, the deliberation panel, the in-person grading sheets) may pass it
+   * outright, so they are not in scope here.
+   *
+   * Matching on the prop expression rather than on a call graph keeps this
+   * honest about what it checks: a gate named something else fails it, which is
+   * the right way round for a guard that exists to be noticed.
+   */
+  it('the roster and rankings tables gate every headshot behind the photo preference', () => {
+    const listScreens = ['pages/Applicants.tsx', 'components/rankings/RankingsTable.tsx']
+    const ungated: string[] = []
+
+    for (const path of listScreens) {
+      const file = files.find((f) => f.path === path)
+      assert.ok(file, `${path} not found — update this test if it moved`)
+      for (const [expression] of file.code.matchAll(/headshotUrl=\{([^}]*)\}/g)) {
+        if (!/show(Photos|Headshots)\s*\?/.test(expression)) ungated.push(`${path}: ${expression}`)
+      }
+    }
+
+    assert.deepEqual(ungated, [])
+  })
+
+  it('the photo preference is one key, so the screens cannot disagree', () => {
+    const keys = files
+      .filter((f) => f.path !== 'lib/headshots.ts')
+      .filter((f) => f.code.includes('tbg_roster_show_headshots'))
+      .map((f) => f.path)
+    // Everyone reads the exported constant; nobody re-types the string.
+    assert.deepEqual(keys, [])
+  })
 })
