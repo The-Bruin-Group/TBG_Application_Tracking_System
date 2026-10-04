@@ -165,8 +165,18 @@ export default function CheckIn() {
       // The server now owns the truth, including who recorded it and when.
       queryClient.invalidateQueries({ queryKey: attendanceKey })
     } catch (err) {
-      // Back to exactly what the server last confirmed.
-      queryClient.setQueryData(attendanceKey, confirmed)
+      // Back to exactly what the server last confirmed — unless there is no
+      // confirmed copy, which happens when the tap beat the first fetch and
+      // cancelQueries above aborted it. setQueryData(key, undefined) is a no-op
+      // in React Query, so restoring that would silently leave the optimistic
+      // row standing as the whole round's attendance, with nothing scheduled to
+      // correct it: the write refreshed dataUpdatedAt, so the entry counts as
+      // fresh for staleTime, and this app turns refetchOnWindowFocus off.
+      if (confirmed) {
+        queryClient.setQueryData(attendanceKey, confirmed)
+      } else {
+        queryClient.invalidateQueries({ queryKey: attendanceKey })
+      }
       setError(err instanceof Error ? err.message : 'Could not update check-in. Try again.')
     } finally {
       setBusyId(null)
