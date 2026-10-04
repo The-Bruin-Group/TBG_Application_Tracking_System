@@ -989,48 +989,51 @@ function ComparisonQueueDrawer({
 // ---------------------------------------------------------------------------
 
 /**
- * The Application Rubric (Application_RubricF26), as reviewer-facing sections.
+ * The Application Rubric (Application_RubricF26), tightened for this screen.
  *
- * The document is organised by category — resume format, experience, clubs,
- * application questions — each with its own priorities and red flags. Reviewers
- * on this screen are not grading a category at a time; they are looking at two
- * whole applications and picking one. So the four general categories are pooled
- * into a single "for" list and a single "against" list, which is the shape the
- * decision actually takes. Grade-specific guidance stays separate below,
- * because it does not apply to every applicant.
+ * The document is a reference: organised by category, unordered within each,
+ * and deliberately thorough. This screen uses it as an instrument — one
+ * reviewer applies it a few hundred times under time pressure — so the same
+ * content is reshaped around the decision being made.
+ *
+ * Three changes from the document, all agreed with the officers:
+ *
+ *   - Formatting was stated six times across the categories, which reads as
+ *     emphasis rather than repetition. It is stated once on each side now.
+ *   - Half the red flags were the priorities negated ("doesn't follow basic
+ *     format" is the absence of "followed our format"). AGAINST now carries
+ *     only what a weak FOR would not already tell you.
+ *   - FOR is ordered, most important first, and rendered numbered so the order
+ *     is visible. The document gives no weighting, which leaves a reviewer with
+ *     nothing when one application is strong on a different set of points than
+ *     the other — the only situation this screen exists for.
+ *
+ * Pass/fail bars are separated from comparative evidence: a bar is checked once
+ * per application, a gradient is weighed against the other one, and mixing them
+ * made both harder to apply.
  *
  * Kept as a constant rather than seeded into `rubric_bands` because round
  * config has no admin editor — every /api/scoring route is a GET — so the
  * wording changes by deploy either way, and this keeps it in one obvious file.
  */
 const RUBRIC_FOR: string[] = [
-  'Followed our resume format, or a reasonable professional format.',
+  'A solid professional experience, or several okay ones.',
+  'Leadership and initiative: things they started or ran, not just joined.',
   'Quantified bullet points.',
-  'Solid resume formatting.',
-  'A solid professional experience, or several okay experiences.',
-  'High leadership experience.',
-  'Demonstrated initiative.',
+  'Specific interest in TBG: events attended, people named, details only an attendee would know.',
+  'Used a question to show something they actually care about.',
   'Multiple clubs or sports.',
-  'Shows they actually spent time getting to know TBG: attending events, name dropping, personalising it.',
-  'Mentions working with startups.',
-  'Interest in consulting.',
-  'Good personality.',
-  'Well written, meets the length requirement.',
-  'Used a question as an opportunity to showcase their personality, or something they are passionate about.',
+  'Clean, professional resume formatting.',
 ]
 
 const RUBRIC_AGAINST: string[] = [
-  'Numerous spelling, grammar and format errors.',
-  "Doesn't follow basic format.",
-  'Very broad resume points that probably mean they actually did nothing.',
-  'Uneasy on the eyes.',
+  'Very broad resume points that probably mean they did nothing.',
   'Using the wrong club name.',
-  'Sounding very cookie-cutter.',
-  'Poorly written, or evidently AI.',
-  'Did not meet the minimum response length.',
+  'Cookie-cutter, or evidently AI.',
+  "Didn't meet the minimum response length.",
 ]
 
-/** The bar, by the GPA the applicant reported. */
+/** Checked once per application. Not a comparison. */
 const GPA_THRESHOLDS: string[] = [
   '4.0+ high school unweighted',
   '3.7+ business',
@@ -1062,22 +1065,43 @@ const GRADE_GUIDANCE: { heading: string; for: string[]; against?: string[] }[] =
   },
 ]
 
-/** One bullet list, coloured by whether it is a yes or a no. */
-function RubricList({ points, tone }: { points: string[]; tone: 'for' | 'against' }) {
+const DOT: Record<'for' | 'against' | 'bar', string> = {
+  for: 'bg-emerald-500',
+  against: 'bg-rose-500',
+  bar: 'bg-slate-300',
+}
+
+/**
+ * One list of rubric points.
+ *
+ * `ordered` renders numbers rather than dots: FOR is ranked, and an ordering
+ * nobody can see is an ordering that does no work.
+ */
+function RubricList({
+  points,
+  tone,
+  ordered,
+}: {
+  points: string[]
+  tone: 'for' | 'against' | 'bar'
+  ordered?: boolean
+}) {
+  const Tag = ordered ? 'ol' : 'ul'
   return (
-    <ul className="mt-2 space-y-1.5">
-      {points.map((point) => (
+    <Tag className="mt-2 space-y-1.5">
+      {points.map((point, index) => (
         <li key={point} className="flex gap-2 text-xs leading-relaxed text-slate-700">
-          <span
-            aria-hidden
-            className={`mt-1.5 h-1 w-1 shrink-0 rounded-full ${
-              tone === 'for' ? 'bg-emerald-500' : 'bg-rose-500'
-            }`}
-          />
+          {ordered ? (
+            <span className="tabular mt-px w-3.5 shrink-0 text-right font-semibold text-emerald-700">
+              {index + 1}
+            </span>
+          ) : (
+            <span aria-hidden className={`mt-1.5 h-1 w-1 shrink-0 rounded-full ${DOT[tone]}`} />
+          )}
           <span>{point}</span>
         </li>
       ))}
-    </ul>
+    </Tag>
   )
 }
 
@@ -1087,9 +1111,7 @@ function ReviewGuidelinesDrawer({ onClose }: { onClose: () => void }) {
     <Drawer label="Application review rubric" onClose={onClose} className="max-w-lg">
       <div className="shrink-0 border-b border-slate-200 px-6 py-4">
         <div className="flex items-start justify-between gap-4">
-          <div>
-            <h2 className="font-display text-lg font-bold text-slate-900">Application rubric</h2>
-          </div>
+          <h2 className="font-display text-lg font-bold text-slate-900">Application rubric</h2>
           <button
             type="button"
             onClick={onClose}
@@ -1102,26 +1124,31 @@ function ReviewGuidelinesDrawer({ onClose }: { onClose: () => void }) {
 
       <div className="flex-1 overflow-y-auto divide-y divide-slate-100">
         <section className="px-6 py-4">
-          <div className="flex items-center gap-2">
-            <span className="flex h-5 w-5 items-center justify-center rounded-md bg-emerald-600 text-xs font-bold text-white">
+          <div className="flex items-baseline gap-2">
+            <span className="flex h-5 w-5 shrink-0 items-center justify-center self-center rounded-md bg-emerald-600 text-xs font-bold text-white">
               ✓
             </span>
             <h3 className="text-sm font-semibold text-emerald-800">For</h3>
+            <span className="text-xs text-slate-400">most important first</span>
           </div>
-          <RubricList points={RUBRIC_FOR} tone="for" />
-
-          <p className="mt-4 text-xs font-semibold text-slate-900">GPA:</p>
-          <RubricList points={GPA_THRESHOLDS} tone="for" />
+          <RubricList points={RUBRIC_FOR} tone="for" ordered />
         </section>
 
         <section className="px-6 py-4">
-          <div className="flex items-center gap-2">
-            <span className="flex h-5 w-5 items-center justify-center rounded-md bg-rose-600 text-xs font-bold text-white">
+          <div className="flex items-baseline gap-2">
+            <span className="flex h-5 w-5 shrink-0 items-center justify-center self-center rounded-md bg-rose-600 text-xs font-bold text-white">
               ✕
             </span>
             <h3 className="text-sm font-semibold text-rose-800">Against</h3>
           </div>
           <RubricList points={RUBRIC_AGAINST} tone="against" />
+        </section>
+
+        <section className="px-6 py-4">
+          <h3 className="text-sm font-semibold text-slate-900">Clears the bar</h3>
+          <RubricList points={['Meets the minimum response length.']} tone="bar" />
+          <p className="mt-3 text-xs font-semibold text-slate-900">GPA:</p>
+          <RubricList points={GPA_THRESHOLDS} tone="bar" />
         </section>
 
         {GRADE_GUIDANCE.map((grade) => (
