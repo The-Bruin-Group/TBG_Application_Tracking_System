@@ -1002,10 +1002,6 @@ function ComparisonQueueDrawer({
  * Kept as a constant rather than seeded into `rubric_bands` because round
  * config has no admin editor — every /api/scoring route is a GET — so the
  * wording changes by deploy either way, and this keeps it in one obvious file.
- *
- * `HOW_THIS_SCREEN_WORKS` below is NOT from the rubric: it is what the screen
- * itself does. Kept separate so rubric content and system behaviour are not
- * confused for one another when either is edited.
  */
 const REVIEW_GUIDELINES: {
   heading: string
@@ -1082,21 +1078,6 @@ const REVIEW_GUIDELINES: {
       'Does not have an internship or substantial experience during their time at college.',
     ],
   },
-]
-
-/**
- * How the screen behaves — not rubric content.
- *
- * The rubric opens "compare two applicants from the same grade, pick the best
- * one", which this screen already enforces by pairing within a cohort. The rest
- * is detail a reviewer cannot get from the rubric because it is a property of
- * the tool: the resume shown is the redacted copy, and a GPA the applicant
- * never gave renders as "not reported" rather than as a low number.
- */
-const HOW_THIS_SCREEN_WORKS = [
-  'Compare the two applicants in front of you and pick the better one. Pairs are drawn from the same grade, and the ranking is computed across every reviewer\u2019s comparisons \u2014 so judge this pair on its own rather than trying to stay consistent with pairs you saw earlier.',
-  'The round is name-blind. Names, emails and phone numbers are masked and the resume you see is the redacted copy. If you realise you know an applicant, tell an admin so the pair can be reassigned rather than adjusting for it yourself.',
-  'A GPA shown as "not reported" means the applicant was not asked or left it blank. It is not a low GPA.',
 ]
 
 /** The guidelines panel. Same slide-over the comparison queue uses. */
@@ -1177,17 +1158,6 @@ function ReviewGuidelinesDrawer({ onClose }: { onClose: () => void }) {
             )}
           </section>
         ))}
-
-        <section className="bg-slate-50/60 px-6 py-4">
-          <h3 className="text-sm font-semibold text-slate-900">How this screen works</h3>
-          <ul className="mt-2 space-y-2">
-            {HOW_THIS_SCREEN_WORKS.map((point) => (
-              <li key={point} className="text-xs leading-relaxed text-slate-600">
-                {point}
-              </li>
-            ))}
-          </ul>
-        </section>
       </div>
     </Drawer>
   )
