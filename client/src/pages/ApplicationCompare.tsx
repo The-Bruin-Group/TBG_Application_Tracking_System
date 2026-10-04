@@ -989,91 +989,126 @@ function ComparisonQueueDrawer({
 // ---------------------------------------------------------------------------
 
 /**
- * What this round is judged on, as reviewer-facing prose.
+ * The Application Rubric (Application_RubricF26), as reviewer-facing sections.
  *
- * Deliberately comparative rather than score-anchored. `rubric_bands` answers
- * "what does a 4 mean", which is the right question on the grading screen and
- * the wrong one here — nobody assigns a number on this screen, they pick the
- * stronger of two applications. So guidance is organised by what the reviewer
- * can actually see in the two panes, not by a 1-5 scale.
+ * Transcribed from the officers' own rubric, keeping its vocabulary —
+ * "priorities" and "red flags" — rather than paraphrasing into a 1-5 scale.
+ * `rubric_bands` answers "what does a 4 mean", which is the right question on
+ * the grading screen and the wrong one here: nobody assigns a number on this
+ * screen, they pick the stronger of two applications. Reusing RubricReference
+ * would have looked consistent and read wrong.
  *
- * Scoped to the Application / Resume round only, which is the one round this
- * screen serves. It lives here as a constant rather than in `rubric_bands`
- * because there is no admin editor for round config — all of it is SQL-seeded
- * — so a constant is the honest place for text that changes by deploy either
- * way, and it keeps the wording in one obvious file.
+ * Scoped to the Application / Resume round, the one round this screen serves.
+ * Kept as a constant rather than seeded into `rubric_bands` because round
+ * config has no admin editor — every /api/scoring route is a GET — so the
+ * wording changes by deploy either way, and this keeps it in one obvious file.
+ *
+ * `HOW_THIS_SCREEN_WORKS` below is NOT from the rubric: it is what the screen
+ * itself does. Kept separate so rubric content and system behaviour are not
+ * confused for one another when either is edited.
  */
 const REVIEW_GUIDELINES: {
   heading: string
   body?: string
-  look?: string[]
-  discount?: string[]
+  note?: { label: string; points: string[] }
+  priorities?: string[]
+  redFlags?: string[]
 }[] = [
   {
-    heading: 'You are comparing, not grading',
-    body:
-      'Pick the stronger of the two applications in front of you. There is no score to assign and no quota — a pair where both are excellent still has a stronger one, and so does a pair where neither is. Judge only the pair on screen; do not try to stay consistent with pairs you reviewed earlier. The ranking is computed across every reviewer’s comparisons, so calibration is handled for you.',
+    heading: 'Resume format',
+    priorities: [
+      'Followed our resume format, or a reasonable professional format.',
+      'Quantified bullet points.',
+      'Solid resume formatting.',
+    ],
+    redFlags: [
+      'Numerous spelling, grammar and format errors.',
+      "Doesn't follow basic format.",
+      'Very broad resume points that probably mean they actually did nothing.',
+      'Uneasy on the eyes.',
+    ],
+    note: {
+      label: 'GPA',
+      points: ['4.0+ high school unweighted', '3.7+ business', '3.5+ STEM'],
+    },
   },
   {
-    heading: 'The resume',
-    look: [
-      'Depth over breadth — sustained involvement with visible progression beats a long list of brief memberships.',
-      'Evidence of impact: something they built, ran, grew or measurably changed, ideally with a number attached.',
-      'Ownership and initiative, especially work they started rather than joined.',
-      'Analytical or quantitative substance, in coursework, work experience or projects.',
-    ],
-    discount: [
-      'Brand names on their own. A well-known employer is not evidence of what they did there.',
-      'Formatting polish, template choice, or density of bullet points.',
-      'Length. A focused one-page resume is not weaker than a crowded one.',
-    ],
+    heading: 'Experience',
+    priorities: ['A solid professional experience, or several okay experiences.'],
+    note: {
+      label: 'Freshmen',
+      points: [
+        'Made the most out of their time in high school.',
+        "Doesn't necessarily have to be an internship, but they did what they were passionate about and seem intelligent enough to contribute to the club positively.",
+      ],
+    },
   },
   {
-    heading: 'Why The Bruin Group?',
-    look: [
-      'Specificity — references to work, teams or values that are actually ours, not generic consulting-club language.',
-      'Evidence they looked into us before applying.',
-      'What they intend to contribute, not only what they hope to receive.',
-    ],
-    discount: [
-      'Volume of enthusiasm, flattery, or how much they want it.',
-      'Answers that would read identically if addressed to any other organisation.',
-    ],
-  },
-  {
-    heading: 'Why consulting?',
-    look: [
-      'A reason connected to their own experience rather than a recited definition of the industry.',
-      'Self-awareness about the trade-offs they are making and what they want to learn.',
-      'Coherence with the rest of the application.',
-    ],
-    discount: [
-      'Prestige or compensation framing.',
-      'Buzzword density. Fluency in the vocabulary is not evidence of interest.',
+    heading: 'Clubs and extracurriculars',
+    priorities: [
+      'High leadership experience.',
+      'Demonstrated initiative.',
+      'Multiple clubs or sports.',
     ],
   },
   {
-    heading: 'The context fields',
-    body:
-      'Standing, graduation year, major and GPA are shown for context, not as the decision. A GPA reading "not reported" means the applicant was not asked or left it blank — it is not a low GPA and should not be read as one. Treat an unreported GPA as absent information, and weigh the rest of the application accordingly.',
+    heading: 'Application questions',
+    priorities: [
+      'Show that they actually spent their time getting to know TBG — attending events, name dropping, personalising it.',
+      'Mentions working with startups.',
+      'Interest in consulting.',
+      'Good personality.',
+      'Well written, meets the length requirement.',
+      'Used a question as an opportunity to showcase their personality, or something they are passionate about.',
+    ],
+    redFlags: [
+      'Using the wrong club name.',
+      'Sounding very cookie-cutter.',
+      'Poorly written, or evidently AI.',
+      'Did not meet the minimum response length.',
+    ],
   },
   {
-    heading: 'This round is name-blind',
-    body:
-      'Names, emails and phone numbers are masked, and the resume you are shown is the redacted copy. That is deliberate. Do not try to work out who a candidate is, and do not let a guess influence the pick. If you realise you know an applicant, say so to an admin rather than quietly adjusting for it — a reassignment is cheap, a biased comparison is not.',
+    heading: 'Sophomores',
+    priorities: [
+      'Consulting. We are a consulting club at the end of the day.',
+      'Has established themselves at UCLA, with minimal things from high school.',
+      'Had some sort of experience over the summer.',
+    ],
+    redFlags: [
+      'No business involvement.',
+      'In a finance club.',
+      'Very evidently going into CS.',
+      'Does not have an internship or substantial experience during their time at college.',
+    ],
   },
+]
+
+/**
+ * How the screen behaves — not rubric content.
+ *
+ * The rubric opens "compare two applicants from the same grade, pick the best
+ * one", which this screen already enforces by pairing within a cohort. The rest
+ * is detail a reviewer cannot get from the rubric because it is a property of
+ * the tool: the resume shown is the redacted copy, and a GPA the applicant
+ * never gave renders as "not reported" rather than as a low number.
+ */
+const HOW_THIS_SCREEN_WORKS = [
+  'Compare the two applicants in front of you and pick the better one. Pairs are drawn from the same grade, and the ranking is computed across every reviewer\u2019s comparisons \u2014 so judge this pair on its own rather than trying to stay consistent with pairs you saw earlier.',
+  'The round is name-blind. Names, emails and phone numbers are masked and the resume you see is the redacted copy. If you realise you know an applicant, tell an admin so the pair can be reassigned rather than adjusting for it yourself.',
+  'A GPA shown as "not reported" means the applicant was not asked or left it blank. It is not a low GPA.',
 ]
 
 /** The guidelines panel. Same slide-over the comparison queue uses. */
 function ReviewGuidelinesDrawer({ onClose }: { onClose: () => void }) {
   return (
-    <Drawer label="Resume and application review guidelines" onClose={onClose} className="max-w-lg">
+    <Drawer label="Application review rubric" onClose={onClose} className="max-w-lg">
       <div className="border-b border-slate-200 px-6 py-4">
         <div className="flex items-start justify-between gap-4">
           <div>
-            <h2 className="font-display text-lg font-bold text-slate-900">Review guidelines</h2>
+            <h2 className="font-display text-lg font-bold text-slate-900">Application rubric</h2>
             <p className="mt-0.5 text-xs text-slate-500">
-              Application / Resume round — name-blind comparison
+              Compare two applicants from the same grade. Pick the best one.
             </p>
           </div>
           <button
@@ -1093,14 +1128,15 @@ function ReviewGuidelinesDrawer({ onClose }: { onClose: () => void }) {
             {section.body && (
               <p className="mt-1.5 text-xs leading-relaxed text-slate-600">{section.body}</p>
             )}
-            {section.look && (
+
+            {section.priorities && (
               <>
                 <p className="mt-3 text-xs font-semibold uppercase tracking-wide text-emerald-700">
-                  Weigh heavily
+                  Priorities
                 </p>
                 <ul className="mt-1.5 space-y-1.5">
-                  {section.look.map((point) => (
-                    <li key={point} className="flex gap-2 text-xs leading-relaxed text-slate-600">
+                  {section.priorities.map((point) => (
+                    <li key={point} className="flex gap-2 text-xs leading-relaxed text-slate-700">
                       <span aria-hidden className="mt-1.5 h-1 w-1 shrink-0 rounded-full bg-emerald-500" />
                       <span>{point}</span>
                     </li>
@@ -1108,23 +1144,50 @@ function ReviewGuidelinesDrawer({ onClose }: { onClose: () => void }) {
                 </ul>
               </>
             )}
-            {section.discount && (
+
+            {section.redFlags && (
               <>
-                <p className="mt-3 text-xs font-semibold uppercase tracking-wide text-slate-400">
-                  Discount
+                <p className="mt-3 text-xs font-semibold uppercase tracking-wide text-rose-700">
+                  Red flags
                 </p>
                 <ul className="mt-1.5 space-y-1.5">
-                  {section.discount.map((point) => (
-                    <li key={point} className="flex gap-2 text-xs leading-relaxed text-slate-500">
-                      <span aria-hidden className="mt-1.5 h-1 w-1 shrink-0 rounded-full bg-slate-300" />
+                  {section.redFlags.map((point) => (
+                    <li key={point} className="flex gap-2 text-xs leading-relaxed text-slate-700">
+                      <span aria-hidden className="mt-1.5 h-1 w-1 shrink-0 rounded-full bg-rose-500" />
                       <span>{point}</span>
                     </li>
                   ))}
                 </ul>
               </>
             )}
+
+            {section.note && (
+              <div className="mt-3 rounded-lg bg-slate-50 px-3 py-2.5">
+                <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+                  {section.note.label}
+                </p>
+                <ul className="mt-1 space-y-1">
+                  {section.note.points.map((point) => (
+                    <li key={point} className="text-xs leading-relaxed text-slate-600">
+                      {point}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
           </section>
         ))}
+
+        <section className="bg-slate-50/60 px-6 py-4">
+          <h3 className="text-sm font-semibold text-slate-900">How this screen works</h3>
+          <ul className="mt-2 space-y-2">
+            {HOW_THIS_SCREEN_WORKS.map((point) => (
+              <li key={point} className="text-xs leading-relaxed text-slate-600">
+                {point}
+              </li>
+            ))}
+          </ul>
+        </section>
       </div>
     </Drawer>
   )
