@@ -995,7 +995,7 @@ function ComparisonQueueDrawer({
  * application questions — each with its own priorities and red flags. Reviewers
  * on this screen are not grading a category at a time; they are looking at two
  * whole applications and picking one. So the four general categories are pooled
- * into a single "yes" list and a single "no" list, which is the shape the
+ * into a single "for" list and a single "against" list, which is the shape the
  * decision actually takes. Grade-specific guidance stays separate below,
  * because it does not apply to every applicant.
  *
@@ -1003,7 +1003,7 @@ function ComparisonQueueDrawer({
  * config has no admin editor — every /api/scoring route is a GET — so the
  * wording changes by deploy either way, and this keeps it in one obvious file.
  */
-const RUBRIC_YES: string[] = [
+const RUBRIC_FOR: string[] = [
   'Followed our resume format, or a reasonable professional format.',
   'Quantified bullet points.',
   'Solid resume formatting.',
@@ -1019,7 +1019,7 @@ const RUBRIC_YES: string[] = [
   'Used a question as an opportunity to showcase their personality, or something they are passionate about.',
 ]
 
-const RUBRIC_NO: string[] = [
+const RUBRIC_AGAINST: string[] = [
   'Numerous spelling, grammar and format errors.',
   "Doesn't follow basic format.",
   'Very broad resume points that probably mean they actually did nothing.',
@@ -1038,22 +1038,22 @@ const GPA_THRESHOLDS: string[] = [
 ]
 
 /** Guidance that applies to one grade rather than to every applicant. */
-const GRADE_GUIDANCE: { heading: string; yes: string[]; no?: string[] }[] = [
+const GRADE_GUIDANCE: { heading: string; for: string[]; against?: string[] }[] = [
   {
     heading: 'Freshmen',
-    yes: [
+    for: [
       'Made the most out of their time in high school.',
       "Doesn't necessarily have to be an internship, but they did what they were passionate about and seem intelligent enough to contribute to the club positively.",
     ],
   },
   {
     heading: 'Sophomore+',
-    yes: [
+    for: [
       'Consulting. We are a consulting club at the end of the day.',
       'Has established themselves at UCLA, with minimal things from high school.',
       'Had some sort of experience over the summer.',
     ],
-    no: [
+    against: [
       'No business involvement.',
       'In a finance club.',
       'Very evidently going into CS.',
@@ -1063,7 +1063,7 @@ const GRADE_GUIDANCE: { heading: string; yes: string[]; no?: string[] }[] = [
 ]
 
 /** One bullet list, coloured by whether it is a yes or a no. */
-function RubricList({ points, tone }: { points: string[]; tone: 'yes' | 'no' }) {
+function RubricList({ points, tone }: { points: string[]; tone: 'for' | 'against' }) {
   return (
     <ul className="mt-2 space-y-1.5">
       {points.map((point) => (
@@ -1071,7 +1071,7 @@ function RubricList({ points, tone }: { points: string[]; tone: 'yes' | 'no' }) 
           <span
             aria-hidden
             className={`mt-1.5 h-1 w-1 shrink-0 rounded-full ${
-              tone === 'yes' ? 'bg-emerald-500' : 'bg-rose-500'
+              tone === 'for' ? 'bg-emerald-500' : 'bg-rose-500'
             }`}
           />
           <span>{point}</span>
@@ -1089,9 +1089,6 @@ function ReviewGuidelinesDrawer({ onClose }: { onClose: () => void }) {
         <div className="flex items-start justify-between gap-4">
           <div>
             <h2 className="font-display text-lg font-bold text-slate-900">Application rubric</h2>
-            <p className="mt-0.5 text-xs text-slate-500">
-              Compare two applicants from the same grade. Pick the best one.
-            </p>
           </div>
           <button
             type="button"
@@ -1109,12 +1106,12 @@ function ReviewGuidelinesDrawer({ onClose }: { onClose: () => void }) {
             <span className="flex h-5 w-5 items-center justify-center rounded-md bg-emerald-600 text-xs font-bold text-white">
               ✓
             </span>
-            <h3 className="text-sm font-semibold text-emerald-800">Yes</h3>
+            <h3 className="text-sm font-semibold text-emerald-800">For</h3>
           </div>
-          <RubricList points={RUBRIC_YES} tone="yes" />
+          <RubricList points={RUBRIC_FOR} tone="for" />
 
           <p className="mt-4 text-xs font-semibold text-slate-900">GPA:</p>
-          <RubricList points={GPA_THRESHOLDS} tone="yes" />
+          <RubricList points={GPA_THRESHOLDS} tone="for" />
         </section>
 
         <section className="px-6 py-4">
@@ -1122,16 +1119,16 @@ function ReviewGuidelinesDrawer({ onClose }: { onClose: () => void }) {
             <span className="flex h-5 w-5 items-center justify-center rounded-md bg-rose-600 text-xs font-bold text-white">
               ✕
             </span>
-            <h3 className="text-sm font-semibold text-rose-800">No</h3>
+            <h3 className="text-sm font-semibold text-rose-800">Against</h3>
           </div>
-          <RubricList points={RUBRIC_NO} tone="no" />
+          <RubricList points={RUBRIC_AGAINST} tone="against" />
         </section>
 
         {GRADE_GUIDANCE.map((grade) => (
           <section key={grade.heading} className="px-6 py-4">
             <h3 className="text-sm font-semibold text-slate-900">{grade.heading}</h3>
-            <RubricList points={grade.yes} tone="yes" />
-            {grade.no && <RubricList points={grade.no} tone="no" />}
+            <RubricList points={grade.for} tone="for" />
+            {grade.against && <RubricList points={grade.against} tone="against" />}
           </section>
         ))}
       </div>
