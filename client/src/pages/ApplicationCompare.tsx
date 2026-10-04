@@ -1003,10 +1003,9 @@ function ComparisonQueueDrawer({
  *   - Half the red flags were the priorities negated ("doesn't follow basic
  *     format" is the absence of "followed our format"). AGAINST now carries
  *     only what a weak FOR would not already tell you.
- *   - FOR is ordered, most important first, and rendered numbered so the order
- *     is visible. The document gives no weighting, which leaves a reviewer with
- *     nothing when one application is strong on a different set of points than
- *     the other — the only situation this screen exists for.
+ *   - FOR is held in rough priority order. It is rendered as a plain list, so
+ *     the order is a convention among whoever edits this file rather than
+ *     something a reviewer can see; the document gives no weighting either.
  *
  * Pass/fail bars are separated from comparative evidence: a bar is checked once
  * per application, a gradient is weighed against the other one, and mixing them
@@ -1071,37 +1070,17 @@ const DOT: Record<'for' | 'against' | 'bar', string> = {
   bar: 'bg-slate-300',
 }
 
-/**
- * One list of rubric points.
- *
- * `ordered` renders numbers rather than dots: FOR is ranked, and an ordering
- * nobody can see is an ordering that does no work.
- */
-function RubricList({
-  points,
-  tone,
-  ordered,
-}: {
-  points: string[]
-  tone: 'for' | 'against' | 'bar'
-  ordered?: boolean
-}) {
-  const Tag = ordered ? 'ol' : 'ul'
+/** One list of rubric points. */
+function RubricList({ points, tone }: { points: string[]; tone: 'for' | 'against' | 'bar' }) {
   return (
-    <Tag className="mt-2 space-y-1.5">
-      {points.map((point, index) => (
+    <ul className="mt-2 space-y-1.5">
+      {points.map((point) => (
         <li key={point} className="flex gap-2 text-xs leading-relaxed text-slate-700">
-          {ordered ? (
-            <span className="tabular mt-px w-3.5 shrink-0 text-right font-semibold text-emerald-700">
-              {index + 1}
-            </span>
-          ) : (
-            <span aria-hidden className={`mt-1.5 h-1 w-1 shrink-0 rounded-full ${DOT[tone]}`} />
-          )}
+          <span aria-hidden className={`mt-1.5 h-1 w-1 shrink-0 rounded-full ${DOT[tone]}`} />
           <span>{point}</span>
         </li>
       ))}
-    </Tag>
+    </ul>
   )
 }
 
@@ -1129,9 +1108,8 @@ function ReviewGuidelinesDrawer({ onClose }: { onClose: () => void }) {
               ✓
             </span>
             <h3 className="text-sm font-semibold text-emerald-800">For</h3>
-            <span className="text-xs text-slate-400">most important first</span>
           </div>
-          <RubricList points={RUBRIC_FOR} tone="for" ordered />
+          <RubricList points={RUBRIC_FOR} tone="for" />
         </section>
 
         <section className="px-6 py-4">
