@@ -1,9 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { Application, Review, Stage, User } from '../types'
-import { COHORT_STAGES, HEAR_ABOUT_LABELS, ROUND_CONFIG, STAGE_LABELS, VOTE_LEVELS, reviewCategories } from '../types'
+import { HEAR_ABOUT_LABELS, ROUND_CONFIG, STAGE_LABELS, VOTE_LEVELS, reviewCategories } from '../types'
 import {
   Avatar,
-  Button,
   Drawer,
   StageBadge,
   StatusBadge,
@@ -27,8 +26,6 @@ interface Props {
   application: Application
   users: User[]
   onClose: () => void
-  /** Admin-only actions. Omitted for members, who can look but not move people. */
-  onAdvance?: (id: string) => void
 }
 
 const REVIEW_ROUNDS: Stage[] = ['coffee_chat', 'group_showcase', 'final_round']
@@ -38,7 +35,6 @@ export default function ApplicationDrawer({
   application: app,
   users,
   onClose,
-  onAdvance,
 }: Props) {
   const { role, user } = useSession()
   const { cycle } = useCycle()
@@ -149,9 +145,6 @@ export default function ApplicationDrawer({
     const corpus = rows.filter((r) => r.application_id !== app.id).map((r) => [r.notes])
     return extractKeywords(target, { corpus, pos: true, sentiment: true })
   }, [isReviewRound, roundNotes, app.id])
-
-  const isFinalStage = app.stage === 'decision'
-  const nextStage = COHORT_STAGES[COHORT_STAGES.indexOf(app.stage) + 1]
 
   const [savingVote, setSavingVote] = useState(false)
   const [voteMsg, setVoteMsg] = useState<string | null>(null)
@@ -488,13 +481,6 @@ export default function ApplicationDrawer({
           )}
         </div>
 
-        {onAdvance && !isFinalStage && nextStage && (
-          <div className="sticky bottom-0 flex items-center gap-2 border-t border-slate-200 bg-white px-6 py-4">
-            <Button variant="gold" size="sm" onClick={() => onAdvance(app.id)}>
-              Advance to {STAGE_LABELS[nextStage]}
-            </Button>
-          </div>
-        )}
       {showHeadshot && (
         <HeadshotLightbox
           url={app.headshot_url}

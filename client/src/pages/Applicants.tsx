@@ -3,7 +3,6 @@ import { useSearchParams } from 'react-router-dom'
 import { useSuspenseQueries } from '@tanstack/react-query'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import {
-  advanceStage,
   listApplications,
   listUsers,
 } from '../api/applications'
@@ -339,7 +338,7 @@ function Roster({
    * is non-nullable by the time this body runs.
    */
   const [
-    { data: apps, refetch },
+    { data: apps },
     { data: users },
     { data: scores },
     { data: rankings },
@@ -511,11 +510,6 @@ function Roster({
       dir: activeSort.key === key && activeSort.dir === 'asc' ? 'desc' : 'asc',
     })
     parentRef.current?.scrollTo({ top: 0 })
-  }
-
-  async function handleAdvance(id: string) {
-    await advanceStage(id)
-    refetch()
   }
 
   const notScored = <span className="text-xs text-slate-400">Not scored</span>
@@ -883,7 +877,6 @@ function Roster({
           application={selected}
           users={users}
           onClose={() => setSelectedId(null)}
-          onAdvance={isAdmin ? handleAdvance : undefined}
         />
       )}
     </>
