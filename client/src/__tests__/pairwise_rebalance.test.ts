@@ -20,9 +20,15 @@ import { computeRebalance, type RebalanceRow } from '../lib/pairwiseRebalance.ts
  *     coverage and graph connectivity are untouched.
  *  3. UNIQUENESS — no member holds the same pair twice (open or submitted),
  *     mirroring the DB `unique (reviewer_id, application_a_id, application_b_id)`.
- *  4. BALANCED — when uniqueness does not block it, total open load ends within
- *     ±1 across all members, including a mid-cycle newcomer that started at 0.
- *  5. BLOCKED-IS-SAFE — when uniqueness makes ±1 impossible, the pass still
+ *  4. BALANCED ON TOTALS — when uniqueness does not block it, each member's
+ *     TOTAL (submitted + open) ends within ±1 across all members, including a
+ *     mid-cycle newcomer that started at 0. Totals, not open queues: levelling
+ *     the open queue alone would hand a member who has judged 40 the same
+ *     remaining work as one who has judged 0.
+ *  5. NO EXTRA FOR THE FAR-AHEAD — a member whose submitted count already sits
+ *     at or above the fair total receives nothing further, and sheds the open
+ *     rows that put them over.
+ *  6. BLOCKED-IS-SAFE — when uniqueness makes ±1 impossible, the pass still
  *     terminates and never violates invariants 1–3.
  */
 
@@ -77,6 +83,13 @@ function assertUniqueness(rows: Row[]) {
     assert.ok(!seen.has(k), `member ${r.reviewer_id} holds pair ${k} more than once`)
     seen.add(k)
   }
+}
+
+/** TOTAL (submitted + open) rows per member — the quantity being equalized. */
+function totalLoadByMember(rows: Row[], memberIds: string[]): Map<string, number> {
+  const load = new Map<string, number>(memberIds.map((id) => [id, 0]))
+  for (const r of rows) load.set(r.reviewer_id, (load.get(r.reviewer_id) ?? 0) + 1)
+  return load
 }
 
 function openLoadByMember(rows: Row[], memberIds: string[]): Map<string, number> {
@@ -140,7 +153,7 @@ describe('Pairwise reviewer-load redistribution (mid-cycle fairness)', () => {
     })
   })
 
-  describe('Suite 2: Rebalance levels open load within ±1', () => {
+  describe('Suite 2: Rebalance levels TOTAL load within ±1', () => {
     it('redistributes open pairs so every member — newcomer included — is within ±1', () => {
       const members = ['vet-A', 'vet-B', 'vet-C', 'new-D']
       const pairs = distinctPairs(8)
@@ -159,14 +172,25 @@ describe('Pairwise reviewer-load redistribution (mid-cycle fairness)', () => {
       assertSubmittedFrozen(before, after)
       assertUniqueness(after)
 
+      // TOTALS are what must land within ±1. vet-A's two submitted judgments
+      // count against its share, so it ends up with FEWER open rows than the
+      // others and the same total — the point of balancing on totals.
+      const totals = totalLoadByMember(after, members)
+      const totalValues = members.map((m) => totals.get(m)!)
+      assert.ok(
+        Math.max(...totalValues) - Math.min(...totalValues) <= 1,
+        `total load must be within ±1, got ${JSON.stringify(totalValues)}`,
+      )
+      assert.equal(totalValues.reduce((s, v) => s + v, 0), 20, 'no row is created or dropped')
+
       const load = openLoadByMember(after, members)
       const values = members.map((m) => load.get(m)!)
-      assert.ok(
-        Math.max(...values) - Math.min(...values) <= 1,
-        `open load must be within ±1, got ${JSON.stringify(values)}`,
-      )
       assert.equal(values.reduce((s, v) => s + v, 0), 18, 'total open work is conserved')
       assert.ok((load.get('new-D') ?? 0) >= 4, 'newcomer receives a fair share')
+      assert.ok(
+        (load.get('vet-A') ?? 0) < (load.get('new-D') ?? 0),
+        'the member with completed work takes a SMALLER open queue, not an equal one',
+      )
       const vetASubmitted = after.filter((r) => r.reviewer_id === 'vet-A' && r.submitted_at !== null)
       assert.equal(vetASubmitted.length, 2, 'vet-A keeps its completed judgments')
     })
@@ -182,7 +206,7 @@ describe('Pairwise reviewer-load redistribution (mid-cycle fairness)', () => {
 
       assertCoveragePreserved(before, after)
       assertUniqueness(after)
-      const values = members.map((m) => openLoadByMember(after, members).get(m)!)
+      const values = members.map((m) => totalLoadByMember(after, members).get(m)!)
       assert.equal(values.reduce((s, v) => s + v, 0), 20)
       assert.ok(
         Math.max(...values) - Math.min(...values) <= 1,
@@ -311,6 +335,74 @@ describe('Pairwise reviewer-load redistribution (mid-cycle fairness)', () => {
       const nPools = new Set(after.filter((r) => r.reviewer_id === 'n').map((r) => r.pool))
       assert.ok(nPools.has('freshman'), 'newcomer received a freshman-pool row')
       assert.ok(nPools.has('sophomore_plus'), 'newcomer received a sophomore_plus-pool row')
+    })
+  })
+
+  describe('Suite 7: A member far ahead on completed work gets nothing extra', () => {
+    it('drains the open queue of a member whose submitted count already exceeds the fair total', () => {
+      // grinder has judged 12 while everyone else judged none. The fair total is
+      // 8 each (24 rows / 3 members), which grinder is already past — so the
+      // right answer is to give grinder NOTHING further and take back the open
+      // rows it was holding, rather than top everyone up to an equal queue.
+      const members = ['grinder', 'slacker-1', 'slacker-2']
+      const pairs = distinctPairs(10)
+      let p = 0
+      const before: Row[] = []
+      for (let k = 0; k < 12; k++) before.push(submittedRow('grinder', ...pairs[p++]))
+      for (let k = 0; k < 4; k++) before.push(openRow('grinder', ...pairs[p++]))
+      for (let k = 0; k < 4; k++) before.push(openRow('slacker-1', ...pairs[p++]))
+      for (let k = 0; k < 4; k++) before.push(openRow('slacker-2', ...pairs[p++]))
+
+      const { after, reassignments } = applyRebalance(before, members)
+
+      assertCoveragePreserved(before, after)
+      assertSubmittedFrozen(before, after)
+      assertUniqueness(after)
+
+      assert.equal(
+        reassignments.filter((r) => r.to === 'grinder').length,
+        0,
+        'the member who is far ahead must not receive a single extra comparison',
+      )
+      const load = openLoadByMember(after, members)
+      assert.equal(load.get('grinder'), 0, "grinder's open queue is drained — it has done more than its share")
+      assert.equal(
+        after.filter((r) => r.reviewer_id === 'grinder').length,
+        12,
+        'grinder keeps exactly its 12 completed judgments',
+      )
+
+      // The rest level out among themselves, and all of the released work lands
+      // on them rather than being spread back over the member who is ahead.
+      const totals = totalLoadByMember(after, members)
+      const rest = ['slacker-1', 'slacker-2'].map((m) => totals.get(m)!)
+      assert.ok(Math.max(...rest) - Math.min(...rest) <= 1, `the rest level to ±1, got ${JSON.stringify(rest)}`)
+      assert.equal(rest.reduce((a, b) => a + b, 0), 12, 'every open row stayed in play')
+      for (const v of rest) {
+        assert.ok(v < totals.get('grinder')!, 'nobody is pushed past the member who is already ahead')
+      }
+    })
+
+    it('shrinks — but does not drain — the queue of a member only slightly ahead', () => {
+      // ahead has 3 submitted, behind has 0; 15 rows over 3 members = 5 each, so
+      // `ahead` should take 2 open rows and the others 5, for equal totals of 5.
+      const members = ['ahead', 'behind-1', 'behind-2']
+      const pairs = distinctPairs(10)
+      let p = 0
+      const before: Row[] = []
+      for (let k = 0; k < 3; k++) before.push(submittedRow('ahead', ...pairs[p++]))
+      for (let k = 0; k < 12; k++) before.push(openRow('ahead', ...pairs[p++]))
+
+      const { after } = applyRebalance(before, members)
+
+      assertCoveragePreserved(before, after)
+      assertSubmittedFrozen(before, after)
+      assertUniqueness(after)
+
+      const totals = totalLoadByMember(after, members)
+      const values = members.map((m) => totals.get(m)!)
+      assert.deepEqual(values, [5, 5, 5], `totals should equalize exactly, got ${JSON.stringify(values)}`)
+      assert.equal(openLoadByMember(after, members).get('ahead'), 2, 'credit for submitted work comes off the open queue')
     })
   })
 })
