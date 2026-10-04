@@ -159,6 +159,13 @@ async function shrink(original) {
     // No argument: apply the EXIF orientation rather than a fixed angle.
     .rotate()
     .resize({ width: MAX_EDGE, height: MAX_EDGE, fit: 'inside', withoutEnlargement: true })
+    // Keep the colour profile. sharp strips metadata by default, and an iPhone
+    // photo is usually Display P3 — without its profile a browser reads those
+    // values as sRGB, which shifts the colour visibly and unflatteringly on a
+    // face. keepIccProfile rather than withMetadata on purpose: it keeps the
+    // colour and nothing else, where withMetadata would also carry the EXIF
+    // block whose orientation tag we have just finished baking into the pixels.
+    .keepIccProfile()
 
   const encoded =
     format === 'png'

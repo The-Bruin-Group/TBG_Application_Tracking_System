@@ -2,17 +2,13 @@ import { Suspense, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useSuspenseQueries } from '@tanstack/react-query'
 import { useVirtualizer } from '@tanstack/react-virtual'
-import {
-  listApplications,
-  listUsers,
-} from '../api/applications'
+import { applicationsQuery, referralsQuery, usersQuery } from '../lib/queries'
 import {
   getAdjustedScores,
   getApplicationRankings,
   getApplicationScores,
   type AdjustedScore,
 } from '../api/scoring'
-import { listReferrals } from '../api/referrals'
 import { useCycle } from '../context/CycleContext'
 import { useSession } from '../context/SessionContext'
 import type { Application, Cycle, Referral, Stage } from '../types'
@@ -349,14 +345,11 @@ function Roster({
     { data: referrals, refetch: refetchReferrals },
   ] = useSuspenseQueries({
     queries: [
-      {
-        queryKey: ['applications', cycle.id],
-        queryFn: () => listApplications(cycle.id),
-      },
-      {
-        queryKey: ['users'],
-        queryFn: listUsers,
-      },
+      // Both shared with Check-in and the ranked tables (lib/queries.ts); the
+      // key lives there so the three screens cannot drift apart and silently
+      // stop sharing a cache entry.
+      applicationsQuery(cycle.id),
+      usersQuery(),
       {
         queryKey: ['scores', cycle.id],
         queryFn: () => getApplicationScores(cycle.id),
@@ -371,7 +364,15 @@ function Roster({
       // is part of the key so a member's empty result is never served to an
       // admin from cache.
       {
-        queryKey: ['adjusted-scores', cycle.id, isAdmin],
+        // Named apart from the per-stage adjusted-scores key (lib/queries.ts):
+        // this one is every review round at once, flattened with a `stage`
+        // field, so sharing a name with a differently shaped key would be an
+        // invitation to a collision.
+        //
+        // The role is in the key because the queryFn below resolves [] for a
+        // member — useSuspenseQueries cannot be disabled, so this is the way to
+        // keep that deliberate empty from being served to an admin.
+        queryKey: ['adjusted-scores-by-round', cycle.id, isAdmin],
         queryFn: (): Promise<(AdjustedScore & { stage: Stage })[]> =>
           isAdmin
             ? Promise.all(
@@ -383,10 +384,8 @@ function Roster({
               ).then((all) => all.flat())
             : Promise.resolve([]),
       },
-      {
-        queryKey: ['referrals', cycle.id],
-        queryFn: (): Promise<Referral[]> => listReferrals(cycle.id),
-      },
+      // Shared with the drawer, which opens from this very table.
+      referralsQuery(cycle.id),
     ],
   })
 

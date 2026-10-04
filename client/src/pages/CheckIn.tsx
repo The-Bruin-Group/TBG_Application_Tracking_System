@@ -1,13 +1,12 @@
-import { useEffect, useMemo, useState } from 'react'
-import { listApplications } from '../api/applications'
-import { listPnmGroups } from '../api/groups'
-import { checkIn, listAttendance, undoCheckIn } from '../api/attendance'
+import { useMemo, useState } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { checkIn, undoCheckIn, type AttendanceRecord } from '../api/attendance'
 import { useCycle } from '../context/CycleContext'
 import { useSession } from '../context/SessionContext'
 import type { Application, Stage } from '../types'
 import { STAGE_LABELS, stageRevealsIdentity } from '../types'
-import { useAsync } from '../components/useAsync'
 import { usePersistedToggle } from '../components/usePersistedToggle'
+import { applicationsQuery, attendanceQuery, groupsQuery } from '../lib/queries'
 import { ROSTER_HEADSHOTS_KEY } from '../lib/headshots'
 import {
   Avatar,
@@ -39,33 +38,46 @@ const CHECKIN_STAGES: Stage[] = ['coffee_chat', 'group_showcase']
 
 export default function CheckIn() {
   const { role } = useSession()
+  const queryClient = useQueryClient()
   const { cycle } = useCycle()
   const stage = cycle?.current_stage ?? null
   const active = stage ? CHECKIN_STAGES.includes(stage) : false
 
-  const { data: apps, loading: appsLoading } = useAsync<Application[]>(
-    () => (cycle && active ? listApplications(cycle.id) : Promise.resolve([])),
-    [cycle?.id, active],
-  )
-  const { data: groups } = useAsync(
-    () => (cycle && active && stage ? listPnmGroups(cycle.id, stage) : Promise.resolve([])),
-    [cycle?.id, stage, active],
-  )
-  const { data: attendance } = useAsync(
-    () => (cycle && active && stage ? listAttendance(cycle.id, stage) : Promise.resolve([])),
-    [cycle?.id, stage, active],
-  )
+  // The shared roster read (lib/queries.ts), so arriving here from Applicants
+  // or the ranked tables reuses the cohort they already loaded instead of
+  // fetching every application and re-signing every headshot. Disabled outside
+  // an in-person round rather than resolving an empty list, which under a
+  // shared key would blank the roster for the screens that do want it.
+  const { data: apps, isPending: appsLoading } = useQuery({
+    ...applicationsQuery(cycle?.id),
+    // Not merely an optimisation: resolving [] outside an in-person round would
+    // write an empty roster into the key Applicants and the ranked tables read.
+    enabled: !!cycle && active,
+  })
+  const roundOpen = !!cycle && active && !!stage
+  const { data: groups } = useQuery({ ...groupsQuery(cycle?.id, stage), enabled: roundOpen })
+  const attendanceKey = attendanceQuery(cycle?.id, stage).queryKey
+  const { data: attendance } = useQuery({ ...attendanceQuery(cycle?.id, stage), enabled: roundOpen })
 
   const [query, setQuery] = useState('')
   const [busyId, setBusyId] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
 
-  // Presence lives in local state so a tap updates the row instantly; the
-  // fetched attendance seeds it, and a failed write rolls the row back.
-  const [present, setPresent] = useState<Map<string, string>>(new Map())
-  useEffect(() => {
-    setPresent(new Map((attendance ?? []).map((a) => [a.application_id, a.checked_in_at])))
-  }, [attendance])
+  /**
+   * Presence, derived from the cached attendance rather than mirrored into
+   * local state.
+   *
+   * A tap still updates the row instantly — the optimism now lives in the query
+   * cache (see `toggle` below) instead of a second copy seeded by an effect.
+   * That matters here specifically: this screen is used at a door, often on
+   * event wifi, and React Query refetches on reconnect. A local mirror reseeded
+   * from every fetch would let a dropped-and-restored connection revert a
+   * check-in whose write was still in flight.
+   */
+  const present = useMemo(
+    () => new Map((attendance ?? []).map((a) => [a.application_id, a.checked_in_at])),
+    [attendance],
+  )
 
   // application_id → assigned group, so the roster can name it in one lookup.
   const groupByApp = useMemo(() => {
@@ -129,17 +141,20 @@ export default function CheckIn() {
   async function toggle(app: Application) {
     if (!cycle || !stage) return
     const wasPresent = present.has(app.id)
-    const prev = present
     setError(null)
-
-    // Optimistic: reflect the tap before the round-trip.
-    setPresent((curr) => {
-      const next = new Map(curr)
-      if (wasPresent) next.delete(app.id)
-      else next.set(app.id, new Date().toISOString())
-      return next
-    })
     setBusyId(app.id)
+
+    // Write the tap into the cache first, so the row flips before the round
+    // trip. cancelQueries is the part that makes this safe on bad wifi: an
+    // in-flight refetch would otherwise land afterwards and overwrite the tap
+    // with a response that predates it.
+    await queryClient.cancelQueries({ queryKey: attendanceKey })
+    const confirmed = queryClient.getQueryData<AttendanceRecord[]>(attendanceKey)
+    queryClient.setQueryData<AttendanceRecord[]>(attendanceKey, (rows = []) =>
+      wasPresent
+        ? rows.filter((a) => a.application_id !== app.id)
+        : [...rows, { application_id: app.id, stage, checked_in_at: new Date().toISOString() }],
+    )
 
     try {
       if (wasPresent) {
@@ -147,8 +162,21 @@ export default function CheckIn() {
       } else {
         await checkIn({ cycleId: cycle.id, applicationId: app.id, stage })
       }
+      // The server now owns the truth, including who recorded it and when.
+      queryClient.invalidateQueries({ queryKey: attendanceKey })
     } catch (err) {
-      setPresent(prev) // roll the row back to what the server last confirmed
+      // Back to exactly what the server last confirmed — unless there is no
+      // confirmed copy, which happens when the tap beat the first fetch and
+      // cancelQueries above aborted it. setQueryData(key, undefined) is a no-op
+      // in React Query, so restoring that would silently leave the optimistic
+      // row standing as the whole round's attendance, with nothing scheduled to
+      // correct it: the write refreshed dataUpdatedAt, so the entry counts as
+      // fresh for staleTime, and this app turns refetchOnWindowFocus off.
+      if (confirmed) {
+        queryClient.setQueryData(attendanceKey, confirmed)
+      } else {
+        queryClient.invalidateQueries({ queryKey: attendanceKey })
+      }
       setError(err instanceof Error ? err.message : 'Could not update check-in. Try again.')
     } finally {
       setBusyId(null)
