@@ -1121,61 +1121,65 @@ function ReviewGuidelinesDrawer({ onClose }: { onClose: () => void }) {
 
         <div className="divide-y divide-slate-100">
           <section className="px-6 py-4">
-          <div className="flex items-baseline gap-2">
-            <span className="flex h-5 w-5 shrink-0 items-center justify-center self-center rounded-md bg-emerald-600 text-xs font-bold text-white">
-              ✓
-            </span>
-            <h3 className="text-sm font-semibold text-emerald-800">For</h3>
-          </div>
-          <RubricList points={RUBRIC_FOR} tone="for" />
-        </section>
+            <div className="flex items-baseline gap-2">
+              <span className="flex h-5 w-5 shrink-0 items-center justify-center self-center rounded-md bg-emerald-600 text-xs font-bold text-white">
+                ✓
+              </span>
+              <h3 className="text-sm font-semibold text-emerald-800">For</h3>
+            </div>
+            <RubricList points={RUBRIC_FOR} tone="for" />
+          </section>
 
-        <section className="px-6 py-4">
-          <div className="flex items-baseline gap-2">
-            <span className="flex h-5 w-5 shrink-0 items-center justify-center self-center rounded-md bg-rose-600 text-xs font-bold text-white">
-              ✕
-            </span>
-            <h3 className="text-sm font-semibold text-rose-800">Against</h3>
-          </div>
-          <RubricList points={RUBRIC_AGAINST} tone="against" />
-        </section>
+          <section className="px-6 py-4">
+            <div className="flex items-baseline gap-2">
+              <span className="flex h-5 w-5 shrink-0 items-center justify-center self-center rounded-md bg-rose-600 text-xs font-bold text-white">
+                ✕
+              </span>
+              <h3 className="text-sm font-semibold text-rose-800">Against</h3>
+            </div>
+            <RubricList points={RUBRIC_AGAINST} tone="against" />
+          </section>
+        </div>
 
-        <section className="px-6 py-4">
-          <h3 className="text-sm font-semibold text-slate-900">Clears the bar</h3>
-          <RubricList points={['Meets the minimum response length.']} tone="bar" />
-          <p className="mt-3 text-xs font-semibold text-slate-900">GPA:</p>
-          <RubricList points={GPA_THRESHOLDS} tone="bar" />
-        </section>
+        <GroupHeading label="GPA and response guidance" />
 
+        <div className="divide-y divide-slate-100">
+          <section className="px-6 py-4">
+            <h3 className="text-sm font-semibold text-slate-900">Clears the bar</h3>
+            <RubricList points={['Meets the minimum response length.']} tone="bar" />
+            <p className="mt-3 text-xs font-semibold text-slate-900">GPA:</p>
+            <RubricList points={GPA_THRESHOLDS} tone="bar" />
+          </section>
         </div>
 
         <GroupHeading label="Grade specific" />
 
         <div className="divide-y divide-slate-100">
           {GRADE_GUIDANCE.map((grade) => (
-          <section key={grade.heading} className="px-6 py-4">
-            <h3 className="text-sm font-semibold text-slate-900">{grade.heading}</h3>
+            <section key={grade.heading} className="px-6 py-4">
+              <h3 className="text-sm font-semibold text-slate-900">{grade.heading}</h3>
 
-            {/* Labelled rather than left to dot colour alone: a grade section
-                carries both sides, and colour is the one cue a reviewer cannot
-                rely on. */}
-            <p className="mt-3 text-xs font-semibold uppercase tracking-wide text-emerald-700">
-              For
-            </p>
-            <RubricList points={grade.for} tone="for" />
+              {/* Labelled rather than left to dot colour alone: a grade section
+                  carries both sides, and colour is the one cue a reviewer
+                  cannot rely on. */}
+              <p className="mt-3 text-xs font-semibold uppercase tracking-wide text-emerald-700">
+                For
+              </p>
+              <RubricList points={grade.for} tone="for" />
 
-            {grade.against && (
-              <>
-                <p className="mt-3 text-xs font-semibold uppercase tracking-wide text-rose-700">
-                  Against
-                </p>
-                <RubricList points={grade.against} tone="against" />
-              </>
-            )}
-          </section>
+              {grade.against && (
+                <>
+                  <p className="mt-3 text-xs font-semibold uppercase tracking-wide text-rose-700">
+                    Against
+                  </p>
+                  <RubricList points={grade.against} tone="against" />
+                </>
+              )}
+            </section>
           ))}
         </div>
       </div>
+
     </Drawer>
   )
 }
