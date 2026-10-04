@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
+import { useQuery } from '@tanstack/react-query'
 import { listPairwiseQueue, submitPairwiseComparison } from '../api/pairwise'
 import { listUsers } from '../api/applications'
 import { useAuthedSession } from '../context/SessionContext'
@@ -14,7 +15,6 @@ import type {
   User,
 } from '../types'
 import { GRADE_COHORT_LABELS, type Cycle } from '../types'
-import { useAsync } from '../components/useAsync'
 import { Button, Card, Drawer, EmptyState, SectionHeading, Spinner, formatDate } from '../components/ui'
 import { ArrowRightIcon, CheckIcon, ExternalLinkIcon } from '../components/icons'
 import PdfViewer from '../components/PdfViewer'
@@ -56,13 +56,28 @@ export default function ApplicationCompare() {
 
   const targetReviewerId = role === 'admin' && !showOnlyMine ? null : user.id
 
-  const { data, loading } = useAsync<PairwiseComparisonQueueItem[]>(
-    () =>
+  /**
+   * The queue, cached.
+   *
+   * This was useAsync, which fetches on mount and keeps nothing, so every visit
+   * to this screen — and every flip of `showOnlyMine`, which is part of the
+   * dependency list — re-fetched the whole queue. That payload is not small:
+   * data/grading.ts puts each candidate's full essay text on every item, and it
+   * re-signs every pair's resume in one batch, minting URLs the browser then
+   * treated as new objects and downloaded again.
+   *
+   * React Query's defaults (main.tsx: staleTime 30s, no refetch on window
+   * focus) make a return visit reuse what it already has. Keyed on the filter
+   * as well, so switching reviewers is a different cache entry rather than a
+   * reason to discard the current one.
+   */
+  const { data, isPending } = useQuery<PairwiseComparisonQueueItem[]>({
+    queryKey: ['pairwise-queue', cycle?.id, user.id, role, targetReviewerId],
+    queryFn: () =>
       cycle
         ? listPairwiseQueue(cycle.id, user.id, role, targetReviewerId)
         : Promise.resolve([]),
-    [cycle?.id, user.id, role, targetReviewerId],
-  )
+  })
 
   const [localQueue, setLocalQueue] = useState<PairwiseComparisonQueueItem[]>([])
 
@@ -72,13 +87,25 @@ export default function ApplicationCompare() {
     }
   }, [data])
 
-  const { data: users } = useAsync<User[]>(listUsers, [])
+  // Same key the roster and the other screens use, so this is usually already
+  // in the cache by the time a reviewer reaches this page.
+  const { data: users } = useQuery<User[]>({ queryKey: ['users'], queryFn: listUsers })
   const userById = useMemo(
     () => new Map((users ?? []).map((u) => [u.id, u])),
     [users],
   )
 
-  const queue = localQueue
+  /**
+   * localQueue is the optimistic mirror: a submitted choice lands there first
+   * and the server catches up behind it. It starts empty and the effect above
+   * fills it, which was invisible while every mount showed a spinner — but a
+   * cached queue renders immediately, so for one frame there would be data and
+   * an empty mirror, i.e. a flash of "no comparisons assigned" at a reviewer
+   * who just came back to the page. Fall back to the server copy until the
+   * mirror has it. The mirror only ever maps over the queue, so a non-empty one
+   * never becomes empty and this cannot mask a genuinely empty queue.
+   */
+  const queue = localQueue.length > 0 ? localQueue : (data ?? [])
   const unfinished = queue.filter((item) => !item.comparison.submitted_at)
   const completed = queue.length - unfinished.length
   const allCompleted = queue.length > 0 && unfinished.length === 0
@@ -171,7 +198,9 @@ export default function ApplicationCompare() {
     }
   }
 
-  if (loading) {
+  // isPending, not isFetching: a background refresh of a queue we already have
+  // should not replace the pair on screen with a spinner mid-review.
+  if (isPending) {
     return (
       <Card>
         <Spinner label="Loading comparison queue" />
