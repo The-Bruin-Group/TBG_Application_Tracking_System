@@ -65,6 +65,20 @@ export default function Groups() {
   const [message, setMessage] = useState<string | null>(null)
   const [movingAppId, setMovingAppId] = useState<string | null>(null)
 
+  /**
+   * Photos on the group lists, off by default and sharing the roster's key.
+   *
+   * Neither list here is virtualized, so one headshot per member is one
+   * full-size upload per member (see lib/headshots.ts) — a whole round's cohort
+   * across the group cards. stageRevealsIdentity decides whether a face may be
+   * shown at all; this decides whether it is worth the bytes.
+   *
+   * Up here with the other hooks, not beside the render that uses it: this
+   * component returns early for no cycle, no permission and still-loading, so
+   * a hook below those runs on some renders and not others.
+   */
+  const [showPhotos, toggleShowPhotos] = usePersistedToggle(ROSTER_HEADSHOTS_KEY, () => false)
+
   const { data: groups, loading, error, refetch } = useAsync<PnmGroup[]>(
     () => (cycle && stage && canGroup ? listPnmGroups(cycle.id, stage) : Promise.resolve([])),
     [cycle?.id, stage, canGroup],
@@ -305,16 +319,6 @@ export default function Groups() {
 
   const groupRows = groups ?? []
   const isAdmin = role === 'admin'
-
-  /**
-   * Photos on the group lists, off by default and sharing the roster's key.
-   *
-   * Neither list here is virtualized, so one headshot per member is one
-   * full-size upload per member (see lib/headshots.ts) — a whole round's cohort
-   * across the group cards. stageRevealsIdentity decides whether a face may be
-   * shown at all; this decides whether it is worth the bytes.
-   */
-  const [showPhotos, toggleShowPhotos] = usePersistedToggle(ROSTER_HEADSHOTS_KEY, () => false)
 
   return (
     <div className="space-y-6">
