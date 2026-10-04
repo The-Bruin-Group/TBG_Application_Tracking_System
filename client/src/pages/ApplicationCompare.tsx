@@ -1070,6 +1070,21 @@ const DOT: Record<'for' | 'against' | 'bar', string> = {
   bar: 'bg-slate-300',
 }
 
+/**
+ * A group heading: one tier above the section headings beneath it.
+ *
+ * Tinted and bordered rather than just larger, because the sections it covers
+ * already use the only two weights available at this size. `first:border-t-0`
+ * keeps it from doubling the drawer header's own bottom border.
+ */
+function GroupHeading({ label }: { label: string }) {
+  return (
+    <h3 className="border-y border-slate-200 bg-slate-50 px-6 py-2 text-xs font-semibold uppercase tracking-wider text-slate-500 first:border-t-0">
+      {label}
+    </h3>
+  )
+}
+
 /** One list of rubric points. */
 function RubricList({ points, tone }: { points: string[]; tone: 'for' | 'against' | 'bar' }) {
   return (
@@ -1101,8 +1116,11 @@ function ReviewGuidelinesDrawer({ onClose }: { onClose: () => void }) {
         </div>
       </div>
 
-      <div className="flex-1 overflow-y-auto divide-y divide-slate-100">
-        <section className="px-6 py-4">
+      <div className="flex-1 overflow-y-auto">
+        <GroupHeading label="General guidance" />
+
+        <div className="divide-y divide-slate-100">
+          <section className="px-6 py-4">
           <div className="flex items-baseline gap-2">
             <span className="flex h-5 w-5 shrink-0 items-center justify-center self-center rounded-md bg-emerald-600 text-xs font-bold text-white">
               ✓
@@ -1129,7 +1147,12 @@ function ReviewGuidelinesDrawer({ onClose }: { onClose: () => void }) {
           <RubricList points={GPA_THRESHOLDS} tone="bar" />
         </section>
 
-        {GRADE_GUIDANCE.map((grade) => (
+        </div>
+
+        <GroupHeading label="Grade specific" />
+
+        <div className="divide-y divide-slate-100">
+          {GRADE_GUIDANCE.map((grade) => (
           <section key={grade.heading} className="px-6 py-4">
             <h3 className="text-sm font-semibold text-slate-900">{grade.heading}</h3>
 
@@ -1150,7 +1173,8 @@ function ReviewGuidelinesDrawer({ onClose }: { onClose: () => void }) {
               </>
             )}
           </section>
-        ))}
+          ))}
+        </div>
       </div>
     </Drawer>
   )
