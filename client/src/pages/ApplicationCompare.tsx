@@ -991,87 +991,69 @@ function ComparisonQueueDrawer({
 /**
  * The Application Rubric (Application_RubricF26), as reviewer-facing sections.
  *
- * Transcribed from the officers' own rubric, keeping its vocabulary —
- * "priorities" and "red flags" — rather than paraphrasing into a 1-5 scale.
- * `rubric_bands` answers "what does a 4 mean", which is the right question on
- * the grading screen and the wrong one here: nobody assigns a number on this
- * screen, they pick the stronger of two applications. Reusing RubricReference
- * would have looked consistent and read wrong.
+ * The document is organised by category — resume format, experience, clubs,
+ * application questions — each with its own priorities and red flags. Reviewers
+ * on this screen are not grading a category at a time; they are looking at two
+ * whole applications and picking one. So the four general categories are pooled
+ * into a single "yes" list and a single "no" list, which is the shape the
+ * decision actually takes. Grade-specific guidance stays separate below,
+ * because it does not apply to every applicant.
  *
- * Scoped to the Application / Resume round, the one round this screen serves.
  * Kept as a constant rather than seeded into `rubric_bands` because round
  * config has no admin editor — every /api/scoring route is a GET — so the
  * wording changes by deploy either way, and this keeps it in one obvious file.
  */
-const REVIEW_GUIDELINES: {
-  heading: string
-  body?: string
-  note?: { label: string; points: string[] }
-  priorities?: string[]
-  redFlags?: string[]
-}[] = [
+const RUBRIC_YES: string[] = [
+  'Followed our resume format, or a reasonable professional format.',
+  'Quantified bullet points.',
+  'Solid resume formatting.',
+  'A solid professional experience, or several okay experiences.',
+  'High leadership experience.',
+  'Demonstrated initiative.',
+  'Multiple clubs or sports.',
+  'Shows they actually spent time getting to know TBG — attending events, name dropping, personalising it.',
+  'Mentions working with startups.',
+  'Interest in consulting.',
+  'Good personality.',
+  'Well written, meets the length requirement.',
+  'Used a question as an opportunity to showcase their personality, or something they are passionate about.',
+]
+
+const RUBRIC_NO: string[] = [
+  'Numerous spelling, grammar and format errors.',
+  "Doesn't follow basic format.",
+  'Very broad resume points that probably mean they actually did nothing.',
+  'Uneasy on the eyes.',
+  'Using the wrong club name.',
+  'Sounding very cookie-cutter.',
+  'Poorly written, or evidently AI.',
+  'Did not meet the minimum response length.',
+]
+
+/** The bar, by the GPA the applicant reported. */
+const GPA_THRESHOLDS: string[] = [
+  '4.0+ high school unweighted',
+  '3.7+ business',
+  '3.5+ STEM',
+]
+
+/** Guidance that applies to one grade rather than to every applicant. */
+const GRADE_GUIDANCE: { heading: string; yes: string[]; no?: string[] }[] = [
   {
-    heading: 'Resume format',
-    priorities: [
-      'Followed our resume format, or a reasonable professional format.',
-      'Quantified bullet points.',
-      'Solid resume formatting.',
-    ],
-    redFlags: [
-      'Numerous spelling, grammar and format errors.',
-      "Doesn't follow basic format.",
-      'Very broad resume points that probably mean they actually did nothing.',
-      'Uneasy on the eyes.',
-    ],
-    note: {
-      label: 'GPA',
-      points: ['4.0+ high school unweighted', '3.7+ business', '3.5+ STEM'],
-    },
-  },
-  {
-    heading: 'Experience',
-    priorities: ['A solid professional experience, or several okay experiences.'],
-    note: {
-      label: 'Freshmen',
-      points: [
-        'Made the most out of their time in high school.',
-        "Doesn't necessarily have to be an internship, but they did what they were passionate about and seem intelligent enough to contribute to the club positively.",
-      ],
-    },
-  },
-  {
-    heading: 'Clubs and extracurriculars',
-    priorities: [
-      'High leadership experience.',
-      'Demonstrated initiative.',
-      'Multiple clubs or sports.',
-    ],
-  },
-  {
-    heading: 'Application questions',
-    priorities: [
-      'Show that they actually spent their time getting to know TBG — attending events, name dropping, personalising it.',
-      'Mentions working with startups.',
-      'Interest in consulting.',
-      'Good personality.',
-      'Well written, meets the length requirement.',
-      'Used a question as an opportunity to showcase their personality, or something they are passionate about.',
-    ],
-    redFlags: [
-      'Using the wrong club name.',
-      'Sounding very cookie-cutter.',
-      'Poorly written, or evidently AI.',
-      'Did not meet the minimum response length.',
+    heading: 'Freshmen',
+    yes: [
+      'Made the most out of their time in high school.',
+      "Doesn't necessarily have to be an internship, but they did what they were passionate about and seem intelligent enough to contribute to the club positively.",
     ],
   },
   {
     heading: 'Sophomores',
-    priorities: [
+    yes: [
       'Consulting. We are a consulting club at the end of the day.',
       'Has established themselves at UCLA, with minimal things from high school.',
       'Had some sort of experience over the summer.',
     ],
-    redFlags: [
+    no: [
       'No business involvement.',
       'In a finance club.',
       'Very evidently going into CS.',
@@ -1079,6 +1061,25 @@ const REVIEW_GUIDELINES: {
     ],
   },
 ]
+
+/** One bullet list, coloured by whether it is a yes or a no. */
+function RubricList({ points, tone }: { points: string[]; tone: 'yes' | 'no' }) {
+  return (
+    <ul className="mt-2 space-y-1.5">
+      {points.map((point) => (
+        <li key={point} className="flex gap-2 text-xs leading-relaxed text-slate-700">
+          <span
+            aria-hidden
+            className={`mt-1.5 h-1 w-1 shrink-0 rounded-full ${
+              tone === 'yes' ? 'bg-emerald-500' : 'bg-rose-500'
+            }`}
+          />
+          <span>{point}</span>
+        </li>
+      ))}
+    </ul>
+  )
+}
 
 /** The guidelines panel. Same slide-over the comparison queue uses. */
 function ReviewGuidelinesDrawer({ onClose }: { onClose: () => void }) {
@@ -1103,59 +1104,42 @@ function ReviewGuidelinesDrawer({ onClose }: { onClose: () => void }) {
       </div>
 
       <div className="flex-1 overflow-y-auto divide-y divide-slate-100">
-        {REVIEW_GUIDELINES.map((section) => (
-          <section key={section.heading} className="px-6 py-4">
-            <h3 className="text-sm font-semibold text-slate-900">{section.heading}</h3>
-            {section.body && (
-              <p className="mt-1.5 text-xs leading-relaxed text-slate-600">{section.body}</p>
-            )}
+        <section className="px-6 py-4">
+          <div className="flex items-center gap-2">
+            <span className="flex h-5 w-5 items-center justify-center rounded-md bg-emerald-600 text-xs font-bold text-white">
+              ✓
+            </span>
+            <h3 className="text-sm font-semibold text-emerald-800">Yes</h3>
+          </div>
+          <RubricList points={RUBRIC_YES} tone="yes" />
 
-            {section.priorities && (
-              <>
-                <p className="mt-3 text-xs font-semibold uppercase tracking-wide text-emerald-700">
-                  Priorities
-                </p>
-                <ul className="mt-1.5 space-y-1.5">
-                  {section.priorities.map((point) => (
-                    <li key={point} className="flex gap-2 text-xs leading-relaxed text-slate-700">
-                      <span aria-hidden className="mt-1.5 h-1 w-1 shrink-0 rounded-full bg-emerald-500" />
-                      <span>{point}</span>
-                    </li>
-                  ))}
-                </ul>
-              </>
-            )}
+          <div className="mt-3 rounded-lg bg-slate-50 px-3 py-2.5">
+            <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">GPA</p>
+            <ul className="mt-1 space-y-1">
+              {GPA_THRESHOLDS.map((point) => (
+                <li key={point} className="text-xs leading-relaxed text-slate-600">
+                  {point}
+                </li>
+              ))}
+            </ul>
+          </div>
+        </section>
 
-            {section.redFlags && (
-              <>
-                <p className="mt-3 text-xs font-semibold uppercase tracking-wide text-rose-700">
-                  Red flags
-                </p>
-                <ul className="mt-1.5 space-y-1.5">
-                  {section.redFlags.map((point) => (
-                    <li key={point} className="flex gap-2 text-xs leading-relaxed text-slate-700">
-                      <span aria-hidden className="mt-1.5 h-1 w-1 shrink-0 rounded-full bg-rose-500" />
-                      <span>{point}</span>
-                    </li>
-                  ))}
-                </ul>
-              </>
-            )}
+        <section className="px-6 py-4">
+          <div className="flex items-center gap-2">
+            <span className="flex h-5 w-5 items-center justify-center rounded-md bg-rose-600 text-xs font-bold text-white">
+              ✕
+            </span>
+            <h3 className="text-sm font-semibold text-rose-800">No</h3>
+          </div>
+          <RubricList points={RUBRIC_NO} tone="no" />
+        </section>
 
-            {section.note && (
-              <div className="mt-3 rounded-lg bg-slate-50 px-3 py-2.5">
-                <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
-                  {section.note.label}
-                </p>
-                <ul className="mt-1 space-y-1">
-                  {section.note.points.map((point) => (
-                    <li key={point} className="text-xs leading-relaxed text-slate-600">
-                      {point}
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            )}
+        {GRADE_GUIDANCE.map((grade) => (
+          <section key={grade.heading} className="px-6 py-4">
+            <h3 className="text-sm font-semibold text-slate-900">{grade.heading}</h3>
+            <RubricList points={grade.yes} tone="yes" />
+            {grade.no && <RubricList points={grade.no} tone="no" />}
           </section>
         ))}
       </div>
