@@ -104,6 +104,56 @@ export async function driveAccessToken(env: Bindings): Promise<string> {
   return (await inflight).token
 }
 
+/**
+ * Longest edge for a JPEG rendition, in pixels.
+ *
+ * Drive hands back `thumbnailLink` sized `=s220`, which is unusable at display
+ * size, so the rewrite below is a correctness requirement rather than a tuning
+ * knob. It is a maximum and never an upscale: a 450x450 original comes back
+ * 450x450, so this is safe to apply blanket.
+ */
+const RENDITION_EDGE = 2000
+
+/** Drive's own sizing suffix (`=s220`, `=w200-h150`) replaced with ours. */
+function sizedRendition(link: string): string {
+  return /=[-a-z0-9]+$/.test(link)
+    ? link.replace(/=[-a-z0-9]+$/, `=s${RENDITION_EDGE}`)
+    : `${link}=s${RENDITION_EDGE}`
+}
+
+/**
+ * A JPEG rendition of a Drive file, or null when Drive has none yet.
+ *
+ * Browsers ship their own image decoders and never ask the operating system, so
+ * only Safari — which delegates to ImageIO — can display a HEIC/HEIF upload.
+ * Chrome and Firefox decline the format because it wraps HEVC, which is
+ * patent-encumbered; that is a licensing position, not an oversight, so it will
+ * not change. Storing the bytes therefore does not make them viewable.
+ *
+ * Drive already holds a JPEG preview of every image it has, generated for its
+ * own web UI — which cannot rely on browser HEIC support either — with EXIF
+ * rotation applied. So the rendition is both renderable and the right way up,
+ * which a transcode of our own would have to get right by hand.
+ *
+ * The returned URL needs no Authorization header (one is accepted and ignored)
+ * and is short-lived: fetch it immediately.
+ *
+ * Null deliberately folds two cases together — Drive has not generated the
+ * rendition yet, likeliest for a file uploaded seconds ago, and a transient
+ * failure reading the metadata. Neither is permanent, and the caller is patient
+ * with both.
+ */
+export async function driveJpegRendition(env: Bindings, fileId: string): Promise<string | null> {
+  const res = await fetch(
+    `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}` +
+      `?fields=thumbnailLink&supportsAllDrives=true`,
+    { headers: { Authorization: `Bearer ${await driveAccessToken(env)}` } },
+  )
+  if (!res.ok) return null
+  const { thumbnailLink } = (await res.json()) as { thumbnailLink?: string }
+  return thumbnailLink ? sizedRendition(thumbnailLink) : null
+}
+
 /** Download URL for a Drive file's bytes. */
 export function driveDownloadUrl(fileId: string): string {
   return (

@@ -33,6 +33,12 @@ interface Captured {
   uploads: { path: string; contentType: string | null; contentLength: string | null }[]
   tokenMints: number
   driveGets: string[]
+  /** `files.get?fields=thumbnailLink` lookups — the rendition metadata call. */
+  metadataGets: string[]
+  /** Fetches of the rendition URL itself. */
+  renditionGets: string[]
+  /** Whether the original (undisplayable) body was cancelled rather than read. */
+  originalCancelled: boolean
 }
 
 const realFetch = globalThis.fetch
@@ -51,10 +57,35 @@ interface StubOptions {
   tokenStatus?: number
   /** The token request throws instead of answering, as on a network failure. */
   tokenUnreachable?: boolean
+  /** What `fields=thumbnailLink` answers with; null means Drive has no preview. */
+  thumbnailLink?: string | null
+  metadataStatus?: number
+  renditionStatus?: number
+  renditionBody?: string
 }
 
 function installStub(opts: StubOptions = {}) {
-  captured = { updates: [], uploads: [], tokenMints: 0, driveGets: [] }
+  captured = {
+    updates: [],
+    uploads: [],
+    tokenMints: 0,
+    driveGets: [],
+    metadataGets: [],
+    renditionGets: [],
+    originalCancelled: false,
+  }
+
+  /** A body that records being cancelled, so "never downloaded" is testable. */
+  const cancellableBody = (text: string) =>
+    new ReadableStream<Uint8Array>({
+      pull(controller) {
+        controller.enqueue(new TextEncoder().encode(text))
+        controller.close()
+      },
+      cancel() {
+        captured.originalCancelled = true
+      },
+    })
 
   const {
     row = ROW,
@@ -66,6 +97,10 @@ function installStub(opts: StubOptions = {}) {
     storageBody = '{}',
     tokenStatus = 200,
     tokenUnreachable = false,
+    thumbnailLink = 'https://lh3.googleusercontent.com/drive-storage/AJQW-stub=s220',
+    metadataStatus = 200,
+    renditionStatus = 200,
+    renditionBody = '\xff\xd8\xff stub jpeg bytes',
   } = opts
 
   globalThis.fetch = (async (input: any, init?: RequestInit): Promise<Response> => {
@@ -79,12 +114,34 @@ function installStub(opts: StubOptions = {}) {
       return Response.json({ access_token: 'access-token', expires_in: 3600 })
     }
 
+    // Before the media branch: both are drive/v3/files URLs, and this one is
+    // distinguished only by its `fields` query.
+    if (url.includes('fields=thumbnailLink')) {
+      captured.metadataGets.push(url)
+      if (metadataStatus !== 200) return new Response('meta error', { status: metadataStatus })
+      return Response.json(thumbnailLink ? { thumbnailLink } : {})
+    }
+
+    if (url.includes('lh3.googleusercontent.com')) {
+      captured.renditionGets.push(url)
+      if (renditionStatus !== 200) {
+        return new Response('rendition error', { status: renditionStatus })
+      }
+      return new Response(renditionBody, {
+        status: 200,
+        headers: {
+          'content-type': 'image/jpeg',
+          'content-length': String(renditionBody.length),
+        },
+      })
+    }
+
     if (url.includes('googleapis.com/drive/v3/files')) {
       captured.driveGets.push(url)
       if (driveStatus !== 200) return new Response('drive error', { status: driveStatus })
       const headers: Record<string, string> = { 'content-type': driveContentType }
       if (!omitContentLength) headers['content-length'] = String(driveBody.length)
-      return new Response(driveBody, { status: 200, headers })
+      return new Response(cancellableBody(driveBody), { status: 200, headers })
     }
 
     if (url.includes('/storage/v1/object/documents/')) {
@@ -113,12 +170,12 @@ function installStub(opts: StubOptions = {}) {
 }
 
 /** One message, recording what the handler decided to do with it. */
-function message(attempts = 1) {
+function message(attempts = 1, kind: DocKind = 'resume') {
   const outcome = { acked: false, retried: false, delaySeconds: undefined as number | undefined }
   return {
     outcome,
     msg: {
-      body: { application_id: 'app-1', kind: 'resume' as const },
+      body: { application_id: 'app-1', kind },
       attempts,
       ack: () => {
         outcome.acked = true
@@ -131,8 +188,24 @@ function message(attempts = 1) {
   }
 }
 
-async function run(count = 1, attempts = 1, env: Record<string, string> = ENV) {
-  const built = Array.from({ length: count }, () => message(attempts))
+type DocKind = 'resume' | 'name_blocked_resume' | 'headshot'
+
+/** The row the webhook writes for a headshot: `.jpg` path, guessed JPEG type. */
+const HEADSHOT_ROW = {
+  storage_path: 'app-1/headshot.jpg',
+  source_file_id: 'drive-file-1',
+  content_type: 'image/jpeg',
+  sync_status: 'pending',
+  sync_attempts: 0,
+}
+
+async function run(
+  count = 1,
+  attempts = 1,
+  env: Record<string, string> = ENV,
+  kind: DocKind = 'resume',
+) {
+  const built = Array.from({ length: count }, () => message(attempts, kind))
   let ackedAll = false
   const batch = {
     messages: built.map((b) => b.msg),
@@ -342,6 +415,99 @@ describe('doc-sync queue consumer', () => {
     assert.equal(captured.tokenMints, 0)
     assert.equal(captured.driveGets.length, 0)
     assert.equal(captured.updates.length, 0, 'rows keep their budget for when the secrets arrive')
+  })
+
+  // -------------------------------------------------------------------------
+  // Undisplayable image formats: Drive's JPEG rendition
+  // -------------------------------------------------------------------------
+
+  it('lands Drive\'s JPEG rendition for a HEIC headshot', async () => {
+    installStub({ row: HEADSHOT_ROW, driveContentType: 'image/heif' })
+    const [outcome] = await run(1, 1, ENV, 'headshot')
+
+    assert.equal(captured.metadataGets.length, 1, 'should ask Drive for a rendition')
+    assert.equal(captured.renditionGets.length, 1, 'should fetch the rendition')
+    assert.equal(captured.uploads.length, 1)
+    assert.equal(
+      captured.uploads[0].contentType,
+      'image/jpeg',
+      'the bytes stored must be the JPEG, not the HEIF',
+    )
+    assert.equal(captured.updates.at(-1).sync_status, 'ready')
+    assert.equal(captured.updates.at(-1).content_type, 'image/jpeg')
+    assert.equal(outcome.acked, true)
+  })
+
+  it('sizes the rendition up from Drive\'s 220px default', async () => {
+    installStub({ row: HEADSHOT_ROW, driveContentType: 'image/heif' })
+    await run(1, 1, ENV, 'headshot')
+
+    // =s220 is unusable at display size; the rewrite is the whole point.
+    assert.ok(captured.renditionGets[0].endsWith('=s2000'), captured.renditionGets[0])
+    assert.ok(!captured.renditionGets[0].includes('=s220&'))
+  })
+
+  it('downloads the rendition instead of the original, which it cancels', async () => {
+    installStub({ row: HEADSHOT_ROW, driveContentType: 'image/heif' })
+    await run(1, 1, ENV, 'headshot')
+
+    assert.equal(captured.originalCancelled, true, 'the HEIF body should never transfer')
+  })
+
+  it('waits for a rendition Drive has not generated yet', async () => {
+    // A file uploaded seconds ago can reach the consumer first. Absence of a
+    // preview is not proof there will never be one.
+    installStub({ row: HEADSHOT_ROW, driveContentType: 'image/heif', thumbnailLink: null })
+    const [outcome] = await run(1, 1, ENV, 'headshot')
+
+    assert.equal(outcome.retried, true, 'a missing rendition is transient at first')
+    assert.equal(outcome.acked, false)
+    assert.equal(outcome.delaySeconds, 300)
+    assert.notEqual(captured.updates.at(-1).sync_status, 'failed')
+  })
+
+  it('gives up on a previewless file once it has had its chances', async () => {
+    installStub({
+      row: { ...HEADSHOT_ROW, sync_attempts: 3 },
+      driveContentType: 'image/heif',
+      thumbnailLink: null,
+    })
+    const [outcome] = await run(1, 1, ENV, 'headshot')
+
+    assert.equal(outcome.acked, true)
+    assert.equal(outcome.retried, false)
+    assert.equal(captured.updates.at(-1).sync_status, 'failed')
+    assert.match(captured.updates.at(-1).sync_error, /re-upload as JPEG or PNG/)
+  })
+
+  it('retries a rendition fetch that fails transiently', async () => {
+    installStub({ row: HEADSHOT_ROW, driveContentType: 'image/heif', renditionStatus: 503 })
+    const [outcome] = await run(1, 1, ENV, 'headshot')
+
+    assert.equal(outcome.retried, true)
+    assert.equal(outcome.delaySeconds, 60)
+    assert.match(captured.updates.at(-1).sync_error, /rendition 503/)
+  })
+
+  it('never renders a resume as a JPEG, whatever Drive served', async () => {
+    // The storage path ends `.pdf`; a JPEG written there would be a 'ready' row
+    // that PdfViewer fails on silently.
+    installStub({ driveContentType: 'image/heif', storageStatus: 400 })
+    const [outcome] = await run(1, 1, ENV, 'resume')
+
+    assert.equal(captured.metadataGets.length, 0, 'a resume must never be thumbnailed')
+    assert.equal(captured.renditionGets.length, 0)
+    assert.equal(captured.updates.at(-1).sync_status, 'failed')
+    assert.equal(outcome.acked, true)
+  })
+
+  it('leaves a headshot Storage already accepts on the plain path', async () => {
+    installStub({ row: HEADSHOT_ROW, driveContentType: 'image/webp' })
+    await run(1, 1, ENV, 'headshot')
+
+    assert.equal(captured.metadataGets.length, 0, 'webp needs no rendition')
+    assert.equal(captured.uploads[0].contentType, 'image/webp')
+    assert.equal(captured.updates.at(-1).sync_status, 'ready')
   })
 
   it('charges an unexpected failure to the row so it cannot loop forever', async () => {
