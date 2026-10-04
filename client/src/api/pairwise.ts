@@ -345,11 +345,16 @@ export async function reassignReviewerQueue(input: {
 }
 
 /**
- * Redistributes OPEN (unsubmitted) comparisons to level each member's total open
- * load across the whole cycle — so a mid-cycle joiner stops trailing early
- * joiners. Balancing is whole-cycle by total load (pool does not partition it);
- * the returned summary is scoped to `pool` only for the on-screen display, to
- * mirror `generatePairwiseAssignments`. Completed judgments are never moved.
+ * Moves OPEN (unsubmitted) comparisons to level each member's TOTAL comparison
+ * count — submitted + open — across the whole cycle, so a mid-cycle joiner stops
+ * trailing early joiners AND a member who has already judged far more than their
+ * share is handed nothing further (their open rows are released to the others
+ * instead). Submitted work is frozen, so it acts as a floor: credit for judgments
+ * already made comes off that member's remaining queue.
+ *
+ * Balancing is whole-cycle by total load (pool does not partition it); the
+ * returned summary is scoped to `pool` only for the on-screen display, to mirror
+ * `generatePairwiseAssignments`. Completed judgments are never moved.
  */
 export async function rebalancePairwiseAssignments(input: {
   cycleId: string
@@ -380,8 +385,10 @@ export async function rebalancePairwiseAssignments(input: {
     buckets.set(cohort, list)
   }
 
-  // Balance each cohort's open comparisons independently across all members, so
-  // every member ends up with an even share from every cohort.
+  // Balance each cohort independently across all members, so every member ends
+  // up with an even share of every cohort's TOTAL work. Per-cohort submitted
+  // counts are the floors, so a member who has already judged a lot of one
+  // cohort stops receiving from that cohort while still taking work in others.
   const reassignments: { id: string; to: string }[] = []
   for (const bucketRows of buckets.values()) {
     const result = computeRebalance(bucketRows, memberIds)

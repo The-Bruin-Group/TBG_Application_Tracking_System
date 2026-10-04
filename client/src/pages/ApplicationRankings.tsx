@@ -407,7 +407,8 @@ export default function ApplicationRankings() {
     setActionError(null)
     setActionSuccess(null)
     try {
-      // Rebalances every cohort's open comparisons evenly across all members.
+      // Evens out each member's TOTAL comparisons (submitted + open) per cohort;
+      // members already ahead on completed work receive nothing further.
       const summary = await rebalancePairwiseAssignments({
         cycleId: cycle.id,
         targetComparisonsPerApplicant: targetCoverage,

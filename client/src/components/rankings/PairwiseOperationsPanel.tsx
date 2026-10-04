@@ -55,7 +55,7 @@ function MaintenanceMenu({
     },
     {
       label: rebalancing ? 'Rebalancing…' : 'Rebalance load',
-      hint: 'Spread open comparisons evenly across reviewers, including new joiners.',
+      hint: 'Even out total comparisons per reviewer. Already-judged work counts, so reviewers who are ahead get fewer.',
       onClick: onRebalance,
     },
   ]

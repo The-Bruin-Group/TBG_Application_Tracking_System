@@ -6,9 +6,18 @@
  *
  * PROBLEM. `generatePairwiseAssignments` only balances *new* pairs; it never
  * moves an existing one. A member who joins mid-cycle therefore carries less
- * open work than an early joiner, and nothing levels it out. This module
- * redistributes OPEN (unsubmitted) comparisons to equalize each member's total
- * open load across the whole cycle, while:
+ * work than an early joiner, and nothing levels it out.
+ *
+ * WHAT GETS EQUALIZED: TOTAL comparisons (submitted + open), not the open queue.
+ * Levelling the open queue alone gives a member who has already judged 40 the
+ * same remaining work as a member who has judged 0 — the first ends the cycle
+ * having done 40 more. Balancing on the total instead means a member who is far
+ * ahead is handed NO further comparisons until the rest catch up to them.
+ * Submitted rows are frozen, so each member's submitted count is a FLOOR on
+ * their final total; a member already past the fair share cannot be brought
+ * down, only excluded from receiving more.
+ *
+ * Invariants, unchanged:
  *   - FROZEN: never touching a submitted row,
  *   - COVERAGE PRESERVED: only permuting reviewer_id (the pair multiset is
  *     unchanged, so per-applicant coverage and graph connectivity are intact),
@@ -19,11 +28,18 @@
  * A row that stays with its reviewer is always legal and costs 0; a move costs
  * 1. So minimizing moves splits into two exact steps:
  *
- *   Step 1 — pick ±1 target loads that minimize forced moves. With Q open rows
- *   and k members, floor = ⌊Q/k⌋ and r = Q mod k. Give the r members with the
- *   highest current open count a cap of floor+1, the rest floor. This maximizes
- *   retained rows, i.e. minimizes the surplus that must move. Members over their
- *   cap are donors; under are recipients.
+ *   Step 1 — water-fill to a target TOTAL level. With Q open rows to place and
+ *   submitted counts S_m, find the smallest level L with
+ *   Σ_m max(0, L − S_m) ≥ Q: that is the lowest ceiling the open rows can be
+ *   poured up to. Every member is allocated up to L−1 − S_m, and the leftover
+ *   R = Q − Σ max(0, (L−1) − S_m) units go one each to members who can still
+ *   rise to L. Final totals are therefore L−1 or L for everyone except members
+ *   already above L, who are LOCKED at their submitted count and get an open
+ *   cap of 0. (A flat ⌊Q/k⌋ split is the special case where nobody has
+ *   submitted anything.) The leftover units are handed out preferring members
+ *   whose current open count already exceeds their base cap, since only those
+ *   turn a bonus slot into a retained row — that keeps the move count minimal.
+ *   Members over their cap are donors; under are recipients.
  *
  *   Step 2 — place every donor's surplus into recipient slots via max-flow.
  *   Because target coverage means the SAME pair legitimately has several open
@@ -53,6 +69,12 @@ export interface RebalanceResult {
   reassignments: Reassignment[]
   /** Open-row count per member after the reassignments are applied. */
   finalOpenLoad: Map<string, number>
+  /**
+   * TOTAL (submitted + open) count per member after the reassignments — the
+   * quantity being equalized. Members whose submitted count already exceeds the
+   * level sit above it and receive nothing.
+   */
+  finalTotalLoad: Map<string, number>
 }
 
 function pairKey(a: string, b: string): string {
@@ -132,9 +154,13 @@ class MaxFlow {
 }
 
 /**
- * Computes the minimum-move reassignment that levels total open load to ±1.
+ * Computes the minimum-move reassignment that levels each member's TOTAL
+ * comparison count (submitted + open) as evenly as frozen submitted work allows:
+ * every member ends on one of two adjacent totals, except members whose already
+ * submitted count sits above that level, who receive nothing further.
+ *
  * Inputs are read-only; the caller applies `reassignments` (updates reviewer_id
- * on those rows) and may show `finalOpenLoad`.
+ * on those rows) and may show `finalOpenLoad` / `finalTotalLoad`.
  */
 export function computeRebalance(
   rows: RebalanceRow[],
@@ -152,7 +178,23 @@ export function computeRebalance(
     }
   }
 
-  const empty = (): RebalanceResult => ({ reassignments: [], finalOpenLoad: new Map(currentOpen) })
+  // Submitted work is frozen, so this is a floor on each member's final total
+  // and the reason the split is a water-fill rather than a flat ⌊Q/k⌋.
+  const submitted = new Map<string, number>(memberIds.map((m) => [m, 0]))
+  for (const r of rows) {
+    if (r.submitted_at !== null && memberSet.has(r.reviewer_id)) {
+      submitted.set(r.reviewer_id, (submitted.get(r.reviewer_id) ?? 0) + 1)
+    }
+  }
+
+  const totalsFrom = (open: Map<string, number>): Map<string, number> =>
+    new Map(memberIds.map((m) => [m, (submitted.get(m) ?? 0) + (open.get(m) ?? 0)]))
+
+  const empty = (): RebalanceResult => ({
+    reassignments: [],
+    finalOpenLoad: new Map(currentOpen),
+    finalTotalLoad: totalsFrom(currentOpen),
+  })
   if (k === 0 || Q === 0) return empty()
 
   // Pairs each member already holds (open OR submitted) — the uniqueness edge.
@@ -163,16 +205,42 @@ export function computeRebalance(
     }
   }
 
-  // Step 1: ±1 caps that minimize forced moves — give floor+1 to the members
-  // with the most current open work. Deterministic tie-break by id.
-  const floor = Math.floor(Q / k)
-  const extra = Q % k
-  const byLoadDesc = [...memberIds].sort((a, b) => {
-    const d = (currentOpen.get(b) ?? 0) - (currentOpen.get(a) ?? 0)
-    return d !== 0 ? d : a < b ? -1 : a > b ? 1 : 0
-  })
-  const cap = new Map<string, number>()
-  byLoadDesc.forEach((m, i) => cap.set(m, i < extra ? floor + 1 : floor))
+  // Step 1: water-fill the Q open rows up to a target TOTAL level.
+  //
+  // f(L) = Σ max(0, L − submitted) is how many open rows fit if nobody's total
+  // may exceed L. It is non-decreasing, so the smallest feasible ceiling is the
+  // first L with f(L) >= Q; pouring to L−1 leaves R rows over, and those R go
+  // one each to members who can still rise to L. Members already above L−1 are
+  // locked at their submitted count: cap 0, they receive nothing.
+  const fits = (level: number): number =>
+    memberIds.reduce((sum, m) => sum + Math.max(0, level - (submitted.get(m) ?? 0)), 0)
+
+  let level = Math.min(...memberIds.map((m) => submitted.get(m) ?? 0))
+  while (fits(level) < Q) level += 1
+
+  const base = level - 1
+  const cap = new Map<string, number>(
+    memberIds.map((m) => [m, Math.max(0, base - (submitted.get(m) ?? 0))]),
+  )
+  let leftover = Q - fits(base)
+
+  // Hand the leftover units to members who can still take one (submitted <= base),
+  // preferring those whose current open count already exceeds their base cap:
+  // only for those does a bonus slot retain a row that would otherwise move, so
+  // this keeps the move count at the forced minimum. Deterministic tie-break by id.
+  const bonusOrder = memberIds
+    .filter((m) => (submitted.get(m) ?? 0) <= base)
+    .sort((a, b) => {
+      const surplusA = (currentOpen.get(a) ?? 0) - (cap.get(a) ?? 0)
+      const surplusB = (currentOpen.get(b) ?? 0) - (cap.get(b) ?? 0)
+      if (surplusA !== surplusB) return surplusB - surplusA
+      return a < b ? -1 : a > b ? 1 : 0
+    })
+  for (const m of bonusOrder) {
+    if (leftover <= 0) break
+    cap.set(m, (cap.get(m) ?? 0) + 1)
+    leftover -= 1
+  }
 
   // Recipients get residual slots; donors shed their surplus rows. Orphan rows
   // (reviewer no longer a member) are all surplus.
@@ -278,5 +346,5 @@ export function computeRebalance(
     finalOpenLoad.set(to, (finalOpenLoad.get(to) ?? 0) + 1)
   }
 
-  return { reassignments, finalOpenLoad }
+  return { reassignments, finalOpenLoad, finalTotalLoad: totalsFrom(finalOpenLoad) }
 }
