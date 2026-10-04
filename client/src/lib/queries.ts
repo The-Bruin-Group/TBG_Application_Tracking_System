@@ -1,7 +1,9 @@
 import { listApplications, listUsers } from '../api/applications'
 import { listAttendance, type AttendanceRecord } from '../api/attendance'
-import { listPnmGroups, type PnmGroup } from '../api/groups'
+import { listGroupableApplicants, listPnmGroups, type PnmGroup, type PnmGroupMember } from '../api/groups'
 import { listReferrals } from '../api/referrals'
+import { listTeam, type TeamRow } from '../api/team'
+import type { QueryClient } from '@tanstack/react-query'
 import { listGradingQueue, listReviewsForReviewer } from '../api/reviews'
 import { listPairwiseQueue } from '../api/pairwise'
 import {
@@ -56,6 +58,22 @@ import type { Application, PairwiseComparisonQueueItem, Referral, Review, Role, 
  */
 
 /**
+ * How long the slow-changing reads stay fresh: the rubric, the staff directory
+ * and the team list. They barely move during a round, so the app-wide 30s
+ * (main.tsx) refetched them on almost every screen change for nothing.
+ *
+ * gcTime has to be raised with it. React Query drops an entry nobody is
+ * watching after gcTime (5 min by default), and a dropped entry is fetched
+ * again however fresh it was — so a 15-minute staleTime under a 5-minute gcTime
+ * would mean 5 minutes in practice.
+ *
+ * The rubric has no edit path in the client; the staff and team reads are
+ * edited on Team and Settings, which call invalidateStaff so an edit shows at
+ * once rather than after the window.
+ */
+const SLOW_CHANGING = { staleTime: 15 * 60_000, gcTime: 30 * 60_000 } as const
+
+/**
  * Every application in a cycle, with signed headshot URLs (staff only).
  *
  * Each of these carries the key and the fetcher and nothing else. `enabled`
@@ -78,6 +96,7 @@ export function usersQuery() {
   return {
     queryKey: ['users'] as const,
     queryFn: (): Promise<User[]> => listUsers(),
+    ...SLOW_CHANGING,
   }
 }
 
@@ -191,11 +210,12 @@ export function myReviewsQuery(userId: string, stage: Stage | null) {
   }
 }
 
-/** A round's rubric categories. Admin-configured, rarely changes mid-round. */
+/** A round's rubric categories. Configured in the database, not from the app. */
 export function roundCategoriesQuery(cycleId: string | undefined, stage: Stage | null) {
   return {
     queryKey: ['round-categories', cycleId, stage] as const,
     queryFn: (): Promise<RoundCategory[]> => getRoundCategories(cycleId!, stage!),
+    ...SLOW_CHANGING,
   }
 }
 
@@ -204,6 +224,7 @@ export function rubricBandsQuery(cycleId: string | undefined, stage: Stage | nul
   return {
     queryKey: ['rubric-bands', cycleId, stage] as const,
     queryFn: (): Promise<RubricBand[]> => getRubricBands(cycleId!, stage!),
+    ...SLOW_CHANGING,
   }
 }
 
@@ -272,5 +293,41 @@ export function pairwiseQueueQuery(
     queryKey: ['pairwise-queue', cycleId, userId, role, filterReviewerId] as const,
     queryFn: (): Promise<PairwiseComparisonQueueItem[]> =>
       listPairwiseQueue(cycleId!, userId, role, filterReviewerId),
+  }
+}
+
+/** The club roster for a round: members, roles and review progress. */
+export function teamQuery(cycleId: string | undefined, stage: Stage | null) {
+  return {
+    queryKey: ['team', cycleId, stage] as const,
+    queryFn: (): Promise<TeamRow[]> => listTeam(cycleId ?? null, stage),
+    ...SLOW_CHANGING,
+  }
+}
+
+/**
+ * After a role or name change. The staff directory and every cached team list
+ * hold names and roles; marking them stale means the screen in use refetches
+ * and the others do when next opened.
+ */
+export function invalidateStaff(queryClient: QueryClient): Promise<unknown> {
+  return Promise.all([
+    queryClient.invalidateQueries({ queryKey: usersQuery().queryKey }),
+    queryClient.invalidateQueries({ queryKey: ['team'] }),
+  ])
+}
+
+/**
+ * Everyone eligible for a group round, so the Groups screen can surface anyone
+ * who sits in no group — usually a candidate advanced after the draw. Admin
+ * only; members must leave it disabled.
+ *
+ * Advancing a candidate changes this list, so Deliberation invalidates it by
+ * its ['groupable', cycleId] prefix along with the roster.
+ */
+export function groupableQuery(cycleId: string | undefined, stage: Stage | null) {
+  return {
+    queryKey: ['groupable', cycleId, stage] as const,
+    queryFn: (): Promise<PnmGroupMember[]> => listGroupableApplicants(cycleId!, stage!),
   }
 }

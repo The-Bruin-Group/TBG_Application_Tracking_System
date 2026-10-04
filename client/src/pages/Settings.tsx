@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
 import { Button, Card, SectionHeading } from '../components/ui'
 import { useSession } from '../context/SessionContext'
 import { updateOwnName } from '../api/team'
+import { invalidateStaff } from '../lib/queries'
 import { getSignedAvatarUrl, removeOwnAvatar, uploadOwnAvatar } from '../lib/avatars'
 import { IMAGE_ACCEPT } from '../lib/imageUploads'
 
@@ -22,6 +24,7 @@ const ROLE_LABELS: Record<string, string> = {
  */
 export default function Settings() {
   const { user, role, refreshProfile } = useSession()
+  const queryClient = useQueryClient()
 
   const [firstName, setFirstName] = useState('')
   const [lastName, setLastName] = useState('')
@@ -98,6 +101,9 @@ export default function Settings() {
     // Pull the row back so the header, avatar and roster reflect the new name
     // without a reload.
     await refreshProfile()
+    // The staff directory and team lists are cached for minutes, not seconds
+    // (lib/queries.ts), so they would otherwise show the old name for a while.
+    void invalidateStaff(queryClient)
     setBusy(false)
     setSaved(true)
   }

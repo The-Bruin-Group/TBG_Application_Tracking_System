@@ -11,11 +11,10 @@ import {
   reassignReviewerQueue,
   rebalancePairwiseAssignments,
 } from '../api/pairwise'
-import { listTeam } from '../api/team'
 import type { PairwisePlanResult } from '../lib/pairwiseMatching'
 import { PreFlightPreviewModal } from '../components/pairwise/PreFlightPreviewModal'
 import { ActiveReviewerModal } from '../components/pairwise/ActiveReviewerModal'
-import { adjustedScoresQuery, applicationsQuery, rankingsQuery, scoresQuery } from '../lib/queries'
+import { adjustedScoresQuery, applicationsQuery, rankingsQuery, scoresQuery, teamQuery } from '../lib/queries'
 import { type RankingRow } from '../api/scoring'
 import { useCycle } from '../context/CycleContext'
 import {
@@ -138,8 +137,7 @@ export default function ApplicationRankings() {
 
   // Team reviewers & active reviewer selection
   const { data: teamMembers } = useQuery({
-    queryKey: ['team', cycle?.id, 'application'],
-    queryFn: () => listTeam(cycle!.id, 'application'),
+    ...teamQuery(cycle?.id, 'application'),
     enabled: pairwiseEnabled,
   })
   const [activeReviewerIds, setActiveReviewerIds] = useState<string[] | null>(null)

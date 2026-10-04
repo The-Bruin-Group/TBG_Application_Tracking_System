@@ -155,13 +155,16 @@ describe('client architecture', () => {
    */
   it('cached screens do not go back to useAsync', () => {
     const cached = [
+      'pages/AdminHome.tsx',
       'pages/Applicants.tsx',
       'pages/ApplicationCompare.tsx',
       'pages/ApplicationRankings.tsx',
       'pages/CheckIn.tsx',
       'pages/Deliberation.tsx',
       'pages/GradingScreen.tsx',
+      'pages/Groups.tsx',
       'pages/MemberHome.tsx',
+      'pages/Team.tsx',
       'components/ApplicationDrawer.tsx',
     ]
     const offenders = cached.filter((path) =>

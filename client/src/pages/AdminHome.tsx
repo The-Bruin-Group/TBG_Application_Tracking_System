@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom'
 import { getAdminOverview, type AdminOverview } from '../api/overview'
 import { COHORT_STAGES, STAGE_LABELS, reviewRouteForStage } from '../types'
 import { useCycle } from '../context/CycleContext'
-import { useAsync } from '../components/useAsync'
+import { useQuery } from '@tanstack/react-query'
 import RoundTimeline from '../components/RoundTimeline'
 import { Button, Card, EmptyState, Spinner } from '../components/ui'
 import { ArrowRightIcon, CheckIcon } from '../components/icons'
@@ -28,10 +28,29 @@ export default function AdminHome() {
     return () => window.removeEventListener('keydown', handleKeyDown)
   }, [showAttentionModal])
 
-  const { data, loading, error, refetch } = useAsync<AdminOverview>(
-    () => (cycle ? getAdminOverview(cycle.id) : Promise.resolve(createEmptyOverview())),
-    [cycle?.id],
-  )
+  /**
+   * The cycle overview, cached. Every admin lands here, and the useAsync it
+   * replaced refetched the whole funnel on each visit — including every bounce
+   * back to home between screens. Within staleTime that now reuses what was
+   * loaded; after it, the cached overview shows while a fresh one loads.
+   *
+   * Disabled without a cycle (the screen renders its own empty state for
+   * that), so isLoading rather than isPending.
+   */
+  const {
+    data,
+    isLoading: loading,
+    error: overviewError,
+    refetch,
+  } = useQuery({
+    queryKey: ['admin-overview', cycle?.id],
+    queryFn: (): Promise<AdminOverview> => getAdminOverview(cycle!.id),
+    enabled: !!cycle,
+  })
+  // The error card renders this as text; useQuery hands back an Error.
+  const error = overviewError
+    ? overviewError instanceof Error ? overviewError.message : 'Something went wrong.'
+    : null
 
   if (cycleLoading || (loading && !data)) {
     return (
@@ -71,7 +90,7 @@ export default function AdminHome() {
           <h3 className="text-base font-semibold text-slate-900">Failed to load overview</h3>
           <p className="mt-1 text-sm text-slate-500">{error}</p>
           <div className="mt-4">
-            <Button variant="secondary" size="sm" onClick={refetch}>
+            <Button variant="secondary" size="sm" onClick={() => refetch()}>
               Retry
             </Button>
           </div>

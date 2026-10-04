@@ -118,6 +118,9 @@ export default function Deliberation() {
   async function refreshAfterDecision() {
     if (!cycle) return
     queryClient.invalidateQueries({ queryKey: applicationsQuery(cycle.id).queryKey })
+    // An advance puts the candidate in the next round's pool for the Groups
+    // screen's "not in any group" list.
+    queryClient.invalidateQueries({ queryKey: ['groupable', cycle.id] })
     await queryClient.invalidateQueries({ queryKey: rosterKey })
   }
 

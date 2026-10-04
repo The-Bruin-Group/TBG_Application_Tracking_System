@@ -5,7 +5,6 @@ import {
   clearNotCheckedInPnmMembers,
   DEFAULT_GROUP_SIZE,
   generatePnmGroups,
-  listGroupableApplicants,
   MAX_GROUP_SIZE,
   MIN_GROUP_SIZE,
   movePnmGroupMember,
@@ -17,8 +16,7 @@ import {
   type PnmGroupMember,
 } from '../api/groups'
 import { useQuery } from '@tanstack/react-query'
-import { useAsync } from '../components/useAsync'
-import { attendanceQuery, groupsQuery } from '../lib/queries'
+import { attendanceQuery, groupableQuery, groupsQuery } from '../lib/queries'
 import { usePersistedToggle } from '../components/usePersistedToggle'
 import { ROSTER_HEADSHOTS_KEY } from '../lib/headshots'
 import {
@@ -108,13 +106,15 @@ export default function Groups() {
   // Everyone eligible for this round, so the page can surface the ones sitting
   // in no group at all — candidates who advanced after the draw. Admin-only:
   // members have no way to place anyone, so there is nothing to show them.
-  const { data: groupable } = useAsync<PnmGroupMember[]>(
-    () =>
-      cycle && stage && canGroup && role === 'admin'
-        ? listGroupableApplicants(cycle.id, stage)
-        : Promise.resolve([]),
-    [cycle?.id, stage, canGroup, role],
-  )
+  //
+  // Cached (lib/queries.ts), so a round day of bouncing between this screen,
+  // check-in and grading doesn't refetch the round's whole eligible cohort on
+  // every visit. Disabled for members rather than resolving [], so the key only
+  // ever holds an admin's answer.
+  const { data: groupable } = useQuery({
+    ...groupableQuery(cycle?.id, stage),
+    enabled: groupsEnabled && role === 'admin',
+  })
 
   // Moves are a live-round correction, so they follow the same window as
   // claiming a group. Outside it the server rejects them anyway.
