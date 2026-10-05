@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, useRef } from 'react'
+import { useCallback, useEffect, useMemo, useState, useRef } from 'react'
 import {
   advanceCandidate,
   batchAdvanceStage,
@@ -36,6 +36,23 @@ import {
 } from '../components/deliberation'
 
 type DeliberationReview = DeliberationCandidateDetail['reviews'][number]
+
+/** A cached candidate detail, with when it was fetched. See DETAIL_STALE_MS. */
+interface CachedDetail {
+  detail: DeliberationCandidateDetail
+  fetchedAt: number
+}
+
+/**
+ * How long a cached detail's signed resume URL is trusted.
+ *
+ * The Worker signs Storage objects for an hour (SIGNED_URL_SECONDS), and a
+ * deliberation meeting outlives that: a dossier opened at the top of the hour
+ * still holds a dead URL at the bottom of the next one. Refreshing well short
+ * of the hour means the viewer is never handed an expired link, and the
+ * refetch is one lazy read the admin is already waiting on.
+ */
+const DETAIL_STALE_MS = 45 * 60 * 1000
 
 /** Reviews belonging to the active deliberation round for a candidate detail. */
 function reviewsForStage(
@@ -239,12 +256,10 @@ export default function Deliberation() {
   // Reviews, essay responses, and the signed resume link are loaded lazily per
   // candidate (the roster stays lightweight), and cached by application id so
   // arrowing back to a candidate doesn't refetch.
-  const [detailCache, setDetailCache] = useState<Map<string, DeliberationCandidateDetail>>(
-    new Map(),
-  )
+  const [detailCache, setDetailCache] = useState<Map<string, CachedDetail>>(new Map())
   const [detailLoading, setDetailLoading] = useState(false)
   const [selectedTerm, setSelectedTerm] = useState<WordFrequency | null>(null)
-  const activeDetail = selectedId ? detailCache.get(selectedId) ?? null : null
+  const activeDetail = selectedId ? detailCache.get(selectedId)?.detail ?? null : null
 
   // Reset keyword filter when switching candidate or stage
   useEffect(() => {
@@ -262,9 +277,9 @@ export default function Deliberation() {
   // grows opportunistically as members browse candidates (no extra fetching).
   const corpus = useMemo(() => {
     const docs: string[][] = []
-    for (const [id, detail] of detailCache) {
+    for (const [id, cached] of detailCache) {
       if (id === selectedId) continue
-      const texts = noteTextsFrom(submitted(reviewsForStage(detail, currentStage)))
+      const texts = noteTextsFrom(submitted(reviewsForStage(cached.detail, currentStage)))
       if (texts.length) docs.push(texts)
     }
     return docs
@@ -288,15 +303,20 @@ export default function Deliberation() {
     [stageNotes, selectedTerm],
   )
 
+  const fetchDetail = useCallback(async (appId: string): Promise<DeliberationCandidateDetail> => {
+    const detail = await getCandidateDeliberationDetail(appId)
+    setDetailCache((prev) => new Map(prev).set(appId, { detail, fetchedAt: Date.now() }))
+    return detail
+  }, [])
+
+  const cachedSelected = selectedId ? detailCache.get(selectedId) : undefined
+  const selectedIsFresh = !!cachedSelected && Date.now() - cachedSelected.fetchedAt < DETAIL_STALE_MS
+
   useEffect(() => {
-    if (!selectedId || detailCache.has(selectedId)) return
+    if (!selectedId || selectedIsFresh) return
     let cancelled = false
     setDetailLoading(true)
-    getCandidateDeliberationDetail(selectedId)
-      .then((detail) => {
-        if (cancelled) return
-        setDetailCache((prev) => new Map(prev).set(selectedId, detail))
-      })
+    fetchDetail(selectedId)
       .catch(() => {
         // Leave uncached; the panel renders its empty states.
       })
@@ -306,12 +326,34 @@ export default function Deliberation() {
     return () => {
       cancelled = true
     }
-  }, [selectedId, detailCache])
+  }, [selectedId, selectedIsFresh, fetchDetail])
+
+  /**
+   * A resume URL the viewer can load right now.
+   *
+   * Selecting a candidate refreshes a stale detail already, but only on a
+   * render — an admin can sit on one dossier past the signed URL's hour and
+   * then open the resume. So the age is re-checked here, at the click, rather
+   * than trusted from the last render.
+   */
+  const openResume = useCallback(async (): Promise<string | null> => {
+    if (!selectedId) return null
+    const cached = detailCache.get(selectedId)
+    if (cached && Date.now() - cached.fetchedAt < DETAIL_STALE_MS) return cached.detail.resumeUrl
+    return (await fetchDetail(selectedId)).resumeUrl
+  }, [selectedId, detailCache, fetchDetail])
 
   // Keyboard navigation for meeting walkthrough
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (['input', 'textarea'].includes((e.target as HTMLElement)?.tagName?.toLowerCase())) {
+        return
+      }
+      // A walkthrough keystroke must not move the selection out from under an
+      // open overlay — the resume drawer would then be showing the previous
+      // candidate's PDF. Drawer renders the dialog role, so this covers every
+      // slide-over rather than just this one.
+      if (document.querySelector('[role="dialog"][aria-modal="true"]')) {
         return
       }
       if (e.key === 'ArrowDown' || e.key === 'j') {
@@ -567,6 +609,7 @@ export default function Deliberation() {
           adjustedFinalRoundByApp={adjustedFinalRoundByApp}
           activeDetail={activeDetail}
           detailLoading={detailLoading}
+          onOpenResume={openResume}
           candidateKeywords={candidateKeywords}
           selectedTerm={selectedTerm}
           onSelectTerm={setSelectedTerm}

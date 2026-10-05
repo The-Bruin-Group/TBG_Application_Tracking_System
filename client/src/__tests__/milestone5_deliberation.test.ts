@@ -5,6 +5,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { Stage, ApplicationStatus, ApplicantPool } from '../types/index.ts'
 import { COHORT_STAGES, STAGE_LABELS } from '../types/index.ts'
+import { showsResume } from '../components/deliberation/DeliberationResumePanel.tsx'
 
 const __filename = fileURLToPath(import.meta.url)
 const __dirname = path.dirname(__filename)
@@ -373,25 +374,49 @@ describe('Pipeline Deliberation Mode & Multi-Stage Rankings', () => {
     })
   })
 
-  describe('Suite 7: Deliberation Dossier Resume Privacy & Word Cloud Stage Gating', () => {
-    it('verifies that no resume viewer or PDF links are present in Deliberation and Application Drawer', () => {
-      // Helper function to simulate deliberation dossier renderer
-      const renderDossierResumeSection = (_stage: Stage, _hasResume: boolean) => {
-        // Deliberation explicitly omits resume links across all stages
-        return null
-      }
+  describe('Suite 7: Deliberation Dossier Resume Access & Word Cloud Stage Gating', () => {
+    // The dossier offers the resume during the Application round only — from
+    // Coffee Chat on, the room deliberates on what members saw in person and
+    // the lower panel is the word cloud, not the written application.
+    it('offers the resume in the Application round, and only when there is one', () => {
+      assert.equal(showsResume('application', 'https://storage.example/signed/resume.pdf'), true)
+      assert.equal(showsResume('application', null), false)
+      assert.equal(showsResume('application', undefined), false)
+      assert.equal(showsResume('application', ''), false)
+    })
 
-      assert.equal(renderDossierResumeSection('application', true), null)
-      assert.equal(renderDossierResumeSection('coffee_chat', true), null)
-      assert.equal(renderDossierResumeSection('group_showcase', true), null)
-
-      // Helper function to simulate Application Drawer renderer
-      const renderApplicationDrawerResumeSection = (_hasResume: boolean) => {
-        // Application drawer explicitly omits resume links
-        return null
+    it('withholds the resume in every later round even when one is signed', () => {
+      const url = 'https://storage.example/signed/resume.pdf'
+      for (const stage of ['coffee_chat', 'group_showcase', 'final_round', 'decision'] as Stage[]) {
+        assert.equal(showsResume(stage, url), false, `${stage} must not offer the resume`)
       }
-      assert.equal(renderApplicationDrawerResumeSection(true), null)
-      assert.equal(renderApplicationDrawerResumeSection(false), null)
+    })
+
+    it('wires the dossier resume panel through the gate, not around it', () => {
+      const dossier = fs.readFileSync(
+        path.resolve(__dirname, '../components/deliberation/DeliberationDossier.tsx'),
+        'utf8',
+      )
+      assert.ok(
+        dossier.includes("showsResume(currentStage, activeDetail?.resumeUrl)"),
+        'DeliberationDossier must gate the resume panel on showsResume',
+      )
+      assert.ok(
+        dossier.includes('onOpen={onOpenResume}'),
+        'the panel must take its URL from the page, which owns signed-URL freshness',
+      )
+    })
+
+    it('re-checks the signed URL age at click time, not only on render', () => {
+      const page = fs.readFileSync(path.resolve(__dirname, '../pages/Deliberation.tsx'), 'utf8')
+      // A signed Storage URL dies an hour after the Worker mints it, and a
+      // deliberation meeting runs longer than that. Refreshing on selection
+      // alone misses an admin who sits on one dossier and then opens it.
+      assert.ok(page.includes('const DETAIL_STALE_MS'), 'the page must bound cached detail age')
+      assert.ok(
+        /const openResume = useCallback[\s\S]*?Date\.now\(\) - cached\.fetchedAt < DETAIL_STALE_MS/.test(page),
+        'openResume must compare the cached detail age when the resume is opened',
+      )
     })
 
     it('gates lower dossier section: application essays in Application review vs Word Cloud in Coffee Chat', () => {
