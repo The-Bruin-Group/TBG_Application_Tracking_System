@@ -9,6 +9,7 @@ import { WordCloud } from '../WordCloud'
 import type { DeliberationNote } from '../../lib/deliberationNotes'
 import { Avatar, Button, Card, EmptyState, Spinner, formatDate } from '../ui'
 import { CheckIcon, XIcon } from '../icons'
+import { Flag } from 'lucide-react'
 import { DeliberationResumePanel, showsResume } from './DeliberationResumePanel'
 
 export type DeliberationReview = DeliberationCandidateDetail['reviews'][number]
@@ -66,6 +67,8 @@ export function DeliberationDossier({
   onAdvanceSingle,
   onRejectSingle,
   onResetSingle,
+  isFlagged,
+  onToggleFlag,
   busy,
 }: {
   activeCandidate: DeliberationCandidate | null
@@ -95,6 +98,9 @@ export function DeliberationDossier({
   onAdvanceSingle: (id: string) => void
   onRejectSingle: (id: string) => void
   onResetSingle: (id: string) => void
+  /** This admin's own flag on the candidate, saved in the browser. */
+  isFlagged: boolean
+  onToggleFlag: (id: string) => void
   busy: boolean
 }) {
   return (
@@ -157,6 +163,23 @@ export function DeliberationDossier({
                   disabled={busy}
                 >
                   Reset
+                </Button>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => onToggleFlag(activeCandidate.application.id)}
+                  aria-pressed={isFlagged}
+                  title={
+                    isFlagged
+                      ? 'Remove your flag (f)'
+                      : 'Flag to revisit — saved in this browser only (f)'
+                  }
+                  className={
+                    isFlagged ? 'border-warning bg-warning-bg text-warning-fg hover:bg-warning-bg' : ''
+                  }
+                >
+                  <Flag className="h-3.5 w-3.5" fill={isFlagged ? 'currentColor' : 'none'} />
+                  {isFlagged ? 'Flagged' : 'Flag'}
                 </Button>
               </div>
             </div>

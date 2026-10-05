@@ -3,6 +3,7 @@ import type { GradeCohort, Stage } from '../../types'
 import { GRADE_COHORT_LABELS } from '../../types'
 import { Button, Card, EmptyState, Spinner } from '../ui'
 import { CheckIcon, XIcon } from '../icons'
+import { Flag } from 'lucide-react'
 
 export type CohortFilter = GradeCohort | 'all'
 export type StatusFilter = 'all' | 'undecided' | 'advancing' | 'rejected'
@@ -20,6 +21,11 @@ export function DeliberationRoster({
   onCohortFilterChange,
   statusFilter,
   onStatusFilterChange,
+  flags,
+  onToggleFlag,
+  flaggedOnly,
+  onFlaggedOnlyChange,
+  flagCount,
   currentStage,
   isFinalStage,
   onOpenCutoffModal,
@@ -41,6 +47,13 @@ export function DeliberationRoster({
   onCohortFilterChange: (c: CohortFilter) => void
   statusFilter: StatusFilter
   onStatusFilterChange: (s: StatusFilter) => void
+  /** Application ids this admin has flagged for the round (browser-local). */
+  flags: Set<string>
+  onToggleFlag: (id: string) => void
+  flaggedOnly: boolean
+  onFlaggedOnlyChange: (on: boolean) => void
+  /** Flags belonging to candidates on the roster, so the badge matches the rows. */
+  flagCount: number
   currentStage: Stage
   isFinalStage: boolean
   onOpenCutoffModal: () => void
@@ -54,13 +67,40 @@ export function DeliberationRoster({
     <Card className="flex h-full flex-col overflow-hidden">
       {/* Filter Bar */}
       <div className="border-b border-slate-200 bg-slate-50/70 p-2.5 space-y-2">
-        <input
-          type="search"
-          placeholder="Search candidate, email, major…"
-          value={searchQuery}
-          onChange={(e) => onSearchChange(e.target.value)}
-          className="w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs outline-none focus:border-bruin-500"
-        />
+        <div className="flex items-center gap-1.5">
+          <input
+            type="search"
+            // Short enough to actually fit. The old one ("Search candidate,
+            // email, major…") overflowed this field by 13px even before the
+            // flag toggle took 49px of the row, so it always rendered clipped;
+            // the fields it listed move to the tooltip rather than being lost.
+            placeholder="Search candidates…"
+            title="Search by name, email, or major"
+            value={searchQuery}
+            onChange={(e) => onSearchChange(e.target.value)}
+            className="min-w-0 flex-1 rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs outline-none focus:border-bruin-500"
+          />
+          {/* Its own control, not a fourth decision option: a candidate can be
+              flagged *and* advancing, and that is the pair worth filtering to. */}
+          <button
+            type="button"
+            onClick={() => onFlaggedOnlyChange(!flaggedOnly)}
+            aria-pressed={flaggedOnly}
+            title={
+              flaggedOnly
+                ? 'Showing flagged candidates only'
+                : 'Show only candidates you have flagged (saved in this browser)'
+            }
+            className={`inline-flex shrink-0 items-center gap-1 self-stretch rounded-md border px-2 text-[11px] font-semibold shadow-2xs transition cursor-pointer ${
+              flaggedOnly
+                ? 'border-warning bg-warning-bg text-warning-fg'
+                : 'border-slate-300 bg-white text-slate-600 hover:bg-slate-50'
+            }`}
+          >
+            <Flag className="h-3.5 w-3.5" fill={flaggedOnly ? 'currentColor' : 'none'} />
+            {flagCount > 0 && <span>{flagCount}</span>}
+          </button>
+        </div>
         <div className="grid grid-cols-2 gap-1.5">
           <select
             value={cohortFilter}
@@ -160,6 +200,7 @@ export function DeliberationRoster({
               c.application.status !== 'rejected' &&
               (c.application.status === 'accepted' || c.application.stage !== currentStage)
             const isRejected = c.application.status === 'rejected'
+            const isFlagged = flags.has(c.application.id)
 
             return (
               <div
@@ -184,6 +225,23 @@ export function DeliberationRoster({
                     <span className="truncate font-semibold text-sm text-slate-900">
                       {c.application.full_name}
                     </span>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        // The row itself selects the candidate.
+                        e.stopPropagation()
+                        onToggleFlag(c.application.id)
+                      }}
+                      aria-pressed={isFlagged}
+                      title={isFlagged ? 'Remove flag' : 'Flag to revisit'}
+                      className={`shrink-0 rounded p-0.5 transition cursor-pointer ${
+                        isFlagged
+                          ? 'text-warning hover:text-warning-fg'
+                          : 'text-slate-300 opacity-0 hover:text-slate-500 focus-visible:opacity-100 group-hover:opacity-100'
+                      }`}
+                    >
+                      <Flag className="h-3.5 w-3.5" fill={isFlagged ? 'currentColor' : 'none'} />
+                    </button>
                   </div>
 
                   <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-500">
@@ -207,6 +265,11 @@ export function DeliberationRoster({
                     ) : (
                       <span className="inline-flex items-center rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600">
                         Undecided
+                      </span>
+                    )}
+                    {isFlagged && (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-warning-bg px-2 py-0.5 text-[11px] font-semibold text-warning-fg">
+                        <Flag className="h-3 w-3" fill="currentColor" /> Flagged
                       </span>
                     )}
                     {c.application.decision_notified_at && (
