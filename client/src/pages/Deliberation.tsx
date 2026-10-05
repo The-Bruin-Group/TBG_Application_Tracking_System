@@ -18,6 +18,8 @@ import { useQuery } from '@tanstack/react-query'
 import { useAsync } from '../components/useAsync'
 import { adjustedScoresQuery } from '../lib/queries'
 import { usePersistedToggle } from '../components/usePersistedToggle'
+import { useCandidateFlags } from '../components/useCandidateFlags'
+import { passesFlagFilter, visibleFlagCount } from '../lib/deliberationFlags'
 import { extractKeywords, type WordFrequency } from '../lib/wordCloud'
 import { deliberationNotes, notesMatching } from '../lib/deliberationNotes'
 import { analytics } from '../lib/analytics'
@@ -190,6 +192,7 @@ export default function Deliberation() {
   const [searchQuery, setSearchQuery] = useState('')
   const [cohortFilter, setCohortFilter] = useState<CohortFilter>('all')
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all')
+  const [flaggedOnly, setFlaggedOnly] = useState(false)
   const [selectedAppIds, setSelectedAppIds] = useState<Set<string>>(new Set())
   const [busy, setBusy] = useState(false)
   const [cutoffCount, setCutoffCount] = useState<number>(10)
@@ -203,6 +206,11 @@ export default function Deliberation() {
     () => false,
   )
   const showRightRail = showStats || showHeadshot
+
+  // An admin's own "come back to this one" marks for the round, saved per
+  // browser (lib/deliberationFlags.ts). Nothing here is shared or on the
+  // server, so flagging never waits on a request or refetches the roster.
+  const { flags, toggleFlag } = useCandidateFlags(cycle?.id, currentStage)
 
   const candidates = stageData?.candidates ?? []
 
@@ -238,6 +246,10 @@ export default function Deliberation() {
       }
       if (statusFilter === 'rejected' && c.application.status !== 'rejected') return false
 
+      // Orthogonal to the decision filter above, not another value of it: a
+      // flagged candidate can also be advancing, which is the pair worth seeing.
+      if (!passesFlagFilter(flags, c.application.id, flaggedOnly)) return false
+
       if (!q) return true
       return (
         c.application.full_name.toLowerCase().includes(q) ||
@@ -245,7 +257,7 @@ export default function Deliberation() {
         c.application.major.toLowerCase().includes(q)
       )
     })
-  }, [candidates, searchQuery, cohortFilter, statusFilter, currentStage])
+  }, [candidates, searchQuery, cohortFilter, statusFilter, currentStage, flags, flaggedOnly])
 
   // Selected candidate detail
   const activeCandidate = useMemo(
@@ -368,11 +380,16 @@ export default function Deliberation() {
         if (idx > 0) {
           setSelectedId(filteredCandidates[idx - 1].application.id)
         }
+      } else if (e.key === 'f') {
+        // Flagging is local, so this is safe to fire mid-advance — unlike a
+        // decision, it has no request to race.
+        e.preventDefault()
+        if (selectedId) toggleFlag(selectedId)
       }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [filteredCandidates, selectedId])
+  }, [filteredCandidates, selectedId, toggleFlag])
 
   // Stage transition properties
   const isFinalStage = currentStage === 'group_showcase' || currentStage === 'decision'
@@ -588,6 +605,11 @@ export default function Deliberation() {
           onCohortFilterChange={setCohortFilter}
           statusFilter={statusFilter}
           onStatusFilterChange={setStatusFilter}
+          flags={flags}
+          onToggleFlag={toggleFlag}
+          flaggedOnly={flaggedOnly}
+          onFlaggedOnlyChange={setFlaggedOnly}
+          flagCount={visibleFlagCount(flags, candidates)}
           currentStage={currentStage}
           isFinalStage={isFinalStage}
           onOpenCutoffModal={() => setShowCutoffModal(true)}
@@ -619,6 +641,8 @@ export default function Deliberation() {
           onAdvanceSingle={handleAdvanceSingle}
           onRejectSingle={handleRejectSingle}
           onResetSingle={handleResetSingle}
+          isFlagged={!!activeCandidate && flags.has(activeCandidate.application.id)}
+          onToggleFlag={toggleFlag}
           busy={busy}
         />
 
