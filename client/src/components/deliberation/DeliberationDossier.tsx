@@ -9,6 +9,7 @@ import { WordCloud } from '../WordCloud'
 import type { DeliberationNote } from '../../lib/deliberationNotes'
 import { Avatar, Button, Card, EmptyState, Spinner, formatDate } from '../ui'
 import { CheckIcon, XIcon } from '../icons'
+import { DeliberationResumePanel, showsResume } from './DeliberationResumePanel'
 
 export type DeliberationReview = DeliberationCandidateDetail['reviews'][number]
 
@@ -55,6 +56,7 @@ export function DeliberationDossier({
   adjustedFinalRoundByApp,
   activeDetail,
   detailLoading,
+  onOpenResume,
   candidateKeywords,
   selectedTerm,
   onSelectTerm,
@@ -75,6 +77,12 @@ export function DeliberationDossier({
   adjustedFinalRoundByApp?: Map<string, CandidateAdjustedSummary>
   activeDetail: DeliberationCandidateDetail | null
   detailLoading: boolean
+  /**
+   * Resolves to a resume URL that is good to load right now. The page owns this
+   * because it owns the detail cache, and so knows when a signed URL it handed
+   * out an hour ago needs reissuing.
+   */
+  onOpenResume: () => Promise<string | null>
   candidateKeywords: WordFrequency[]
   selectedTerm: WordFrequency | null
   onSelectTerm: (term: WordFrequency | null) => void
@@ -508,6 +516,18 @@ export function DeliberationDossier({
             {/* 2. Stage-Specific Lower Panel: Written Responses (Application) vs Word Cloud & Member Notes (Coffee Chats & Beyond) */}
             {currentStage === 'application' ? (
               <section className="border-t border-slate-200 pt-5">
+                {showsResume(currentStage, activeDetail?.resumeUrl) && (
+                  <div className="mb-5">
+                    <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400">
+                      Application materials
+                    </h3>
+                    <DeliberationResumePanel
+                      candidateName={activeCandidate.application.full_name}
+                      onOpen={onOpenResume}
+                    />
+                  </div>
+                )}
+
                 <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400">
                   Essay responses
                 </h3>
