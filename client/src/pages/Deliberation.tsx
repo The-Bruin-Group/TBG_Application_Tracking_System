@@ -95,7 +95,7 @@ export default function Deliberation() {
   const { cycle } = useCycle()
   const currentStage: Stage = cycle ? toCohortStage(cycle.current_stage) : 'application'
 
-  const { data: stageData, loading, refetch } = useAsync(
+  const { data: stageData, loading, initialLoading, refetch } = useAsync(
     () => (cycle ? getStageDeliberationData(cycle.id, currentStage) : Promise.resolve(null)),
     [cycle?.id, currentStage],
   )
@@ -594,7 +594,7 @@ export default function Deliberation() {
           onBatchAdvance={handleBatchAdvance}
           onBatchReject={handleBatchReject}
           onBatchNotify={handleBatchNotify}
-          loading={loading}
+          loading={initialLoading}
           busy={busy}
         />
 
