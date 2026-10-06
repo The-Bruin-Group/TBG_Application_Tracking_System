@@ -15,6 +15,16 @@ export function useAsync<T>(fn: () => Promise<T>, deps: unknown[]) {
 
   const [error, setError] = useState<string | null>(null)
 
+  // Whether the current `deps` have produced a result yet. A refetch keeps this
+  // true, so callers can hold the rendered data in place instead of blanking it.
+  const [settled, setSettled] = useState(false)
+
+  // A dep change makes the held data the wrong data, so the next request is a
+  // first load again. Nonce bumps (refetch) deliberately don't reset this.
+  useEffect(() => {
+    setSettled(false)
+  }, [run])
+
   useEffect(() => {
     let cancelled = false
     setLoading(true)
@@ -24,6 +34,7 @@ export function useAsync<T>(fn: () => Promise<T>, deps: unknown[]) {
         if (cancelled) return
         setData(result)
         setLoading(false)
+        setSettled(true)
       })
       // Without this a rejected request left `loading` true forever, so the
       // screen showed a spinner that never resolved and said nothing about why.
@@ -31,6 +42,7 @@ export function useAsync<T>(fn: () => Promise<T>, deps: unknown[]) {
         if (cancelled) return
         setError(err instanceof Error ? err.message : 'Something went wrong.')
         setLoading(false)
+        setSettled(true)
       })
     return () => {
       cancelled = true
@@ -39,6 +51,15 @@ export function useAsync<T>(fn: () => Promise<T>, deps: unknown[]) {
 
   // setData patches the loaded value in place. A refetch sets `loading`, and
   // screens that show a spinner while loading unmount everything under it —
-  // fine for a first load, not for folding in one saved row.
-  return { data, loading, error, refetch: () => setNonce((n) => n + 1), setData }
+  // fine for a first load, not for folding in one saved row. Those screens read
+  // `initialLoading` instead: true only until the current deps first settle, so
+  // a refetch leaves the rendered list (and its scroll position) alone.
+  return {
+    data,
+    loading,
+    initialLoading: loading && !settled,
+    error,
+    refetch: () => setNonce((n) => n + 1),
+    setData,
+  }
 }

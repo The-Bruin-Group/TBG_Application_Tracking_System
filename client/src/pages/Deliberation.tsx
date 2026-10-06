@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, useRef } from 'react'
+import { useCallback, useEffect, useMemo, useState, useRef } from 'react'
 import {
   advanceCandidate,
   batchAdvanceStage,
@@ -341,10 +341,35 @@ export default function Deliberation() {
     [stageNotes, selectedTerm],
   )
 
+
+  /**
+   * A resume URL the viewer can load right now.
+   *
+   * The detail query refreshes on selection, but only on a render — an admin
+   * can sit on one dossier past the signed URL's hour and then open the
+   * resume. fetchQuery re-checks the cached entry's age at the click and only
+   * reads again when it is older than DETAIL_STALE_MS.
+   */
+  const openResume = useCallback(async (): Promise<string | null> => {
+    if (!selectedId) return null
+    const detail = await queryClient.fetchQuery({
+      ...deliberationDetailQuery(selectedId),
+      staleTime: DETAIL_STALE_MS,
+    })
+    return detail.resumeUrl
+  }, [selectedId, queryClient])
+
   // Keyboard navigation for meeting walkthrough
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (['input', 'textarea'].includes((e.target as HTMLElement)?.tagName?.toLowerCase())) {
+        return
+      }
+      // A walkthrough keystroke must not move the selection out from under an
+      // open overlay — the resume drawer would then be showing the previous
+      // candidate's PDF. Drawer renders the dialog role, so this covers every
+      // slide-over rather than just this one.
+      if (document.querySelector('[role="dialog"][aria-modal="true"]')) {
         return
       }
       if (e.key === 'ArrowDown' || e.key === 'j') {
@@ -600,6 +625,7 @@ export default function Deliberation() {
           adjustedFinalRoundByApp={adjustedFinalRoundByApp}
           activeDetail={activeDetail}
           detailLoading={detailLoading}
+          onOpenResume={openResume}
           candidateKeywords={candidateKeywords}
           selectedTerm={selectedTerm}
           onSelectTerm={setSelectedTerm}
