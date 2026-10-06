@@ -58,18 +58,18 @@ import type { Application, PairwiseComparisonQueueItem, Referral, Review, Role, 
  */
 
 /**
- * How long the slow-changing reads stay fresh: the rubric, the staff directory
- * and the team list. They barely move during a round, so the app-wide 30s
- * (main.tsx) refetched them on almost every screen change for nothing.
+ * How long the slow-changing reads stay fresh: the rubric and the staff
+ * directory. They barely move during a round, so the app-wide 30s (main.tsx)
+ * refetched them on almost every screen change for nothing.
  *
  * gcTime has to be raised with it. React Query drops an entry nobody is
  * watching after gcTime (5 min by default), and a dropped entry is fetched
  * again however fresh it was — so a 15-minute staleTime under a 5-minute gcTime
  * would mean 5 minutes in practice.
  *
- * The rubric has no edit path in the client; the staff and team reads are
- * edited on Team and Settings, which call invalidateStaff so an edit shows at
- * once rather than after the window.
+ * The rubric has no edit path in the client; the staff directory is edited on
+ * Team and Settings, which call invalidateStaff so an edit shows at once rather
+ * than after the window.
  */
 const SLOW_CHANGING = { staleTime: 15 * 60_000, gcTime: 30 * 60_000 } as const
 
@@ -296,12 +296,17 @@ export function pairwiseQueueQuery(
   }
 }
 
-/** The club roster for a round: members, roles and review progress. */
+/**
+ * The club roster for a round: members, roles and review progress.
+ *
+ * Not SLOW_CHANGING, though names and roles are: each row's complete/assigned
+ * count moves with every review saved, in every reviewer's browser, and
+ * nothing here can invalidate on those. The app-wide 30s keeps it current.
+ */
 export function teamQuery(cycleId: string | undefined, stage: Stage | null) {
   return {
     queryKey: ['team', cycleId, stage] as const,
     queryFn: (): Promise<TeamRow[]> => listTeam(cycleId ?? null, stage),
-    ...SLOW_CHANGING,
   }
 }
 

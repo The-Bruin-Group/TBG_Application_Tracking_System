@@ -101,8 +101,8 @@ export default function Settings() {
     // Pull the row back so the header, avatar and roster reflect the new name
     // without a reload.
     await refreshProfile()
-    // The staff directory and team lists are cached for minutes, not seconds
-    // (lib/queries.ts), so they would otherwise show the old name for a while.
+    // The staff directory is cached for minutes, not seconds (lib/queries.ts),
+    // so it would otherwise show the old name for a while.
     void invalidateStaff(queryClient)
     setBusy(false)
     setSaved(true)
