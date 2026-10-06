@@ -5,7 +5,6 @@ import { HttpError } from './authz/errors'
 import { handleDocSync } from './queue/docSync'
 import { handleReconcile } from './queue/reconcile'
 
-import accountRouter from './routes/account'
 import applicationsRouter from './routes/applications'
 import attendanceRouter from './routes/attendance'
 import cyclesRouter from './routes/cycles'
@@ -97,7 +96,6 @@ app.get('/health', async (c) => {
 })
 
 // Mount API routes
-app.route('/api/account', accountRouter)
 app.route('/api/applications', applicationsRouter)
 app.route('/api/attendance', attendanceRouter)
 app.route('/api/cycles', cyclesRouter)

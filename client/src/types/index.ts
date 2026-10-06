@@ -520,14 +520,6 @@ export function reviewCategories(stage: Stage, scores: Record<string, number | n
   }))
 }
 
-/** One entry in the applicant-facing status timeline. */
-export interface TimelineEvent {
-  stage: Stage
-  state: 'complete' | 'current' | 'upcoming'
-  occurred_at: string | null
-  detail: string | null
-}
-
 // ---------------------------------------------------------------------------
 // Aggregates
 // ---------------------------------------------------------------------------

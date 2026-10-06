@@ -1,15 +1,6 @@
-import type { Bindings, DocumentKind, Stage, UploadUrlPayload } from '../types'
+import type { Bindings, DocumentKind, Stage } from '../types'
 import type { Actor } from '../authz/actor'
-import { HttpError, forbidden, notFound } from '../authz/errors'
-import {
-  UPLOAD_EXTENSIONS,
-  canEditApplication,
-  documentVisibleTo,
-  isAdmin,
-  isStaff,
-  ownsApplication,
-  storagePathBelongsTo,
-} from '../authz/policies'
+import { UPLOAD_EXTENSIONS, documentVisibleTo, isAdmin, storagePathBelongsTo } from '../authz/policies'
 import { serviceClient } from './client'
 
 /**
@@ -46,7 +37,7 @@ const LOOKUP_CHUNK = 100
  * user's face — and a stable URL is how a re-upload (upsert, same path) can go
  * unnoticed, since the browser keeps the old bytes under it. Fifteen minutes
  * captures the churn that matters (mount, filter, revisit a pair) while keeping
- * that window short. See forgetSignedUrl for the other half.
+ * that window short.
  *
  * Keyed by storage path, for the `documents` bucket only. Never by actor:
  * authorization happens in the callers, before this file is reached, and is
@@ -80,70 +71,9 @@ function rememberUrl(path: string, url: string): void {
   urlMemo.set(path, { url, expiresAt: Date.now() + MEMO_TTL_MS })
 }
 
-/**
- * Forgets one path, so the next read signs it again.
- *
- * Called where an object is about to be overwritten. Best-effort by nature —
- * the upload may be minted by one isolate and the stale entry held by another —
- * so it shortens the window rather than closing it. The TTL above is the actual
- * bound.
- */
-function forgetSignedUrl(path: string): void {
-  urlMemo.delete(path)
-}
-
 /** Test hook: start each case with an empty memo. */
 export function clearSignedUrlMemo(): void {
   urlMemo.clear()
-}
-
-/**
- * A URL the browser can upload one file to (the successor to the bucket's
- * insert policy, documents_bucket_insert).
- *
- *   - First submission (no application yet): the caller's own folder,
- *     `{user id}/{kind}.{ext}` — any signed-in account, as before.
- *   - An existing application: its folder, `{application id}/{kind}.{ext}`, for
- *     whoever may edit it — the applicant until the deadline, an admin any time.
- *
- * The file name is chosen here, never by the browser, so a request can only
- * ever name one of those paths. The bucket's own size and MIME limits still
- * apply to the upload itself.
- */
-export async function createUploadUrl(env: Bindings, actor: Actor, input: UploadUrlPayload) {
-  if (!UPLOAD_EXTENSIONS[input.kind].includes(input.ext)) {
-    throw new HttpError(422, `A ${input.kind.replace(/_/g, ' ')} must be ${UPLOAD_EXTENSIONS[input.kind].join(', ')}.`)
-  }
-
-  let folder = actor.id
-  if (input.application_id) {
-    const { data, error } = await serviceClient(env)
-      .from('applications')
-      .select('id, applicant_id, cycle:cycles(current_stage, applications_close_at)')
-      .eq('id', input.application_id)
-      .maybeSingle()
-    if (error) throw new Error(`application lookup failed: ${error.message}`)
-    const app = data as unknown as {
-      id: string
-      applicant_id: string | null
-      cycle: { current_stage: Stage; applications_close_at: string | null }
-    } | null
-    if (!app || !(ownsApplication(actor, app) || isStaff(actor))) throw notFound('application not found')
-    if (!canEditApplication(actor, app, app.cycle)) {
-      throw forbidden(ownsApplication(actor, app) ? 'applications are closed for this cycle.' : 'admin only')
-    }
-    folder = app.id
-  }
-
-  const path = `${folder}/${input.kind}.${input.ext}`
-  // This upload upserts, so whatever is at `path` is about to be replaced and
-  // any URL we are still handing out for it points at the old bytes.
-  forgetSignedUrl(path)
-  const { data, error } = await serviceClient(env)
-    .storage.from('documents')
-    .createSignedUploadUrl(path, { upsert: true })
-  if (error || !data) throw new Error(`signed upload url failed: ${error?.message ?? 'no data'}`)
-  return { path, token: data.token, signed_url: data.signedUrl }
 }
 
 /**

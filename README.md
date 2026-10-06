@@ -25,10 +25,13 @@ The browser has no access to the database at all.
   visible to the whole team during the application round.
 - **Cycles** — one live recruiting season at a time, with its own prompts and rubric;
   admins can view past cycles without disturbing the live one.
+- **Google Form intake** — applicants apply through a Google Form, never this site. An Apps
+  Script posts each submission to the Worker's webhook on a rolling basis (setup on the
+  Google Form screen), and a spreadsheet import covers backfills. Resumes and headshots are
+  pulled from Drive in the background.
 - **Application designer** — an admin defines a cycle's written prompts on the Application
-  screen (add, edit, reorder, remove, set required/scored/word-limit); applicants answer
-  them in-app. Applications are collected only through the app — no external forms or
-  spreadsheet import.
+  screen. The webhook files each form answer under the prompt whose key or wording matches
+  the form question, and the scored/blind-visible flags drive grading.
 
 ## Tech stack
 
@@ -49,7 +52,7 @@ Three roles, enforced by the Worker:
 
 | | applicant | member | admin |
 | --- | :---: | :---: | :---: |
-| Own application | ✓ | | ✓ |
+| Anything | ² | | |
 | Applicant roster | | ✓ | ✓ |
 | Applicant names during resume round | | roster only¹ | ✓ |
 | Grading queue | | own assignments | all |
@@ -60,8 +63,8 @@ comparison that decides the resume-round ranking is name-blind** — candidates
 appear there as stable pseudonyms (`Candidate 4F2A`); the Worker withholds names for
 that round (`namesVisible` in `server/src/authz/policies.ts`).
 
-Anyone may sign up; an account with no staff-allowlist entry is an applicant and can reach
-exactly one record — their own application. Staff roles are granted on the Team screen.
+² The site is staff-only. Anyone may sign up, but a new account is an `applicant` and sees
+only a "no staff access yet" screen until an admin grants a role on the Team screen.
 
 ## Recruitment funnel
 

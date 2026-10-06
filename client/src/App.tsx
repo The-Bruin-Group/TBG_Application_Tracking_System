@@ -11,7 +11,7 @@ const CheckIn = lazy(() => import('./pages/CheckIn'))
 const ApplicationDesigner = lazy(() => import('./pages/ApplicationDesigner'))
 const EmailTemplates = lazy(() => import('./pages/EmailTemplates'))
 const Login = lazy(() => import('./pages/Login'))
-const ApplicantProgress = lazy(() => import('./pages/ApplicantProgress'))
+const NoAccess = lazy(() => import('./pages/NoAccess'))
 const ApplicationCompare = lazy(() => import('./pages/ApplicationCompare'))
 const ApplicationRankings = lazy(() => import('./pages/ApplicationRankings'))
 const Cycles = lazy(() => import('./pages/Cycles'))
@@ -25,11 +25,14 @@ const Team = lazy(() => import('./pages/Team'))
 const Help = lazy(() => import('./pages/Help'))
 const Settings = lazy(() => import('./pages/Settings'))
 
-/** Landing route for each role — also where we bounce anyone who wanders. */
-const HOME_BY_ROLE: Record<Role, string> = {
+/**
+ * Landing route for each staff role — also where we bounce anyone who wanders.
+ * Applicants apply through the Google Form and have no screens here; an
+ * `applicant` account is one an admin has not promoted yet (see NoAccess).
+ */
+const HOME_BY_ROLE: Record<Exclude<Role, 'applicant'>, string> = {
   admin: '/home',
   member: '/member',
-  applicant: '/progress',
 }
 
 function PageLoading() {
@@ -47,7 +50,7 @@ function PageLoading() {
  */
 function RequireRole({ allow, children }: { allow: Role[]; children: React.ReactNode }) {
   const { role } = useSession()
-  if (!role) return null
+  if (!role || role === 'applicant') return null
   if (!allow.includes(role)) return <Navigate to={HOME_BY_ROLE[role]} replace />
   return <>{children}</>
 }
@@ -86,6 +89,14 @@ export default function App() {
         <Routes>
           <Route path="*" element={<Login />} />
         </Routes>
+      </Suspense>
+    )
+  }
+
+  if (role === 'applicant') {
+    return (
+      <Suspense fallback={<PageLoading />}>
+        <NoAccess />
       </Suspense>
     )
   }
@@ -150,24 +161,6 @@ export default function App() {
               </RequireRole>
             }
           />
-          <Route
-            path="/progress"
-            element={
-              <RequireRole allow={['applicant']}>
-                <ApplicantProgress />
-              </RequireRole>
-            }
-          />
-          <Route
-            path="/apply"
-            element={
-              <RequireRole allow={['applicant']}>
-                <Navigate to="/progress" replace />
-              </RequireRole>
-            }
-          />
-          {/* Staff only: applicants' names come from their application, so there
-              is nothing for them to edit here. */}
           <Route
             path="/settings"
             element={

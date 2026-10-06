@@ -237,10 +237,9 @@ export default function Settings() {
 
       <Card>
         <div className="space-y-2 p-5 text-sm text-slate-600 sm:p-6">
-          <h3 className="font-semibold text-slate-800">Email and UCLA ID</h3>
+          <h3 className="font-semibold text-slate-800">Email</h3>
           <p>
-            Your email is how staff access is granted. For applicants your UCLA ID links you to your
-            application. Ask an admin if either needs to change (Lowkey don't that gonna be a pain).
+            Your email is how staff access is granted. Ask an admin if it needs to change (Lowkey don't that gonna be a pain).
           </p>
         </div>
       </Card>

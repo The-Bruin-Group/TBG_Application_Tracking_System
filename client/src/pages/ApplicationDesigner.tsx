@@ -7,9 +7,14 @@ import { CheckIcon, ChevronRightIcon, TrashIcon } from '../components/icons'
 
 /**
  * The Application Designer. An admin decides how many written prompts the
- * application has and what they say. Prompts live in the `questions` table and
- * the applicant form (`/apply`) renders straight from them, so a change here is
- * what every future PNM sees.
+ * application has and what they say. Prompts live in the `questions` table.
+ *
+ * Applicants answer on the Google Form, not here: the form webhook files each
+ * answer under the question whose key or prompt matches the form question's
+ * title, so these prompts must mirror the form's wording. What still matters
+ * from this screen is that matching, plus `is_scored` and `blind_visible`,
+ * which drive grading. Required, word limit, type and options only described
+ * the old in-app form.
  *
  * Fixed profile fields (name, email, major, GPA, resume, headshot) are always
  * collected and are not edited here — this screen is prompts only.
