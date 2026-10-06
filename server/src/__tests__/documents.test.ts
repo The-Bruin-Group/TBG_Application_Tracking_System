@@ -19,7 +19,6 @@ const APP_ID = crypto.randomUUID()
 const OTHER_APP_ID = crypto.randomUUID()
 
 const OPEN = new Date(Date.now() + 86_400_000).toISOString()
-const CLOSED = new Date(Date.now() - 86_400_000).toISOString()
 
 let cycle: { current_stage: string; applications_close_at: string }
 let apps: Record<string, { id: string; applicant_id: string | null }>
@@ -75,7 +74,6 @@ function installStub() {
   }) as typeof fetch
 }
 
-const uploadUrl = (who: string | null, body: unknown) => call('POST', '/api/documents/upload-url', who, body)
 const signedUrlMap = async (who: string, paths: string[]) => {
   const res = await call('POST', '/api/documents/signed-urls', who, { paths })
   assert.equal(res.status, 200)
@@ -83,63 +81,6 @@ const signedUrlMap = async (who: string, paths: string[]) => {
 }
 const signedUrls = async (who: string, paths: string[]) =>
   Object.keys(await signedUrlMap(who, paths)).sort()
-
-describe('POST /api/documents/upload-url', () => {
-  beforeEach(() => {
-    clearActorCache()
-    clearSignedUrlMemo()
-    cycle = { current_stage: 'application', applications_close_at: OPEN }
-    apps = { [APP_ID]: { id: APP_ID, applicant_id: APPLICANT.id } }
-    docs = []
-    installStub()
-  })
-  afterEach(() => {
-    globalThis.fetch = realFetch
-  })
-
-  it('401 without a token', async () => {
-    assert.equal((await uploadUrl(null, { kind: 'resume', ext: 'pdf' })).status, 401)
-  })
-
-  it('before the application exists, the file goes in the caller\'s own folder', async () => {
-    const res = await uploadUrl(APPLICANT.id, { kind: 'headshot', ext: 'PNG' })
-    const body = (await res.json()) as { path: string; token: string; signed_url: string }
-    assert.equal(body.path, `${APPLICANT.id}/headshot.png`)
-    assert.equal(body.token, `tok-${APPLICANT.id}/headshot.png`)
-    assert.deepEqual(uploadsSigned, [`${APPLICANT.id}/headshot.png`])
-  })
-
-  it('the path is chosen by the Worker, never by the request', async () => {
-    const res = await uploadUrl(APPLICANT.id, { kind: 'resume', ext: 'pdf', path: `${OTHER_APP_ID}/resume.pdf` })
-    assert.equal(((await res.json()) as { path: string }).path, `${APPLICANT.id}/resume.pdf`)
-  })
-
-  it('refuses an extension the kind does not take', async () => {
-    for (const [kind, ext] of [['resume', 'png'], ['headshot', 'pdf'], ['name_blocked_resume', 'exe']]) {
-      assert.equal((await uploadUrl(APPLICANT.id, { kind, ext })).status, 422, `${kind}.${ext}`)
-    }
-    assert.deepEqual(uploadsSigned, [])
-  })
-
-  it('the applicant uploads into their application\'s folder until the deadline', async () => {
-    const res = await uploadUrl(APPLICANT.id, { kind: 'resume', ext: 'pdf', application_id: APP_ID })
-    assert.equal(((await res.json()) as { path: string }).path, `${APP_ID}/resume.pdf`)
-
-    cycle.applications_close_at = CLOSED
-    const late = await uploadUrl(APPLICANT.id, { kind: 'resume', ext: 'pdf', application_id: APP_ID })
-    assert.equal(late.status, 403)
-    assert.deepEqual(uploadsSigned, [`${APP_ID}/resume.pdf`])
-  })
-
-  it('another applicant gets 404, a member 403, an admin any time', async () => {
-    cycle.applications_close_at = CLOSED
-    const body = { kind: 'resume', ext: 'pdf', application_id: APP_ID }
-    assert.equal((await uploadUrl(OTHER_APPLICANT.id, body)).status, 404)
-    assert.equal((await uploadUrl(MEMBER.id, body)).status, 403)
-    assert.equal((await uploadUrl(ADMIN.id, body)).status, 200)
-    assert.deepEqual(uploadsSigned, [`${APP_ID}/resume.pdf`])
-  })
-})
 
 describe('POST /api/documents/signed-urls', () => {
   const blind = `${APP_ID}/name_blocked_resume.pdf`
@@ -216,7 +157,6 @@ describe('POST /api/documents/signed-urls', () => {
 
   it('every database and storage call uses the service key', async () => {
     await signedUrls(MEMBER.id, [blind])
-    await uploadUrl(APPLICANT.id, { kind: 'resume', ext: 'pdf' })
     for (const h of headers) assert.equal(h.get('apikey'), SERVICE_KEY)
   })
 
@@ -259,19 +199,6 @@ describe('POST /api/documents/signed-urls', () => {
       // During the resume round a member still may not open the named resume,
       // memo or no memo.
       assert.deepEqual(await signedUrls(MEMBER.id, [blind, resume, headshot]), [blind, headshot].sort())
-    })
-
-    it('forgets a path when an upload is about to overwrite it', async () => {
-      const own = `${APPLICANT.id}/resume.pdf`
-      const before = await signedUrlMap(APPLICANT.id, [own])
-
-      // The upload upserts, so the bytes behind `own` are about to change and
-      // the URL we were handing out points at the old ones.
-      assert.equal((await uploadUrl(APPLICANT.id, { kind: 'resume', ext: 'pdf' })).status, 200)
-
-      const after = await signedUrlMap(APPLICANT.id, [own])
-      assert.notEqual(after[own], before[own])
-      assert.equal(mints, 2)
     })
   })
 })

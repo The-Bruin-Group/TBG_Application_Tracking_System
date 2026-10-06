@@ -5,9 +5,9 @@ import { Button } from '../components/ui'
 /**
  * The only screen an unauthenticated visitor can reach.
  *
- * Signing up here always produces an applicant account. Club roles are granted
- * afterwards by an admin promoting the account from the Team screen — so a UCLA
- * student who finds this page and registers sees nothing but their own application.
+ * This site is staff-only: applicants apply through the Google Form and never
+ * sign in. Signing up still produces an `applicant` account, which sees nothing
+ * (App renders NoAccess) until an admin promotes it from the Team screen.
  */
 
 type Mode = 'signin' | 'signup' | 'forgot' | 'recovery'
@@ -20,7 +20,6 @@ export default function Login() {
     password: '',
     firstName: '',
     lastName: '',
-    uclaUid: '',
   })
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
@@ -53,7 +52,6 @@ export default function Login() {
         password: form.password,
         firstName: form.firstName,
         lastName: form.lastName,
-        uclaUid: form.uclaUid,
       })
       if (error) setError(error)
       else if (needsConfirmation) {
@@ -104,7 +102,7 @@ export default function Login() {
             {mode === 'signin'
               ? 'Log into your account to continue to the TBG recruitment platform.'
               : mode === 'signup'
-              ? 'Create an account to submit and track your application.'
+              ? 'TBG staff: create an account, then ask an admin to grant you access. Applicants apply through the Google Form.'
               : mode === 'forgot'
               ? 'Enter your email to receive password reset instructions.'
               : 'Enter a new password for your account.'}
@@ -135,21 +133,6 @@ export default function Login() {
                 />
               </label>
             </div>
-          )}
-
-          {mode === 'signup' && (
-            <label className="flex flex-col gap-1.5">
-              <span className="text-[12.5px] font-semibold text-slate-700">UCLA UID</span>
-              <input
-                required
-                value={form.uclaUid}
-                onChange={set('uclaUid')}
-                pattern="[0-9]{9}"
-                title="Must be your 9-digit UCLA UID"
-                placeholder="000000000"
-                className={field}
-              />
-            </label>
           )}
 
           {mode !== 'recovery' && (

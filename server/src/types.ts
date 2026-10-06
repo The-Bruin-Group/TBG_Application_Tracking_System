@@ -146,24 +146,6 @@ export const CycleUpdateSchema = z
   })
 export type CycleUpdatePayload = z.infer<typeof CycleUpdateSchema>
 
-export const WithdrawSchema = z.object({
-  cycle_id: z.string().uuid(),
-  reason: z.string().max(1000).nullable().optional(),
-})
-
-export const ContactInfoSchema = z.object({
-  email: z.string().trim().toLowerCase().email().max(254),
-  phone: z.string().max(40).nullable().optional().transform((v) => (v?.trim() ? v.trim() : null)),
-})
-
-export const UploadUrlSchema = z.object({
-  kind: DocumentKindEnum,
-  ext: z.string().max(8).transform((v) => v.toLowerCase()),
-  /** Omitted for a first submission: the file goes in the applicant's own folder. */
-  application_id: z.string().uuid().optional(),
-})
-export type UploadUrlPayload = z.infer<typeof UploadUrlSchema>
-
 export const SignedUrlsSchema = z.object({
   paths: z.array(z.string().max(300)).max(500),
 })
@@ -228,74 +210,7 @@ export type ApplicantPool = z.infer<typeof ApplicantPoolEnum>
 
 // --- Request/Response Zod Schemas ---
 
-export const ResponseInSchema = z.object({
-  prompt_id: z.string().uuid(),
-  prompt: z.string().max(2000).nullable().optional(),
-  answer: z.string().max(20000).default(''),
-})
-export type ResponseIn = z.infer<typeof ResponseInSchema>
 
-
-export const ApplicationSubmissionSchema = z.object({
-  id: z.string().uuid().nullable().optional(),
-  cycle_id: z.string().uuid(),
-  applicant_id: z.string().uuid(),
-  first_name: z.string().min(1).max(100).transform((v) => v.trim()),
-  middle_name: z.string().max(100).nullable().optional().transform((v) => (v ? v.trim() : null)),
-  last_name: z.string().min(1).max(100).transform((v) => v.trim()),
-  email: z.string().email().max(254).transform((v) => v.trim().toLowerCase()),
-  phone: z.string().max(40).nullable().optional().transform((v) => (v ? v.trim() : null)),
-  grad_year: z.number().int().min(2000).max(2100),
-  standing: StandingEnum,
-  majors: z.string().min(1).max(200).transform((v) => v.trim()),
-  minor: z.string().max(200).nullable().optional().transform((v) => (v ? v.trim() : null)),
-  gpa: z.number().min(0).max(4.00),
-  gpa_type: GpaTypeEnum,
-  hear_about: z.array(HearAboutEnum).max(10).default([]),
-  additional_comments: z.string().max(5000).nullable().optional(),
-  responses: z.array(ResponseInSchema).max(100).default([]),
-  resume_filename: z.string().max(255).nullable().optional(),
-  resume_url: z.string().max(1024).nullable().optional(),
-  resume_byte_size: z.number().int().positive().nullable().optional(),
-  name_blocked_resume_filename: z.string().max(255).nullable().optional(),
-  name_blocked_resume_url: z.string().max(1024).nullable().optional(),
-  name_blocked_resume_byte_size: z.number().int().positive().nullable().optional(),
-  headshot_filename: z.string().max(255).nullable().optional(),
-  headshot_url: z.string().max(1024).nullable().optional(),
-  headshot_byte_size: z.number().int().positive().nullable().optional(),
-})
-export type ApplicationSubmissionPayload = z.infer<typeof ApplicationSubmissionSchema>
-
-export const ApplicationUpdateSchema = z.object({
-  first_name: z.string().min(1).max(100).transform((v) => v.trim()).optional(),
-  middle_name: z.string().max(100).nullable().optional().transform((v) => (v ? v.trim() : null)),
-  last_name: z.string().min(1).max(100).transform((v) => v.trim()).optional(),
-  email: z.string().email().max(254).transform((v) => v.trim().toLowerCase()).optional(),
-  phone: z.string().max(40).nullable().optional().transform((v) => (v ? v.trim() : null)),
-  grad_year: z.number().int().min(2000).max(2100).optional(),
-  standing: StandingEnum.optional(),
-  majors: z.string().min(1).max(200).transform((v) => v.trim()).optional(),
-  minor: z.string().max(200).nullable().optional().transform((v) => (v ? v.trim() : null)),
-  // Nullable as well as optional, and the two mean different things here:
-  // omitting `gpa` leaves the stored value alone (see `pick` in data/shape),
-  // while sending null clears it to "not reported". Admin-only -- the
-  // applicant-facing submission schema above still requires a number.
-  gpa: z.number().min(0).max(4.00).nullable().optional(),
-  gpa_type: GpaTypeEnum.optional(),
-  hear_about: z.array(HearAboutEnum).max(10).optional(),
-  additional_comments: z.string().max(5000).nullable().optional(),
-  responses: z.array(ResponseInSchema).max(100).optional(),
-  resume_filename: z.string().max(255).nullable().optional(),
-  resume_url: z.string().max(1024).nullable().optional(),
-  resume_byte_size: z.number().int().positive().nullable().optional(),
-  name_blocked_resume_filename: z.string().max(255).nullable().optional(),
-  name_blocked_resume_url: z.string().max(1024).nullable().optional(),
-  name_blocked_resume_byte_size: z.number().int().positive().nullable().optional(),
-  headshot_filename: z.string().max(255).nullable().optional(),
-  headshot_url: z.string().max(1024).nullable().optional(),
-  headshot_byte_size: z.number().int().positive().nullable().optional(),
-})
-export type ApplicationUpdatePayload = z.infer<typeof ApplicationUpdateSchema>
 
 export const ApplicationImportRowSchema = z.object({
   // Optional, for a historical import off a form that never asked for one. A

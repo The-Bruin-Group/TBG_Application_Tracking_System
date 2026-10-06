@@ -133,14 +133,8 @@ export const NAV_BY_ROLE: Record<Role, NavGroup[]> = {
       ],
     },
   ],
-  applicant: [
-    {
-      heading: 'Menu',
-      items: [
-        { to: '/progress', label: 'Application Status', icon: ClockIcon },
-      ],
-    },
-  ],
+  // Applicants have no screens; App renders NoAccess for them instead.
+  applicant: [],
 }
 
 export function getNavGroups(role: Role, currentStage?: Stage | null) {

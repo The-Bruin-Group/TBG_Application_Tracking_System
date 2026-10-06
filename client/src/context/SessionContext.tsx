@@ -28,7 +28,6 @@ interface SessionValue {
     password: string
     firstName: string
     lastName: string
-    uclaUid: string
   }) => Promise<{ error: string | null; needsConfirmation: boolean }>
   resetPassword: (email: string) => Promise<{ error: string | null }>
   updatePassword: (password: string) => Promise<{ error: string | null }>
@@ -112,17 +111,17 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         return { error: error ? friendlyAuthError(error.message) : null }
       },
 
-      signUp: async ({ email, password, firstName, lastName, uclaUid }) => {
+      signUp: async ({ email, password, firstName, lastName }) => {
         const { data, error } = await supabase.auth.signUp({
           email: email.trim(),
           password,
           // The trigger reads these for the profile row. Role is never taken
-          // from here — every signup is an applicant until an admin promotes it.
+          // from here — every signup is an `applicant` (no access) until an admin
+          // promotes it.
           options: {
             data: {
               first_name: firstName.trim(),
               last_name: lastName.trim(),
-              ucla_uid: uclaUid.trim(),
             },
           },
         })
