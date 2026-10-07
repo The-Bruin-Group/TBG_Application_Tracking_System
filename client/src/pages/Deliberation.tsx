@@ -76,7 +76,17 @@ function noteTextsFrom(reviews: DeliberationReview[]): string[] {
 }
 
 
-/** How long an opened candidate's detail is reused before it is read again. */
+/**
+ * How long an opened candidate's detail is reused before it is read again.
+ *
+ * This is also the gcTime at both call sites below, not just the staleTime.
+ * React Query drops an entry nobody is watching after gcTime (5 min by
+ * default) and refetches it however fresh it was, so a 30-minute staleTime
+ * under the default would have been five minutes in practice: leaving the
+ * screen for one dossier check would have thrown away every candidate opened
+ * so far. Equal is the tight value — an entry survives any unobserved gap in
+ * which it would still have been fresh, and nothing is held past that.
+ */
 const DETAIL_STALE_MS = 30 * 60_000
 
 /**
@@ -284,6 +294,7 @@ export default function Deliberation() {
     ...deliberationDetailQuery(selectedId),
     enabled: !!selectedId,
     staleTime: DETAIL_STALE_MS,
+    gcTime: DETAIL_STALE_MS,
   })
   const activeDetail = activeDetailData ?? null
   const [selectedTerm, setSelectedTerm] = useState<WordFrequency | null>(null)
@@ -355,6 +366,10 @@ export default function Deliberation() {
     const detail = await queryClient.fetchQuery({
       ...deliberationDetailQuery(selectedId),
       staleTime: DETAIL_STALE_MS,
+      // Set here too so this does not depend on the observer above being
+      // mounted to pin the window; React Query keeps the longest gcTime asked
+      // for, so the two agreeing is the whole point.
+      gcTime: DETAIL_STALE_MS,
     })
     return detail.resumeUrl
   }, [selectedId, queryClient])
