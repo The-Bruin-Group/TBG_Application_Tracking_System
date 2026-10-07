@@ -2,11 +2,9 @@ import { Suspense, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useSuspenseQueries } from '@tanstack/react-query'
 import { useVirtualizer } from '@tanstack/react-virtual'
-import { applicationsQuery, referralsQuery, usersQuery } from '../lib/queries'
+import { applicationsQuery, rankingsQuery, referralsQuery, scoresQuery, usersQuery } from '../lib/queries'
 import {
   getAdjustedScores,
-  getApplicationRankings,
-  getApplicationScores,
   type AdjustedScore,
 } from '../api/scoring'
 import { useCycle } from '../context/CycleContext'
@@ -350,15 +348,10 @@ function Roster({
       // stop sharing a cache entry.
       applicationsQuery(cycle.id),
       usersQuery(),
-      {
-        queryKey: ['scores', cycle.id],
-        queryFn: () => getApplicationScores(cycle.id),
-      },
+      // Both shared with the ranked tables (lib/queries.ts).
+      scoresQuery(cycle.id),
       // Bradley-Terry strength for the application round (both pools).
-      {
-        queryKey: ['rankings', cycle.id],
-        queryFn: () => getApplicationRankings(cycle.id),
-      },
+      rankingsQuery(cycle.id),
       // Bias-adjusted scores for the review rounds — admin-only, since only
       // admins see the raw/adjusted split in the roster's Score column. The role
       // is part of the key so a member's empty result is never served to an

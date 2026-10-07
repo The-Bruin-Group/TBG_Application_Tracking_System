@@ -414,7 +414,7 @@ describe('Pipeline Deliberation Mode & Multi-Stage Rankings', () => {
       // alone misses an admin who sits on one dossier and then opens it.
       assert.ok(page.includes('const DETAIL_STALE_MS'), 'the page must bound cached detail age')
       assert.ok(
-        /const openResume = useCallback[\s\S]*?Date\.now\(\) - cached\.fetchedAt < DETAIL_STALE_MS/.test(page),
+        /const openResume = useCallback[\s\S]*?queryClient\.fetchQuery\(\{[\s\S]*?staleTime: DETAIL_STALE_MS/.test(page),
         'openResume must compare the cached detail age when the resume is opened',
       )
     })

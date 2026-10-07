@@ -3,9 +3,6 @@ import {
   advanceCandidate,
   batchAdvanceStage,
   batchSetStatus,
-  getCandidateDeliberationDetail,
-  getDeliberationAdjustedScores,
-  getStageDeliberationData,
   notifyCandidates,
   resetCandidateStageStatus,
   setCandidateStatus,
@@ -14,9 +11,14 @@ import {
 } from '../api/deliberation'
 import { useCycle } from '../context/CycleContext'
 import { COHORT_STAGES, type GradeCohort, type Stage } from '../types'
-import { useQuery } from '@tanstack/react-query'
-import { useAsync } from '../components/useAsync'
-import { adjustedScoresQuery } from '../lib/queries'
+import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
+import {
+  adjustedScoresQuery,
+  applicationsQuery,
+  deliberationAdjustedScoresQuery,
+  deliberationDetailQuery,
+  deliberationRosterQuery,
+} from '../lib/queries'
 import { usePersistedToggle } from '../components/usePersistedToggle'
 import { extractKeywords, type WordFrequency } from '../lib/wordCloud'
 import { deliberationNotes, notesMatching } from '../lib/deliberationNotes'
@@ -36,23 +38,6 @@ import {
 } from '../components/deliberation'
 
 type DeliberationReview = DeliberationCandidateDetail['reviews'][number]
-
-/** A cached candidate detail, with when it was fetched. See DETAIL_STALE_MS. */
-interface CachedDetail {
-  detail: DeliberationCandidateDetail
-  fetchedAt: number
-}
-
-/**
- * How long a cached detail's signed resume URL is trusted.
- *
- * The Worker signs Storage objects for an hour (SIGNED_URL_SECONDS), and a
- * deliberation meeting outlives that: a dossier opened at the top of the hour
- * still holds a dead URL at the bottom of the next one. Refreshing well short
- * of the hour means the viewer is never handed an expired link, and the
- * refetch is one lazy read the admin is already waiting on.
- */
-const DETAIL_STALE_MS = 45 * 60 * 1000
 
 /** Reviews belonging to the active deliberation round for a candidate detail. */
 function reviewsForStage(
@@ -91,14 +76,63 @@ function noteTextsFrom(reviews: DeliberationReview[]): string[] {
 }
 
 
+/**
+ * How long an opened candidate's detail is reused before it is read again.
+ *
+ * This is also the gcTime at both call sites below, not just the staleTime.
+ * React Query drops an entry nobody is watching after gcTime (5 min by
+ * default) and refetches it however fresh it was, so a 30-minute staleTime
+ * under the default would have been five minutes in practice: leaving the
+ * screen for one dossier check would have thrown away every candidate opened
+ * so far. Equal is the tight value — an entry survives any unobserved gap in
+ * which it would still have been fresh, and nothing is held past that.
+ */
+const DETAIL_STALE_MS = 30 * 60_000
+
+/**
+ * The cached details, by roster position. Module-level so useQueries can keep
+ * its result stable between renders — an inline combine would hand back a new
+ * array every render and rebuild the keyword corpus each time.
+ */
+function detailData(results: { data?: DeliberationCandidateDetail }[]) {
+  return results.map((r) => r.data)
+}
+
 export default function Deliberation() {
   const { cycle } = useCycle()
   const currentStage: Stage = cycle ? toCohortStage(cycle.current_stage) : 'application'
 
-  const { data: stageData, loading, initialLoading, refetch } = useAsync(
-    () => (cycle ? getStageDeliberationData(cycle.id, currentStage) : Promise.resolve(null)),
-    [cycle?.id, currentStage],
-  )
+  const queryClient = useQueryClient()
+
+  /**
+   * The round's roster, cached (lib/queries.ts). Every candidate in the round
+   * with scores and a headshot URL — the heaviest read here, and the one every
+   * advance, reject and email used to refetch through useAsync, along with
+   * every visit to the page.
+   */
+  const rosterKey = deliberationRosterQuery(cycle?.id, currentStage).queryKey
+  const {
+    data: stageData,
+    isLoading: loading,
+    refetch,
+  } = useQuery({ ...deliberationRosterQuery(cycle?.id, currentStage), enabled: !!cycle })
+
+  /**
+   * After a decision lands. Refetches the roster on screen, and marks the
+   * cycle's application list stale: a candidate's stage and status show on the
+   * roster, check-in and the ranked tables too, which are cached now rather
+   * than refetched on every visit, so without this they would show the old
+   * decision for up to staleTime. Marking an inactive entry costs nothing
+   * until a screen reading it mounts.
+   */
+  async function refreshAfterDecision() {
+    if (!cycle) return
+    queryClient.invalidateQueries({ queryKey: applicationsQuery(cycle.id).queryKey })
+    // An advance puts the candidate in the next round's pool for the Groups
+    // screen's "not in any group" list.
+    queryClient.invalidateQueries({ queryKey: ['groupable', cycle.id] })
+    await queryClient.invalidateQueries({ queryKey: rosterKey })
+  }
 
   // Bias-adjusted scores for candidates in the current deliberation stage.
   // Shared per stage with the applicant drawer and the ranked tables
@@ -145,20 +179,12 @@ export default function Deliberation() {
     return map
   }, [finalRoundAdjustedRows])
 
-  // Fetch deliberation voting bias-adjusted scores
-  const { data: delibAdjustedRows } = useAsync(
-    () => {
-      if (!cycle) return Promise.resolve([])
-      if (currentStage === 'group_showcase') {
-        return Promise.all([
-          getDeliberationAdjustedScores(cycle.id, 'group_showcase'),
-          getDeliberationAdjustedScores(cycle.id, 'final_round'),
-        ]).then(([a, b]) => [...a, ...b])
-      }
-      return getDeliberationAdjustedScores(cycle.id, currentStage)
-    },
-    [cycle?.id, currentStage],
-  )
+  // Deliberation voting bias-adjusted scores. Votes are cast from the applicant
+  // drawer, which invalidates this key.
+  const { data: delibAdjustedRows } = useQuery({
+    ...deliberationAdjustedScoresQuery(cycle?.id, currentStage),
+    enabled: !!cycle,
+  })
 
   const delibByApp = useMemo(() => {
     const map = new Map<
@@ -204,7 +230,9 @@ export default function Deliberation() {
   )
   const showRightRail = showStats || showHeadshot
 
-  const candidates = stageData?.candidates ?? []
+  // Memoized so the per-candidate detail observers below aren't rebuilt, and
+  // the effects and memos that depend on this aren't re-run, on every render.
+  const candidates = useMemo(() => stageData?.candidates ?? [], [stageData])
 
   // Ensure an initial candidate is selected
   useEffect(() => {
@@ -255,11 +283,32 @@ export default function Deliberation() {
 
   // Reviews, essay responses, and the signed resume link are loaded lazily per
   // candidate (the roster stays lightweight), and cached by application id so
-  // arrowing back to a candidate doesn't refetch.
-  const [detailCache, setDetailCache] = useState<Map<string, CachedDetail>>(new Map())
-  const [detailLoading, setDetailLoading] = useState(false)
+  // arrowing back to a candidate doesn't refetch. This was a Map in component
+  // state, so leaving the page and coming back mid-meeting refetched every
+  // candidate anyone had opened; the query cache keeps them across visits.
+  //
+  // staleTime matches what the Map gave: a candidate opened once is not
+  // refetched for the rest of the meeting. Thirty minutes keeps the signed
+  // resume link (valid an hour) well inside its life.
+  const { data: activeDetailData, isLoading: detailLoading } = useQuery({
+    ...deliberationDetailQuery(selectedId),
+    enabled: !!selectedId,
+    staleTime: DETAIL_STALE_MS,
+    gcTime: DETAIL_STALE_MS,
+  })
+  const activeDetail = activeDetailData ?? null
   const [selectedTerm, setSelectedTerm] = useState<WordFrequency | null>(null)
-  const activeDetail = selectedId ? detailCache.get(selectedId)?.detail ?? null : null
+
+  // Every candidate detail already in the cache, for the keyword corpus below.
+  // Observed with fetching disabled, so this only reads what browsing loaded —
+  // it never fetches a detail no one opened.
+  const cachedDetails = useQueries({
+    queries: candidates.map((c) => ({
+      ...deliberationDetailQuery(c.application.id),
+      enabled: false,
+    })),
+    combine: detailData,
+  })
 
   // Reset keyword filter when switching candidate or stage
   useEffect(() => {
@@ -277,13 +326,13 @@ export default function Deliberation() {
   // grows opportunistically as members browse candidates (no extra fetching).
   const corpus = useMemo(() => {
     const docs: string[][] = []
-    for (const [id, cached] of detailCache) {
-      if (id === selectedId) continue
-      const texts = noteTextsFrom(submitted(reviewsForStage(cached.detail, currentStage)))
+    cachedDetails.forEach((detail, i) => {
+      if (!detail || candidates[i]?.application.id === selectedId) return
+      const texts = noteTextsFrom(submitted(reviewsForStage(detail, currentStage)))
       if (texts.length) docs.push(texts)
-    }
+    })
     return docs
-  }, [detailCache, selectedId, currentStage])
+  }, [cachedDetails, candidates, selectedId, currentStage])
 
   // Extract descriptive keywords (TF-IDF weighted, with phrases) from submitted
   // member notes — the same notes the list below shows, so every word in the
@@ -303,45 +352,27 @@ export default function Deliberation() {
     [stageNotes, selectedTerm],
   )
 
-  const fetchDetail = useCallback(async (appId: string): Promise<DeliberationCandidateDetail> => {
-    const detail = await getCandidateDeliberationDetail(appId)
-    setDetailCache((prev) => new Map(prev).set(appId, { detail, fetchedAt: Date.now() }))
-    return detail
-  }, [])
-
-  const cachedSelected = selectedId ? detailCache.get(selectedId) : undefined
-  const selectedIsFresh = !!cachedSelected && Date.now() - cachedSelected.fetchedAt < DETAIL_STALE_MS
-
-  useEffect(() => {
-    if (!selectedId || selectedIsFresh) return
-    let cancelled = false
-    setDetailLoading(true)
-    fetchDetail(selectedId)
-      .catch(() => {
-        // Leave uncached; the panel renders its empty states.
-      })
-      .finally(() => {
-        if (!cancelled) setDetailLoading(false)
-      })
-    return () => {
-      cancelled = true
-    }
-  }, [selectedId, selectedIsFresh, fetchDetail])
 
   /**
    * A resume URL the viewer can load right now.
    *
-   * Selecting a candidate refreshes a stale detail already, but only on a
-   * render — an admin can sit on one dossier past the signed URL's hour and
-   * then open the resume. So the age is re-checked here, at the click, rather
-   * than trusted from the last render.
+   * The detail query refreshes on selection, but only on a render — an admin
+   * can sit on one dossier past the signed URL's hour and then open the
+   * resume. fetchQuery re-checks the cached entry's age at the click and only
+   * reads again when it is older than DETAIL_STALE_MS.
    */
   const openResume = useCallback(async (): Promise<string | null> => {
     if (!selectedId) return null
-    const cached = detailCache.get(selectedId)
-    if (cached && Date.now() - cached.fetchedAt < DETAIL_STALE_MS) return cached.detail.resumeUrl
-    return (await fetchDetail(selectedId)).resumeUrl
-  }, [selectedId, detailCache, fetchDetail])
+    const detail = await queryClient.fetchQuery({
+      ...deliberationDetailQuery(selectedId),
+      staleTime: DETAIL_STALE_MS,
+      // Set here too so this does not depend on the observer above being
+      // mounted to pin the window; React Query keeps the longest gcTime asked
+      // for, so the two agreeing is the whole point.
+      gcTime: DETAIL_STALE_MS,
+    })
+    return detail.resumeUrl
+  }, [selectedId, queryClient])
 
   // Keyboard navigation for meeting walkthrough
   useEffect(() => {
@@ -412,7 +443,7 @@ export default function Deliberation() {
         await advanceCandidate(appId)
       }
       analytics.advanceCandidate({ stage: currentStage, candidate_id: appId })
-      await refetch()
+      await refreshAfterDecision()
     } finally {
       setBusy(false)
     }
@@ -423,7 +454,7 @@ export default function Deliberation() {
     try {
       await setCandidateStatus(appId, 'rejected')
       analytics.rejectCandidate({ stage: currentStage, candidate_id: appId })
-      await refetch()
+      await refreshAfterDecision()
     } finally {
       setBusy(false)
     }
@@ -433,7 +464,7 @@ export default function Deliberation() {
     setBusy(true)
     try {
       await resetCandidateStageStatus(appId, currentStage)
-      await refetch()
+      await refreshAfterDecision()
     } finally {
       setBusy(false)
     }
@@ -451,7 +482,7 @@ export default function Deliberation() {
       }
       analytics.batchAdvance({ stage: currentStage, count: ids.length })
       setSelectedAppIds(new Set())
-      await refetch()
+      await refreshAfterDecision()
     } finally {
       setBusy(false)
     }
@@ -464,7 +495,7 @@ export default function Deliberation() {
     try {
       await batchSetStatus(ids, 'rejected')
       setSelectedAppIds(new Set())
-      await refetch()
+      await refreshAfterDecision()
     } finally {
       setBusy(false)
     }
@@ -482,7 +513,7 @@ export default function Deliberation() {
         await batchAdvanceStage(ids, nextCohortStage)
       }
       setShowCutoffModal(false)
-      await refetch()
+      await refreshAfterDecision()
     } finally {
       setBusy(false)
     }
@@ -497,7 +528,7 @@ export default function Deliberation() {
       const result = await notifyCandidates(ids)
       alert(`Sent ${result.sent} emails. Skipped ${result.skipped} (no decision or no template). Errors: ${result.errors}`)
       setSelectedAppIds(new Set())
-      await refetch()
+      await refreshAfterDecision()
     } catch (e: any) {
       alert(`Error sending emails: ${e.message}`)
     } finally {
@@ -594,7 +625,7 @@ export default function Deliberation() {
           onBatchAdvance={handleBatchAdvance}
           onBatchReject={handleBatchReject}
           onBatchNotify={handleBatchNotify}
-          loading={initialLoading}
+          loading={loading}
           busy={busy}
         />
 

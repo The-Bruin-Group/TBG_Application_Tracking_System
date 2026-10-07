@@ -205,6 +205,10 @@ export default function ApplicationDrawer({
         score,
       })
       await refetchVotes()
+      // Deliberation's vote-adjusted scores are cached now, not refetched per
+      // visit; mark them stale so the next look at that screen includes this
+      // vote. Nothing is fetched here unless that screen is open.
+      queryClient.invalidateQueries({ queryKey: ['deliberation-adjusted-scores', cycle.id] })
       const level = VOTE_LEVELS.find((l) => l.score === score)
       setVoteMsg(`Vote saved: ${level?.label ?? score}`)
     } catch (err: any) {

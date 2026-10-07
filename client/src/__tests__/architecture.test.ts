@@ -146,4 +146,30 @@ describe('client architecture', () => {
     // Everyone reads the exported constant; nobody re-types the string.
     assert.deepEqual(keys, [])
   })
+
+  /**
+   * useAsync fetches on every mount and keeps nothing, so a screen built on it
+   * re-downloads its whole payload on each visit and shares none of it — the
+   * egress failure of 2026-10-03. These screens have moved to React Query
+   * (lib/queries.ts); this keeps them there. Add a screen when it moves over.
+   */
+  it('cached screens do not go back to useAsync', () => {
+    const cached = [
+      'pages/AdminHome.tsx',
+      'pages/Applicants.tsx',
+      'pages/ApplicationCompare.tsx',
+      'pages/ApplicationRankings.tsx',
+      'pages/CheckIn.tsx',
+      'pages/Deliberation.tsx',
+      'pages/GradingScreen.tsx',
+      'pages/Groups.tsx',
+      'pages/MemberHome.tsx',
+      'pages/Team.tsx',
+      'components/ApplicationDrawer.tsx',
+    ]
+    const offenders = cached.filter((path) =>
+      /import\s*\{[^}]*\buseAsync\b[^}]*\}\s*from/.test(files.find((f) => f.path === path)!.code),
+    )
+    assert.deepEqual(offenders, [])
+  })
 })

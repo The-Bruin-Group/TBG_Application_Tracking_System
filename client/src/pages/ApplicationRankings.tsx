@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   generatePairwiseAssignments,
   getAssignedComparisonCounts,
@@ -11,17 +11,11 @@ import {
   reassignReviewerQueue,
   rebalancePairwiseAssignments,
 } from '../api/pairwise'
-import { listTeam, type TeamRow } from '../api/team'
 import type { PairwisePlanResult } from '../lib/pairwiseMatching'
 import { PreFlightPreviewModal } from '../components/pairwise/PreFlightPreviewModal'
 import { ActiveReviewerModal } from '../components/pairwise/ActiveReviewerModal'
-import { adjustedScoresQuery, applicationsQuery } from '../lib/queries'
-import {
-  getApplicationRankings,
-  getApplicationScores,
-  type ApplicationScore,
-  type RankingRow,
-} from '../api/scoring'
+import { adjustedScoresQuery, applicationsQuery, rankingsQuery, scoresQuery, teamQuery } from '../lib/queries'
+import { type RankingRow } from '../api/scoring'
 import { useCycle } from '../context/CycleContext'
 import {
   type Application,
@@ -30,7 +24,6 @@ import {
   type Stage,
 } from '../types'
 import { toCohortStage } from '../api/deliberation'
-import { useAsync } from '../components/useAsync'
 import { usePersistedToggle } from '../components/usePersistedToggle'
 import { ROSTER_HEADSHOTS_KEY } from '../lib/headshots'
 import { ShowPhotosToggle } from '../components/ui'
@@ -57,12 +50,26 @@ type CohortFilter = GradeCohort | 'all'
 export default function ApplicationRankings() {
   const { cycle } = useCycle()
 
+  const queryClient = useQueryClient()
+
   const currentStage: Stage = cycle ? toCohortStage(cycle.current_stage) : 'application'
   const isApplicationReview = currentStage === 'application'
 
+  /**
+   * Each read below is enabled only in the round whose view uses it. This
+   * screen renders exactly one round's view, but used to fetch every round's
+   * data on every visit — the whole pairwise apparatus during coffee chats, the
+   * rubric scores during resume review.
+   *
+   * Loading flags are isLoading, not isPending: a disabled query is pending
+   * forever, which would hold the tables on a spinner in every round that
+   * doesn't need that read.
+   */
+  const pairwiseEnabled = !!cycle && isApplicationReview
+
   // Shared with Applicants and Check-in (lib/queries.ts): the same cohort, the
   // same key, fetched once across all three.
-  const { data: apps, isPending: appsLoading } = useQuery({
+  const { data: apps, isLoading: appsLoading } = useQuery({
     ...applicationsQuery(cycle?.id),
     enabled: !!cycle,
   })
@@ -77,14 +84,11 @@ export default function ApplicationRankings() {
   // derived from standing while their displayed cohort is derived from grad year,
   // and the two can disagree (e.g. a freshman-cohort applicant stored in the
   // sophomore_plus pool) — scoping the fetch would hide those rows.
-  const {
-    data: rankings,
-    loading: rankingsLoading,
-    refetch: refetchRankings,
-  } = useAsync<RankingRow[]>(
-    () => (cycle ? getApplicationRankings(cycle.id) : Promise.resolve([])),
-    [cycle?.id],
-  )
+  // Shared with the roster (lib/queries.ts).
+  const { data: rankings, isLoading: rankingsLoading } = useQuery({
+    ...rankingsQuery(cycle?.id),
+    enabled: pairwiseEnabled,
+  })
 
   // 2b. Reviewer-bias-adjusted coffee chat scores. The plain mean conflates a
   // candidate with the leniency of whoever happened to review them; the additive
@@ -95,36 +99,32 @@ export default function ApplicationRankings() {
   // screen's empty answer to theirs.
   const { data: coffeeChatAdjusted } = useQuery({
     ...adjustedScoresQuery(cycle?.id, 'coffee_chat'),
-    enabled: !!cycle,
+    enabled: !!cycle && currentStage === 'coffee_chat',
   })
 
-  // 2. Multi-Stage Rubric Scores
-  const {
-    data: appScores,
-    loading: scoresLoading,
-  } = useAsync<ApplicationScore[]>(
-    () => (cycle ? getApplicationScores(cycle.id) : Promise.resolve([])),
-    [cycle?.id],
-  )
+  // 2. Multi-Stage Rubric Scores. Shared with the roster (lib/queries.ts). Only
+  // the coffee chat and final round views read it.
+  const { data: appScores, isLoading: scoresLoading } = useQuery({
+    ...scoresQuery(cycle?.id),
+    enabled: !!cycle && !isApplicationReview,
+  })
 
   // 3. Assigned comparisons per candidate (how many each one currently gets,
   // judged or not). Distinct from the ranking's submitted-only comparison_count.
-  const {
-    data: assignedCounts,
-    refetch: refetchAssigned,
-  } = useAsync<Map<string, number>>(
-    () => (cycle ? getAssignedComparisonCounts(cycle.id, 'all') : Promise.resolve(new Map())),
-    [cycle?.id],
-  )
+  // The pairwise keys below all start ['pairwise', cycleId] so one invalidation
+  // after a generate/prune/rebalance refreshes them together.
+  const { data: assignedCounts } = useQuery({
+    queryKey: ['pairwise', cycle?.id, 'assigned-counts'],
+    queryFn: () => getAssignedComparisonCounts(cycle!.id, 'all'),
+    enabled: pairwiseEnabled,
+  })
 
   // 4. Total comparisons generated across all cohorts.
-  const {
-    data: poolComparisonCount,
-    refetch: refetchPoolComparisonCount,
-  } = useAsync<number>(
-    () => (cycle ? getPoolComparisonCount(cycle.id, 'all') : Promise.resolve(0)),
-    [cycle?.id],
-  )
+  const { data: poolComparisonCount } = useQuery({
+    queryKey: ['pairwise', cycle?.id, 'pool-count'],
+    queryFn: () => getPoolComparisonCount(cycle!.id, 'all'),
+    enabled: pairwiseEnabled,
+  })
 
   const [targetCoverage, setTargetCoverage] = useState(3)
   const [mode, setMode] = useState<'full' | 'top_up'>('full')
@@ -136,10 +136,10 @@ export default function ApplicationRankings() {
   const [actionSuccess, setActionSuccess] = useState<string | null>(null)
 
   // Team reviewers & active reviewer selection
-  const { data: teamMembers } = useAsync<TeamRow[]>(
-    () => listTeam(cycle?.id ?? null, 'application'),
-    [cycle?.id],
-  )
+  const { data: teamMembers } = useQuery({
+    ...teamQuery(cycle?.id, 'application'),
+    enabled: pairwiseEnabled,
+  })
   const [activeReviewerIds, setActiveReviewerIds] = useState<string[] | null>(null)
   const [reviewerModalOpen, setReviewerModalOpen] = useState(false)
 
@@ -162,14 +162,27 @@ export default function ApplicationRankings() {
     setPreviewResult(null)
   }, [targetCoverage, mode, activeReviewerIds])
 
-  const {
-    data: assignmentSummary,
-    loading: summaryLoading,
-    refetch: refetchSummary,
-  } = useAsync<PairwiseAssignmentSummary>(
-    () => (cycle ? getPairwiseSummary(cycle.id, 'all', targetCoverage) : Promise.resolve(null as any)),
-    [cycle?.id, targetCoverage],
-  )
+  const { data: assignmentSummary, isLoading: summaryLoading } = useQuery({
+    queryKey: ['pairwise', cycle?.id, 'summary', targetCoverage],
+    queryFn: () => getPairwiseSummary(cycle!.id, 'all', targetCoverage),
+    enabled: pairwiseEnabled,
+  })
+
+  /**
+   * After a generate, prune, reassign or rebalance. Replaces the four refetch
+   * calls the useAsync version needed, and reaches further than they did:
+   * reviewers' comparison queues (ApplicationCompare's 'pairwise-queue' key)
+   * change too, and are cached now rather than refetched on every visit, so
+   * an admin who generates here and then opens Compare would otherwise be
+   * shown the queue as it was before. Inactive entries are only marked stale,
+   * so this costs nothing until someone opens that screen.
+   */
+  function invalidatePairwise() {
+    if (!cycle) return
+    queryClient.invalidateQueries({ queryKey: ['pairwise', cycle.id] })
+    queryClient.invalidateQueries({ queryKey: ['pairwise-queue', cycle.id] })
+    queryClient.invalidateQueries({ queryKey: rankingsQuery(cycle.id).queryKey })
+  }
 
   const appById = useMemo(
     () => new Map((apps ?? []).map((app) => [app.id, app])),
@@ -244,7 +257,9 @@ export default function ApplicationRankings() {
         if (aVal !== bVal) return bVal - aVal
         return a.app.full_name.localeCompare(b.app.full_name)
       })
-  }, [apps, appScores, cohortFilter])
+    // coffeeChatAdjusted was missing here, so the adjusted column stayed blank
+    // whenever those scores landed after the roster and scores did.
+  }, [apps, appScores, coffeeChatAdjusted, cohortFilter])
 
   // Showcase & Final Round Combined Rows
   const finalRoundRows = useMemo(() => {
@@ -302,10 +317,7 @@ export default function ApplicationRankings() {
       })
       setLastSummary(summary)
       setActionSuccess(`Successfully created ${summary.created} new comparison${summary.created === 1 ? '' : 's'}.`)
-      refetchRankings()
-      refetchSummary()
-      refetchAssigned()
-      refetchPoolComparisonCount()
+      invalidatePairwise()
     } catch (err) {
       setActionError(err instanceof Error ? err.message : 'Failed to generate assignments.')
     } finally {
@@ -361,10 +373,7 @@ export default function ApplicationRankings() {
         targetCoverage,
       })
       setActionSuccess(`Pruned ${res.pruned} surplus unsubmitted comparison${res.pruned === 1 ? '' : 's'}.`)
-      refetchRankings()
-      refetchSummary()
-      refetchAssigned()
-      refetchPoolComparisonCount()
+      invalidatePairwise()
     } catch (err) {
       setActionError(err instanceof Error ? err.message : 'Failed to prune surplus assignments.')
     } finally {
@@ -393,9 +402,7 @@ export default function ApplicationRankings() {
         targetReviewerIds,
       })
       setActionSuccess(`Reassigned ${res.moved} open comparison${res.moved === 1 ? '' : 's'} from ${reviewerName}.`)
-      refetchRankings()
-      refetchSummary()
-      refetchAssigned()
+      invalidatePairwise()
     } catch (err) {
       setActionError(err instanceof Error ? err.message : `Failed to offload reviewer ${reviewerName}.`)
     }
@@ -415,9 +422,7 @@ export default function ApplicationRankings() {
       })
       setLastSummary(summary)
       setActionSuccess(`Rebalanced ${summary.moved ?? 0} assignment${(summary.moved ?? 0) === 1 ? '' : 's'} across reviewers.`)
-      refetchRankings()
-      refetchSummary()
-      refetchAssigned()
+      invalidatePairwise()
     } catch (err) {
       setActionError(err instanceof Error ? err.message : 'Failed to rebalance reviewer load.')
     } finally {

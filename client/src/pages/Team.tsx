@@ -2,14 +2,13 @@ import { useEffect, useState } from 'react'
 import { useAuthedSession } from '../context/SessionContext'
 import { useCycle } from '../context/CycleContext'
 import type { Role } from '../types'
-import { useAsync } from '../components/useAsync'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { invalidateStaff, teamQuery } from '../lib/queries'
 import {
-  listTeam,
   searchUsers,
   setUserName,
   setUserRole,
   type PromotableUser,
-  type TeamRow,
 } from '../api/team'
 import { Avatar, Button, Card, SectionHeading, Spinner } from '../components/ui'
 import { getSignedAvatarUrls } from '../lib/avatars'
@@ -34,15 +33,18 @@ export default function Team() {
   const { user: me } = useAuthedSession()
   const { cycle } = useCycle()
 
+  // Shared with the pairwise generator's reviewer list (lib/queries.ts).
+  // Every role or name change below goes through invalidateStaff, which
+  // refetches this and marks the staff directory stale for the other screens.
+  const queryClient = useQueryClient()
+  const refetch = () => invalidateStaff(queryClient)
   const {
     data: team,
-    loading,
-    error,
-    refetch,
-  } = useAsync<TeamRow[]>(
-    () => listTeam(cycle?.id ?? null, cycle?.current_stage ?? null),
-    [cycle?.id, cycle?.current_stage],
-  )
+    isLoading: loading,
+    error: teamError,
+  } = useQuery(teamQuery(cycle?.id, cycle?.current_stage ?? null))
+  // The banner renders this as text; useQuery hands back an Error.
+  const error = teamError instanceof Error ? teamError.message : null
 
   const [saving, setSaving] = useState<string | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)

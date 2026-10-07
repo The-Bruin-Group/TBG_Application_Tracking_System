@@ -30,6 +30,7 @@ const memberHomePath = path.join(rootDir, "client/src/pages/MemberHome.tsx");
 const overviewCode = fs.readFileSync(overviewPath, "utf8");
 const adminHomeCode = fs.readFileSync(adminHomePath, "utf8");
 const memberHomeCode = fs.readFileSync(memberHomePath, "utf8");
+const queriesCode = fs.readFileSync(path.join(rootDir, "client/src/lib/queries.ts"), "utf8");
 
 console.log("--- TEST SUITE 1: Mock Eradication & Import Validation ---");
 
@@ -108,11 +109,20 @@ runTest("2.2 MemberHome does NOT import or render candidate demographic data", (
 });
 
 runTest("2.3 MemberHome only queries current reviewer assignments (user.id isolation)", () => {
-  assert(memberHomeCode.includes("listPairwiseQueue(cycleId, stage, user.id, role)") ||
-         memberHomeCode.includes("listPairwiseQueue(cycle.id, user.id, role)") ||
-         memberHomeCode.includes("listPairwiseQueue(cycleId, userId, role)"), "listPairwiseQueue must pass user.id");
-  assert(memberHomeCode.includes("listGradingQueue(cycleId, stage, userId, role)"), "listGradingQueue must pass userId");
-  assert(memberHomeCode.includes("listReviewsForReviewer(userId, stage)"), "listReviewsForReviewer must pass userId");
+  // MemberHome reads through the shared query factories (lib/queries.ts), so
+  // isolation is checked at both ends: the screen hands each factory the
+  // signed-in user's id, and each factory passes it to the fetcher AND keys the
+  // cache entry by it — a key without the user would serve one member's queue
+  // to the next person signed in on that browser.
+  assert(memberHomeCode.includes("pairwiseQueueQuery(cycle?.id, user.id, role, user.id)"), "pairwiseQueueQuery must pass user.id");
+  assert(memberHomeCode.includes("gradingQueueQuery(cycle?.id, stage, user.id, role)"), "gradingQueueQuery must pass user.id");
+  assert(memberHomeCode.includes("myReviewsQuery(user.id, stage)"), "myReviewsQuery must pass user.id");
+  assert(queriesCode.includes("queryKey: ['pairwise-queue', cycleId, userId, role, filterReviewerId]") &&
+         queriesCode.includes("listPairwiseQueue(cycleId!, userId, role, filterReviewerId)"), "pairwise queue must be fetched and keyed by userId");
+  assert(queriesCode.includes("queryKey: ['grading-queue', cycleId, stage, userId, role, groupId]") &&
+         queriesCode.includes("listGradingQueue(cycleId!, stage!, userId, role, groupId)"), "grading queue must be fetched and keyed by userId");
+  assert(queriesCode.includes("queryKey: ['my-reviews', userId, stage]") &&
+         queriesCode.includes("listReviewsForReviewer(userId, stage!)"), "reviews must be fetched and keyed by userId");
 });
 
 runTest("2.4 MemberHome does NOT render candidate PII during resume stage", () => {

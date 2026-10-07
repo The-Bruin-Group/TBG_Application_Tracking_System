@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { listGradingQueue, listReviewsForReviewer } from '../api/reviews'
 import { claimPnmGroupReviews } from '../api/groups'
 import {
   buildQueueGroups,
@@ -9,14 +8,19 @@ import {
   orderQueueByGroups,
   pickNextGroup,
 } from '../lib/gradingQueue'
-import { getRoundCategories, getRubricBands, type RoundCategory, type RubricBand as ScoringRubricBand } from '../api/scoring'
 import { useAuthedSession } from '../context/SessionContext'
 import { useCycle } from '../context/CycleContext'
-import type { Application, Review, RubricBand } from '../types'
+import type { Review, RubricBand } from '../types'
 import { ROUND_CONFIG, STAGE_LABELS, isComplete } from '../types'
-import { useQuery } from '@tanstack/react-query'
-import { useAsync } from '../components/useAsync'
-import { attendanceQuery, groupsQuery } from '../lib/queries'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import {
+  attendanceQuery,
+  gradingQueueQuery,
+  groupsQuery,
+  myReviewsQuery,
+  roundCategoriesQuery,
+  rubricBandsQuery,
+} from '../lib/queries'
 import { Button, Card, EmptyState, Spinner } from '../components/ui'
 import { ArrowRightIcon } from '../components/icons'
 import {
@@ -42,41 +46,50 @@ export type { GradeCategory, NoteField }
 export default function GradingScreen() {
   const { user, role } = useAuthedSession()
   const { cycle } = useCycle()
+  const queryClient = useQueryClient()
   const [searchParams, setSearchParams] = useSearchParams()
 
   const stage = cycle?.current_stage ?? null
   const isGroupStage = stage === 'coffee_chat' || stage === 'group_showcase'
   const selectedGroupId = searchParams.get('group')
 
-  // A group round with no group chosen has no queue — there is no all-groups
-  // view — so skip the fetch rather than load the whole round.
+  const hasRound = !!cycle && !!stage
+
+  /**
+   * The queue, the grader's own reviews and the rubric, all cached
+   * (lib/queries.ts) and shared with the member home's progress card.
+   *
+   * These were useAsync, so every visit refetched all four, and so did every
+   * group switch — the queue carries a signed headshot URL per candidate. Now
+   * a grader moving between groups, or between this sheet and the home
+   * screen, reuses what was already loaded.
+   *
+   * A group round with no group chosen has no queue — there is no all-groups
+   * view — so the read is DISABLED rather than resolving []: the null-group
+   * key is the member home's whole-round queue, and an empty answer there
+   * would zero its progress card. Loading flags are isLoading because a
+   * disabled query is pending forever.
+   */
   const needsQueue = !isGroupStage || selectedGroupId !== null
-  const { data: apps, loading } = useAsync<Application[]>(
-    () =>
-      cycle && stage && needsQueue
-        ? listGradingQueue(cycle.id, stage, user.id, role, selectedGroupId)
-        : Promise.resolve([]),
-    [cycle?.id, stage, user.id, role, selectedGroupId, needsQueue],
-  )
+  const { data: apps, isLoading: loading } = useQuery({
+    ...gradingQueueQuery(cycle?.id, stage, user.id, role, selectedGroupId),
+    enabled: hasRound && needsQueue,
+  })
 
-  const {
-    data: myReviews,
-    loading: reviewsLoading,
-    setData: setMyReviews,
-  } = useAsync<Review[]>(
-    () => (cycle && stage ? listReviewsForReviewer(user.id, stage) : Promise.resolve([])),
-    [cycle?.id, stage, user.id],
-  )
+  const { data: myReviews, isLoading: reviewsLoading } = useQuery({
+    ...myReviewsQuery(user.id, stage),
+    enabled: hasRound,
+  })
 
-  const { data: rawCategories } = useAsync<RoundCategory[]>(
-    () => (cycle && stage ? getRoundCategories(cycle.id, stage) : Promise.resolve([])),
-    [cycle?.id, stage],
-  )
+  const { data: rawCategories } = useQuery({
+    ...roundCategoriesQuery(cycle?.id, stage),
+    enabled: hasRound,
+  })
 
-  const { data: rawRubricBands } = useAsync<ScoringRubricBand[]>(
-    () => (cycle && stage ? getRubricBands(cycle.id, stage) : Promise.resolve([])),
-    [cycle?.id, stage],
-  )
+  const { data: rawRubricBands } = useQuery({
+    ...rubricBandsQuery(cycle?.id, stage),
+    enabled: hasRound,
+  })
 
   // The real groups drawn on the server. Coffee Chat and Group Showcase are the
   // only rounds that have them; their size is chosen by an admin, so it must be
@@ -147,19 +160,20 @@ export default function GradingScreen() {
     return map
   }, [myReviews, stage])
 
-  // A save hands back the stored review; fold it in rather than refetching, so
-  // progress and the done count move without the screen reloading under the
-  // grader's hands.
+  // A save hands back the stored review; fold it into the cached entry rather
+  // than refetching, so progress and the done count move without the screen
+  // reloading under the grader's hands — and the member home, which reads the
+  // same key, sees the new count without a fetch of its own.
   const patchReview = useCallback(
     (saved: Review) => {
-      setMyReviews((prev) => {
+      queryClient.setQueryData<Review[]>(myReviewsQuery(user.id, stage).queryKey, (prev) => {
         const rest = (prev ?? []).filter(
           (r) => !(r.application_id === saved.application_id && r.stage === saved.stage),
         )
         return [...rest, saved]
       })
     },
-    [setMyReviews],
+    [queryClient, user.id, stage],
   )
 
   const isDone = useCallback(
@@ -263,6 +277,9 @@ export default function GradingScreen() {
     if (canClaim && !hosting) {
       await claimPnmGroupReviews(groupId)
       refetchGroups()
+      // Claiming creates this grader's assignments for the group, so any queue
+      // cached for it (from browsing it read-only) is out of date.
+      queryClient.invalidateQueries({ queryKey: ['grading-queue', cycle?.id, stage, user.id] })
     }
     setSearchParams({ group: groupId })
   }
