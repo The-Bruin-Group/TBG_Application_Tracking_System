@@ -20,6 +20,15 @@ const app = {
 
 const html = renderToStaticMarkup(createElement(FinalRoundBar, { app, onPick: () => {} }))
 
+const withPanels = renderToStaticMarkup(
+  createElement(FinalRoundBar, {
+    app,
+    onPick: () => {},
+    onOpenGuidelines: () => {},
+    onOpenRubric: () => {},
+  }),
+)
+
 describe('Final round candidate bar', () => {
   it('names the candidate', () => {
     assert.match(html, /Chen Wei/)
@@ -33,5 +42,20 @@ describe('Final round candidate bar', () => {
   it('has no prev/next arrows and no count', () => {
     assert.doesNotMatch(html, /Previous applicant|Next applicant/)
     assert.doesNotMatch(html, /\d+\s*\/\s*\d+/, 'no "3 / 12" style position or count')
+  })
+
+  it('offers no reference panels unless the round has them', () => {
+    assert.doesNotMatch(html, />Guidelines</)
+    assert.doesNotMatch(html, />Rubric</)
+  })
+
+  it('puts Guidelines and Rubric to the left of Pick Candidate', () => {
+    const guidelines = withPanels.indexOf('>Guidelines<')
+    const rubric = withPanels.indexOf('>Rubric<')
+    const pick = withPanels.indexOf('>Pick Candidate<')
+
+    assert.ok(guidelines > -1 && rubric > -1, 'both panels are offered')
+    assert.ok(guidelines < rubric, 'Guidelines comes before Rubric')
+    assert.ok(rubric < pick, 'both come before Pick Candidate')
   })
 })

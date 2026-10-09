@@ -1,9 +1,13 @@
+import { useState } from 'react'
 import type { Application, Review, RubricBand, Stage } from '../../types'
-import { NOTE_MAX_LENGTH, STAGE_LABELS } from '../../types'
+import { NOTE_MAX_LENGTH, NOTE_WARN_REMAINING, STAGE_LABELS } from '../../types'
 import { Card, formatDate } from '../ui'
+import { useMediaQuery } from '../../lib/useMediaQuery'
 import { CandidateIdentity, FinalRoundBar, NavArrows, isLiveRound } from './GradingNav'
 import { InterviewContext, ResumeDocument } from './GradingDocuments'
-import { bandSelected } from './ScoreScale'
+import { FinalRoundGuidelines } from './FinalRoundGuidelines'
+import { FinalRoundRubric } from './FinalRoundRubric'
+import { ScoreScale, bandSelected } from './ScoreScale'
 import { useReviewDrafts, type Draft } from './useReviewDrafts'
 
 export interface GradeCategory {
@@ -17,11 +21,11 @@ export interface NoteField {
   placeholder?: string
 }
 
-/** "1,240 / 5,000", amber near the limit and red over it. */
+/** "1,240 / 20,000", amber in the last NOTE_WARN_REMAINING and red over it. */
 export function NoteCounter({ length, id }: { length: number; id?: string }) {
   const tone =
     length > NOTE_MAX_LENGTH ? 'font-semibold text-danger-fg'
-    : length > NOTE_MAX_LENGTH * 0.9 ? 'text-warning-fg'
+    : length > NOTE_MAX_LENGTH - NOTE_WARN_REMAINING ? 'text-warning-fg'
     : 'text-slate-400'
   return (
     <span id={id} className={`tabular text-[11px] ${tone}`}>
@@ -42,7 +46,7 @@ export function saveStatusText(draft: Draft): string {
     case 'saved':
       return draft.submittedAt ? `Submitted ${formatDate(draft.submittedAt)} · changes saved` : 'Draft saved'
     default:
-      if (draft.tooLong) return `Notes are over ${NOTE_MAX_LENGTH.toLocaleString()} characters — shorten them to save.`
+      if (draft.tooLong) return `Notes are over ${NOTE_MAX_LENGTH.toLocaleString()} characters. Shorten them to save.`
       if (draft.submittedAt) return `Submitted ${formatDate(draft.submittedAt)}`
       return draft.started ? 'Draft saved' : 'Saves as you go.'
   }
@@ -77,13 +81,20 @@ export function NoteFieldsCard({
               </label>
               <NoteCounter length={text.length} id={`note-${field.id}-count`} />
             </div>
+            {/*
+              No maxLength. The browser enforces it by silently dropping the
+              tail of a paste, and at 20,000 characters that is likely to be a
+              block someone meant to keep. Going over is allowed and then
+              reported: the counter and the border turn red, and useReviewDrafts
+              holds the save rather than sending what the server would refuse.
+            */}
             <textarea
               id={`note-${field.id}`}
               value={text}
               onChange={(e) => onChange(field.id, e.target.value)}
               onBlur={onBlur}
               disabled={disabled}
-              maxLength={NOTE_MAX_LENGTH}
+              aria-invalid={text.length > NOTE_MAX_LENGTH}
               aria-describedby={`note-${field.id}-count`}
               rows={single ? 6 : 3}
               placeholder={field.placeholder}
@@ -152,6 +163,21 @@ export function GradingPane({
   const scores = draft.scores
   const total = categories.length
 
+  /**
+   * The two reference panels.
+   *
+   * Local state rather than props from the screen, unlike the queue: nothing
+   * above this component has an interest in whether a grader has the rubric
+   * open. The content is final-round-only, so the gate is explicit even though
+   * the group rounds reach GroupScoresheet instead of this pane today.
+   */
+  const [guidelinesOpen, setGuidelinesOpen] = useState(false)
+  const [rubricOpen, setRubricOpen] = useState(false)
+  const isFinalRound = stage === 'final_round'
+  // Same breakpoint the group scoresheet's rubric sheet uses: a slide-over from
+  // the side has nowhere to go on a phone.
+  const sheetSide = useMediaQuery('(min-width: 640px)') ? 'right' : 'bottom'
+
   async function submitAndNext() {
     if (await drafts.submit(app.id)) onNext()
   }
@@ -160,6 +186,12 @@ export function GradingPane({
     stage === 'application'
       ? categories.filter((c) => c.id === 'resume')
       : categories
+
+  /**
+   * The application round is the only one whose bands carry `detail`, so it is
+   * the only one the expanded list is worth its height for.
+   */
+  const compactScores = stage !== 'application'
 
   const rubric = {
     title: `${STAGE_LABELS[stage]} Rubric`,
@@ -193,7 +225,12 @@ export function GradingPane({
   return (
     <div className="space-y-5">
       {isLiveRound(stage) ? (
-        <FinalRoundBar app={app} onPick={onOpenQueue} />
+        <FinalRoundBar
+          app={app}
+          onPick={onOpenQueue}
+          onOpenGuidelines={isFinalRound ? () => setGuidelinesOpen(true) : undefined}
+          onOpenRubric={isFinalRound ? () => setRubricOpen(true) : undefined}
+        />
       ) : isMember ? (
         <div className="flex flex-wrap items-center gap-3 rounded-xl bg-bruin-800 px-6 py-4 text-white">
           {queueLength > 0 && (
@@ -257,7 +294,40 @@ export function GradingPane({
         <div className="space-y-5">{leftColumn}</div>
 
         <div className="space-y-4 xl:sticky xl:top-0">
-          {shown.map((category) => {
+          {/*
+            Interview rounds get the compact picker; the application round keeps
+            the expanded list.
+
+            The expanded row is built around `band.detail`, and the live rounds
+            seed every detail as an empty string (db/schema.sql), so three
+            categories cost about 1,100px to render five words each — more than
+            the viewport, which is why the sticky column above could never
+            actually stick. The application round's bands do carry detail, where
+            that height buys something.
+
+            What the expanded list showed and this does not is all five titles
+            at once. They are on hover, on the radio's aria-label, and in full
+            with their definitions in the Rubric panel, which is the surface
+            that now owns the rubric.
+          */}
+          {compactScores ? (
+            <Card className="space-y-4 px-4 py-4">
+              {shown.map((category) => (
+                <ScoreScale
+                  key={category.id}
+                  label={category.label}
+                  bands={rubric.bands}
+                  value={scores[category.id] ?? null}
+                  onChange={(score) => drafts.setScore(app.id, category.id, score)}
+                  onClear={
+                    disabled ? undefined : () => drafts.setScore(app.id, category.id, null)
+                  }
+                  disabled={disabled}
+                />
+              ))}
+            </Card>
+          ) : (
+            shown.map((category) => {
             const value = scores[category.id] ?? null
             return (
               <Card key={category.id}>
@@ -324,8 +394,8 @@ export function GradingPane({
                 </div>
               </Card>
             )
-          })}
-
+            })
+          )}
 
           <Card className="px-5 py-4">
             <button
@@ -356,6 +426,11 @@ export function GradingPane({
           </Card>
         </div>
       </div>
+
+      {guidelinesOpen && (
+        <FinalRoundGuidelines side={sheetSide} onClose={() => setGuidelinesOpen(false)} />
+      )}
+      {rubricOpen && <FinalRoundRubric side={sheetSide} onClose={() => setRubricOpen(false)} />}
     </div>
   )
 }
