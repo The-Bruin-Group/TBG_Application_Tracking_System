@@ -8,7 +8,9 @@ import { NOTE_MAX_LENGTH, NOTE_WARN_REMAINING } from '../types/index.ts'
 // not the app's react-jsx, so the component needs a global React before it is
 // loaded — hence the dynamic import after this line.
 ;(globalThis as unknown as { React: typeof React }).React = React
-const { NoteCounter, NoteFieldsCard } = await import('../components/grading/GradingPane.tsx')
+const { NoteCounter, NoteFieldsCard, saveStatusText } = await import(
+  '../components/grading/GradingPane.tsx'
+)
 const { createElement } = React
 
 function counter(length: number): string {
@@ -65,6 +67,18 @@ describe('Note counter', () => {
 
   it('prints the count against the cap', () => {
     assert.match(counter(1240), /1,240 \/ 20,000/)
+  })
+})
+
+describe('Over-limit save message', () => {
+  const tooLong = saveStatusText({ status: 'idle', tooLong: true } as never)
+
+  it('names the limit and says what to do', () => {
+    assert.match(tooLong, /Notes are over 20,000 characters\. Shorten them to save\./)
+  })
+
+  it('uses no em dash', () => {
+    assert.doesNotMatch(tooLong, /—/)
   })
 })
 

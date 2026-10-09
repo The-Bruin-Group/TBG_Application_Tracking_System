@@ -46,7 +46,7 @@ export function saveStatusText(draft: Draft): string {
     case 'saved':
       return draft.submittedAt ? `Submitted ${formatDate(draft.submittedAt)} · changes saved` : 'Draft saved'
     default:
-      if (draft.tooLong) return `Notes are over ${NOTE_MAX_LENGTH.toLocaleString()} characters — shorten them to save.`
+      if (draft.tooLong) return `Notes are over ${NOTE_MAX_LENGTH.toLocaleString()} characters. Shorten them to save.`
       if (draft.submittedAt) return `Submitted ${formatDate(draft.submittedAt)}`
       return draft.started ? 'Draft saved' : 'Saves as you go.'
   }
