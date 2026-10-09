@@ -21,7 +21,7 @@ import { bandSelected } from './ScoreScale'
 type RubricSection = {
   /** Matches the round_categories key. */
   key: string
-  /** The officers' wording, which is wordier than the score card's label. */
+  /** The score card's own label, so a section here and a card there read alike. */
   heading: string
   bands: { score: number; title: string; points: string[] }[]
 }
@@ -69,7 +69,7 @@ const SECTIONS: RubricSection[] = [
   },
   {
     key: 'behavioral',
-    heading: 'Other Behavioral Questions',
+    heading: 'Behavioral',
     bands: [
       {
         score: 5,

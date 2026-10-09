@@ -7,7 +7,7 @@ import { CandidateIdentity, FinalRoundBar, NavArrows, isLiveRound } from './Grad
 import { InterviewContext, ResumeDocument } from './GradingDocuments'
 import { FinalRoundGuidelines } from './FinalRoundGuidelines'
 import { FinalRoundRubric } from './FinalRoundRubric'
-import { bandSelected } from './ScoreScale'
+import { ScoreScale, bandSelected } from './ScoreScale'
 import { useReviewDrafts, type Draft } from './useReviewDrafts'
 
 export interface GradeCategory {
@@ -180,6 +180,12 @@ export function GradingPane({
       ? categories.filter((c) => c.id === 'resume')
       : categories
 
+  /**
+   * The application round is the only one whose bands carry `detail`, so it is
+   * the only one the expanded list is worth its height for.
+   */
+  const compactScores = stage !== 'application'
+
   const rubric = {
     title: `${STAGE_LABELS[stage]} Rubric`,
     bands: guidance,
@@ -281,7 +287,40 @@ export function GradingPane({
         <div className="space-y-5">{leftColumn}</div>
 
         <div className="space-y-4 xl:sticky xl:top-0">
-          {shown.map((category) => {
+          {/*
+            Interview rounds get the compact picker; the application round keeps
+            the expanded list.
+
+            The expanded row is built around `band.detail`, and the live rounds
+            seed every detail as an empty string (db/schema.sql), so three
+            categories cost about 1,100px to render five words each — more than
+            the viewport, which is why the sticky column above could never
+            actually stick. The application round's bands do carry detail, where
+            that height buys something.
+
+            What the expanded list showed and this does not is all five titles
+            at once. They are on hover, on the radio's aria-label, and in full
+            with their definitions in the Rubric panel, which is the surface
+            that now owns the rubric.
+          */}
+          {compactScores ? (
+            <Card className="space-y-4 px-4 py-4">
+              {shown.map((category) => (
+                <ScoreScale
+                  key={category.id}
+                  label={category.label}
+                  bands={rubric.bands}
+                  value={scores[category.id] ?? null}
+                  onChange={(score) => drafts.setScore(app.id, category.id, score)}
+                  onClear={
+                    disabled ? undefined : () => drafts.setScore(app.id, category.id, null)
+                  }
+                  disabled={disabled}
+                />
+              ))}
+            </Card>
+          ) : (
+            shown.map((category) => {
             const value = scores[category.id] ?? null
             return (
               <Card key={category.id}>
@@ -348,8 +387,8 @@ export function GradingPane({
                 </div>
               </Card>
             )
-          })}
-
+            })
+          )}
 
           <Card className="px-5 py-4">
             <button

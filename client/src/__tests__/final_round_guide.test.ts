@@ -86,10 +86,11 @@ describe('Final round guidelines panel', () => {
 })
 
 describe('Final round rubric panel', () => {
-  it('breaks down all three sections', () => {
-    assert.match(rubric, /Walk Me Through Your Resume/)
-    assert.match(rubric, /Other Behavioral Questions/)
+  it('breaks down all three sections, headed as the score cards label them', () => {
+    assert.match(rubric, />Walk Me Through Your Resume</)
+    assert.match(rubric, />Behavioral</)
     assert.match(rubric, />Case</)
+    assert.doesNotMatch(rubric, /Other Behavioral Questions/)
   })
 
   it('gives every section five bands, fifteen in all', () => {
