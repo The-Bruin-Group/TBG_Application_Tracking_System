@@ -1,8 +1,12 @@
+import { useState } from 'react'
 import type { Application, Review, RubricBand, Stage } from '../../types'
 import { NOTE_MAX_LENGTH, STAGE_LABELS } from '../../types'
 import { Card, formatDate } from '../ui'
+import { useMediaQuery } from '../../lib/useMediaQuery'
 import { CandidateIdentity, FinalRoundBar, NavArrows, isLiveRound } from './GradingNav'
 import { InterviewContext, ResumeDocument } from './GradingDocuments'
+import { FinalRoundGuidelines } from './FinalRoundGuidelines'
+import { FinalRoundRubric } from './FinalRoundRubric'
 import { bandSelected } from './ScoreScale'
 import { useReviewDrafts, type Draft } from './useReviewDrafts'
 
@@ -152,6 +156,21 @@ export function GradingPane({
   const scores = draft.scores
   const total = categories.length
 
+  /**
+   * The two reference panels.
+   *
+   * Local state rather than props from the screen, unlike the queue: nothing
+   * above this component has an interest in whether a grader has the rubric
+   * open. The content is final-round-only, so the gate is explicit even though
+   * the group rounds reach GroupScoresheet instead of this pane today.
+   */
+  const [guidelinesOpen, setGuidelinesOpen] = useState(false)
+  const [rubricOpen, setRubricOpen] = useState(false)
+  const isFinalRound = stage === 'final_round'
+  // Same breakpoint the group scoresheet's rubric sheet uses: a slide-over from
+  // the side has nowhere to go on a phone.
+  const sheetSide = useMediaQuery('(min-width: 640px)') ? 'right' : 'bottom'
+
   async function submitAndNext() {
     if (await drafts.submit(app.id)) onNext()
   }
@@ -193,7 +212,12 @@ export function GradingPane({
   return (
     <div className="space-y-5">
       {isLiveRound(stage) ? (
-        <FinalRoundBar app={app} onPick={onOpenQueue} />
+        <FinalRoundBar
+          app={app}
+          onPick={onOpenQueue}
+          onOpenGuidelines={isFinalRound ? () => setGuidelinesOpen(true) : undefined}
+          onOpenRubric={isFinalRound ? () => setRubricOpen(true) : undefined}
+        />
       ) : isMember ? (
         <div className="flex flex-wrap items-center gap-3 rounded-xl bg-bruin-800 px-6 py-4 text-white">
           {queueLength > 0 && (
@@ -356,6 +380,11 @@ export function GradingPane({
           </Card>
         </div>
       </div>
+
+      {guidelinesOpen && (
+        <FinalRoundGuidelines side={sheetSide} onClose={() => setGuidelinesOpen(false)} />
+      )}
+      {rubricOpen && <FinalRoundRubric side={sheetSide} onClose={() => setRubricOpen(false)} />}
     </div>
   )
 }

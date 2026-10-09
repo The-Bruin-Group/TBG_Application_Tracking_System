@@ -16,6 +16,7 @@ import type {
 } from '../types'
 import { GRADE_COHORT_LABELS, type Cycle } from '../types'
 import { Button, Card, Drawer, EmptyState, SectionHeading, Spinner, formatDate } from '../components/ui'
+import { GroupHeading, GuidanceDrawer, GuidanceList } from '../components/GuidancePanel'
 import { ArrowRightIcon, CheckIcon, ExternalLinkIcon } from '../components/icons'
 import PdfViewer from '../components/PdfViewer'
 import { MOBILE_QUERY, useMediaQuery } from '../lib/useMediaQuery'
@@ -1146,27 +1147,6 @@ const GRADE_GUIDANCE: { heading: string; for: string[]; against?: string[] }[] =
   },
 ]
 
-const DOT: Record<'for' | 'against' | 'bar', string> = {
-  for: 'bg-emerald-500',
-  against: 'bg-rose-500',
-  bar: 'bg-slate-300',
-}
-
-/**
- * A group heading: one tier above the section headings beneath it.
- *
- * Tinted and bordered rather than just larger, because the sections it covers
- * already use the only two weights available at this size. `first:border-t-0`
- * keeps it from doubling the drawer header's own bottom border.
- */
-function GroupHeading({ label }: { label: string }) {
-  return (
-    <h3 className="border-y border-slate-200 bg-slate-50 px-6 py-2 text-xs font-semibold uppercase tracking-wider text-slate-500 first:border-t-0">
-      {label}
-    </h3>
-  )
-}
-
 /**
  * The ✓ For / ✕ Against heading.
  *
@@ -1192,86 +1172,61 @@ function ToneHeading({ tone }: { tone: 'for' | 'against' }) {
   )
 }
 
-/** One list of rubric points. */
-function RubricList({ points, tone }: { points: string[]; tone: 'for' | 'against' | 'bar' }) {
-  return (
-    <ul className="mt-2 space-y-1.5">
-      {points.map((point) => (
-        <li key={point} className="flex gap-2 text-xs leading-relaxed text-slate-700">
-          <span aria-hidden className={`mt-1.5 h-1 w-1 shrink-0 rounded-full ${DOT[tone]}`} />
-          <span>{point}</span>
-        </li>
-      ))}
-    </ul>
-  )
-}
-
 /** The guidelines panel. Same slide-over the comparison queue uses. */
 function ReviewGuidelinesDrawer({ onClose }: { onClose: () => void }) {
   return (
-    <Drawer label="Application review rubric" onClose={onClose} className="max-w-lg">
-      <div className="shrink-0 border-b border-slate-200 px-6 py-4">
-        <div className="flex items-start justify-between gap-4">
-          <h2 className="font-display text-lg font-bold text-slate-900">Application rubric</h2>
-          <button
-            type="button"
-            onClick={onClose}
-            className="shrink-0 rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-500 hover:bg-slate-50 hover:text-slate-900"
-          >
-            Close
-          </button>
-        </div>
+    <GuidanceDrawer
+      title="Application rubric"
+      label="Application review rubric"
+      className="max-w-lg"
+      onClose={onClose}
+    >
+      <GroupHeading label="General guidance" />
+
+      <div className="divide-y divide-slate-100">
+        <section className="px-6 py-4">
+          <ToneHeading tone="for" />
+          <GuidanceList points={RUBRIC_FOR} tone="for" />
+        </section>
+
+        <section className="px-6 py-4">
+          <ToneHeading tone="against" />
+          <GuidanceList points={RUBRIC_AGAINST} tone="against" />
+        </section>
       </div>
 
-      <div className="flex-1 overflow-y-auto">
-        <GroupHeading label="General guidance" />
+      <GroupHeading label="GPA and response guidance" />
 
-        <div className="divide-y divide-slate-100">
-          <section className="px-6 py-4">
-            <ToneHeading tone="for" />
-            <RubricList points={RUBRIC_FOR} tone="for" />
-          </section>
+      <div className="divide-y divide-slate-100">
+        <section className="px-6 py-4">
+          <h3 className="text-sm font-semibold text-slate-900">Clears the bar</h3>
+          <GuidanceList points={['Meets the minimum response length.']} tone="bar" />
+          <p className="mt-3 text-xs font-semibold text-slate-900">GPA:</p>
+          <GuidanceList points={GPA_THRESHOLDS} tone="bar" />
+        </section>
+      </div>
 
-          <section className="px-6 py-4">
-            <ToneHeading tone="against" />
-            <RubricList points={RUBRIC_AGAINST} tone="against" />
-          </section>
-        </div>
+      <GroupHeading label="Grade specific" />
 
-        <GroupHeading label="GPA and response guidance" />
+      <div className="divide-y divide-slate-100">
+        {GRADE_GUIDANCE.map((grade) => (
+          <section key={grade.heading} className="px-6 py-4">
+            <h3 className="text-sm font-semibold text-slate-900">{grade.heading}</h3>
 
-        <div className="divide-y divide-slate-100">
-          <section className="px-6 py-4">
-            <h3 className="text-sm font-semibold text-slate-900">Clears the bar</h3>
-            <RubricList points={['Meets the minimum response length.']} tone="bar" />
-            <p className="mt-3 text-xs font-semibold text-slate-900">GPA:</p>
-            <RubricList points={GPA_THRESHOLDS} tone="bar" />
-          </section>
-        </div>
+            <div className="mt-3">
+              <ToneHeading tone="for" />
+              <GuidanceList points={grade.for} tone="for" />
+            </div>
 
-        <GroupHeading label="Grade specific" />
-
-        <div className="divide-y divide-slate-100">
-          {GRADE_GUIDANCE.map((grade) => (
-            <section key={grade.heading} className="px-6 py-4">
-              <h3 className="text-sm font-semibold text-slate-900">{grade.heading}</h3>
-
-              <div className="mt-3">
-                <ToneHeading tone="for" />
-                <RubricList points={grade.for} tone="for" />
+            {grade.against && (
+              <div className="mt-4">
+                <ToneHeading tone="against" />
+                <GuidanceList points={grade.against} tone="against" />
               </div>
-
-              {grade.against && (
-                <div className="mt-4">
-                  <ToneHeading tone="against" />
-                  <RubricList points={grade.against} tone="against" />
-                </div>
-              )}
-            </section>
-          ))}
-        </div>
+            )}
+          </section>
+        ))}
       </div>
-
-    </Drawer>
+    </GuidanceDrawer>
   )
 }
