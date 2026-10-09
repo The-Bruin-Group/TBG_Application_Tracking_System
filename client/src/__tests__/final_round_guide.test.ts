@@ -79,6 +79,10 @@ describe('Final round guidelines panel', () => {
     assert.doesNotMatch(guidelines, /handed out separately|does not live in the ATS/)
     assert.doesNotMatch(guidelines, /Not scored/)
   })
+
+  it('does not label any section with the categories it scores', () => {
+    assert.doesNotMatch(guidelines, /Scores:/)
+  })
 })
 
 describe('Final round rubric panel', () => {

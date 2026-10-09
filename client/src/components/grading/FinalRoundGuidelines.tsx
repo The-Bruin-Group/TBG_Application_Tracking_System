@@ -75,15 +75,6 @@ const FUN_QUESTIONS: string[] = [
   'Anything fun you would like to ask.',
 ]
 
-/** Which graded categories a section feeds, so the guide and the scorecards agree. */
-function Scores({ label }: { label: string }) {
-  return (
-    <p className="mt-1 text-[11px] font-medium uppercase tracking-wide text-slate-400">
-      Scores: {label}
-    </p>
-  )
-}
-
 /** A question with the document's conditional attached beneath it. */
 function QuestionWithNote({ question, note }: { question: string; note?: string }) {
   return (
@@ -129,9 +120,7 @@ export function FinalRoundGuidelines({
       <GroupHeading label="1 · Behavioral" />
 
       <section className="px-6 py-4">
-        <Scores label="Walk Me Through Your Resume, Behavioral" />
-
-        <div className="mt-3">
+        <div>
           <Instruction>Must ask</Instruction>
           <ul className="mt-2 space-y-2">
             {MUST_ASK.map((item) => (
@@ -149,8 +138,7 @@ export function FinalRoundGuidelines({
       <GroupHeading label="2 · Case" />
 
       <section className="px-6 py-4">
-        <Scores label="Case" />
-        <GuidanceList points={CASE_GUIDANCE} tone="bar" className="mt-3" />
+        <GuidanceList points={CASE_GUIDANCE} tone="bar" className="" />
       </section>
 
       <GroupHeading label="3 · Fun questions" />
