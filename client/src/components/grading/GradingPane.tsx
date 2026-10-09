@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import type { Application, Review, RubricBand, Stage } from '../../types'
-import { NOTE_MAX_LENGTH, STAGE_LABELS } from '../../types'
+import { NOTE_MAX_LENGTH, NOTE_WARN_REMAINING, STAGE_LABELS } from '../../types'
 import { Card, formatDate } from '../ui'
 import { useMediaQuery } from '../../lib/useMediaQuery'
 import { CandidateIdentity, FinalRoundBar, NavArrows, isLiveRound } from './GradingNav'
@@ -21,11 +21,11 @@ export interface NoteField {
   placeholder?: string
 }
 
-/** "1,240 / 5,000", amber near the limit and red over it. */
+/** "1,240 / 20,000", amber in the last NOTE_WARN_REMAINING and red over it. */
 export function NoteCounter({ length, id }: { length: number; id?: string }) {
   const tone =
     length > NOTE_MAX_LENGTH ? 'font-semibold text-danger-fg'
-    : length > NOTE_MAX_LENGTH * 0.9 ? 'text-warning-fg'
+    : length > NOTE_MAX_LENGTH - NOTE_WARN_REMAINING ? 'text-warning-fg'
     : 'text-slate-400'
   return (
     <span id={id} className={`tabular text-[11px] ${tone}`}>
@@ -81,13 +81,20 @@ export function NoteFieldsCard({
               </label>
               <NoteCounter length={text.length} id={`note-${field.id}-count`} />
             </div>
+            {/*
+              No maxLength. The browser enforces it by silently dropping the
+              tail of a paste, and at 20,000 characters that is likely to be a
+              block someone meant to keep. Going over is allowed and then
+              reported: the counter and the border turn red, and useReviewDrafts
+              holds the save rather than sending what the server would refuse.
+            */}
             <textarea
               id={`note-${field.id}`}
               value={text}
               onChange={(e) => onChange(field.id, e.target.value)}
               onBlur={onBlur}
               disabled={disabled}
-              maxLength={NOTE_MAX_LENGTH}
+              aria-invalid={text.length > NOTE_MAX_LENGTH}
               aria-describedby={`note-${field.id}-count`}
               rows={single ? 6 : 3}
               placeholder={field.placeholder}

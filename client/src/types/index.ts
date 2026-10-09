@@ -373,7 +373,17 @@ export interface Review {
 }
 
 /** The most one note field may hold. Mirrors the server's `NOTE_MAX_LENGTH`. */
-export const NOTE_MAX_LENGTH = 5000
+export const NOTE_MAX_LENGTH = 20000
+
+/**
+ * How much room is left before the counter turns amber.
+ *
+ * A flat remainder rather than a fraction of the cap: the warning is there to
+ * say "wrap up", and how much is left is what tells you that. At 10% of 20,000
+ * the amber stretch would be the last 2,000 characters, roughly 300 words of
+ * being warned about nothing.
+ */
+export const NOTE_WARN_REMAINING = 500
 
 /**
  * Live preview only — NOT the authority.

@@ -3,6 +3,8 @@ import assert from 'node:assert/strict'
 import crypto from 'node:crypto'
 import { clearActorCache } from '../authz/actor'
 import { coalesceNoteFields } from '../data/reviews'
+import { NOTE_MAX_LENGTH } from '../types'
+import { NOTE_MAX_LENGTH as CLIENT_NOTE_MAX_LENGTH } from '../../../client/src/types/index'
 import { SERVICE_KEY, answerUsers, call, eqFilter, pgrst, pgrstError, user } from './support/worker'
 
 const ADMIN = user('admin')
@@ -176,13 +178,26 @@ describe('PUT /api/reviews', () => {
     })
   })
 
-  it('refuses a note longer than 5,000 characters — nothing is written', async () => {
-    const res = await put(MEMBER.id, { ...DRAFT, note_fields: { notes: 'x'.repeat(5001) } })
+  it('refuses a note longer than NOTE_MAX_LENGTH — nothing is written', async () => {
+    const res = await put(MEMBER.id, {
+      ...DRAFT,
+      note_fields: { notes: 'x'.repeat(NOTE_MAX_LENGTH + 1) },
+    })
     assert.equal(res.status, 422, 'request validation answers 422')
     assert.equal(captured.upserts.length, 0)
 
-    const ok = await put(MEMBER.id, { ...DRAFT, note_fields: { notes: 'x'.repeat(5000) } })
+    const ok = await put(MEMBER.id, {
+      ...DRAFT,
+      note_fields: { notes: 'x'.repeat(NOTE_MAX_LENGTH) },
+    })
     assert.equal(ok.status, 200)
+  })
+
+  it('agrees with the client on where the limit is', () => {
+    // Two constants in two packages, each commented as mirroring the other.
+    // Raise one without the other and the notes box lets a grader type what
+    // this endpoint then refuses.
+    assert.equal(NOTE_MAX_LENGTH, CLIENT_NOTE_MAX_LENGTH)
   })
 
   it('folds a stale tab\'s old coffee chat fields into notes', async () => {

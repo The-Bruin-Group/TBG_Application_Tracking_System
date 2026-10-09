@@ -122,7 +122,9 @@ function CandidateScoreCard({
                 onChange={(e) => onNote(field.id, e.target.value)}
                 onBlur={onNotesBlur}
                 disabled={disabled}
-                maxLength={NOTE_MAX_LENGTH}
+                // No maxLength, for the reason NoteFieldsCard gives: it drops
+                // the tail of a long paste without saying so.
+                aria-invalid={text.length > NOTE_MAX_LENGTH}
                 aria-describedby={`${id}-count`}
                 rows={4}
                 placeholder={field.placeholder}
