@@ -80,12 +80,14 @@ no assignment UI — `review_assignments` is populated only by seed data.
 - [ ] The `fun` question exists in the database but the application form does not ask it
 - [ ] `applicant_pool` is derived from `grad_year` in the frontend helper and stored as a
       column in the database — the frontend copy should go
-- [~] Tests exist now — 145 frontend unit/integration tests, adversarial suites, and a
-      SQL RLS/security suite, all run by CI. Still thin on the Bradley-Terry solver and the
-      coverage-component logic, where a silent bug would be most costly
-- [x] CI on every PR — `.github/workflows/ci.yml` runs lint, build, the frontend and
-      adversarial suites, and applies `schema.sql` to a throwaway Postgres to run the RLS
-      and cascade suites
+- [~] Tests exist now — 308 client and 409 Worker unit/integration tests, adversarial
+      harnesses, and 17 SQL suites (15 run by CI). Still thin on the Bradley-Terry solver
+      and the coverage-component logic, where a silent bug would be most costly: the
+      solver has no convergence test against a known closed-form answer
+- [x] CI on every PR — `.github/workflows/ci.yml` runs four jobs: lint/build/tests plus
+      the adversarial suite; `schema.sql` against a throwaway Postgres for the security and
+      cascade suites; a migration-apply check against the base branch's schema; and a
+      schema-drift check that builds the database both ways and diffs them
 - [x] `.env.example` at the repo root (db/backend tooling) and in `client/` (Vite browser
       vars)
 - [ ] `exceljs` has a moderate advisory; npm's suggested fix is a downgrade to 3.4.0,
@@ -98,7 +100,9 @@ no assignment UI — `review_assignments` is populated only by seed data.
 - [x] **Supabase free tier pauses after ~1 week of inactivity.** A keepalive heartbeat
       (`.github/workflows/supabase-keepalive.yml`) pings the database every 3 days between
       cycles; needs the repo secrets set (see `docs/MAINTAINER_RUNBOOK.md` §5)
-- [ ] Nothing is deployed — no hosting for the frontend
+- [x] Deployed — one Cloudflare Worker serves both the API and the client bundle
+      (`.github/workflows/deploy-cloudflare.yml` applies pending migrations first, then
+      builds, deploys and smoke-tests). Origins are listed in `wrangler.jsonc`
 - [ ] Email confirmation must stay on in Supabase Auth: an imported application links
       itself to whoever signs up with its address, and confirmation is what proves they own
       that inbox
@@ -107,15 +111,18 @@ no assignment UI — `review_assignments` is populated only by seed data.
       staff role if an admin grants it
 - [ ] Delete the `Winter 2027 Recruitment` cycle when it is no longer useful; it was
       created to test the cycle switcher and holds no applicants
-- [ ] Clear the development seed data before a real cycle opens (see `backend/README.md`)
+- [ ] Clear the development seed data before a real cycle opens (see `db/README.md`)
 
 ---
 
 ## Done this cycle of work
 
-- [x] Postgres schema, 18 tables, RLS on every one
-- [x] Supabase Auth with a staff allowlist; signing up cannot grant a club role
-- [x] Name-blind resume round enforced in the database, per cycle
+- [x] Postgres schema, 20 tables, RLS on every one (since the authorization move, with no
+      policies — a deny-everything backstop behind the Worker's rules)
+- [x] Supabase Auth; signing up cannot grant a club role (the staff allowlist was retired
+      in `20261002000000_retire_staff_allowlist.sql` — admins promote existing accounts)
+- [x] Name-blind resume round, per cycle (enforced in the database at the time; since
+      the authorization move it is `namesVisible` in the Worker)
 - [x] Spreadsheet import with column mapping and all-or-nothing validation
 - [x] Cycle lifecycle: create, switch, advance, with prompts and rubric inherited
 - [x] All scoring moved to Postgres, verified numerically identical to the old

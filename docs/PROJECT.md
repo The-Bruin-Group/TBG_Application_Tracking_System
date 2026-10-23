@@ -1,18 +1,30 @@
 # Project: The Bruin Group ATS — Database Security Hardening, Live Portal & Mock Elimination
 
+> **Scope note.** Everything below the Architecture section is the original
+> milestone plan for this work (M1–M6), kept as a record of what was asked for and
+> in what order. Its statuses, contracts and file lists describe the system as it
+> was *planned*, not as it stands: the authorization move (stages 1–4d, September
+> 2026) retired the RLS policies they refer to, and `demographics` was dropped on
+> 2026-09-18. For the system as it is, read the Architecture section here, then
+> [`README.md`](../README.md) and [`ROADMAP.md`](ROADMAP.md).
+
 ## Architecture
-The Bruin Group ATS is a multi-role recruitment management application. The frontend is Vite + React + TypeScript + Tailwind CSS. It is served — together with the API — by a single **Cloudflare Worker** (`server/`, TypeScript + Hono) that sits in front of **PostgreSQL + Row Level Security (RLS) on Supabase**. The Worker is the transactional writer: it verifies the Supabase JWT and forwards the caller's bearer token so RLS evaluates as the caller. Writes have migrated onto it incrementally (applications, attendance, deliberation, groups, pairwise, referrals, reviews, team); reads still go direct-to-Postgres from the client. Hosting is a single Worker deployed with `wrangler deploy` (see `docs/MAINTAINER_RUNBOOK.md`).
+The Bruin Group ATS is a multi-role recruitment management application. The frontend is Vite + React + TypeScript + Tailwind CSS. It is served — together with the API — by a single **Cloudflare Worker** (`server/`, TypeScript + Hono) sitting in front of **PostgreSQL on Supabase**. Hosting is that one Worker, deployed with `wrangler deploy` (see `docs/MAINTAINER_RUNBOOK.md`).
+
+**Authorization is the Worker's, not the database's.** The browser has no access to schema `public`: `anon` and `authenticated` hold no table, view, sequence or function privilege, and no `USAGE` on the schema itself. Every read and write goes through the Worker, which verifies the Supabase JWT, reads the caller's app role from `public.users`, decides what they may do (`server/src/authz/`), and then talks to Postgres with the service key. RLS stays ENABLED on every table with **no policies at all** — with none, RLS lets nothing through, so a table granted to a client role by mistake would still read no row and change none.
+
 - **Frontend Architecture**:
   - `src/App.tsx`: Role-gated routing (`applicant`, `member`, `admin`), dynamic home routing (`HOME_BY_ROLE`), navigation protection (`RequireRole`, `ADMIN_ONLY`).
   - `src/components/AppLayout.tsx`: Role-specific navigation menus (`NAV_BY_ROLE`).
-  - `src/api/`: Supabase client-side API modules (`supabase.ts`, `applications.ts`, `reviews.ts`, `scoring.ts`, `pairwise.ts`, `cycles.ts`, `team.ts`, `demographics.ts`).
-  - `src/pages/`: Role-specific view components (`AdminHome`, `MemberHome`, `ApplicationForm`, `ApplicantProgress`, `Demographics`, `Applicants`, `Cycles`, `Team`, `PairwiseCompare`, `GradingQueue`, etc.).
+  - `src/api/`: typed fetch wrappers over the Worker's API (`applications.ts`, `reviews.ts`, `scoring.ts`, `pairwise.ts`, `cycles.ts`, `team.ts`, `overview.ts`, …). No module here touches Postgres, and `client/src/__tests__/architecture.test.ts` fails the build if one tries.
+  - `src/lib/supabase.ts`: the client's only `createClient`, exporting `{ auth: client.auth }` and nothing else — sign-in and signed uploads, no database surface.
+  - `src/pages/`: Role-specific view components (`AdminHome`, `MemberHome`, `ApplicationForm`, `ApplicantProgress`, `Applicants`, `Cycles`, `Team`, `ApplicationCompare`, `GradingScreen`, `Deliberation`, etc.).
 - **Backend Architecture**:
-  - Cloudflare Worker (`server/src/`, Hono): CORS + JWT verification middleware (`middleware/auth.ts`), one router per resource under `routes/`, Zod-validated request bodies. Bundled to `dist/worker.js`; also serves the client bundle as static assets.
-  - PostgreSQL schema (`db/schema.sql`, `db/migrations/`): 17 tables, 15 enums, 2 scoring views (`review_scores`, `application_scores`; a third, `reviewer_applications`, was dropped in stage 4 of the authorization move), 21 RPC functions, triggers, and comprehensive RLS policies.
-  - Role model: 3 discrete roles (`applicant`, `member`, `admin`) governed by `users.role` with immutable role boundaries and staff allowlisting.
-  - Name blindness: candidate personal identifiable information (PII) is withheld during the `application` (resume) stage — originally by the `reviewer_applications` view, now by the Worker (`namesVisible` in `server/src/authz/policies.ts`).
-  - Demographic isolation: `demographics` table isolated to `admin` role only via RLS. *(Now enforced by the Worker — `demographicsVisibleTo` — after stage 4 of the authorization move dropped the RLS policies.)*
+  - Cloudflare Worker (`server/src/`, Hono): CORS + JWT verification (`middleware/auth.ts`), actor resolution (`authz/actor.ts`), rules as pure functions (`authz/policies.ts`, `authz/phase.ts`), one router per resource under `routes/`, Zod-validated request bodies, and `data/` as the only holder of the service-role client. Bundled to `dist/worker.js`; also serves the client bundle as static assets.
+  - PostgreSQL schema (`db/schema.sql`, `db/migrations/`): 20 tables, 14 enums, 2 scoring views (`review_scores`, `application_scores`; a third, `reviewer_applications`, was dropped in stage 4 of the authorization move), 55 functions, triggers, and RLS enabled with no policies.
+  - Role model: 3 discrete roles (`applicant`, `member`, `admin`) governed by `users.role`. Staff roles are granted by promotion on the Team screen; the email allowlist was retired in `20261002000000_retire_staff_allowlist.sql`.
+  - Name blindness: candidate PII is withheld from the grading and deliberation surfaces while the application's own cycle is at stage `application` — `namesVisible` in `server/src/authz/policies.ts`. Members see names on the Applicants roster by design; the pairwise comparison that decides the resume-round ranking is blind.
+  - Demographics: removed on 2026-09-18 (`20260918000000_drop_demographics.sql`). The table, its four enum types, the application-form questions and the admin screen are all gone.
 
 ## Feature Inventory
 | # | Feature | Description | Milestone | Source |

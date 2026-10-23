@@ -27,8 +27,9 @@ The browser has no access to the database at all.
   admins can view past cycles without disturbing the live one.
 - **Application designer** — an admin defines a cycle's written prompts on the Application
   screen (add, edit, reorder, remove, set required/scored/word-limit); applicants answer
-  them in-app. Applications are collected only through the app — no external forms or
-  spreadsheet import.
+  them in-app. Two other intake paths exist for a cycle run elsewhere: an admin
+  spreadsheet import, and a Google Form webhook that enqueues each submission's
+  uploads for import from Drive.
 
 ## Tech stack
 
@@ -99,22 +100,25 @@ db/                The database as source of truth
   schema.sql     Full current schema — a fresh database needs only this
   seed.sql       Development applicants
   migrations/    Ordered deltas for already-deployed databases
-  tests/         SQL RLS assertions and adversarial security suites
-server/            Cloudflare Worker backend (Hono; sole DB client, incremental migration)
+  tests/         SQL grant, role and lifecycle suites; adversarial harnesses
+server/            Cloudflare Worker backend (Hono; the only database client)
   src/
     index.ts     Worker entry: CORS, routing, static-asset fallback
-    middleware/  JWT verification and role guards
-    lib/         Supabase client + request-body validation helpers
+    middleware/  JWT verification — ES256 via the project JWKS, or HS256
+    authz/       Who may do what: pure functions over the actor and the rows
+    data/        The only place the service-role client is held
     routes/      One router per resource
+    queue/       Drive document import and the sweep that re-enqueues stalls
+    lib/         HTTP helpers, Drive auth, outbound email
     types.ts     Zod request/response schemas + shared types
 client/src/        React + Vite frontend
-  api/           API layer (direct Postgres reads; writes moving to server/)
-  lib/           Supabase client + server API helper
+  api/           Typed fetch wrappers over the Worker's API — no database access
+  lib/           Auth-only Supabase handle, server API helper, shared queries
   types/         Domain types (snake_case, matching the database)
   context/       Session (auth) and Cycle state
   components/    Layout, drawers, shared UI primitives
   pages/         One file per screen
-  __tests__/     Node test suites
+  __tests__/     Node test suites, including the architecture boundaries
 docs/            Design system, roadmap, test infra
 ```
 
