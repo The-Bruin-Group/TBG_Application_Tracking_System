@@ -34,3 +34,34 @@ export function usePersistedToggle(key: string, getDefault: () => boolean) {
 
   return [value, toggle] as const
 }
+
+/**
+ * A one-way flag saved per browser: false until something sets it, then false
+ * no longer. Same storage guards as the toggle above, different semantics.
+ *
+ * A toggle is the wrong shape for "this has happened once". Flipping is
+ * reversible, so a second call quietly undoes the first, and a latch that can
+ * be un-latched by a stray re-render is not a latch. `set` is idempotent, so
+ * calling it twice costs a redundant write and nothing else.
+ */
+export function usePersistedLatch(key: string) {
+  const [latched, setLatched] = useState(() => {
+    try {
+      return localStorage.getItem(key) === 'true'
+    } catch {
+      // Storage unavailable: the latch holds for this visit only.
+      return false
+    }
+  })
+
+  function set() {
+    setLatched(true)
+    try {
+      localStorage.setItem(key, 'true')
+    } catch {
+      // Still latched in memory, it just won't outlive the tab.
+    }
+  }
+
+  return [latched, set] as const
+}
