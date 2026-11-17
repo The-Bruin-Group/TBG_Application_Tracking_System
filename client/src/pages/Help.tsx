@@ -13,6 +13,7 @@ import nitaImg from '../assets/nita.jpeg'
 import surpriseImg from '../assets/surprise.png'
 import lilhariImg from '../assets/lil-hari.jpg'
 import factsImg from '../assets/facts.jpg'
+import { EasterEgg } from '../components/EasterEgg'
 
 const FAQS = [
   {
@@ -183,7 +184,6 @@ function VideoEmbedCard({ videoId, title }: { videoId: string; title: string }) 
 }
 
 export default function Help() {
-  const [showEasterEgg, setShowEasterEgg] = useState(false)
 
   return (
     <div className="space-y-7 relative pb-8">
@@ -221,54 +221,11 @@ export default function Help() {
         </div>
       </section>
 
-      {/* Easter Egg Trigger */}
-      <button 
-        onClick={() => setShowEasterEgg(true)}
-        className="fixed bottom-[calc(1rem+env(safe-area-inset-bottom))] right-4 w-8 h-10 hover:scale-110 hover:-rotate-12 transition-all cursor-pointer z-40 focus:outline-none"
-        title="Surprise!"
-        aria-label="Secret button"
-      >
-        <svg viewBox="0 0 100 120" className="w-full h-full drop-shadow-md text-bruin-800">
-          <path 
-            d="M 50 0 C 15 0 0 50 0 80 C 0 110 20 120 50 120 C 80 120 100 110 100 80 C 100 50 85 0 50 0 Z" 
-            fill="currentColor"
-          />
-          <path d="M 0 60 Q 25 80 50 60 T 100 60" fill="none" className="stroke-bruin-300" strokeWidth="6" />
-          <path d="M 0 80 Q 25 100 50 80 T 100 80" fill="none" className="stroke-bruin-300" strokeWidth="6" />
-        </svg>
-      </button>
-
-      {/* Easter Egg Modal */}
-      {showEasterEgg && (
-        <div 
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-sm p-4 animate-in fade-in duration-200"
-          onClick={() => setShowEasterEgg(false)}
-        >
-          <div 
-            className="relative max-w-sm w-full bg-white rounded-2xl shadow-2xl p-6 text-center animate-in zoom-in-95 duration-200"
-            onClick={e => e.stopPropagation()}
-          >
-            <button 
-              onClick={() => setShowEasterEgg(false)}
-              className="absolute top-3 right-3 text-slate-400 hover:text-slate-600 p-1 rounded-full hover:bg-slate-100 transition-colors cursor-pointer"
-            >
-              <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12"/>
-              </svg>
-            </button>
-            <h3 className="text-xl font-display font-bold text-slate-900 mb-2">You got a lil to nosy huh</h3>
-            <p className="text-sm text-slate-600 mb-4">
-              {/* Replace this text with your custom easter egg message */}
-              Welp i guess you can see this... 👉👈 🥺
-            </p>
-            <img 
-              src={surpriseImg} 
-              alt="Easter egg" 
-              className="w-full h-auto rounded-lg shadow-sm border border-slate-200"
-            />
-          </div>
-        </div>
-      )}
+      <EasterEgg
+        image={surpriseImg}
+        title="You got a lil to nosy huh"
+        message="Welp i guess you can see this... 👉👈 🥺"
+      />
     </div>
   )
 }

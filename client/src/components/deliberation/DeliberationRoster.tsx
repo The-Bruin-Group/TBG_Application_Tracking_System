@@ -1,11 +1,15 @@
 import type { DeliberationCandidate } from '../../api/deliberation'
 import type { GradeCohort, Stage } from '../../types'
 import { GRADE_COHORT_LABELS } from '../../types'
+import { COHORT_ORDER } from '../../lib/rosterFilters'
 import { Button, Card, EmptyState, Spinner } from '../ui'
 import { CheckIcon, XIcon } from '../icons'
 
-export type CohortFilter = GradeCohort | 'all'
-export type StatusFilter = 'all' | 'undecided' | 'advancing' | 'rejected'
+// The predicates these name live in lib/rosterFilters, so the cohort counter
+// can reuse them. Re-exported here because the page and the barrel have always
+// imported the types from this module.
+export type { CohortFilter, StatusFilter } from '../../lib/rosterFilters'
+import type { CohortFilter, StatusFilter } from '../../lib/rosterFilters'
 
 export function DeliberationRoster({
   filteredCandidates,
@@ -18,6 +22,7 @@ export function DeliberationRoster({
   onSearchChange,
   cohortFilter,
   onCohortFilterChange,
+  cohortCounts,
   statusFilter,
   onStatusFilterChange,
   currentStage,
@@ -39,6 +44,8 @@ export function DeliberationRoster({
   onSearchChange: (q: string) => void
   cohortFilter: CohortFilter
   onCohortFilterChange: (c: CohortFilter) => void
+  /** Per-cohort headcount for the dropdown. Counted before the cohort filter. */
+  cohortCounts: Record<GradeCohort, number> & { total: number }
   statusFilter: StatusFilter
   onStatusFilterChange: (s: StatusFilter) => void
   currentStage: Stage
@@ -67,12 +74,12 @@ export function DeliberationRoster({
             onChange={(e) => onCohortFilterChange(e.target.value as CohortFilter)}
             className="w-full truncate rounded-md border border-slate-300 bg-white px-1.5 py-1 text-[11px] outline-none focus:border-bruin-500 shadow-2xs"
           >
-            <option value="all">All cohorts</option>
-            <option value="freshman">Freshman</option>
-            <option value="sophomore">Sophomore</option>
-            <option value="junior">Junior</option>
-            <option value="junior_transfer">Junior Transfer</option>
-            <option value="senior">Senior</option>
+            <option value="all">All cohorts ({cohortCounts.total})</option>
+            {COHORT_ORDER.map((cohort) => (
+              <option key={cohort} value={cohort}>
+                {GRADE_COHORT_LABELS[cohort]} ({cohortCounts[cohort]})
+              </option>
+            ))}
           </select>
           <select
             value={statusFilter}

@@ -65,7 +65,10 @@ begin
     v_detail  := 'sequential scan on ' || array_to_string(v_bad, ', ') || ' (expected index)';
   elsif v_exec > p_ceiling_ms then
     v_verdict := 'FAIL';
-    v_detail  := format('%.0fms exceeded ceiling %sms', v_exec, p_ceiling_ms);
+    -- %s, not %.0f: Postgres format() takes only %s/%I/%L/%%, so a printf
+    -- float specifier raises here instead of reporting the breach it is
+    -- describing. Round first to keep the millisecond-integer output.
+    v_detail  := format('%sms exceeded ceiling %sms', round(v_exec), p_ceiling_ms);
   end if;
 
   insert into _perf_results (label, exec_ms, ceiling_ms, seq_scans, verdict, detail)

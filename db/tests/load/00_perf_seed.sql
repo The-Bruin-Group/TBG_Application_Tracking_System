@@ -68,13 +68,18 @@ begin
 
   update cycles set current_phase = 'grading' where id = v_cycle;
 
+  -- GPA spans 3.00-4.00 over 101 distinct values. The modulus is bounded by
+  -- applications_gpa_range (gpa >= 0 and gpa <= 4.00) and has to be kept in step
+  -- with it: it was 130, sized to the original 4.30 ceiling, and when
+  -- 20260927000100_gpa_cap_four.sql tightened that to 4.00 every tier began
+  -- failing on applicant 101's 4.01 -- before a single timing ran.
   insert into applications (
     id, cycle_id, applicant_id, first_name, last_name, email,
     grad_year, standing, pool, majors, gpa, gpa_type, stage, status, submitted_at
   )
   select a.app_id, v_cycle, a.user_id, 'App', a.idx::text, 'app' || a.idx || '@perf.test',
          2028, 'sophomore', 'sophomore_plus', 'Economics',
-         3.00 + (a.idx % 130) / 100.0, 'college', 'application', 'in_progress', now()
+         3.00 + (a.idx % 101) / 100.0, 'college', 'application', 'in_progress', now()
   from _perf_app a;
 
   -- Each application gets p_reviews_per_app distinct reviewers (round-robin),

@@ -10,7 +10,7 @@ import {
   type DeliberationCandidateDetail,
 } from '../api/deliberation'
 import { useCycle } from '../context/CycleContext'
-import { COHORT_STAGES, type GradeCohort, type Stage } from '../types'
+import { COHORT_STAGES, type Stage } from '../types'
 import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   adjustedScoresQuery,
@@ -22,6 +22,7 @@ import {
 import { usePersistedToggle } from '../components/usePersistedToggle'
 import { extractKeywords, type WordFrequency } from '../lib/wordCloud'
 import { deliberationNotes, notesMatching } from '../lib/deliberationNotes'
+import { countByCohort, matchesCohort, matchesSearchAndStatus } from '../lib/rosterFilters'
 import { analytics } from '../lib/analytics'
 import { Button, SectionHeading } from '../components/ui'
 import { ExportDecisionsMenu, type DecisionExportGroup } from '../components/ExportDecisionsMenu'
@@ -245,35 +246,27 @@ export default function Deliberation() {
     }
   }, [candidates, selectedId])
 
-  // Filtered candidate list
-  const filteredCandidates = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase()
-    return candidates.filter((c) => {
-      if (cohortFilter !== 'all') {
-        const cohort = c.application.cohort as GradeCohort
-        if (cohort !== cohortFilter) {
-          return false
-        }
-      }
-      if (statusFilter === 'undecided' && (c.application.status !== 'in_progress' || c.application.stage !== currentStage)) {
-        return false
-      }
-      if (statusFilter === 'advancing') {
-        const isAdv =
-          c.application.status !== 'rejected' &&
-          (c.application.stage !== currentStage || c.application.status === 'accepted')
-        if (!isAdv) return false
-      }
-      if (statusFilter === 'rejected' && c.application.status !== 'rejected') return false
+  /**
+   * The roster minus search and decision, but still holding every cohort.
+   *
+   * This is what the cohort counts are taken from. Counting the fully
+   * filtered list instead would zero every cohort except the selected one.
+   */
+  const searchedCandidates = useMemo(
+    () =>
+      candidates.filter((c) =>
+        matchesSearchAndStatus(c, { searchQuery, statusFilter, currentStage }),
+      ),
+    [candidates, searchQuery, statusFilter, currentStage],
+  )
 
-      if (!q) return true
-      return (
-        c.application.full_name.toLowerCase().includes(q) ||
-        c.application.email.toLowerCase().includes(q) ||
-        c.application.major.toLowerCase().includes(q)
-      )
-    })
-  }, [candidates, searchQuery, cohortFilter, statusFilter, currentStage])
+  const cohortCounts = useMemo(() => countByCohort(searchedCandidates), [searchedCandidates])
+
+  // Filtered candidate list
+  const filteredCandidates = useMemo(
+    () => searchedCandidates.filter((c) => matchesCohort(c, cohortFilter)),
+    [searchedCandidates, cohortFilter],
+  )
 
   // Selected candidate detail
   const activeCandidate = useMemo(
@@ -617,6 +610,7 @@ export default function Deliberation() {
           onSearchChange={setSearchQuery}
           cohortFilter={cohortFilter}
           onCohortFilterChange={setCohortFilter}
+          cohortCounts={cohortCounts}
           statusFilter={statusFilter}
           onStatusFilterChange={setStatusFilter}
           currentStage={currentStage}

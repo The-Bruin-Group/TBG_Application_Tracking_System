@@ -19,6 +19,9 @@ import { Button, Card, Drawer, EmptyState, SectionHeading, Spinner, formatDate }
 import { GroupHeading, GuidanceDrawer, GuidanceList } from '../components/GuidancePanel'
 import { ArrowRightIcon, CheckIcon, ExternalLinkIcon } from '../components/icons'
 import PdfViewer from '../components/PdfViewer'
+import { EarnedEasterEgg } from '../components/EasterEgg'
+import { EGG_THRESHOLD, eggSeenKey } from '../lib/easterEgg'
+import lilhariImg from '../assets/lil-hari.jpg'
 import { MOBILE_QUERY, useMediaQuery } from '../lib/useMediaQuery'
 import { analytics } from '../lib/analytics'
 
@@ -446,6 +449,21 @@ export default function ApplicationCompare() {
       )}
 
       {guidelinesOpen && <ReviewGuidelinesDrawer onClose={() => setGuidelinesOpen(false)} />}
+
+      {/* Mid-round morale. This screen is where a reviewer spends most of a
+          round, so the reward lands here, halfway down a full queue. It gates
+          the page until collected: that is the point, not an oversight. */}
+      <EarnedEasterEgg
+        image={lilhariImg}
+        imageAlt="Lahari"
+        completed={completed}
+        isOwnQueue={targetReviewerId === user.id}
+        storageKey={eggSeenKey(cycle.id, user.id)}
+        heading={`${EGG_THRESHOLD} comparisons down`}
+        subheading="Tap the egg to keep going"
+        title="Mid round check in"
+        message="Still comparing? Lahari is proud of you. Keep going 🫶"
+      />
     </div>
   )
 }
