@@ -1,0 +1,175 @@
+import { describe, it } from 'node:test'
+import assert from 'node:assert/strict'
+import {
+  COHORT_ORDER,
+  countByCohort,
+  matchesCohort,
+  matchesSearchAndStatus,
+  type CohortFilter,
+  type StatusFilter,
+} from '../lib/rosterFilters.ts'
+import type { DeliberationCandidate } from '../api/deliberation.ts'
+import type { GradeCohort, Stage } from '../types/index.ts'
+
+function candidate(
+  full_name: string,
+  overrides: {
+    cohort?: GradeCohort | undefined
+    stage?: Stage
+    status?: string
+    major?: string
+    email?: string
+  } = {},
+): DeliberationCandidate {
+  // `in`, not a destructuring default: a default fires on an explicit
+  // `cohort: undefined` too, which is exactly the cohortless case under test.
+  const { cohort: _cohort, ...appOverrides } = overrides
+  const cohort = 'cohort' in overrides ? overrides.cohort : 'freshman'
+  return {
+    application: {
+      id: full_name,
+      full_name,
+      email: `${full_name.split(' ')[0].toLowerCase()}@ucla.edu`,
+      grad_year: 2028,
+      major: 'Economics',
+      stage: 'application',
+      status: 'in_progress',
+      cohort,
+      ...appOverrides,
+    },
+    meanScore: null,
+    lowScore: null,
+    highScore: null,
+    reviewsCount: 0,
+  } as DeliberationCandidate
+}
+
+const names = (list: DeliberationCandidate[]) => list.map((c) => c.application.full_name)
+
+/** The roster's own two-step filter, as Deliberation.tsx applies it. */
+function roster(
+  all: DeliberationCandidate[],
+  opts: {
+    searchQuery?: string
+    statusFilter?: StatusFilter
+    cohortFilter?: CohortFilter
+    currentStage?: Stage
+  } = {},
+) {
+  const {
+    searchQuery = '',
+    statusFilter = 'all',
+    cohortFilter = 'all',
+    currentStage = 'application',
+  } = opts
+  const searched = all.filter((c) => matchesSearchAndStatus(c, { searchQuery, statusFilter, currentStage }))
+  return {
+    searched,
+    counts: countByCohort(searched),
+    visible: searched.filter((c) => matchesCohort(c, cohortFilter)),
+  }
+}
+
+describe('rosterFilters', () => {
+  describe('countByCohort', () => {
+    it('survives the cohort filter being set', () => {
+      // The whole reason the predicate is split in two. Counts come from the
+      // search/status pass only, so narrowing to one cohort must not zero the
+      // others — otherwise the number next to every other option is a lie.
+      const all = [
+        candidate('Ana', { cohort: 'freshman' }),
+        candidate('Ben', { cohort: 'freshman' }),
+        candidate('Cam', { cohort: 'senior' }),
+        candidate('Dee', { cohort: 'junior_transfer' }),
+      ]
+
+      const unfiltered = roster(all)
+      assert.equal(unfiltered.counts.freshman, 2)
+      assert.equal(unfiltered.counts.senior, 1)
+      assert.equal(unfiltered.counts.junior_transfer, 1)
+
+      const narrowed = roster(all, { cohortFilter: 'freshman' })
+      assert.deepEqual(names(narrowed.visible), ['Ana', 'Ben'])
+      // Counts are identical: picking a cohort changes the list, not the tallies.
+      assert.deepEqual(narrowed.counts, unfiltered.counts)
+    })
+
+    it('lists every cohort, including the empty ones', () => {
+      const counts = countByCohort([candidate('Solo', { cohort: 'senior' })])
+      for (const cohort of COHORT_ORDER) {
+        assert.equal(typeof counts[cohort], 'number', `${cohort} missing`)
+      }
+      assert.equal(counts.freshman, 0)
+      assert.equal(counts.senior, 1)
+    })
+
+    it('counts a cohortless candidate in the total but in no cohort', () => {
+      // An imported row can arrive without a cohort. It still exists, so the
+      // total has to include it even though no bucket claims it.
+      const counts = countByCohort([
+        candidate('Known', { cohort: 'junior' }),
+        candidate('Unknown', { cohort: undefined }),
+      ])
+      assert.equal(counts.total, 2)
+      assert.equal(counts.junior, 1)
+      assert.equal(
+        COHORT_ORDER.reduce((sum, c) => sum + counts[c], 0),
+        1,
+        'the cohortless candidate should not land in a bucket',
+      )
+    })
+
+    it('narrows with the search box', () => {
+      const all = [
+        candidate('Ana Lopez', { cohort: 'freshman' }),
+        candidate('Ben Ortiz', { cohort: 'senior', major: 'Linguistics' }),
+      ]
+      assert.equal(roster(all, { searchQuery: 'linguistics' }).counts.total, 1)
+      assert.equal(roster(all, { searchQuery: 'ana' }).counts.freshman, 1)
+      assert.equal(roster(all, { searchQuery: 'ana' }).counts.senior, 0)
+    })
+  })
+
+  describe('matchesSearchAndStatus', () => {
+    const at = (status: string, stage: Stage = 'application') =>
+      candidate('X', { status, stage })
+
+    it('treats undecided as in this round and still open', () => {
+      const opts = { searchQuery: '', statusFilter: 'undecided' as StatusFilter, currentStage: 'application' as Stage }
+      assert.equal(matchesSearchAndStatus(at('in_progress'), opts), true)
+      assert.equal(matchesSearchAndStatus(at('rejected'), opts), false)
+      // Already moved on, so no longer this round's decision to make.
+      assert.equal(matchesSearchAndStatus(at('in_progress', 'coffee_chat'), opts), false)
+    })
+
+    it('counts a later stage as advancing, and rejected never is', () => {
+      const opts = { searchQuery: '', statusFilter: 'advancing' as StatusFilter, currentStage: 'application' as Stage }
+      assert.equal(matchesSearchAndStatus(at('in_progress', 'coffee_chat'), opts), true)
+      assert.equal(matchesSearchAndStatus(at('accepted'), opts), true)
+      assert.equal(matchesSearchAndStatus(at('in_progress'), opts), false)
+      assert.equal(matchesSearchAndStatus(at('rejected', 'coffee_chat'), opts), false)
+    })
+
+    it('searches name, email and major, case-insensitively', () => {
+      const c = candidate('Ana Lopez', { major: 'Applied Math', email: 'ana@ucla.edu' })
+      const opts = (q: string) => ({ searchQuery: q, statusFilter: 'all' as StatusFilter, currentStage: 'application' as Stage })
+      assert.equal(matchesSearchAndStatus(c, opts('LOPEZ')), true)
+      assert.equal(matchesSearchAndStatus(c, opts('applied')), true)
+      assert.equal(matchesSearchAndStatus(c, opts('ana@ucla')), true)
+      assert.equal(matchesSearchAndStatus(c, opts('  ')), true, 'blank query matches everything')
+      assert.equal(matchesSearchAndStatus(c, opts('chemistry')), false)
+    })
+  })
+
+  describe('matchesCohort', () => {
+    it("lets everything through on 'all'", () => {
+      assert.equal(matchesCohort(candidate('A', { cohort: 'senior' }), 'all'), true)
+      assert.equal(matchesCohort(candidate('B', { cohort: undefined }), 'all'), true)
+    })
+
+    it('excludes a cohortless candidate from every named cohort', () => {
+      const c = candidate('B', { cohort: undefined })
+      for (const cohort of COHORT_ORDER) assert.equal(matchesCohort(c, cohort), false)
+    })
+  })
+})
