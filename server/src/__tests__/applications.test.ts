@@ -35,6 +35,8 @@ let state: {
   cycle: { current_stage: string; applications_close_at: string } | null
   app: Record<string, any> | null
   fail: { table: string; method: string; error: { code: string; message: string } } | null
+  /** The cohort the database would derive for an inserted row (#171). */
+  cohort?: string
 }
 
 const realFetch = globalThis.fetch
@@ -56,7 +58,11 @@ function installStub() {
         return pgrstError(400, state.fail.error)
       }
       // Remember an inserted application, so the read-back finds it.
-      if (table === 'applications' && method === 'POST') state.app = writes.at(-1)!.body
+      if (table === 'applications' && method === 'POST') state.app = { cohort: state.cohort ?? 'freshman', ...writes.at(-1)!.body }
+      // A status RPC changes the remembered row, so the read-back sees the decision.
+      if (table === 'rpc/batch_set_candidate_status_for_actor' && state.app) {
+        state.app = { ...state.app, status: writes.at(-1)!.body.p_status }
+      }
       // The transition RPCs answer with the number of applications they changed.
       // PostgREST sends a scalar result as bare JSON, not wrapped in an array.
       if (table === 'rpc/batch_advance_candidates_for_actor' || table === 'rpc/batch_set_candidate_status_for_actor') {
@@ -136,6 +142,28 @@ describe('applications: submit', () => {
     assert.equal(res.status, 201)
     assert.deepEqual(writesTo('demographics', 'POST'), [])
     assert.equal('demographics' in writesTo('applications', 'POST')[0].body, false)
+  })
+
+  it('#171: a senior is rejected at once, and the applicant is not shown it before Decision', async () => {
+    state.cohort = 'senior'
+    const res = await call('POST', '/api/applications', APPLICANT.id, { ...SUBMISSION, standing: 'senior', grad_year: 2027 })
+    assert.equal(res.status, 201)
+    const [rpc] = writesTo('rpc/batch_set_candidate_status_for_actor', 'POST')
+    assert.equal(rpc.body.p_status, 'rejected')
+    assert.equal(rpc.body.p_actor, null, 'the system rejected them, not the applicant')
+    assert.equal(rpc.body.p_note, 'Auto-rejected: senior cohort')
+    assert.equal(((await res.json()) as any).status, 'in_progress', 'held back until the Decision round')
+
+    // The applicant's own read holds it back too, until the cycle reaches Decision.
+    assert.equal(((await (await call('GET', '/api/applications/mine', APPLICANT.id)).json()) as any).status, 'in_progress')
+    state.cycle!.current_stage = 'decision'
+    assert.equal(((await (await call('GET', '/api/applications/mine', APPLICANT.id)).json()) as any).status, 'rejected')
+  })
+
+  it('#171: a freshman is not auto-rejected', async () => {
+    const res = await call('POST', '/api/applications', APPLICANT.id, SUBMISSION)
+    assert.equal(res.status, 201)
+    assert.deepEqual(writesTo('rpc/batch_set_candidate_status_for_actor', 'POST'), [])
   })
 
   it('writes the application as the caller, never a stage the caller chose', async () => {

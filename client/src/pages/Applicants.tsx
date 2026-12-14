@@ -393,6 +393,12 @@ function Roster({
   const [query, setQuery] = useState('')
   const [sort, setSort] = useState<RosterSort>(DEFAULT_SORT)
   const [referralFilter, setReferralFilter] = useState<ReferralFilter>('all')
+  /**
+   * Show only applicants rejected at intake as juniors or seniors (#171), so
+   * an admin can catch a wrong graduation year before Notify. A wrongly
+   * rejected applicant is put back with Reset.
+   */
+  const [onlyAutoRejected, setOnlyAutoRejected] = useState(false)
 
   /**
    * The filter only means anything while the Referrals column is on screen —
@@ -495,9 +501,14 @@ function Roster({
     [apps, referralsByApp],
   )
 
+  const autoRejectedCount = useMemo(() => apps.filter((a) => a.auto_rejected).length, [apps])
+  // Off by itself once there is nothing left to check, so it can't hide everyone.
+  const autoRejectedFilterOn = isAdmin && onlyAutoRejected && autoRejectedCount > 0
+
   const visible = useMemo(() => {
     const q = query.trim().toLowerCase()
     return apps.filter((app) => {
+      if (autoRejectedFilterOn && !app.auto_rejected) return false
       // Filtering by round is an admin-only control.
       if (isAdmin && stageFilter !== 'all' && app.stage !== stageFilter) return false
       // Club members only see applicants in the current round of the active cycle.
@@ -517,7 +528,7 @@ function Roster({
         app.major.toLowerCase().includes(q)
       )
     })
-  }, [apps, query, stageFilter, isAdmin, cycle, activeReferralFilter, referralsByApp])
+  }, [apps, query, stageFilter, isAdmin, cycle, activeReferralFilter, referralsByApp, autoRejectedFilterOn])
 
   /**
    * Sorting runs here rather than on the server: the roster already holds the
@@ -719,6 +730,24 @@ function Roster({
                   </optgroup>
                 )}
               </select>
+            )}
+            {isAdmin && autoRejectedCount > 0 && (
+              <button
+                type="button"
+                aria-pressed={autoRejectedFilterOn}
+                onClick={() => {
+                  setOnlyAutoRejected((on) => !on)
+                  parentRef.current?.scrollTo({ top: 0 })
+                }}
+                title="Juniors and seniors rejected as they applied. Reset anyone rejected by mistake."
+                className={`rounded-xl border px-3 py-2 text-xs font-medium transition cursor-pointer ${
+                  autoRejectedFilterOn
+                    ? 'border-warning/40 bg-warning-bg text-warning-fg'
+                    : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+                }`}
+              >
+                Auto-rejected ({autoRejectedCount})
+              </button>
             )}
             {/* The same sort the headers drive. It exists because the phone
                 layout is a card list with no headers to click, and because a

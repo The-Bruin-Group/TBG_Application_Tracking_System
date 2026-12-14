@@ -5,6 +5,7 @@ import { isAdmin, isStaff, ownsApplication, requireStaff, storagePathBelongsTo }
 import { serviceClient } from './client'
 import { signObjects } from './documents'
 import { chunks, numericOrNull } from './shape'
+import { AUTO_REJECT_NOTE_PREFIX } from './autoReject'
 
 /**
  * The Applicants screen and the applicant drawer.
@@ -36,14 +37,29 @@ export async function listApplications(env: Bindings, actor: Actor, cycleId: str
 
   const ids = apps.map((a) => a.id as string)
   const batches = chunks(ids)
-  const [assignments, headshots] = await Promise.all([
+  // Which were rejected at intake (#171), for the Applicants screen's filter.
+  // Admins only: members are not shown decisions here.
+  const autoRejectedReads = isAdmin(actor)
+    ? Promise.all(
+        batches.map((b) =>
+          db.from('application_events').select('application_id').like('note', `${AUTO_REJECT_NOTE_PREFIX}%`).in('application_id', b),
+        ),
+      )
+    : Promise.resolve([])
+  const [assignments, headshots, autoRejectedRows] = await Promise.all([
     Promise.all(batches.map((b) => db.from('review_assignments').select('application_id, reviewer_id').in('application_id', b))),
     Promise.all(
       batches.map((b) =>
         db.from('documents').select('application_id, storage_path').eq('kind', 'headshot').eq('sync_status', 'ready').in('application_id', b),
       ),
     ),
+    autoRejectedReads,
   ])
+  const autoRejected = new Set<string>()
+  for (const { data, error: e } of autoRejectedRows) {
+    if (e) throw new Error(`auto-reject events read failed: ${e.message}`)
+    for (const ev of data ?? []) autoRejected.add(ev.application_id as string)
+  }
 
   // A Set: review_assignments is keyed by (application, reviewer, stage), so a
   // reviewer carried across two rounds is two rows and would appear twice.
@@ -78,6 +94,9 @@ export async function listApplications(env: Bindings, actor: Actor, cycleId: str
     responses: [],
     headshot_url: headshotOf.get(r.id as string),
     assigned_reviewer_ids: [...(assigned.get(r.id as string) ?? [])],
+    // Still rejected, and by intake rather than by the room (#171). One an admin
+    // has since reset is no longer auto-rejected, whatever its history says.
+    ...(isAdmin(actor) ? { auto_rejected: r.status === 'rejected' && autoRejected.has(r.id as string) } : {}),
   }))
 }
 

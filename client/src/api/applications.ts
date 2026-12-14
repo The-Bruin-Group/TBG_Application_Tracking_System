@@ -222,6 +222,8 @@ export interface ApplicationImportResult {
   updated: number
   skipped: number
   rejected: number
+  /** New junior/senior applications rejected at intake (#171); `rejected` is rows the file got wrong. */
+  auto_rejected?: number
   enqueued_documents: number
   rows: ImportRowOutcome[]
   errors: { row: number; ucla_uid?: string; email?: string; message: string }[]
