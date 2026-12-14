@@ -374,6 +374,8 @@ export interface ApplicationImportResult {
   updated: number
   skipped: number
   rejected: number
+  /** New junior/senior applications rejected at intake (#171), unlike `rejected` (rows the file got wrong). */
+  auto_rejected: number
   enqueued_documents: number
   /** One entry per row sent, in order. */
   rows: ImportRowOutcome[]

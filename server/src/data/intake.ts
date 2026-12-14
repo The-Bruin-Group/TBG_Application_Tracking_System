@@ -18,6 +18,7 @@ import { notFound } from '../authz/errors'
 import { requireAdmin } from '../authz/policies'
 import { driveFileIdFromUrl } from '../lib/drive'
 import { serviceClient } from './client'
+import { autoRejectByCohort } from './autoReject'
 
 /**
  * Applications that arrive from outside the portal: the admin's spreadsheet
@@ -151,6 +152,7 @@ export async function importApplications(
   // Each row stands or falls alone. A row the schema refuses is reported
   // against its spreadsheet row and the rest carry on.
   const outcomes: ImportRowOutcome[] = []
+  const createdIds: string[] = []
   const rows: { row: ApplicationImportRow; outcome: ImportRowOutcome }[] = []
   payload.rows.forEach((raw, i) => {
     const parsed = ApplicationImportRowSchema.safeParse(raw)
@@ -282,6 +284,7 @@ export async function importApplications(
       submitted_at: new Date().toISOString(),
     })
     outcome.status = existingId ? 'updated' : 'created'
+    if (!existingId) createdIds.push(appId)
 
     const links: [DocumentKind, string | null | undefined][] = [
       ['resume', row.resume_url],
@@ -335,6 +338,10 @@ export async function importApplications(
     if (error) console.error('import: bulk events insert failed:', error.message)
   }
 
+  // #171: new juniors and seniors are rejected on the way in, after their
+  // "Imported via CSV" event so the history reads in order. Overwrites never.
+  const autoRejected = await autoRejectByCohort(env, createdIds)
+
   const count = (status: ImportRowOutcome['status']) => outcomes.filter((o) => o.status === status).length
   const errors = outcomes.flatMap((o) =>
     o.issues.map((issue) => ({
@@ -352,6 +359,7 @@ export async function importApplications(
       updated: count('updated'),
       skipped: count('skipped'),
       rejected: count('rejected'),
+      auto_rejected: autoRejected,
       enqueued_documents: toEnqueue.length,
       rows: outcomes,
       errors,
@@ -414,6 +422,16 @@ export async function upsertFormApplication(
 ): Promise<string> {
   const db = serviceClient(env)
   const { data: account } = await db.from('users').select('id').eq('ucla_uid', form.ucla_uid).maybeSingle()
+  // Whether this is a first submission. Only a new application can be
+  // auto-rejected (#171); a resubmission updates a row the room may already
+  // have reset.
+  const { data: prior, error: priorErr } = await db
+    .from('applications')
+    .select('id')
+    .eq('cycle_id', cycle.id)
+    .eq('ucla_uid', form.ucla_uid)
+    .maybeSingle()
+  if (priorErr) throw new Error(`form application lookup failed: ${priorErr.message}`)
 
   const { data, error } = await db
     .from('applications')
@@ -429,6 +447,7 @@ export async function upsertFormApplication(
     .select('id')
     .single()
   if (error || !data) throw new Error(`form application upsert failed: ${error?.message ?? 'no row'}`)
+  if (!prior) await autoRejectByCohort(env, [data.id as string])
   return data.id as string
 }
 

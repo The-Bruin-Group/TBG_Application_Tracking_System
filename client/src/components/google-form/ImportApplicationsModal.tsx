@@ -475,6 +475,12 @@ export function ImportApplicationsModal({
                       ? `Every row went into ${cycleName}. ${importResult.enqueued_documents} Drive document(s) queued.`
                       : `${needsAttentionCount} row(s) need attention. Filter by Failed or Skipped to see why, then download them to fix and re-import. ${importResult.enqueued_documents} Drive document(s) queued.`}
                   </p>
+                  {(importResult.auto_rejected ?? 0) > 0 && (
+                    <p className="mt-1 text-xs font-medium text-warning-fg">
+                      {importResult.auto_rejected} junior/senior applicant(s) were auto-rejected. Check them under
+                      Applicants → Auto-rejected before decisions go out.
+                    </p>
+                  )}
                 </div>
               </div>
 

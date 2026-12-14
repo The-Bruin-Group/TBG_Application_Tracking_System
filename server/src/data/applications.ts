@@ -19,6 +19,7 @@ import {
   type StoragePathOwner,
 } from '../authz/policies'
 import { numericOrNull, pick } from './shape'
+import { applicantFacingStatus, autoRejectByCohort } from './autoReject'
 import { serviceClient } from './client'
 
 /**
@@ -234,7 +235,10 @@ export async function submitApplication(env: Bindings, actor: Actor, payload: Ap
     throw err
   }
 
-  return loadApplicationView(env, appId)
+  // #171: a junior or senior is rejected as the application lands. Held back
+  // from the applicant's own view until the Decision round, like any decision.
+  await autoRejectByCohort(env, [appId])
+  return loadApplicationView(env, appId, actor)
 }
 
 /**
@@ -298,14 +302,14 @@ export async function updateApplication(
     if (error) throw formRefusal('documents upsert', error)
   }
 
-  return loadApplicationView(env, appId)
+  return loadApplicationView(env, appId, actor)
 }
 
 /**
  * The application as the form reads it back — the shape getMyApplication
  * produces. Only called after the caller was authorized to write it.
  */
-async function loadApplicationView(env: Bindings, appId: string) {
+async function loadApplicationView(env: Bindings, appId: string, viewer: Actor) {
   const db = serviceClient(env)
   const [
     { data: app, error: appError },
@@ -317,7 +321,7 @@ async function loadApplicationView(env: Bindings, appId: string) {
       .select(`
         id, applicant_id, full_name, first_name, middle_name, last_name,
         email, phone, grad_year, standing, cohort, pool, majors, minor, gpa, gpa_type,
-        hear_about, stage, status, submitted_at
+        hear_about, stage, status, submitted_at, cycle:cycles(current_stage)
       `)
       .eq('id', appId)
       .maybeSingle(),
@@ -368,7 +372,11 @@ async function loadApplicationView(env: Bindings, appId: string) {
     hear_about: app.hear_about || [],
     submitted_at: app.submitted_at,
     stage: app.stage,
-    status: app.status,
+    // Staff see the real status; the applicant sees a decision only once the
+    // cycle reaches the Decision round (#171).
+    status: isStaff(viewer)
+      ? app.status
+      : applicantFacingStatus(app.status, (app as unknown as { cycle: { current_stage: string } | null }).cycle?.current_stage),
     resume_url: byKind['resume']?.storage_path || '',
     resume_filename: byKind['resume']?.filename || '',
     resume_sync_status: byKind['resume']?.sync_status,
@@ -399,7 +407,7 @@ export async function findMyApplication(env: Bindings, actor: Actor, cycleId?: s
   const id = data?.[0]?.id as string | undefined
   if (!id) return null
 
-  return loadApplicationView(env, id)
+  return loadApplicationView(env, id, actor)
 }
 
 /**

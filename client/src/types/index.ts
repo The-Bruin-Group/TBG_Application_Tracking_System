@@ -251,6 +251,11 @@ export interface Application {
   /** Member ids responsible for reviewing this application. */
   assigned_reviewer_ids: string[]
   additional_comments?: string
+  /**
+   * Admins' roster only: rejected at intake as a junior or senior (#171) and
+   * still rejected. Lets an admin check the list before decisions go out.
+   */
+  auto_rejected?: boolean
 }
 
 // ---------------------------------------------------------------------------
