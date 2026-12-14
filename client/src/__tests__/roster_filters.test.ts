@@ -5,6 +5,7 @@ import {
   countByCohort,
   matchesCohort,
   matchesSearchAndStatus,
+  rankCandidates,
   type CohortFilter,
   type StatusFilter,
 } from '../lib/rosterFilters.ts'
@@ -171,5 +172,52 @@ describe('rosterFilters', () => {
       const c = candidate('B', { cohort: undefined })
       for (const cohort of COHORT_ORDER) assert.equal(matchesCohort(c, cohort), false)
     })
+  })
+})
+
+describe('rankCandidates', () => {
+  const withMean = (name: string, meanScore: number | null, cohort: GradeCohort = 'freshman') => ({
+    ...candidate(name, { cohort }),
+    meanScore,
+  })
+  const withStrength = (name: string, score: number | null) => ({
+    ...candidate(name),
+    ranking: score === null ? undefined : ({ score } as DeliberationCandidate['ranking']),
+  })
+
+  it('ranks by mean score, best first, after the application round', () => {
+    const ranks = rankCandidates([withMean('A', 3.1), withMean('B', 4.6), withMean('C', 2.0)], 'coffee_chat')
+    assert.deepEqual([...ranks], [['A', 2], ['B', 1], ['C', 3]])
+  })
+
+  it('ranks by Bradley-Terry strength in the application round, ignoring any mean', () => {
+    const a = { ...withStrength('A', 0.4), meanScore: 5 }
+    const b = { ...withStrength('B', 1.7), meanScore: 1 }
+    const ranks = rankCandidates([a, b], 'application')
+    assert.equal(ranks.get('B'), 1)
+    assert.equal(ranks.get('A'), 2)
+  })
+
+  it('shares a rank on a tie and skips the next (1, 2, 2, 4)', () => {
+    const ranks = rankCandidates(
+      [withMean('A', 4.5), withMean('B', 4.0), withMean('C', 4.0), withMean('D', 3.0)],
+      'group_showcase',
+    )
+    assert.deepEqual(['A', 'B', 'C', 'D'].map((id) => ranks.get(id)), [1, 2, 2, 4])
+  })
+
+  it('gives an unscored candidate no rank instead of last place', () => {
+    const ranks = rankCandidates([withMean('A', null), withMean('B', 3.0)], 'coffee_chat')
+    assert.equal(ranks.get('A'), null)
+    assert.equal(ranks.get('B'), 1)
+  })
+
+  it('ranks across every cohort at once, so a filter cannot renumber anyone', () => {
+    const ranks = rankCandidates(
+      [withMean('Fresh', 3.0, 'freshman'), withMean('Senior', 4.0, 'senior')],
+      'coffee_chat',
+    )
+    assert.equal(ranks.get('Senior'), 1)
+    assert.equal(ranks.get('Fresh'), 2)
   })
 })
