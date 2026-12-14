@@ -37,6 +37,14 @@ import {
 
 type StageFilter = Stage | 'all'
 
+/**
+ * The referral filter: everyone, only candidates someone referred, or the one
+ * candidate a given member referred (`by:<author id>`). One select rather than
+ * a toggle plus a dropdown — "has a referral" and "referred by Jane" are two
+ * answers to the same question, and two controls could disagree.
+ */
+type ReferralFilter = 'all' | 'any' | `by:${string}`
+
 const REVIEW_ROUNDS: Stage[] = ['coffee_chat', 'group_showcase', 'final_round']
 
 /**
@@ -384,6 +392,16 @@ function Roster({
 
   const [query, setQuery] = useState('')
   const [sort, setSort] = useState<RosterSort>(DEFAULT_SORT)
+  const [referralFilter, setReferralFilter] = useState<ReferralFilter>('all')
+
+  /**
+   * The filter only means anything while the Referrals column is on screen —
+   * referrals belong to the application round. Derived rather than reset in an
+   * effect, so switching to another round can never leave a hidden filter
+   * quietly emptying the list; switching back restores the choice.
+   */
+  const referralFilterOn = isAdmin && showReferrals
+  const activeReferralFilter: ReferralFilter = referralFilterOn ? referralFilter : 'all'
 
   /**
    * Switching back to "All rounds" while sorted by score leaves a sort that is
@@ -441,6 +459,29 @@ function Roster({
     [adjustedRows],
   )
 
+  /** Precompute referrals grouped by application and current user's referral for O(1) lookup. */
+  const referralsByApp = useMemo(() => {
+    const map = new Map<string, Referral[]>()
+    for (const r of referrals) {
+      const list = map.get(r.application_id) ?? []
+      list.push(r)
+      map.set(r.application_id, list)
+    }
+    return map
+  }, [referrals])
+
+  /** Members who wrote a referral this cycle, by name, for the filter's options. */
+  const referralAuthors = useMemo(() => {
+    const byId = new Map<string, string>()
+    for (const r of referrals) byId.set(r.author_id, r.author_name)
+    return [...byId].map(([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name))
+  }, [referrals])
+
+  const referredCount = useMemo(
+    () => apps.filter((a) => a.stage === 'application' && referralsByApp.has(a.id)).length,
+    [apps, referralsByApp],
+  )
+
   const visible = useMemo(() => {
     const q = query.trim().toLowerCase()
     return apps.filter((app) => {
@@ -448,6 +489,14 @@ function Roster({
       if (isAdmin && stageFilter !== 'all' && app.stage !== stageFilter) return false
       // Club members only see applicants in the current round of the active cycle.
       if (!isAdmin && app.stage !== cycle.current_stage) return false
+      if (activeReferralFilter !== 'all') {
+        const forApp = referralsByApp.get(app.id) ?? []
+        if (activeReferralFilter === 'any' && forApp.length === 0) return false
+        if (activeReferralFilter.startsWith('by:')) {
+          const authorId = activeReferralFilter.slice(3)
+          if (!forApp.some((r) => r.author_id === authorId)) return false
+        }
+      }
       if (!q) return true
       return (
         app.full_name.toLowerCase().includes(q) ||
@@ -455,7 +504,7 @@ function Roster({
         app.major.toLowerCase().includes(q)
       )
     })
-  }, [apps, query, stageFilter, isAdmin, cycle])
+  }, [apps, query, stageFilter, isAdmin, cycle, activeReferralFilter, referralsByApp])
 
   /**
    * Sorting runs here rather than on the server: the roster already holds the
@@ -475,17 +524,6 @@ function Roster({
     if (isAdmin) return apps.length
     return apps.filter((a) => a.stage === cycle.current_stage).length
   }, [apps, isAdmin, cycle])
-
-  /** Precompute referrals grouped by application and current user's referral for O(1) lookup. */
-  const referralsByApp = useMemo(() => {
-    const map = new Map<string, Referral[]>()
-    for (const r of referrals) {
-      const list = map.get(r.application_id) ?? []
-      list.push(r)
-      map.set(r.application_id, list)
-    }
-    return map
-  }, [referrals])
 
   const selected = apps.find((a) => a.id === selectedId) ?? null
 
@@ -646,6 +684,29 @@ function Roster({
                 ))}
               </select>
             )}
+            {referralFilterOn && (
+              <select
+                aria-label="Filter by referral"
+                value={activeReferralFilter}
+                onChange={(e) => {
+                  setReferralFilter(e.target.value as ReferralFilter)
+                  parentRef.current?.scrollTo({ top: 0 })
+                }}
+                className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs outline-none focus:border-bruin-800 focus:ring-1 focus:ring-bruin-800 transition cursor-pointer font-medium text-slate-700"
+              >
+                <option value="all">All referrals</option>
+                <option value="any">Has a referral ({referredCount})</option>
+                {referralAuthors.length > 0 && (
+                  <optgroup label="Referred by">
+                    {referralAuthors.map((a) => (
+                      <option key={a.id} value={`by:${a.id}`}>
+                        {a.name}
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
+              </select>
+            )}
             {/* The same sort the headers drive. It exists because the phone
                 layout is a card list with no headers to click, and because a
                 select is a plainer keyboard target than a row of buttons. */}
@@ -694,7 +755,7 @@ function Roster({
                     title="No applicants match"
                     hint={
                       isAdmin
-                        ? 'Try clearing the search or round filter.'
+                        ? 'Try clearing the search, round or referral filter.'
                         : 'Try clearing your search query.'
                     }
                   />
@@ -766,7 +827,7 @@ function Roster({
                         title="No applicants match"
                         hint={
                           isAdmin
-                            ? 'Try clearing the search or round filter.'
+                            ? 'Try clearing the search, round or referral filter.'
                             : 'Try clearing your search query.'
                         }
                       />
