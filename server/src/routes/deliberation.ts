@@ -4,6 +4,7 @@ import {
   CycleQuerySchema,
   CycleStageQuerySchema,
   DeliberationAdvanceSchema,
+  DeliberationFlagSchema,
   DeliberationResetSchema,
   DeliberationVoteSchema,
   DeliberationStatusSchema,
@@ -28,6 +29,7 @@ import {
   recordNotified,
   resetCandidate,
   setCandidateStatus,
+  setFlag,
 } from '../data/deliberation'
 import { templatesForCycle } from '../data/templates'
 
@@ -99,6 +101,13 @@ router.get('/adjusted', async (c) => {
 /** POST /api/deliberation/candidates/:id/advance — one candidate to the next round (admin). */
 router.post('/candidates/:id/advance', async (c) => {
   return c.json({ stage: await advanceToNextRound(c.env, c.get('actor'), c.req.param('id')) })
+})
+
+/** PUT /api/deliberation/candidates/:id/flag — set or clear this round's flag (admin, #165). */
+router.put('/candidates/:id/flag', async (c) => {
+  const [payload, err] = await readBody(c, DeliberationFlagSchema)
+  if (err) return err
+  return c.json(await setFlag(c.env, c.get('actor'), c.req.param('id'), payload))
 })
 
 /** PUT /api/deliberation/votes — cast or change the caller's own vote (staff). */

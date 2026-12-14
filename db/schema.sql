@@ -2999,6 +2999,28 @@ alter table deliberation_votes enable row level security;
 -- Members vote only during 'deliberation', admins any time: the Worker's rule
 -- (server/src/data/deliberation.ts castVote). The phase trigger is gone (3d).
 
+-- Admin flags on a candidate during one round's deliberation (#165). Bare: a
+-- row means flagged, clearing deletes it. Only the Worker reads or writes it
+-- (server/src/data/deliberation.ts setFlag); every change is an
+-- application_events row.
+create table if not exists deliberation_flags (
+  id             uuid primary key default gen_random_uuid(),
+  cycle_id       uuid not null references cycles(id) on delete cascade,
+  application_id uuid not null references applications(id) on delete cascade,
+  stage          stage not null,
+  flagged_by     uuid references users(id) on delete set null,
+  created_at     timestamptz not null default now(),
+  unique (application_id, stage)
+);
+
+create index if not exists deliberation_flags_cycle_stage_idx on deliberation_flags (cycle_id, stage);
+
+revoke all on table deliberation_flags from public, anon, authenticated;
+alter table deliberation_flags enable row level security;
+
+comment on table deliberation_flags is
+  'Admin flags on candidates during one round''s deliberation (#165). Row = flagged. Written only by the Worker.';
+
 -- Bias-adjusted scoring engine for deliberation votes (two-way additive model:
 -- ridge-regularized alternating means over candidate and voter effects).
 create or replace function deliberation_scores_adjusted(p_cycle uuid, p_stage stage)

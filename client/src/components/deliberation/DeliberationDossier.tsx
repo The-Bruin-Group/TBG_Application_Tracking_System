@@ -8,7 +8,7 @@ import type { WordFrequency } from '../../lib/wordCloud'
 import { WordCloud } from '../WordCloud'
 import type { DeliberationNote } from '../../lib/deliberationNotes'
 import { Avatar, Button, Card, EmptyState, Spinner, formatDate } from '../ui'
-import { CheckIcon, XIcon } from '../icons'
+import { CheckIcon, XIcon, FlagIcon } from '../icons'
 import { DeliberationResumePanel, showsResume } from './DeliberationResumePanel'
 
 export type DeliberationReview = DeliberationCandidateDetail['reviews'][number]
@@ -66,6 +66,7 @@ export function DeliberationDossier({
   onAdvanceSingle,
   onRejectSingle,
   onResetSingle,
+  onToggleFlag,
   busy,
 }: {
   activeCandidate: DeliberationCandidate | null
@@ -95,6 +96,8 @@ export function DeliberationDossier({
   onAdvanceSingle: (id: string) => void
   onRejectSingle: (id: string) => void
   onResetSingle: (id: string) => void
+  /** Flag or unflag the candidate for this round (#165). */
+  onToggleFlag: (id: string, flagged: boolean) => void
   busy: boolean
 }) {
   return (
@@ -157,6 +160,17 @@ export function DeliberationDossier({
                   disabled={busy}
                 >
                   Reset
+                </Button>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => onToggleFlag(activeCandidate.application.id, !activeCandidate.flagged)}
+                  disabled={busy}
+                  aria-pressed={!!activeCandidate.flagged}
+                  className={activeCandidate.flagged ? 'text-warning-fg ring-1 ring-warning/40' : undefined}
+                  title={activeCandidate.flagged ? 'Clear this round\'s flag' : 'Flag for the room to revisit'}
+                >
+                  <FlagIcon /> {activeCandidate.flagged ? 'Flagged' : 'Flag'}
                 </Button>
               </div>
             </div>

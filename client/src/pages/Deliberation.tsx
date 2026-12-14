@@ -5,6 +5,7 @@ import {
   batchSetStatus,
   notifyCandidates,
   resetCandidateStageStatus,
+  setCandidateFlag,
   setCandidateStatus,
   toCohortStage,
   type DeliberationCandidateDetail,
@@ -581,6 +582,24 @@ export default function Deliberation() {
         .map((c) => c.application.full_name),
     [filteredCandidates, selectedAppIds],
   )
+  const pendingFlaggedNames = useMemo(
+    () =>
+      filteredCandidates
+        .filter((c) => c.flagged && selectedAppIds.has(c.application.id))
+        .map((c) => c.application.full_name),
+    [filteredCandidates, selectedAppIds],
+  )
+
+  /** Flag or unflag for this round (#165). Only the roster changes, so only it reloads. */
+  async function handleToggleFlag(appId: string, flagged: boolean) {
+    setBusy(true)
+    try {
+      await setCandidateFlag(appId, currentStage, flagged)
+      await refetch()
+    } finally {
+      setBusy(false)
+    }
+  }
 
   async function confirmPendingBatch() {
     const action = pendingBatch
@@ -696,6 +715,7 @@ export default function Deliberation() {
           onAdvanceSingle={handleAdvanceSingle}
           onRejectSingle={handleRejectSingle}
           onResetSingle={handleResetSingle}
+          onToggleFlag={handleToggleFlag}
           busy={busy}
         />
 
@@ -730,6 +750,7 @@ export default function Deliberation() {
       <BatchDecisionModal
         action={pendingBatch}
         names={pendingNames}
+        flaggedNames={pendingFlaggedNames}
         isFinalStage={isFinalStage}
         onClose={() => setPendingBatch(null)}
         onConfirm={confirmPendingBatch}

@@ -15,6 +15,8 @@ export interface DeliberationCandidate {
   lowScore: number | null
   highScore: number | null
   reviewsCount: number
+  /** Flagged by an admin in this round's deliberation (#165). Absent = not. */
+  flagged?: boolean
 }
 
 export interface DeliberationStageData {
@@ -70,6 +72,14 @@ export async function getCandidateDeliberationDetail(
   applicationId: string,
 ): Promise<DeliberationCandidateDetail> {
   return apiGet<DeliberationCandidateDetail>(`/api/deliberation/candidates/${applicationId}`)
+}
+
+/**
+ * Flag or unflag a candidate for this round's deliberation (#165, admin only).
+ * A flag warns in the bulk confirm dialog; it never blocks a decision.
+ */
+export async function setCandidateFlag(applicationId: string, stage: Stage, flagged: boolean): Promise<void> {
+  await apiPut(`/api/deliberation/candidates/${applicationId}/flag`, { stage, flagged })
 }
 
 /**

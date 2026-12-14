@@ -79,6 +79,7 @@ const BATCH_NAMES_SHOWN = 5
 export function BatchDecisionModal({
   action,
   names,
+  flaggedNames = [],
   isFinalStage,
   onClose,
   onConfirm,
@@ -86,6 +87,8 @@ export function BatchDecisionModal({
 }: {
   action: 'advance' | 'reject' | null
   names: string[]
+  /** Those of `names` flagged this round (#165): named, not blocked. */
+  flaggedNames?: string[]
   isFinalStage: boolean
   onClose: () => void
   onConfirm: () => void
@@ -117,6 +120,12 @@ export function BatchDecisionModal({
             <li className="text-xs text-slate-500">and {n - shown.length} more</li>
           )}
         </ul>
+        {flaggedNames.length > 0 && (
+          <p className="rounded-lg border border-warning/30 bg-warning-bg px-3 py-2 text-xs text-warning-fg">
+            {flaggedNames.length === 1 ? '1 of these is' : `${flaggedNames.length} of these are`} flagged:{' '}
+            {flaggedNames.join(', ')}.
+          </p>
+        )}
         <p className="text-xs text-slate-500">
           {action === 'reject'
             ? 'They will be marked Not Selected. Each can be reset from their dossier.'

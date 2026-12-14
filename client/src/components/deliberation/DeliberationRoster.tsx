@@ -4,7 +4,7 @@ import type { GradeCohort, Stage } from '../../types'
 import { GRADE_COHORT_LABELS } from '../../types'
 import { COHORT_ORDER, type SelectAllState } from '../../lib/rosterFilters'
 import { Button, Card, EmptyState, Spinner } from '../ui'
-import { CheckIcon, XIcon } from '../icons'
+import { CheckIcon, FlagIcon, XIcon } from '../icons'
 
 // The predicates these name live in lib/rosterFilters, so the cohort counter
 // can reuse them. Re-exported here because the page and the barrel have always
@@ -99,6 +99,7 @@ export function DeliberationRoster({
             <option value="undecided">Undecided</option>
             <option value="advancing">{isFinalStage ? 'Accepted' : 'Advancing'}</option>
             <option value="rejected">Not Selected</option>
+            <option value="flagged">Flagged</option>
           </select>
         </div>
         <Button
@@ -223,6 +224,11 @@ export function DeliberationRoster({
                     <span className="truncate font-semibold text-sm text-slate-900">
                       {c.application.full_name}
                     </span>
+                    {c.flagged && (
+                      <span className="shrink-0 text-warning-fg" title="Flagged in this round" aria-label="Flagged">
+                        <FlagIcon />
+                      </span>
+                    )}
                   </div>
 
                   <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-500">

@@ -3,7 +3,7 @@ import type { GradeCohort, Stage } from '../types'
 import { GRADE_COHORT_LABELS } from '../types'
 
 export type CohortFilter = GradeCohort | 'all'
-export type StatusFilter = 'all' | 'undecided' | 'advancing' | 'rejected'
+export type StatusFilter = 'all' | 'undecided' | 'advancing' | 'rejected' | 'flagged'
 
 /** The cohorts the roster offers, in the order the dropdown lists them. */
 export const COHORT_ORDER = Object.keys(GRADE_COHORT_LABELS) as GradeCohort[]
@@ -38,6 +38,9 @@ export function matchesSearchAndStatus(
   }
 
   if (statusFilter === 'rejected' && app.status !== 'rejected') return false
+
+  // Flagged in this round (#165), whatever the decision.
+  if (statusFilter === 'flagged' && !candidate.flagged) return false
 
   const q = searchQuery.trim().toLowerCase()
   if (!q) return true

@@ -186,6 +186,12 @@ export const DeliberationVoteSchema = z.object({
   score: z.number().int().min(1).max(5),
 })
 
+/** PUT /api/deliberation/candidates/:id/flag — set or clear a round's flag (#165). */
+export const DeliberationFlagSchema = z.object({
+  stage: StageEnum,
+  flagged: z.boolean(),
+})
+
 export const CycleStageQuerySchema = z.object({
   cycle_id: z.string().uuid(),
   stage: StageEnum,

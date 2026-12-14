@@ -137,9 +137,22 @@ export async function stageDeliberation(env: Bindings, actor: Actor, cycleId: st
   const db = serviceClient(env)
   const { data, error } = await db.rpc('get_stage_deliberation_data', { p_cycle: cycleId, p_stage: cohortStage(stage) })
   if (error) throw new Error(`stage deliberation read failed: ${error.message}`)
-  const roster = data as { candidates?: { application: { id: string; headshot_url?: string } }[] } | null
+  const roster = data as {
+    candidates?: { application: { id: string; headshot_url?: string }; flagged?: boolean }[]
+  } | null
   const candidates = roster?.candidates ?? []
   if (candidates.length === 0) return roster
+
+  // This round's flags (#165), read beside the RPC rather than inside it so
+  // the roster function stays as it is. One read per roster load.
+  const { data: flagRows, error: flagErr } = await db
+    .from('deliberation_flags')
+    .select('application_id')
+    .eq('cycle_id', cycleId)
+    .eq('stage', cohortStage(stage))
+  if (flagErr) throw new Error(`flag read failed: ${flagErr.message}`)
+  const flagged = new Set((flagRows ?? []).map((f) => f.application_id as string))
+  for (const c of candidates) c.flagged = flagged.has(c.application.id)
 
   // Headshots, one batch. A row still importing has no object to sign and
   // falls through to initials, as before; a row outside its application's
@@ -265,6 +278,62 @@ export async function castVote(
     .single()
   if (voteErr) throw new Error(`vote failed: ${voteErr.message}`)
   return vote
+}
+
+/**
+ * Flag or unflag a candidate for one round's deliberation (#165, admin only).
+ *
+ * The round is the cohort stage, as the roster reads it, so Final Round and
+ * Group Showcase share one flag. The cycle is the application's own, never
+ * the request's. A change is recorded in application_events (stage and status
+ * untouched, so only the note says what happened); setting a flag that is
+ * already set, or clearing one that isn't, changes nothing and records
+ * nothing. Returns whether the candidate is flagged afterwards.
+ */
+export async function setFlag(
+  env: Bindings,
+  actor: Actor,
+  appId: string,
+  input: { stage: Stage; flagged: boolean },
+): Promise<{ flagged: boolean }> {
+  requireAdmin(actor)
+  const db = serviceClient(env)
+  const stage = cohortStage(input.stage)
+  const { data: app, error } = await db.from('applications').select('id, cycle_id').eq('id', appId).maybeSingle()
+  if (error) throw new Error(`application lookup failed: ${error.message}`)
+  if (!app) throw notFound('application not found')
+
+  let changed: boolean
+  if (input.flagged) {
+    const { data, error: insErr } = await db
+      .from('deliberation_flags')
+      .upsert(
+        { cycle_id: app.cycle_id, application_id: appId, stage, flagged_by: actor.id },
+        { onConflict: 'application_id,stage', ignoreDuplicates: true },
+      )
+      .select('id')
+    if (insErr) throw new Error(`flag failed: ${insErr.message}`)
+    changed = (data ?? []).length > 0
+  } else {
+    const { data, error: delErr } = await db
+      .from('deliberation_flags')
+      .delete()
+      .eq('application_id', appId)
+      .eq('stage', stage)
+      .select('id')
+    if (delErr) throw new Error(`unflag failed: ${delErr.message}`)
+    changed = (data ?? []).length > 0
+  }
+
+  if (changed) {
+    const { error: evErr } = await db.from('application_events').insert({
+      application_id: appId,
+      actor_id: actor.id,
+      note: `${input.flagged ? 'flagged' : 'unflagged'} in ${stage} deliberation`,
+    })
+    if (evErr) throw new Error(`flag event failed: ${evErr.message}`)
+  }
+  return { flagged: input.flagged }
 }
 
 /** The caller's own votes in a cycle (staff) — votes are secret from other members. */

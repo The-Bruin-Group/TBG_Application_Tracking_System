@@ -153,6 +153,13 @@ describe('rosterFilters', () => {
       assert.equal(matchesSearchAndStatus(at('rejected', 'coffee_chat'), opts), false)
     })
 
+    it('Flagged shows only candidates flagged this round, whatever the decision (#165)', () => {
+      const opts = { searchQuery: '', statusFilter: 'flagged' as StatusFilter, currentStage: 'application' as Stage }
+      assert.equal(matchesSearchAndStatus({ ...at('rejected'), flagged: true }, opts), true)
+      assert.equal(matchesSearchAndStatus({ ...at('in_progress'), flagged: false }, opts), false)
+      assert.equal(matchesSearchAndStatus(at('in_progress'), opts), false, 'no flag field means not flagged')
+    })
+
     it('searches name, email and major, case-insensitively', () => {
       const c = candidate('Ana Lopez', { major: 'Applied Math', email: 'ana@ucla.edu' })
       const opts = (q: string) => ({ searchQuery: q, statusFilter: 'all' as StatusFilter, currentStage: 'application' as Stage })
