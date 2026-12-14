@@ -1,5 +1,6 @@
-import type { Stage } from '../../types'
-import { STAGE_LABELS } from '../../types'
+import type { GradeCohort, Stage } from '../../types'
+import { GRADE_COHORT_LABELS, STAGE_LABELS } from '../../types'
+import { COHORT_ORDER } from '../../lib/rosterFilters'
 import { Card } from '../ui'
 import { XIcon } from '../icons'
 
@@ -44,12 +45,18 @@ export interface DeliberationMetricsData {
 export function DeliberationStatsPanel({
   currentStage,
   metrics,
+  cohortCounts,
+  filtersActive,
   isFinalStage,
   nextCohortStage,
   onClose,
 }: {
   currentStage: Stage
   metrics: DeliberationMetricsData
+  /** Headcount per grade, after the roster's search and decision filters. */
+  cohortCounts: Record<GradeCohort, number> & { total: number }
+  /** Whether a search or decision filter is narrowing those counts. */
+  filtersActive: boolean
   isFinalStage: boolean
   nextCohortStage?: Stage | null
   onClose?: () => void
@@ -107,6 +114,8 @@ export function DeliberationStatsPanel({
           />
         </div>
 
+        <GradeBreakdown counts={cohortCounts} filtersActive={filtersActive} />
+
         {/* Meeting Navigation Tips */}
         <div className="rounded-xl border border-bruin-100 bg-bruin-50/60 p-2.5 text-[11px] text-bruin-800 leading-relaxed">
           <div className="font-semibold text-bruin-900 text-[11px]">Shortcuts</div>
@@ -119,3 +128,51 @@ export function DeliberationStatsPanel({
   )
 }
 
+
+/**
+ * Headcount per grade, as a list of bars.
+ *
+ * Counts follow the roster's search and decision filters but not its cohort
+ * filter — the same numbers the cohort dropdown shows, for the same reason:
+ * counting after the cohort filter would zero every grade but the one picked.
+ * So "Undecided" + this panel answers "how many undecided juniors are left?"
+ * without touching the dropdown.
+ *
+ * Bars are scaled to the total, not to the largest grade, so their lengths
+ * read as shares of the room and add up to the whole.
+ */
+function GradeBreakdown({
+  counts,
+  filtersActive,
+}: {
+  counts: Record<GradeCohort, number> & { total: number }
+  filtersActive: boolean
+}) {
+  return (
+    <div className="rounded-xl border border-slate-200/80 bg-white p-2.5 shadow-2xs">
+      <div className="flex items-baseline justify-between gap-2">
+        <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">By grade</div>
+        <div className="text-[10px] text-slate-400 tabular">
+          {counts.total} {filtersActive ? 'matching' : 'total'}
+        </div>
+      </div>
+      <ul className="mt-2 space-y-1.5">
+        {COHORT_ORDER.map((cohort) => {
+          const n = counts[cohort]
+          const pct = counts.total > 0 ? (n / counts.total) * 100 : 0
+          return (
+            <li key={cohort} className={n === 0 ? 'opacity-50' : undefined}>
+              <div className="flex items-baseline justify-between gap-2 text-[11px]">
+                <span className="truncate text-slate-700">{GRADE_COHORT_LABELS[cohort]}</span>
+                <span className="tabular font-semibold text-slate-900">{n}</span>
+              </div>
+              <div className="mt-0.5 h-1 rounded-full bg-slate-100" aria-hidden>
+                <div className="h-1 rounded-full bg-bruin-800" style={{ width: `${pct}%` }} />
+              </div>
+            </li>
+          )
+        })}
+      </ul>
+    </div>
+  )
+}

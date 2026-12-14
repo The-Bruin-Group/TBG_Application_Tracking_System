@@ -23,6 +23,7 @@ export function DeliberationRoster({
   cohortFilter,
   onCohortFilterChange,
   cohortCounts,
+  ranks,
   statusFilter,
   onStatusFilterChange,
   currentStage,
@@ -46,6 +47,8 @@ export function DeliberationRoster({
   onCohortFilterChange: (c: CohortFilter) => void
   /** Per-cohort headcount for the dropdown. Counted before the cohort filter. */
   cohortCounts: Record<GradeCohort, number> & { total: number }
+  /** Each candidate's rank in the whole round (see rankCandidates); null if unscored. */
+  ranks: Map<string, number | null>
   statusFilter: StatusFilter
   onStatusFilterChange: (s: StatusFilter) => void
   currentStage: Stage
@@ -167,6 +170,7 @@ export function DeliberationRoster({
               c.application.status !== 'rejected' &&
               (c.application.status === 'accepted' || c.application.stage !== currentStage)
             const isRejected = c.application.status === 'rejected'
+            const rank = ranks.get(c.application.id) ?? null
 
             return (
               <div
@@ -187,7 +191,15 @@ export function DeliberationRoster({
                 />
 
                 <div className="min-w-0 flex-1">
-                  <div className="flex items-center justify-between gap-1">
+                  <div className="flex items-baseline gap-1.5">
+                    {/* Fixed width so names line up down the list whether the
+                        rank is #1 or #142; unscored candidates get a dash. */}
+                    <span
+                      className="w-8 shrink-0 tabular text-[11px] font-semibold text-slate-400"
+                      title={rank === null ? 'Not scored yet' : `Rank ${rank} in the round`}
+                    >
+                      {rank === null ? '—' : `#${rank}`}
+                    </span>
                     <span className="truncate font-semibold text-sm text-slate-900">
                       {c.application.full_name}
                     </span>

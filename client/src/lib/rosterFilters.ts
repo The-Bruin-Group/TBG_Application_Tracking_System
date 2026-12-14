@@ -59,6 +59,48 @@ export function matchesCohort(
 }
 
 /**
+ * The score a candidate is ranked on in this round: Bradley-Terry strength in
+ * the application round, the mean review score after it. The same choice
+ * get_stage_deliberation_data orders the roster by, so a rank read off this
+ * agrees with the order the room sees.
+ */
+export function rankingScore(candidate: DeliberationCandidate, cohortStage: Stage): number | null {
+  if (cohortStage === 'application') return candidate.ranking?.score ?? null
+  return candidate.meanScore
+}
+
+/**
+ * Each candidate's rank in the whole round, keyed by application id.
+ *
+ * Global on purpose: computed from the unfiltered roster, so a candidate's
+ * number does not change when someone narrows the list to one cohort — "#12"
+ * means twelfth in the round wherever it is read.
+ *
+ * Competition ranking ("1, 2, 2, 4"): candidates on the same score share a
+ * rank and the next one skips, so a tie never reads as an order the scores do
+ * not support. A candidate with no score has no rank (null) — placing them
+ * last would claim they were measured and lost.
+ */
+export function rankCandidates(
+  candidates: DeliberationCandidate[],
+  cohortStage: Stage,
+): Map<string, number | null> {
+  const scored = candidates
+    .map((c) => ({ id: c.application.id, score: rankingScore(c, cohortStage) }))
+    .filter((c): c is { id: string; score: number } => c.score !== null)
+    .sort((a, b) => b.score - a.score)
+
+  const ranks = new Map<string, number | null>()
+  for (const c of candidates) ranks.set(c.application.id, null)
+
+  scored.forEach((c, i) => {
+    const tiedWithPrevious = i > 0 && scored[i - 1].score === c.score
+    ranks.set(c.id, tiedWithPrevious ? ranks.get(scored[i - 1].id)! : i + 1)
+  })
+  return ranks
+}
+
+/**
  * How many of these candidates sit in each cohort, plus the total.
  *
  * Every cohort is present in the result even at zero, so the dropdown can

@@ -22,7 +22,7 @@ import {
 import { usePersistedToggle } from '../components/usePersistedToggle'
 import { extractKeywords, type WordFrequency } from '../lib/wordCloud'
 import { deliberationNotes, notesMatching } from '../lib/deliberationNotes'
-import { countByCohort, matchesCohort, matchesSearchAndStatus } from '../lib/rosterFilters'
+import { countByCohort, matchesCohort, matchesSearchAndStatus, rankCandidates } from '../lib/rosterFilters'
 import { analytics } from '../lib/analytics'
 import { Button, SectionHeading } from '../components/ui'
 import { ExportDecisionsMenu, type DecisionExportGroup } from '../components/ExportDecisionsMenu'
@@ -261,6 +261,10 @@ export default function Deliberation() {
   )
 
   const cohortCounts = useMemo(() => countByCohort(searchedCandidates), [searchedCandidates])
+
+  // Taken from the unfiltered roster so a candidate's rank is the same number
+  // whichever filter the room has on.
+  const ranks = useMemo(() => rankCandidates(candidates, currentStage), [candidates, currentStage])
 
   // Filtered candidate list
   const filteredCandidates = useMemo(
@@ -611,6 +615,7 @@ export default function Deliberation() {
           cohortFilter={cohortFilter}
           onCohortFilterChange={setCohortFilter}
           cohortCounts={cohortCounts}
+          ranks={ranks}
           statusFilter={statusFilter}
           onStatusFilterChange={setStatusFilter}
           currentStage={currentStage}
@@ -663,6 +668,8 @@ export default function Deliberation() {
                 <DeliberationStatsPanel
                   currentStage={currentStage}
                   metrics={metrics}
+                  cohortCounts={cohortCounts}
+                  filtersActive={searchQuery.trim() !== '' || statusFilter !== 'all'}
                   isFinalStage={isFinalStage}
                   nextCohortStage={nextCohortStage}
                   onClose={toggleStats}
