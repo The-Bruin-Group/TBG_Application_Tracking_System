@@ -1,181 +1,116 @@
-import { describe, it } from "node:test"
-import assert from "node:assert/strict"
-import type { Stage, ApplicationStatus } from "../types/index.ts"
+import { describe, it } from 'node:test'
+import assert from 'node:assert/strict'
+import { partitionByDecision } from '../lib/decisionExport.ts'
+import {
+  advancingTemplateType,
+  defaultRecipientIds,
+  exceedsDailyCap,
+  filterRecipients,
+} from '../lib/emailRecipients.ts'
+import type { DeliberationCandidate } from '../api/deliberation.ts'
 
-interface MockCandidate {
-  id: string
-  full_name: string
-  first_name: string
-  last_name: string
-  email: string
-  stage: Stage
-  status: ApplicationStatus
-  decision_notified_at?: string | null
-}
+// Tests the rules the Email page sends by. Splitting a roster into advancing /
+// rejected / undecided is partitionByDecision, covered in decision_export.test.
 
-function categorizeCandidates(candidates: MockCandidate[], currentStage: Stage) {
-  const advancing: MockCandidate[] = []
-  const rejected: MockCandidate[] = []
-  const undecided: MockCandidate[] = []
-
-  for (const c of candidates) {
-    if (c.status === "rejected") {
-      rejected.push(c)
-    } else if (
-      c.status === "accepted" ||
-      c.stage !== currentStage
-    ) {
-      advancing.push(c)
-    } else {
-      undecided.push(c)
-    }
+function candidate(
+  overrides: Partial<DeliberationCandidate['application']> & { full_name: string },
+): DeliberationCandidate {
+  return {
+    application: {
+      id: overrides.full_name,
+      applicant_id: overrides.full_name,
+      email: `${overrides.full_name.split(' ')[0].toLowerCase()}@ucla.edu`,
+      grad_year: 2028,
+      major: 'Economics',
+      status: 'in_progress',
+      stage: 'application',
+      decision_notified_at: null,
+      ...overrides,
+    } as DeliberationCandidate['application'],
+    meanScore: null,
+    lowScore: null,
+    highScore: null,
+    reviewsCount: 0,
   }
-
-  return { advancing, rejected, undecided }
 }
 
-function interpolate(
-  str: string,
-  context: Record<string, string>,
-): string {
-  return str.replace(/\{\{\s*(\w+)\s*\}\}/g, (match, key) => {
-    return context[key] !== undefined ? context[key] : match
-  })
-}
+const sorted = (ids: Set<string>) => [...ids].sort()
 
-function filterDisplayed(
-  list: MockCandidate[],
-  excludeAlreadyNotified: boolean,
-  search: string,
-) {
-  let res = list
-  if (excludeAlreadyNotified) {
-    res = res.filter((c) => !c.decision_notified_at)
-  }
-  const q = search.trim().toLowerCase()
-  if (!q) return res
-  return res.filter(
-    (c) =>
-      c.full_name.toLowerCase().includes(q) ||
-      c.email.toLowerCase().includes(q),
-  )
-}
+describe('defaultRecipientIds', () => {
+  const roster = [
+    candidate({ full_name: 'Ana Advancing', stage: 'coffee_chat' }),
+    candidate({ full_name: 'Raj Rejected', status: 'rejected' }),
+    candidate({ full_name: 'Uma Undecided' }),
+    candidate({
+      full_name: 'Nia Notified',
+      status: 'rejected',
+      decision_notified_at: '2026-10-01T00:00:00Z',
+    }),
+  ]
 
-describe("Email Management & Closed Round Decision Notifications", () => {
-  describe("Suite 1: Candidate Roster Partitioning per Stage", () => {
-    it("correctly partitions application round candidates into advancing, rejected, and undecided", () => {
-      const candidates: MockCandidate[] = [
-        { id: "1", full_name: "Alice Smith", first_name: "Alice", last_name: "Smith", email: "alice@ucla.edu", stage: "coffee_chat", status: "in_progress" },
-        { id: "2", full_name: "Bob Jones", first_name: "Bob", last_name: "Jones", email: "bob@ucla.edu", stage: "application", status: "rejected" },
-        { id: "3", full_name: "Charlie Brown", first_name: "Charlie", last_name: "Brown", email: "charlie@ucla.edu", stage: "application", status: "in_progress" },
-      ]
-
-      const { advancing, rejected, undecided } = categorizeCandidates(candidates, "application")
-      assert.equal(advancing.length, 1)
-      assert.equal(advancing[0].full_name, "Alice Smith")
-      assert.equal(rejected.length, 1)
-      assert.equal(rejected[0].full_name, "Bob Jones")
-      assert.equal(undecided.length, 1)
-      assert.equal(undecided[0].full_name, "Charlie Brown")
-    })
-
-    it("correctly partitions coffee chat round candidates into advancing and rejected", () => {
-      const candidates: MockCandidate[] = [
-        { id: "1", full_name: "Alice Smith", first_name: "Alice", last_name: "Smith", email: "alice@ucla.edu", stage: "group_showcase", status: "in_progress" },
-        { id: "2", full_name: "Bob Jones", first_name: "Bob", last_name: "Jones", email: "bob@ucla.edu", stage: "coffee_chat", status: "rejected" },
-      ]
-
-      const { advancing, rejected, undecided } = categorizeCandidates(candidates, "coffee_chat")
-      assert.equal(advancing.length, 1)
-      assert.equal(advancing[0].id, "1")
-      assert.equal(rejected.length, 1)
-      assert.equal(rejected[0].id, "2")
-      assert.equal(undecided.length, 0)
-    })
-
-    it("correctly partitions showcase/final round into accepted and rejected", () => {
-      const candidates: MockCandidate[] = [
-        { id: "1", full_name: "Alice Smith", first_name: "Alice", last_name: "Smith", email: "alice@ucla.edu", stage: "decision", status: "accepted" },
-        { id: "2", full_name: "Bob Jones", first_name: "Bob", last_name: "Jones", email: "bob@ucla.edu", stage: "group_showcase", status: "rejected" },
-      ]
-
-      const { advancing, rejected } = categorizeCandidates(candidates, "group_showcase")
-      assert.equal(advancing.length, 1)
-      assert.equal(advancing[0].status, "accepted")
-      assert.equal(rejected.length, 1)
-      assert.equal(rejected[0].status, "rejected")
-    })
+  it('ticks everyone decided and nobody undecided', () => {
+    const ids = defaultRecipientIds(partitionByDecision(roster, 'application'), false)
+    assert.deepEqual(sorted(ids), ['Ana Advancing', 'Nia Notified', 'Raj Rejected'])
   })
 
-  describe("Suite 2: Template Selection and Variable Interpolation", () => {
-    it("interpolates applicant variables into subject line and body", () => {
-      const template = {
-        subject: "Update for {{first_name}} regarding {{cycle_name}}",
-        body: "<p>Dear {{full_name}}, your status is {{status}} for {{stage}}.</p>",
-      }
-
-      const context = {
-        first_name: "Maya",
-        full_name: "Maya Lin",
-        cycle_name: "Fall 2026 Recruitment",
-        status: "Advanced",
-        stage: "Coffee Chat",
-      }
-
-      const subject = interpolate(template.subject, context)
-      const body = interpolate(template.body, context)
-
-      assert.equal(subject, "Update for Maya regarding Fall 2026 Recruitment")
-      assert.equal(body, "<p>Dear Maya Lin, your status is Advanced for Coffee Chat.</p>")
-    })
-
-    it("preserves unknown variables without throwing", () => {
-      const text = "Hello {{unknown_var}}!"
-      const res = interpolate(text, { first_name: "Alex" })
-      assert.equal(res, "Hello {{unknown_var}}!")
-    })
+  it('leaves already-notified candidates unticked when excluding them', () => {
+    const ids = defaultRecipientIds(partitionByDecision(roster, 'application'), true)
+    assert.deepEqual(sorted(ids), ['Ana Advancing', 'Raj Rejected'])
   })
 
-  describe("Suite 3: Exclude Already Notified and Search Filtering", () => {
-    const list: MockCandidate[] = [
-      { id: "1", full_name: "Maya Angelou", first_name: "Maya", last_name: "Angelou", email: "maya@ucla.edu", stage: "coffee_chat", status: "in_progress", decision_notified_at: "2026-09-01T10:00:00Z" },
-      { id: "2", full_name: "Walt Whitman", first_name: "Walt", last_name: "Whitman", email: "walt@ucla.edu", stage: "coffee_chat", status: "in_progress", decision_notified_at: null },
-      { id: "3", full_name: "Emily Dickinson", first_name: "Emily", last_name: "Dickinson", email: "emily@ucla.edu", stage: "coffee_chat", status: "in_progress", decision_notified_at: null },
+  it('does not tick undecided candidates in the final round', () => {
+    // Final-round candidates stay at group_showcase, so the page's old
+    // `stage !== current_stage` test read every one of them as decided.
+    const finalRoster = [
+      candidate({ full_name: 'Fay Pending', stage: 'group_showcase' }),
+      candidate({ full_name: 'Ace Accepted', stage: 'group_showcase', status: 'accepted' }),
     ]
+    const ids = defaultRecipientIds(partitionByDecision(finalRoster, 'final_round'), false)
+    assert.deepEqual(sorted(ids), ['Ace Accepted'])
+  })
+})
 
-    it("filters out already notified candidates when toggle is on", () => {
-      const filtered = filterDisplayed(list, true, "")
-      assert.equal(filtered.length, 2)
-      assert.deepEqual(filtered.map(c => c.id), ["2", "3"])
-    })
+describe('filterRecipients', () => {
+  const pool = [
+    candidate({ full_name: 'Chen Wei', major: 'Business Economics' }),
+    candidate({
+      full_name: 'Dana Park',
+      major: 'Statistics',
+      decision_notified_at: '2026-10-01T00:00:00Z',
+    }),
+  ]
+  const names = (list: DeliberationCandidate[]) => list.map((c) => c.application.full_name)
 
-    it("retains all candidates when exclude already notified is false", () => {
-      const filtered = filterDisplayed(list, false, "")
-      assert.equal(filtered.length, 3)
-    })
-
-    it("searches by name or email correctly", () => {
-      const filtered = filterDisplayed(list, false, "emily")
-      assert.equal(filtered.length, 1)
-      assert.equal(filtered[0].full_name, "Emily Dickinson")
-    })
+  it('drops already-notified candidates only when asked', () => {
+    assert.deepEqual(names(filterRecipients(pool, true, '')), ['Chen Wei'])
+    assert.deepEqual(names(filterRecipients(pool, false, '')), ['Chen Wei', 'Dana Park'])
   })
 
-  describe("Suite 4: Resend 100/day Limit Threshold Check", () => {
-    it("flags warning when total recipients exceeds 100 quota", () => {
-      const advancingCount = 45
-      const rejectedCount = 65
-      const total = advancingCount + rejectedCount
-      const isExceeded = total > 100
-      assert.equal(isExceeded, true)
-    })
+  it('searches name, email and major, ignoring case and padding', () => {
+    assert.deepEqual(names(filterRecipients(pool, false, '  CHEN ')), ['Chen Wei'])
+    assert.deepEqual(names(filterRecipients(pool, false, 'dana@')), ['Dana Park'])
+    assert.deepEqual(names(filterRecipients(pool, false, 'statis')), ['Dana Park'])
+  })
 
-    it("passes quota check when recipient count is under 100", () => {
-      const advancingCount = 20
-      const rejectedCount = 35
-      const total = advancingCount + rejectedCount
-      const isExceeded = total > 100
-      assert.equal(isExceeded, false)
-    })
+  it('does not crash on a candidate with no major', () => {
+    const noMajor = [candidate({ full_name: 'Eli Lee', major: null as unknown as string })]
+    assert.deepEqual(filterRecipients(noMajor, false, 'econ'), [])
+  })
+})
+
+describe('advancingTemplateType', () => {
+  it('sends each round the next round’s invite, and acceptance from the showcase on', () => {
+    assert.equal(advancingTemplateType('application'), 'coffee_chat')
+    assert.equal(advancingTemplateType('coffee_chat'), 'group_showcase')
+    assert.equal(advancingTemplateType('group_showcase'), 'accepted')
+    assert.equal(advancingTemplateType('final_round'), 'accepted')
+    assert.equal(advancingTemplateType('decision'), 'accepted')
+  })
+})
+
+describe('exceedsDailyCap', () => {
+  it('warns above 100 recipients, not at 100', () => {
+    assert.equal(exceedsDailyCap(100), false)
+    assert.equal(exceedsDailyCap(101), true)
   })
 })

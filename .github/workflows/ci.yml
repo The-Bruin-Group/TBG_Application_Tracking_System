@@ -13,6 +13,9 @@ concurrency:
 
 jobs:
   client-and-adversarial:
+    # The name is the required-check context in the branch ruleset: renaming it
+    # silently drops this job from the merge gate. The adversarial step it was
+    # named for is gone (#127); keep the name until the ruleset is updated.
     name: Client Build & Adversarial Tests
     runs-on: ubuntu-latest
 
@@ -47,10 +50,6 @@ jobs:
         id: test_worker
         run: npm run test:worker
 
-      - name: Adversarial Security & Penetration Suite
-        id: test_adversarial
-        run: npm run test:adversarial
-
       - name: Job summary
         if: always()
         run: |
@@ -64,7 +63,6 @@ jobs:
             echo "| TypeScript & Vite build | $(res '${{ steps.build.outcome }}') |"
             echo "| Client unit & integration | $(res '${{ steps.test_client.outcome }}') |"
             echo "| Worker route tests | $(res '${{ steps.test_worker.outcome }}') |"
-            echo "| Adversarial security suite | $(res '${{ steps.test_adversarial.outcome }}') |"
           } >> "$GITHUB_STEP_SUMMARY"
 
   database-rls-verification:
@@ -198,6 +196,12 @@ jobs:
           echo "Asserting Final Round scores three sections..."
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f db/tests/test_final_round_sections.sql
 
+      - name: Run Cohort Derivation Suite
+        id: cohort_derivation
+        run: |
+          echo "Asserting cohort and pool derivation, which drives pairwise pools and auto-reject..."
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f db/tests/test_cohort_derivation.sql
+
       - name: Run Function Grants Suite
         id: function_grants
         run: |
@@ -239,6 +243,7 @@ jobs:
             echo "| Rankings full cohort suite | $(res '${{ steps.rankings_full_cohort.outcome }}') |"
             echo "| Adjusted rubric clamp suite | $(res '${{ steps.adjusted_rubric_clamp.outcome }}') |"
             echo "| Final round sections suite | $(res '${{ steps.final_round_sections.outcome }}') |"
+            echo "| Cohort derivation suite | $(res '${{ steps.cohort_derivation.outcome }}') |"
             echo "| Function grants suite | $(res '${{ steps.function_grants.outcome }}') |"
             echo "| Table grants suite | $(res '${{ steps.table_grants.outcome }}') |"
             echo "| Cascade & lifecycle suite | $(res '${{ steps.cascade.outcome }}') |"
