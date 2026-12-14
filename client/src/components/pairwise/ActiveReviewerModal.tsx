@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import type { TeamRow } from '../../api/team'
 import { Button } from '../ui'
 import { XIcon } from '../icons'
@@ -28,12 +28,22 @@ export function ActiveReviewerModal({
     currentSelection !== null ? currentSelection : allMemberIds
   )
 
-  // Reset local draft state whenever modal opens or parent selection updates
-  useEffect(() => {
-    if (isOpen) {
-      setDraftSelectedIds(currentSelection !== null ? currentSelection : allMemberIds)
-    }
-  }, [isOpen, currentSelection, allMemberIds])
+  /**
+   * Start the draft over only when the modal OPENS — never while it is open.
+   *
+   * This used to be an effect on [isOpen, currentSelection, allMemberIds], so
+   * anything that rebuilt the member list mid-edit (the team query refetches
+   * when the window regains focus) reset the draft to everyone. An admin
+   * unticked reviewers, glanced at another tab, came back to every box ticked
+   * again, and generated for the whole team. Adjusted during render on the
+   * closed→open edge instead, which is also React's pattern for state derived
+   * from a prop change.
+   */
+  const [wasOpen, setWasOpen] = useState(isOpen)
+  if (isOpen !== wasOpen) {
+    setWasOpen(isOpen)
+    if (isOpen) setDraftSelectedIds(currentSelection !== null ? currentSelection : allMemberIds)
+  }
 
   if (!isOpen) return null
 
