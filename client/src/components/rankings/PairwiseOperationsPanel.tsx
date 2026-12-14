@@ -328,9 +328,10 @@ export function PairwiseOperationsPanel({
 /**
  * Comparisons per candidate, as a result rather than an input (#164).
  *
- * The number is whatever the selected reviewers can carry under the cap, so it
- * is shown with its working — reviewers, the room they have, what the number
- * costs — so that "why 9 and not 10?" answers itself: pick more reviewers.
+ * The number is whatever the selected reviewers can carry under the cap. Its
+ * working — reviewers, the room they have, what the number costs — sits in the
+ * tooltip rather than on the strip, where it wrapped the row; hovering answers
+ * "why 9 and not 10?" (pick more reviewers). Screen readers get it as text.
  */
 function CoverageReadout({ plan }: { plan: CoveragePlan | null }) {
   if (!plan) {
@@ -350,8 +351,9 @@ function CoverageReadout({ plan }: { plan: CoveragePlan | null }) {
         {plan.coverage ?? '—'}
       </span>
       <span className="text-xs text-slate-400">
-        {plan.coverage === COVERAGE_MAX ? 'max' : `max ${COVERAGE_MAX}`} · {working}
+        {plan.coverage === COVERAGE_MAX ? 'max' : `max ${COVERAGE_MAX}`}
       </span>
+      <span className="sr-only">{working}</span>
     </div>
   )
 }
