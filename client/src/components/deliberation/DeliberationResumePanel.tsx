@@ -36,9 +36,12 @@ type ViewerState =
 export function DeliberationResumePanel({
   candidateName,
   onOpen,
+  caption = 'The PDF reviewers scored against.',
 }: {
   candidateName: string
   onOpen: () => Promise<string | null>
+  /** The line under "Resume"; the drawer uses it outside the Application round. */
+  caption?: string
 }) {
   const [state, setState] = useState<ViewerState>({ phase: 'closed' })
 
@@ -60,7 +63,7 @@ export function DeliberationResumePanel({
           <p className="mt-0.5 text-xs text-slate-500">
             {state.phase === 'error'
               ? 'Could not load this resume. Try again, or open it from the grading screen.'
-              : 'The PDF reviewers scored against.'}
+              : caption}
           </p>
         </div>
         <button
