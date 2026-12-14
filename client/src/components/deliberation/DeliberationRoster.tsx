@@ -162,9 +162,11 @@ export function DeliberationRoster({
         <label className="flex cursor-pointer items-center gap-2.5 border-b border-slate-200 px-3 py-1.5 text-[11px] text-slate-600 hover:bg-slate-50">
           <SelectAllBox state={selectAllState} onToggle={onToggleSelectAll} />
           <span>
-            {selectAllState === 'all'
-              ? `All ${filteredCandidates.length} in view selected`
-              : `Select all ${filteredCandidates.length} in view`}
+            {selectAllState !== 'all'
+              ? `Select all ${filteredCandidates.length} in view`
+              : filteredCandidates.length === 1
+                ? 'The 1 in view is selected'
+                : `All ${filteredCandidates.length} in view selected`}
           </span>
         </label>
       )}
