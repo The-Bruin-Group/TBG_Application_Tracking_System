@@ -3,6 +3,8 @@ import assert from 'node:assert/strict'
 import crypto from 'node:crypto'
 import { clearActorCache } from '../authz/actor'
 import { SERVICE_KEY, answerUsers, call, pgrst, user } from './support/worker'
+import { REVIEWER_COMPARISON_CAP } from '../types'
+import { REVIEWER_COMPARISON_CAP as CLIENT_CAP } from '../../../client/src/lib/pairwiseMatching'
 
 const ADMIN = user('admin')
 const MEMBER = user('member')
@@ -234,6 +236,51 @@ describe('pairwise', () => {
       assert.equal(body[0].application_b_id, B)
       assert.match(prefer ?? '', /resolution=ignore-duplicates/)
       assert.match(url, /on_conflict=reviewer_id%2Capplication_a_id%2Capplication_b_id/)
+    })
+
+    describe('the per-reviewer cap (#164)', () => {
+      /** `n` comparisons for a reviewer, each a distinct made-up pair. */
+      const load = (reviewer: string, n: number, submitted = false) =>
+        Array.from({ length: n }, () => {
+          const [a, b] = [crypto.randomUUID(), crypto.randomUUID()].sort()
+          return comp(reviewer, a, b, submitted)
+        })
+      const assign = (reviewer: string, a: string, b: string) => ({
+        cycle_id: CYCLE_ID, reviewer_id: reviewer, pool: 'freshman', application_a_id: a, application_b_id: b,
+      })
+
+      it('matches the cap the client plans to', () => {
+        assert.equal(REVIEWER_COMPARISON_CAP, 80)
+        assert.equal(CLIENT_CAP, REVIEWER_COMPARISON_CAP)
+      })
+
+      it('refuses a batch that takes a reviewer past the cap, and writes nothing', async () => {
+        // Judged comparisons count too: the cap is on the whole cycle's work.
+        comps = [...load(MEMBER.id, 40, true), ...load(MEMBER.id, 40)]
+        const res = await call('POST', '/api/pairwise/assignments', ADMIN.id, {
+          assignments: [assign(MEMBER.id, A, B)],
+        })
+        assert.equal(res.status, 409)
+        assert.match(((await res.json()) as { detail?: string }).detail ?? '', /1 reviewer would pass 80/)
+        assert.equal(captured.upserts.length, 0)
+      })
+
+      it('lets a reviewer fill up to exactly the cap', async () => {
+        comps = load(MEMBER.id, 79)
+        const res = await call('POST', '/api/pairwise/assignments', ADMIN.id, {
+          assignments: [assign(MEMBER.id, A, B), assign(OTHER_MEMBER.id, A, B)],
+        })
+        assert.equal(res.status, 200)
+        assert.equal(captured.upserts.length, 1)
+      })
+
+      it('does not count a pair the reviewer already holds, which the insert skips', async () => {
+        comps = [...load(MEMBER.id, 79), comp(MEMBER.id, A, B)] // 80, including A–B
+        const res = await call('POST', '/api/pairwise/assignments', ADMIN.id, {
+          assignments: [assign(MEMBER.id, B, A)],
+        })
+        assert.equal(res.status, 200)
+      })
     })
 
     it('rebalance passes the plan to the database function and reports skipped moves', async () => {

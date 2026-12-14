@@ -11,7 +11,9 @@ import { apiGet, apiPatch } from '../lib/api'
  */
 
 export interface TeamRow {
-  user: User
+  /** `is_active` false is a deactivated account: it cannot sign in, so it is
+   * never offered as a reviewer. */
+  user: User & { is_active?: boolean }
   assigned: number
   complete: number
 }

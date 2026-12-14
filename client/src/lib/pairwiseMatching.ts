@@ -35,6 +35,13 @@ export interface PairwisePlanInput {
   activeReviewerIds?: string[]
   targetComparisons: number
   mode?: 'full' | 'top_up'
+  /**
+   * The most comparisons any one reviewer may hold in the cycle, finished or
+   * not, counting what they already have. A reviewer at the cap is passed
+   * over; when every active reviewer is at it, generation stops. Omit for no
+   * cap (the maintenance tools, which may exceed it, plan without one).
+   */
+  maxPerReviewer?: number
 }
 
 export interface ReviewerLoadSummary {
@@ -52,6 +59,114 @@ export interface PairwisePlanResult {
     connectedComponents: number
     lowCoverageCandidates: string[]
     connectivityByPool?: Record<string, ReturnType<typeof computeGraphConnectivity>>
+    /** True when generation stopped because every active reviewer hit the cap. */
+    capacityExhausted: boolean
+  }
+}
+
+/** The most comparisons one reviewer is given in a cycle by Generate (#164). */
+export const REVIEWER_COMPARISON_CAP = 80
+/** Coverage below this is too thin to rank on: Generate refuses rather than plan it. */
+export const COVERAGE_MIN = 8
+/** Coverage is never planned above this, however many reviewers there are. */
+export const COVERAGE_MAX = 12
+
+export interface CoverageCapacityInput {
+  /** The candidates to be compared: the round's eligible applications. */
+  candidates: { id: string; pool: ApplicantPool }[]
+  /** Comparisons each candidate already appears in, finished or not. */
+  currentCoverage: Map<string, number>
+  /** Every reviewer who will get new comparisons, with what they already hold. */
+  reviewerLoads: { id: string; assigned: number }[]
+  cap?: number
+  min?: number
+  max?: number
+}
+
+export interface CoveragePlan {
+  /** Comparisons per candidate to plan for, or null when even the minimum won't fit. */
+  coverage: number | null
+  /** Slots left across the active reviewers before each hits the cap. */
+  capacity: number
+  /** New comparisons the chosen coverage needs (the minimum's, when blocked). */
+  pairsNeeded: number
+  reviewers: number
+  blocked: boolean
+  /** Reviewers to add, each with a full cap free, before the minimum fits. */
+  extraReviewersNeeded: number
+}
+
+/**
+ * New comparisons needed to bring every candidate up to `coverage`.
+ *
+ * Each comparison serves two candidates of the same pool, so a pool needs half
+ * its total shortfall, rounded up. That is a floor, not a promise — two
+ * candidates short of target cannot always be paired (they may already share
+ * every reviewer) — but the reviewer cap is what the planner can actually run
+ * out of, and the planner reports any candidate it leaves short.
+ */
+export function pairsToReachCoverage(
+  candidates: { id: string; pool: ApplicantPool }[],
+  currentCoverage: Map<string, number>,
+  coverage: number,
+): number {
+  const shortfallByPool = new Map<ApplicantPool, { short: number; size: number }>()
+  for (const c of candidates) {
+    const entry = shortfallByPool.get(c.pool) ?? { short: 0, size: 0 }
+    entry.short += Math.max(0, coverage - (currentCoverage.get(c.id) ?? 0))
+    entry.size += 1
+    shortfallByPool.set(c.pool, entry)
+  }
+  let pairs = 0
+  for (const { short, size } of shortfallByPool.values()) {
+    if (size >= 2) pairs += Math.ceil(short / 2)
+  }
+  return pairs
+}
+
+/**
+ * How many comparisons per candidate the active reviewers can carry (#164).
+ *
+ * Every reviewer is capped at `cap` comparisons in the cycle, finished or not,
+ * so the reviewers' remaining room — not an admin's guess — decides coverage:
+ * the highest value in [min, max] whose new comparisons fit. Below `min` the
+ * plan is blocked, and the answer says how many more reviewers would unblock it.
+ */
+export function planCoverage(input: CoverageCapacityInput): CoveragePlan {
+  const {
+    candidates,
+    currentCoverage,
+    reviewerLoads,
+    cap = REVIEWER_COMPARISON_CAP,
+    min = COVERAGE_MIN,
+    max = COVERAGE_MAX,
+  } = input
+
+  const capacity = reviewerLoads.reduce((sum, r) => sum + Math.max(0, cap - r.assigned), 0)
+  const need = (c: number) => pairsToReachCoverage(candidates, currentCoverage, c)
+
+  for (let c = max; c >= min; c--) {
+    const pairsNeeded = need(c)
+    if (pairsNeeded <= capacity) {
+      return {
+        coverage: c,
+        capacity,
+        pairsNeeded,
+        reviewers: reviewerLoads.length,
+        blocked: false,
+        extraReviewersNeeded: 0,
+      }
+    }
+  }
+
+  const pairsNeeded = need(min)
+  return {
+    coverage: null,
+    capacity,
+    pairsNeeded,
+    reviewers: reviewerLoads.length,
+    blocked: true,
+    extraReviewersNeeded: Math.ceil((pairsNeeded - capacity) / cap),
   }
 }
 
@@ -128,6 +243,7 @@ export function generatePairwisePlan(input: PairwisePlanInput): PairwisePlanResu
     activeReviewerIds,
     targetComparisons,
     mode = 'full',
+    maxPerReviewer = Infinity,
   } = input
 
   const activeReviewers = reviewers.filter((r) =>
@@ -179,8 +295,17 @@ export function generatePairwisePlan(input: PairwisePlanInput): PairwisePlanResu
 
   const newPairs: GeneratedPair[] = []
 
+  // Room left under the cap across every active reviewer. Once it reaches zero
+  // no pair can be placed, so the loops below stop instead of scanning every
+  // reviewer for every remaining candidate and partner to find that out.
+  let remainingCapacity = activeReviewers.reduce(
+    (sum, r) => sum + Math.max(0, maxPerReviewer - (reviewerLoadMap.get(r.id) ?? 0)),
+    0,
+  )
+
   // Assign pair helper - uses O(R) linear scan with zero allocations
   function tryAssignPair(candA: PairwiseCandidate, candB: PairwiseCandidate): boolean {
+    if (remainingCapacity <= 0) return false
     if (candA.id === candB.id || candA.pool !== candB.pool) return false
     const [first, second] =
       candA.id < candB.id ? [candA.id, candB.id] : [candB.id, candA.id]
@@ -193,6 +318,7 @@ export function generatePairwisePlan(input: PairwisePlanInput): PairwisePlanResu
     for (const r of activeReviewers) {
       if (existingPairSet.has(`${r.id}__${pairKey}`)) continue
       const load = reviewerLoadMap.get(r.id) ?? 0
+      if (load >= maxPerReviewer) continue
       if (load < minLoad) {
         minLoad = load
         chosenReviewer = r
@@ -204,6 +330,7 @@ export function generatePairwisePlan(input: PairwisePlanInput): PairwisePlanResu
     existingPairSet.add(`${chosenReviewer.id}__${pairKey}`)
     candidatePairCounts.set(pairKey, (candidatePairCounts.get(pairKey) ?? 0) + 1)
     reviewerLoadMap.set(chosenReviewer.id, (reviewerLoadMap.get(chosenReviewer.id) ?? 0) + 1)
+    remainingCapacity -= 1
     appPairCount.set(candA.id, (appPairCount.get(candA.id) ?? 0) + 1)
     appPairCount.set(candB.id, (appPairCount.get(candB.id) ?? 0) + 1)
     recordCohortBridge(candA.id, candB.id)
@@ -226,6 +353,19 @@ export function generatePairwisePlan(input: PairwisePlanInput): PairwisePlanResu
     list.push(c)
     poolMap.set(c.pool, list)
   }
+
+  /**
+   * Each pool's cohort grouping, built once. Pools are planned side by side
+   * below rather than one after the other: filled pool-by-pool, a capacity
+   * that ran out partway left the last pool with nothing at all — under the
+   * reviewer cap, 0 comparisons for some candidates and 10 for others. Round
+   * by round across every pool, running out costs every candidate alike.
+   */
+  const poolContexts: {
+    poolCandidates: PairwiseCandidate[]
+    cohortMap: Map<GradeCohort, PairwiseCandidate[]>
+    presentCohorts: GradeCohort[]
+  }[] = []
 
   for (const poolCandidates of poolMap.values()) {
     if (poolCandidates.length < 2) continue
@@ -269,15 +409,20 @@ export function generatePairwisePlan(input: PairwisePlanInput): PairwisePlanResu
       }
     }
 
-    // =========================================================================
-    // PHASE 2: Peer Matching & Target Coverage (with pair deduplication)
-    // =========================================================================
-    for (let round = 0; round < targetComparisons; round++) {
+    poolContexts.push({ poolCandidates, cohortMap, presentCohorts })
+  }
+
+  // ===========================================================================
+  // PHASE 2: Peer Matching & Target Coverage (with pair deduplication)
+  // ===========================================================================
+  for (let round = 0; round < targetComparisons && remainingCapacity > 0; round++) {
+    for (const { poolCandidates, cohortMap, presentCohorts } of poolContexts) {
       const sortedCandidates = [...poolCandidates].sort(
         (a, b) => (appPairCount.get(a.id) ?? 0) - (appPairCount.get(b.id) ?? 0),
       )
 
       for (const candA of sortedCandidates) {
+        if (remainingCapacity <= 0) break
         if ((appPairCount.get(candA.id) ?? 0) >= targetComparisons) continue
 
         // Organize cohorts by distance from candA.cohort
@@ -424,6 +569,7 @@ export function generatePairwisePlan(input: PairwisePlanInput): PairwisePlanResu
       connectedComponents: maxComponentsPerPool || (candidates.length > 0 ? 1 : 0),
       lowCoverageCandidates: lowCoverage,
       connectivityByPool,
+      capacityExhausted: Number.isFinite(maxPerReviewer) && remainingCapacity <= 0,
     },
   }
 }

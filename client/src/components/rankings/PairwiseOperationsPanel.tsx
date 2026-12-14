@@ -1,6 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
 import type { PairwiseAssignmentSummary } from '../../types'
-import { Button, Card, NumberField, Spinner } from '../ui'
+import { Button, Card, Spinner } from '../ui'
+import { blockedCoverageMessage } from '../../api/pairwise'
+import {
+  COVERAGE_MAX,
+  REVIEWER_COMPARISON_CAP,
+  type CoveragePlan,
+} from '../../lib/pairwiseMatching'
 import { CheckIcon, MoreIcon, UsersIcon, XIcon } from '../icons'
 import { PairwiseCoverageSummary } from './PairwiseCoverageSummary'
 
@@ -122,8 +128,7 @@ function MaintenanceMenu({
  *   3. Coverage — the current state of the pool.
  */
 export function PairwiseOperationsPanel({
-  targetCoverage,
-  onTargetCoverageChange,
+  coveragePlan,
   mode,
   onModeChange,
   activeReviewerCount,
@@ -148,8 +153,8 @@ export function PairwiseOperationsPanel({
   lastSummary,
   onOffloadReviewer,
 }: {
-  targetCoverage: number
-  onTargetCoverageChange: (coverage: number) => void
+  /** Comparisons per candidate the selected reviewers can carry; null while loading. */
+  coveragePlan: CoveragePlan | null
   mode: 'full' | 'top_up'
   onModeChange: (mode: 'full' | 'top_up') => void
   activeReviewerCount: number
@@ -175,7 +180,8 @@ export function PairwiseOperationsPanel({
   onOffloadReviewer: (reviewerId: string, reviewerName: string) => Promise<void> | void
 }) {
   const noReviewers = activeReviewerCount === 0
-  const runDisabled = !cyclePresent || noReviewers
+  const blocked = !noReviewers && coveragePlan?.blocked === true
+  const runDisabled = !cyclePresent || noReviewers || blocked
 
   return (
     <Card className="px-6 py-5">
@@ -218,17 +224,7 @@ export function PairwiseOperationsPanel({
           Settings
         </span>
 
-        <label className="flex items-center gap-2 text-sm text-slate-700">
-          <span>Comparisons per candidate</span>
-          <NumberField
-            min={1}
-            max={20}
-            value={targetCoverage}
-            onChange={onTargetCoverageChange}
-            aria-label="Comparisons per candidate"
-            className="w-16 rounded-md border border-slate-300 bg-white px-2 py-1.5 text-sm outline-none focus:border-bruin-500"
-          />
-        </label>
+        <CoverageReadout plan={coveragePlan} />
 
         <label className="flex items-center gap-2 text-sm text-slate-700">
           <span>Mode</span>
@@ -269,6 +265,12 @@ export function PairwiseOperationsPanel({
       {noReviewers && cyclePresent && (
         <p className="mt-2.5 text-xs font-medium text-warning-fg">
           No active reviewers selected — pick at least one before previewing or generating.
+        </p>
+      )}
+
+      {blocked && cyclePresent && coveragePlan && (
+        <p className="mt-2.5 text-xs font-medium text-warning-fg">
+          Not enough reviewers. {blockedCoverageMessage(coveragePlan)}
         </p>
       )}
 
@@ -320,5 +322,38 @@ export function PairwiseOperationsPanel({
         )}
       </div>
     </Card>
+  )
+}
+
+/**
+ * Comparisons per candidate, as a result rather than an input (#164).
+ *
+ * The number is whatever the selected reviewers can carry under the cap. Its
+ * working — reviewers, the room they have, what the number costs — sits in the
+ * tooltip rather than on the strip, where it wrapped the row; hovering answers
+ * "why 9 and not 10?" (pick more reviewers). Screen readers get it as text.
+ */
+function CoverageReadout({ plan }: { plan: CoveragePlan | null }) {
+  if (!plan) {
+    return <span className="text-sm text-slate-400">Comparisons per candidate: …</span>
+  }
+  const working =
+    `${plan.reviewers} reviewer${plan.reviewers === 1 ? '' : 's'} × up to ${REVIEWER_COMPARISON_CAP} each · ` +
+    `room for ${plan.capacity} more · ${plan.blocked ? 'the minimum' : 'this'} needs ${plan.pairsNeeded}`
+  return (
+    <div className="flex items-baseline gap-2 text-sm text-slate-700" title={working}>
+      <span>Comparisons per candidate</span>
+      <span
+        className={`tabular rounded-md px-2 py-0.5 font-semibold ${
+          plan.blocked ? 'bg-warning-bg text-warning-fg' : 'bg-white text-slate-900 ring-1 ring-slate-200'
+        }`}
+      >
+        {plan.coverage ?? '—'}
+      </span>
+      <span className="text-xs text-slate-400">
+        {plan.coverage === COVERAGE_MAX ? 'max' : `max ${COVERAGE_MAX}`}
+      </span>
+      <span className="sr-only">{working}</span>
+    </div>
   )
 }
