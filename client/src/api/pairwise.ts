@@ -14,6 +14,10 @@ import { computeRebalance, type RebalanceRow } from '../lib/pairwiseRebalance'
 import {
   generatePairwisePlan,
   computeGraphConnectivity,
+  planCoverage,
+  REVIEWER_COMPARISON_CAP,
+  COVERAGE_MIN,
+  type CoveragePlan,
   type PairwisePlanResult,
 } from '../lib/pairwiseMatching'
 
@@ -240,6 +244,84 @@ const GRADE_RANK: Record<GradeCohort, number> = {
   senior: 5,
 }
 
+/** A plan, and the coverage it was planned for. */
+export type PairwisePreview = PairwisePlanResult & { coveragePlan: CoveragePlan }
+
+/** Why a blocked coverage plan cannot run, in the words the admin sees. */
+export function blockedCoverageMessage(plan: CoveragePlan): string {
+  const reviewers = `${plan.reviewers} active reviewer${plan.reviewers === 1 ? '' : 's'}`
+  return (
+    `${reviewers} have room for ${plan.capacity} more comparisons, but ${COVERAGE_MIN} per ` +
+    `candidate needs ${plan.pairsNeeded}. Add ${plan.extraReviewersNeeded} more ` +
+    `reviewer${plan.extraReviewersNeeded === 1 ? '' : 's'} to generate.`
+  )
+}
+
+/**
+ * Plans the next batch from a snapshot: who reviews, how many comparisons per
+ * candidate they can carry, and the pairs (#164).
+ *
+ * Deactivated accounts never get comparisons, even when no one was picked —
+ * they cannot sign in to judge them, so every pair given to one is a pair that
+ * never comes back. Coverage is not an input: the reviewers' room under the
+ * 80-comparison cap decides it, between 8 and 12, the same calculation the
+ * Settings strip shows live.
+ *
+ * Every comparison a reviewer holds in the cycle counts toward their cap,
+ * judged or not and whatever pool, so a second Generate cannot take anyone
+ * past it.
+ */
+function planFromSnapshot(
+  snap: PairwiseSnapshot,
+  input: {
+    cycleId: string
+    pool: ApplicantPool | 'all'
+    activeReviewerIds?: string[]
+    mode?: 'full' | 'top_up'
+  },
+): PairwisePreview {
+  const { cycleId, pool, activeReviewerIds, mode = 'full' } = input
+  const apps = eligible(snap, pool)
+  if (apps.length < 2) {
+    throw new Error('At least 2 candidates in this pool are required to generate comparisons.')
+  }
+
+  const picked = activeReviewerIds ? new Set(activeReviewerIds) : null
+  const reviewers = snap.reviewers.filter((r) => r.is_active && (!picked || picked.has(r.id)))
+  if (reviewers.length === 0) {
+    throw new Error('No active reviewers selected. Please select at least one reviewer.')
+  }
+
+  const coverage = new Map<string, number>()
+  const load = new Map<string, number>()
+  for (const c of snap.comparisons) {
+    load.set(c.reviewer_id, (load.get(c.reviewer_id) ?? 0) + 1)
+    if (!inPool(pool)(c)) continue
+    coverage.set(c.application_a_id, (coverage.get(c.application_a_id) ?? 0) + 1)
+    coverage.set(c.application_b_id, (coverage.get(c.application_b_id) ?? 0) + 1)
+  }
+
+  const coveragePlan = planCoverage({
+    candidates: apps,
+    currentCoverage: coverage,
+    reviewerLoads: reviewers.map((r) => ({ id: r.id, assigned: load.get(r.id) ?? 0 })),
+  })
+  if (coveragePlan.blocked || coveragePlan.coverage === null) {
+    throw new Error(blockedCoverageMessage(coveragePlan))
+  }
+
+  const plan = generatePairwisePlan({
+    cycleId,
+    candidates: apps.map((a) => ({ id: a.id, pool: a.pool, cohort: a.cohort })),
+    reviewers: reviewers.map((m) => ({ id: m.id, name: m.full_name })),
+    existingPairs: snap.comparisons,
+    targetComparisons: coveragePlan.coverage,
+    mode,
+    maxPerReviewer: REVIEWER_COMPARISON_CAP,
+  })
+  return { ...plan, coveragePlan }
+}
+
 /**
  * Generates balanced pairwise comparison pairs and assigns them across active members.
  *
@@ -255,44 +337,27 @@ const GRADE_RANK: Record<GradeCohort, number> = {
  * same applicant_pool. It never pairs across pools: application_rankings()
  * solves each pool separately and discards any comparison that spans them, so a
  * cross-pool pair would cost a reviewer a judgment that could never count.
+ *
+ * Plans from a fresh snapshot, so the coverage and the cap are checked against
+ * the database as it is now rather than as the screen last read it.
  */
 export async function generatePairwiseAssignments(input: {
   cycleId: string
   pool: ApplicantPool | 'all'
-  targetComparisonsPerApplicant: number
   activeReviewerIds?: string[]
   mode?: 'full' | 'top_up'
-}): Promise<PairwiseAssignmentSummary> {
-  const { cycleId, pool, targetComparisonsPerApplicant, activeReviewerIds, mode = 'full' } = input
-
-  const snap = await loadPairwiseSnapshot(cycleId, true)
-  const apps = eligible(snap, pool)
-  if (apps.length < 2) {
-    throw new Error('At least 2 candidates in this pool are required to generate comparisons.')
-  }
-  const members = snap.reviewers
-  if (members.length === 0) {
-    throw new Error('No club members found to assign comparisons to.')
-  }
-  const existing = snap.comparisons
-
-  const plan = generatePairwisePlan({
-    cycleId,
-    candidates: apps.map((a) => ({ id: a.id, pool: a.pool, cohort: a.cohort })),
-    reviewers: members.map((m) => ({ id: m.id, name: m.full_name })),
-    existingPairs: existing,
-    activeReviewerIds,
-    targetComparisons: targetComparisonsPerApplicant,
-    mode,
-  })
+}): Promise<PairwiseAssignmentSummary & { coveragePlan: CoveragePlan }> {
+  const snap = await loadPairwiseSnapshot(input.cycleId, true)
+  const plan = planFromSnapshot(snap, input)
 
   if (plan.newPairs.length > 0) {
     await apiPost('/api/pairwise/assignments', { assignments: plan.newPairs })
   }
 
-  const summary = await getPairwiseSummary(cycleId, pool, targetComparisonsPerApplicant, true)
+  const target = plan.coveragePlan.coverage ?? COVERAGE_MIN
+  const summary = await getPairwiseSummary(input.cycleId, input.pool, target, true)
   summary.created = plan.newPairs.length
-  return summary
+  return { ...summary, coveragePlan: plan.coveragePlan }
 }
 
 /**
@@ -301,26 +366,11 @@ export async function generatePairwiseAssignments(input: {
 export async function previewPairwiseAssignments(input: {
   cycleId: string
   pool: ApplicantPool | 'all'
-  targetComparisonsPerApplicant: number
   activeReviewerIds?: string[]
   mode?: 'full' | 'top_up'
-}): Promise<PairwisePlanResult> {
-  const { cycleId, pool, targetComparisonsPerApplicant, activeReviewerIds, mode = 'full' } = input
-
-  const snap = await loadPairwiseSnapshot(cycleId, true)
-  const apps = eligible(snap, pool)
-  const members = snap.reviewers
-  const existing = snap.comparisons
-
-  return generatePairwisePlan({
-    cycleId,
-    candidates: apps.map((a) => ({ id: a.id, pool: a.pool, cohort: a.cohort })),
-    reviewers: members.map((m) => ({ id: m.id, name: m.full_name })),
-    existingPairs: existing,
-    activeReviewerIds,
-    targetComparisons: targetComparisonsPerApplicant,
-    mode,
-  })
+}): Promise<PairwisePreview> {
+  const snap = await loadPairwiseSnapshot(input.cycleId, true)
+  return planFromSnapshot(snap, input)
 }
 
 /**

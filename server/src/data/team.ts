@@ -68,7 +68,7 @@ export async function listTeamMembers(env: Bindings, actor: Actor, cycleId?: str
   const db = serviceClient(env)
   const { data: users, error } = await db
     .from('users')
-    .select('id, full_name, first_name, last_name, email, role, avatar_path')
+    .select('id, full_name, first_name, last_name, email, role, avatar_path, is_active')
     .in('role', ['admin', 'member'])
     .order('full_name')
   if (error) throw new Error(`team read failed: ${error.message}`)

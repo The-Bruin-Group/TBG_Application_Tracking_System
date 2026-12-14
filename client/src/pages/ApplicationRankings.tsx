@@ -11,7 +11,12 @@ import {
   reassignReviewerQueue,
   rebalancePairwiseAssignments,
 } from '../api/pairwise'
-import type { PairwisePlanResult } from '../lib/pairwiseMatching'
+import {
+  COVERAGE_MIN,
+  planCoverage,
+  type CoveragePlan,
+} from '../lib/pairwiseMatching'
+import type { PairwisePreview } from '../api/pairwise'
 import { PreFlightPreviewModal } from '../components/pairwise/PreFlightPreviewModal'
 import { ActiveReviewerModal } from '../components/pairwise/ActiveReviewerModal'
 import { adjustedScoresQuery, applicationsQuery, rankingsQuery, scoresQuery, teamQuery } from '../lib/queries'
@@ -126,7 +131,6 @@ export default function ApplicationRankings() {
     enabled: pairwiseEnabled,
   })
 
-  const [targetCoverage, setTargetCoverage] = useState(3)
   const [mode, setMode] = useState<'full' | 'top_up'>('full')
   const [generating, setGenerating] = useState(false)
   const [rebalancing, setRebalancing] = useState(false)
@@ -143,19 +147,47 @@ export default function ApplicationRankings() {
   const [activeReviewerIds, setActiveReviewerIds] = useState<string[] | null>(null)
   const [reviewerModalOpen, setReviewerModalOpen] = useState(false)
 
-  const activeMembers = useMemo(() => {
-    return teamMembers ?? []
-  }, [teamMembers])
+  // Deactivated accounts cannot sign in, so they can never judge a comparison:
+  // they are not offered, and "everyone" means everyone who can.
+  const activeMembers = useMemo(
+    () => (teamMembers ?? []).filter((m) => m.user.is_active !== false),
+    [teamMembers],
+  )
 
   const effectiveActiveReviewerIds = useMemo(() => {
     if (activeReviewerIds !== null) return activeReviewerIds
     return activeMembers.map((m) => m.user.id)
   }, [activeReviewerIds, activeMembers])
 
+  /**
+   * Comparisons per candidate, decided by reviewer room rather than typed in
+   * (#164): the most, from 8 to 12, that the selected reviewers can carry
+   * under the 80-comparison cap. A live estimate from what this screen has
+   * loaded; Preview and Generate recompute it from a fresh snapshot.
+   */
+  const coveragePlan = useMemo<CoveragePlan | null>(() => {
+    if (!apps || !assignedCounts || !teamMembers) return null
+    const loads = new Map(teamMembers.map((m) => [m.user.id, m.assigned]))
+    const chosen = new Set(effectiveActiveReviewerIds)
+    return planCoverage({
+      candidates: apps
+        .filter((a) => a.stage === 'application' && a.status !== 'withdrawn' && a.pool)
+        .map((a) => ({ id: a.id, pool: a.pool! })),
+      currentCoverage: assignedCounts,
+      reviewerLoads: activeMembers
+        .filter((m) => chosen.has(m.user.id))
+        .map((m) => ({ id: m.user.id, assigned: loads.get(m.user.id) ?? 0 })),
+    })
+  }, [apps, assignedCounts, teamMembers, activeMembers, effectiveActiveReviewerIds])
+
+  // What prune, the coverage summary and the tables measure against. Falls back
+  // to the minimum while loading or blocked, the least anyone will be given.
+  const targetCoverage = coveragePlan?.coverage ?? COVERAGE_MIN
+
   // Pre-flight preview modal
   const [previewModalOpen, setPreviewModalOpen] = useState(false)
   const [previewLoading, setPreviewLoading] = useState(false)
-  const [previewResult, setPreviewResult] = useState<PairwisePlanResult | null>(null)
+  const [previewResult, setPreviewResult] = useState<PairwisePreview | null>(null)
 
   // Invalidate stale pre-flight preview result whenever generation parameters change
   useEffect(() => {
@@ -182,6 +214,9 @@ export default function ApplicationRankings() {
     queryClient.invalidateQueries({ queryKey: ['pairwise', cycle.id] })
     queryClient.invalidateQueries({ queryKey: ['pairwise-queue', cycle.id] })
     queryClient.invalidateQueries({ queryKey: rankingsQuery(cycle.id).queryKey })
+    // Reviewer loads live on the team list, and the coverage estimate reads
+    // them: stale loads would offer room that the last Generate already used.
+    queryClient.invalidateQueries({ queryKey: teamQuery(cycle.id, 'application').queryKey })
   }
 
   const appById = useMemo(
@@ -308,15 +343,21 @@ export default function ApplicationRankings() {
     setActionSuccess(null)
     try {
       // Flat generation: one target applied equally to every cohort at once.
+      // Always the explicit list: left undefined, the planner would fall back
+      // to every staff account rather than the reviewers shown as selected.
       const summary = await generatePairwiseAssignments({
         cycleId: cycle.id,
         pool: 'all',
-        targetComparisonsPerApplicant: targetCoverage,
-        activeReviewerIds: activeReviewerIds ?? undefined,
+        activeReviewerIds: effectiveActiveReviewerIds,
         mode,
       })
       setLastSummary(summary)
-      setActionSuccess(`Successfully created ${summary.created} new comparison${summary.created === 1 ? '' : 's'}.`)
+      const per = summary.coveragePlan.coverage
+      setActionSuccess(
+        summary.created === 0
+          ? `Nothing to add: every candidate already has ${per} comparisons, the most these reviewers can carry. Add reviewers to raise it (up to 12).`
+          : `Created ${summary.created} new comparison${summary.created === 1 ? '' : 's'}, ${per} per candidate.`,
+      )
       invalidatePairwise()
     } catch (err) {
       setActionError(err instanceof Error ? err.message : 'Failed to generate assignments.')
@@ -337,8 +378,7 @@ export default function ApplicationRankings() {
       const plan = await previewPairwiseAssignments({
         cycleId: cycle.id,
         pool: 'all',
-        targetComparisonsPerApplicant: targetCoverage,
-        activeReviewerIds: activeReviewerIds ?? undefined,
+        activeReviewerIds: effectiveActiveReviewerIds,
         mode,
       })
       setPreviewResult(plan)
@@ -494,11 +534,7 @@ export default function ApplicationRankings() {
 
           {/* Assignment Generator Panel */}
           <PairwiseOperationsPanel
-            targetCoverage={targetCoverage}
-            onTargetCoverageChange={(cov) => {
-              setTargetCoverage(cov)
-              setPreviewResult(null)
-            }}
+            coveragePlan={coveragePlan}
             mode={mode}
             onModeChange={(m) => {
               setMode(m)

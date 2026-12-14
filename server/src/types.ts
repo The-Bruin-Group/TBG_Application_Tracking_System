@@ -420,6 +420,16 @@ export const PairwiseAssignmentCreateSchema = z.object({
   message: 'application_a_id and application_b_id cannot be the same',
 })
 
+/**
+ * The most comparisons Generate may give one reviewer in a cycle, finished or
+ * not (#164). The client's planner keeps to it too (REVIEWER_COMPARISON_CAP in
+ * client/src/lib/pairwiseMatching.ts — a test holds the two equal); this copy
+ * is the one a stale tab or a hand-made request cannot get past. Rebalance and
+ * reassign deliberately do not check it: moving a dropped reviewer's queue is
+ * allowed to push the others over.
+ */
+export const REVIEWER_COMPARISON_CAP = 80
+
 export const PairwiseAssignmentsSchema = z.object({
   assignments: z.array(PairwiseAssignmentCreateSchema),
 })

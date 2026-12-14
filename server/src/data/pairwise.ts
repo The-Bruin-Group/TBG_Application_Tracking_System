@@ -1,3 +1,4 @@
+import { REVIEWER_COMPARISON_CAP } from '../types'
 import type {
   Bindings,
   PairwiseAssignmentsPayload,
@@ -14,9 +15,69 @@ import { serviceClient } from './client'
 
 const sortedPair = (a: string, b: string): [string, string] => (a < b ? [a, b] : [b, a])
 
+const CAP_PAGE = 1000
+
+/**
+ * Refuses a batch that would take any reviewer past REVIEWER_COMPARISON_CAP in
+ * a cycle (#164). Counts every comparison they already hold there, judged or
+ * not, plus the batch's new pairs — a pair they already hold is skipped by the
+ * insert, so it is not counted twice.
+ */
+async function enforceReviewerCap(
+  env: Bindings,
+  rows: { cycle_id: string; reviewer_id: string; application_a_id: string; application_b_id: string }[],
+) {
+  const db = serviceClient(env)
+  const byCycle = new Map<string, Set<string>>()
+  for (const r of rows) {
+    const set = byCycle.get(r.cycle_id) ?? new Set<string>()
+    set.add(r.reviewer_id)
+    byCycle.set(r.cycle_id, set)
+  }
+
+  const held = new Set<string>()
+  const load = new Map<string, number>()
+  for (const [cycleId, reviewerIds] of byCycle) {
+    for (let from = 0; ; from += CAP_PAGE) {
+      const { data, error } = await db
+        .from('pairwise_comparisons')
+        .select('reviewer_id, application_a_id, application_b_id')
+        .eq('cycle_id', cycleId)
+        .in('reviewer_id', [...reviewerIds])
+        .order('id')
+        .range(from, from + CAP_PAGE - 1)
+      if (error) throw new Error(`reviewer load read failed: ${error.message}`)
+      for (const c of data ?? []) {
+        const key = `${cycleId}:${c.reviewer_id}`
+        held.add(`${key}:${c.application_a_id}:${c.application_b_id}`)
+        load.set(key, (load.get(key) ?? 0) + 1)
+      }
+      if ((data ?? []).length < CAP_PAGE) break
+    }
+  }
+
+  for (const r of rows) {
+    const key = `${r.cycle_id}:${r.reviewer_id}`
+    const pair = `${key}:${r.application_a_id}:${r.application_b_id}`
+    if (held.has(pair)) continue
+    held.add(pair)
+    load.set(key, (load.get(key) ?? 0) + 1)
+  }
+
+  const over = [...load.values()].filter((n) => n > REVIEWER_COMPARISON_CAP).length
+  if (over > 0) {
+    throw new HttpError(
+      409,
+      `${over} reviewer${over === 1 ? '' : 's'} would pass ${REVIEWER_COMPARISON_CAP} comparisons this cycle. ` +
+        'Reload the rankings page and generate again.',
+    )
+  }
+}
+
 /**
  * Insert planned comparisons (admin only). Each pair is stored with the smaller
  * id first (the table's check), and a pair a reviewer already holds is skipped.
+ * Nothing is written if any reviewer would end up over the cap.
  */
 export async function createAssignments(env: Bindings, actor: Actor, input: PairwiseAssignmentsPayload) {
   requireAdmin(actor)
@@ -32,6 +93,8 @@ export async function createAssignments(env: Bindings, actor: Actor, input: Pair
       application_b_id: second,
     }
   })
+
+  await enforceReviewerCap(env, rows)
 
   const { error } = await serviceClient(env)
     .from('pairwise_comparisons')

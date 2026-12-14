@@ -1,5 +1,10 @@
 import type { TeamRow } from '../../api/team'
-import type { PairwisePlanResult } from '../../lib/pairwiseMatching'
+import {
+  COVERAGE_MAX,
+  REVIEWER_COMPARISON_CAP,
+  type CoveragePlan,
+  type PairwisePlanResult,
+} from '../../lib/pairwiseMatching'
 import { Button } from '../ui'
 import { XIcon } from '../icons'
 
@@ -7,7 +12,7 @@ export interface PreFlightPreviewModalProps {
   isOpen: boolean
   onClose: () => void
   onConfirm: () => void
-  previewResult: PairwisePlanResult | null
+  previewResult: (PairwisePlanResult & { coveragePlan?: CoveragePlan }) | null
   targetCoverage: number
   mode: 'full' | 'top_up'
   teamMembers: TeamRow[] | null
@@ -25,6 +30,8 @@ export function PreFlightPreviewModal({
   generating,
 }: PreFlightPreviewModalProps) {
   if (!isOpen || !previewResult) return null
+  const capacity = previewResult.coveragePlan
+  const nothingToAdd = previewResult.newPairs.length === 0
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4">
@@ -68,6 +75,26 @@ export function PreFlightPreviewModal({
             </div>
           </div>
 
+          {capacity && (
+            <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs text-slate-600">
+              <span className="font-semibold text-slate-800">
+                {capacity.reviewers} reviewer{capacity.reviewers === 1 ? '' : 's'} × up to {REVIEWER_COMPARISON_CAP}
+              </span>{' '}
+              have room for <span className="tabular font-semibold">{capacity.capacity}</span> more
+              comparisons; {targetCoverage} per candidate needs{' '}
+              <span className="tabular font-semibold">{capacity.pairsNeeded}</span>.
+              {targetCoverage < COVERAGE_MAX && ' Select more reviewers to raise it, up to 12.'}
+            </div>
+          )}
+
+          {nothingToAdd && (
+            <div className="rounded-xl border border-warning/30 bg-warning-bg p-3 text-xs text-warning-fg">
+              Nothing to add: every candidate already has {targetCoverage} comparisons, the most the
+              selected reviewers can carry. Selecting different reviewers does not reassign existing
+              work — use Rebalance load for that.
+            </div>
+          )}
+
           {/* Connectivity & Coverage Guarantees */}
           <div className="rounded-xl border border-slate-200 p-4 space-y-3">
             <h4 className="text-xs font-semibold uppercase tracking-wider text-slate-700">
@@ -103,7 +130,7 @@ export function PreFlightPreviewModal({
           {/* Reviewer Load Allocation */}
           <div className="space-y-2">
             <h4 className="text-xs font-semibold uppercase tracking-wider text-slate-700">
-              Reviewer load
+              Reviewer load after this plan
             </h4>
             <div className="max-h-48 overflow-y-auto divide-y divide-slate-100 rounded-lg border border-slate-200 bg-white">
               {previewResult.reviewerLoad.length === 0 ? (
@@ -116,7 +143,7 @@ export function PreFlightPreviewModal({
                     <div key={r.reviewerId} className="flex items-center justify-between px-3 py-2 text-xs">
                       <span className="font-medium text-slate-800">{name}</span>
                       <span className="rounded-full bg-bruin-100 px-2 py-0.5 font-bold text-bruin-800 tabular">
-                        +{r.assignedCount} pairs
+                        {r.assignedCount} / {REVIEWER_COMPARISON_CAP}
                       </span>
                     </div>
                   )
