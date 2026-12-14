@@ -4,10 +4,10 @@ import type { Referral } from '../types'
 /**
  * Referrals — a staff member's written endorsement of one candidate.
  *
- * Each staff member (admin or club member) gets exactly one referral per cycle;
- * that cap lives in the database as a unique (cycle_id, author_id) constraint,
- * so this client never has to be the one enforcing it. RLS lets every staff
- * member read all referrals but write only their own.
+ * A staff member (admin or club member) may refer any number of candidates,
+ * but each candidate only once: the database enforces that with a unique
+ * (application_id, author_id) constraint, so this client never has to. RLS
+ * lets every staff member read all referrals but write only their own.
  */
 
 /** Shape of a `referrals` row joined to its author's name. */
@@ -44,9 +44,9 @@ export async function listReferrals(cycleId: string): Promise<Referral[]> {
 
 
 /**
- * Writes the signed-in member's referral for a candidate. Upserts on
- * (cycle_id, author_id): editing keeps the same row, and the unique constraint
- * still blocks a second candidate unless the existing one is removed first.
+ * Writes the signed-in member's referral for a candidate. The Worker upserts
+ * on (application_id, author_id), so editing a referral keeps the same row
+ * rather than adding a second one for the same candidate.
  */
 export async function saveReferral(input: {
   cycleId: string

@@ -39,7 +39,7 @@ type StageFilter = Stage | 'all'
 
 /**
  * The referral filter: everyone, only candidates someone referred, or the one
- * candidate a given member referred (`by:<author id>`). One select rather than
+ * candidates a given member referred (`by:<author id>`). One select rather than
  * a toggle plus a dropdown — "has a referral" and "referred by Jane" are two
  * answers to the same question, and two controls could disagree.
  */
@@ -470,12 +470,25 @@ function Roster({
     return map
   }, [referrals])
 
-  /** Members who wrote a referral this cycle, by name, for the filter's options. */
+  /**
+   * Members who referred someone still in the application round, with how
+   * many, for the filter's options. Counted over that round only: a member
+   * whose referrals have all moved on would otherwise be offered, and picking
+   * them would show an empty list with no hint why.
+   */
   const referralAuthors = useMemo(() => {
-    const byId = new Map<string, string>()
-    for (const r of referrals) byId.set(r.author_id, r.author_name)
-    return [...byId].map(([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name))
-  }, [referrals])
+    const inRound = new Set(apps.filter((a) => a.stage === 'application').map((a) => a.id))
+    const byId = new Map<string, { name: string; count: number }>()
+    for (const r of referrals) {
+      if (!inRound.has(r.application_id)) continue
+      const entry = byId.get(r.author_id) ?? { name: r.author_name, count: 0 }
+      entry.count += 1
+      byId.set(r.author_id, entry)
+    }
+    return [...byId]
+      .map(([id, { name, count }]) => ({ id, name, count }))
+      .sort((a, b) => a.name.localeCompare(b.name))
+  }, [apps, referrals])
 
   const referredCount = useMemo(
     () => apps.filter((a) => a.stage === 'application' && referralsByApp.has(a.id)).length,
@@ -700,7 +713,7 @@ function Roster({
                   <optgroup label="Referred by">
                     {referralAuthors.map((a) => (
                       <option key={a.id} value={`by:${a.id}`}>
-                        {a.name}
+                        {a.name} ({a.count})
                       </option>
                     ))}
                   </optgroup>
