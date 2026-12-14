@@ -26,6 +26,7 @@ import {
   type Standing,
 } from '../types'
 import { analytics } from '../lib/analytics'
+import { countWords } from '../lib/wordCount'
 
 const HEAR_ABOUT_OPTIONS = (Object.keys(HEAR_ABOUT_LABELS) as HearAbout[]).map((value) => ({
   value,
@@ -87,11 +88,6 @@ const STEPS = [
   { id: 3, title: 'Document Uploads', desc: 'Resumes & headshot' },
   { id: 4, title: 'Review & Submit', desc: 'Comments & confirmation' },
 ]
-
-export function countWords(text: string): number {
-  const cleaned = text.normalize('NFC').replace(/[\u200B-\u200D\uFEFF]/g, '')
-  return (cleaned.match(/[\p{L}\p{N}][\p{L}\p{N}'’.-]*/gu) ?? []).length
-}
 
 /**
  * What to tell an applicant about a document on their submitted application.

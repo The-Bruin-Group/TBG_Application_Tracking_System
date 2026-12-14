@@ -11,6 +11,12 @@ import {
 import { useCycle } from '../context/CycleContext'
 import { ExportDecisionsMenu, type DecisionExportGroup } from '../components/ExportDecisionsMenu'
 import { exportDecisionCsv, partitionByDecision } from '../lib/decisionExport'
+import {
+  advancingTemplateType as templateTypeFor,
+  defaultRecipientIds,
+  exceedsDailyCap,
+  filterRecipients,
+} from '../lib/emailRecipients'
 import { ROUND_PHASE_LABELS, STAGE_LABELS } from '../types'
 import { Send, AlertTriangle, CheckCircle2, Search } from 'lucide-react'
 
@@ -97,18 +103,9 @@ export default function EmailManagement() {
       const list = data?.candidates || []
       setCandidates(list)
 
-      // Default selection: preselect unnotified candidates who are decided (advancing or rejected)
-      const initialSelected = new Set<string>()
-      for (const c of list) {
-        const isDecided =
-          c.application.status === 'rejected' ||
-          c.application.status === 'accepted' ||
-          c.application.stage !== cycle.current_stage
-        if (isDecided && (!c.application.decision_notified_at || !excludeAlreadyNotified)) {
-          initialSelected.add(c.application.id)
-        }
-      }
-      setSelectedAppIds(initialSelected)
+      setSelectedAppIds(
+        defaultRecipientIds(partitionByDecision(list, cycle.current_stage), excludeAlreadyNotified),
+      )
     } catch (err: any) {
       console.error('Failed to load deliberation candidates:', err)
     } finally {
@@ -135,26 +132,13 @@ export default function EmailManagement() {
 
   // Filter candidates shown on the right side
   const displayedCandidates = useMemo(() => {
-    let pool =
+    const pool =
       candidateFilter === 'advancing'
         ? advancingCandidates
         : candidateFilter === 'rejected'
           ? rejectedCandidates
           : undecidedCandidates
-
-    if (excludeAlreadyNotified) {
-      pool = pool.filter((c) => !c.application.decision_notified_at)
-    }
-
-    const q = candidateSearch.trim().toLowerCase()
-    if (!q) return pool
-
-    return pool.filter(
-      (c) =>
-        c.application.full_name.toLowerCase().includes(q) ||
-        c.application.email.toLowerCase().includes(q) ||
-        (c.application.major && c.application.major.toLowerCase().includes(q)),
-    )
+    return filterRecipients(pool, excludeAlreadyNotified, candidateSearch)
   }, [
     candidateFilter,
     advancingCandidates,
@@ -170,13 +154,7 @@ export default function EmailManagement() {
   }
 
   // Determine advancing template type for current round
-  const advancingTemplateType = useMemo(() => {
-    if (currentStage === 'coffee_chat') return 'group_showcase'
-    if (currentStage === 'group_showcase' || currentStage === 'final_round' || currentStage === 'decision') {
-      return 'accepted'
-    }
-    return 'coffee_chat'
-  }, [currentStage])
+  const advancingTemplateType = templateTypeFor(currentStage)
 
   const advancingTemplateLabel =
     TEMPLATE_TYPES.find((t) => t.id === advancingTemplateType)?.label || 'Advancement'
@@ -743,7 +721,7 @@ export default function EmailManagement() {
               <>
                 <div className="flex-1 overflow-y-auto space-y-4 text-xs pr-1">
                   {/* Resend Limit Check */}
-                  {totalToSend > 100 && (
+                  {exceedsDailyCap(totalToSend) && (
                     <div className="rounded-lg bg-warning-bg border border-warning/30 p-3 text-warning-fg flex items-start gap-2">
                       <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5 text-warning" />
                       <div>
