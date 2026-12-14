@@ -70,6 +70,8 @@ function installStub() {
     }
     if (table === 'documents') return Response.json(headshots)
     if (table === 'deliberation_votes') return Response.json([])
+    // #165: the roster reads this round's flags; APP_ID is flagged.
+    if (table === 'deliberation_flags') return Response.json([{ application_id: APP_ID }])
     throw new Error(`unexpected fetch in test: ${url}`)
   }) as typeof fetch
 }
@@ -170,6 +172,9 @@ describe('deliberation reads', () => {
     const body = (await res.json()) as any
     assert.deepEqual(rpcs[0], { name: 'get_stage_deliberation_data', body: { p_cycle: CYCLE_ID, p_stage: 'group_showcase' } })
     assert.match(body.candidates[0].application.headshot_url, new RegExp(`${APP_ID}/headshot\\.jpg`))
+    assert.equal(body.candidates[0].flagged, true, 'the roster carries the round\'s flag (#165)')
+    const flagRead = reads.find((u) => u.pathname.endsWith('/deliberation_flags'))!
+    assert.equal(flagRead.searchParams.get('stage'), 'eq.group_showcase', 'final round reads the showcase flags')
 
     headshots[0].storage_path = `${crypto.randomUUID()}/headshot.jpg`
     signed = []

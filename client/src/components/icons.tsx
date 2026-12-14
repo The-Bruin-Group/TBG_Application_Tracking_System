@@ -155,6 +155,15 @@ export function CheckIcon(props: IconProps) {
   )
 }
 
+/** A pennant on a pole: a deliberation flag (#165). */
+export function FlagIcon(props: IconProps) {
+  return (
+    <Svg className="h-[1em] w-[1em]" {...props}>
+      <path d="M5 21V4M5 4h11l-2 4 2 4H5" />
+    </Svg>
+  )
+}
+
 export function XIcon(props: IconProps) {
   return (
     <Svg className="h-[1em] w-[1em]" {...props}>
