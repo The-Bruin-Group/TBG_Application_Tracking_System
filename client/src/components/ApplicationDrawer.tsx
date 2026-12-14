@@ -13,13 +13,15 @@ import { XIcon } from './icons'
 import { HeadshotLightbox } from './HeadshotLightbox'
 import { useSession } from '../context/SessionContext'
 import { useCycle } from '../context/CycleContext'
-import { getApplicationResponses, listReviews } from '../api/applications'
+import { listReviews } from '../api/applications'
+import { DeliberationResumePanel } from './deliberation/DeliberationResumePanel'
+import { Spinner } from './ui'
 import { getRoundReviewNotes } from '../api/scoring'
 import { castDeliberationVote, getMyDeliberationVotes, type DeliberationVote } from '../api/deliberation'
 import { WordCloud } from './WordCloud'
 import { extractKeywords, type WordFrequency } from '../lib/wordCloud'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { adjustedScoresQuery, applicationsQuery, referralsQuery } from '../lib/queries'
+import { adjustedScoresQuery, applicationsQuery, deliberationDetailQuery, referralsQuery } from '../lib/queries'
 
 interface Props {
   application: Application
@@ -28,6 +30,13 @@ interface Props {
 }
 
 const REVIEW_ROUNDS: Stage[] = ['coffee_chat', 'group_showcase', 'final_round']
+
+/**
+ * How long a fetched materials payload is trusted. Its resume link is signed
+ * for an hour, so this stays well inside that; Deliberation uses the same
+ * cache entry (deliberationDetailQuery) with its own 30-minute window.
+ */
+const MATERIALS_STALE_MS = 30 * 60_000
 
 
 export default function ApplicationDrawer({
@@ -93,21 +102,33 @@ export default function ApplicationDrawer({
     queryKey: ['reviews', app.id],
     queryFn: () => listReviews(app.id),
   })
-  // Written responses are the decision-stage fallback only, and admin-only.
-  //
-  // The application round used to show them too, inline and in full. It no
-  // longer does: reviewers read responses in the grading flow, where they are
-  // the thing being graded, and the scorecard is a summary. The fetch is gated
-  // to match, so the drawer stops pulling every essay over the wire during the
-  // round with the most candidates in it.
-  const showResponses = isAdmin && !isReviewRound && !isApplicationRound
-  const { data: responses } = useQuery({
-    queryKey: ['application-responses', app.id],
-    queryFn: () => getApplicationResponses(app.id),
-    // Disabled rather than resolving []: an empty answer cached under this
-    // applicant's key would survive into a round that does want the responses.
-    enabled: showResponses,
+  /**
+   * Resume and written responses, for admins, in every round (#167).
+   *
+   * Both come from the admin-only deliberation detail read, which signs the
+   * resume link server-side. It is fetched only once the admin opens the
+   * section: the drawer used to pull every essay on open, and walking the
+   * roster in the Application round — the round with the most candidates —
+   * made that the heaviest thing on the screen. Keyed by applicant, so opening
+   * someone else starts collapsed again.
+   */
+  const [materialsOpenFor, setMaterialsOpenFor] = useState<string | null>(null)
+  const materialsOpen = isAdmin && materialsOpenFor === app.id
+  const { data: materials, isLoading: materialsLoading, isError: materialsError } = useQuery({
+    ...deliberationDetailQuery(app.id),
+    enabled: materialsOpen,
+    staleTime: MATERIALS_STALE_MS,
+    gcTime: MATERIALS_STALE_MS,
   })
+  async function openResume(): Promise<string | null> {
+    // Re-checked at the click: the drawer can stay open past the link's hour.
+    const detail = await queryClient.fetchQuery({
+      ...deliberationDetailQuery(app.id),
+      staleTime: MATERIALS_STALE_MS,
+      gcTime: MATERIALS_STALE_MS,
+    })
+    return detail.resumeUrl
+  }
   const { data: referrals } = useQuery({
     ...referralsQuery(cycle?.id),
     enabled: isApplicationRound && !!cycle,
@@ -357,8 +378,8 @@ export default function ApplicationDrawer({
           )}
 
 
-          {/* Application round: referrals. Written responses belong to the
-              grading flow, not to this summary. */}
+          {/* Application round: referrals. Admins reach the resume and written
+              responses under Application materials below. */}
           {isApplicationRound && (
             <>
               <section>
@@ -494,20 +515,56 @@ export default function ApplicationDrawer({
             </>
           )}
 
-          {/* Decision (or any other) stage keeps the written responses fallback for admins. */}
-          {showResponses && responses && responses.length > 0 && (
+          {isAdmin && (
             <section>
-              <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500">
-                Written responses
-              </h3>
-              <dl className="mt-2 space-y-4">
-                {responses.map((response) => (
-                  <div key={response.prompt_id}>
-                    <dt className="text-sm font-medium text-slate-700">{response.prompt}</dt>
-                    <dd className="mt-1 text-sm leading-relaxed text-slate-600">{response.answer}</dd>
+              <div className="flex items-center justify-between">
+                <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+                  Application materials
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => setMaterialsOpenFor(materialsOpen ? null : app.id)}
+                  aria-expanded={materialsOpen}
+                  className="text-xs font-medium text-bruin-700 hover:underline"
+                >
+                  {materialsOpen ? 'Hide' : 'Show resume and written responses'}
+                </button>
+              </div>
+
+              {materialsOpen &&
+                (materialsLoading ? (
+                  <div className="mt-3">
+                    <Spinner label="Loading application materials" />
                   </div>
+                ) : materialsError || !materials ? (
+                  <p className="mt-2 text-sm text-danger-fg">Could not load this applicant's materials.</p>
+                ) : (
+                  <>
+                    {materials.resumeUrl ? (
+                      <DeliberationResumePanel
+                        candidateName={app.full_name}
+                        onOpen={openResume}
+                        caption="The resume as submitted, name included."
+                      />
+                    ) : (
+                      <p className="mt-2 text-sm text-slate-500">No resume on file.</p>
+                    )}
+                    {materials.responses.length > 0 ? (
+                      <dl className="mt-4 space-y-4">
+                        {materials.responses.map((response) => (
+                          <div key={response.prompt_id}>
+                            <dt className="text-sm font-medium text-slate-700">{response.prompt}</dt>
+                            <dd className="mt-1 whitespace-pre-line text-sm leading-relaxed text-slate-600">
+                              {response.answer}
+                            </dd>
+                          </div>
+                        ))}
+                      </dl>
+                    ) : (
+                      <p className="mt-3 text-sm text-slate-500">No written responses.</p>
+                    )}
+                  </>
                 ))}
-              </dl>
             </section>
           )}
         </div>
