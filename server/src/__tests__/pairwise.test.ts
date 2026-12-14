@@ -261,7 +261,7 @@ describe('pairwise', () => {
           assignments: [assign(MEMBER.id, A, B)],
         })
         assert.equal(res.status, 409)
-        assert.match((await res.json()).detail ?? '', /1 reviewer would pass 80/)
+        assert.match(((await res.json()) as { detail?: string }).detail ?? '', /1 reviewer would pass 80/)
         assert.equal(captured.upserts.length, 0)
       })
 
