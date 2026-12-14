@@ -5,7 +5,9 @@ import {
   countByCohort,
   matchesCohort,
   matchesSearchAndStatus,
+  keepVisibleSelection,
   rankCandidates,
+  selectAllState,
   type CohortFilter,
   type StatusFilter,
 } from '../lib/rosterFilters.ts'
@@ -219,5 +221,23 @@ describe('rankCandidates', () => {
     )
     assert.equal(ranks.get('Senior'), 1)
     assert.equal(ranks.get('Fresh'), 2)
+  })
+})
+
+describe('bulk selection (#170)', () => {
+  it('reads the Select all box off the visible rows only', () => {
+    assert.equal(selectAllState(new Set(), ['a', 'b']), 'none')
+    assert.equal(selectAllState(new Set(['a']), ['a', 'b']), 'some')
+    assert.equal(selectAllState(new Set(['a', 'b']), ['a', 'b']), 'all')
+    assert.equal(selectAllState(new Set(['a']), []), 'none', 'an empty list is never "all"')
+  })
+
+  it('drops ticks the filters hide, and leaves the rest', () => {
+    assert.deepEqual(keepVisibleSelection(new Set(['a', 'b', 'c']), ['a', 'c', 'd']), new Set(['a', 'c']))
+  })
+
+  it('reports no change when every tick is visible, so no state update is needed', () => {
+    assert.equal(keepVisibleSelection(new Set(['a']), ['a', 'b']), null)
+    assert.equal(keepVisibleSelection(new Set(), ['a']), null)
   })
 })

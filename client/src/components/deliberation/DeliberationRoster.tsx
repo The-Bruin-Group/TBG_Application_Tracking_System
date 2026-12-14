@@ -1,7 +1,8 @@
+import { useEffect, useRef } from 'react'
 import type { DeliberationCandidate } from '../../api/deliberation'
 import type { GradeCohort, Stage } from '../../types'
 import { GRADE_COHORT_LABELS } from '../../types'
-import { COHORT_ORDER } from '../../lib/rosterFilters'
+import { COHORT_ORDER, type SelectAllState } from '../../lib/rosterFilters'
 import { Button, Card, EmptyState, Spinner } from '../ui'
 import { CheckIcon, XIcon } from '../icons'
 
@@ -17,6 +18,8 @@ export function DeliberationRoster({
   onSelectCandidate,
   selectedAppIds,
   onToggleSelectApp,
+  selectAllState,
+  onToggleSelectAll,
   onClearSelection,
   searchQuery,
   onSearchChange,
@@ -40,6 +43,9 @@ export function DeliberationRoster({
   onSelectCandidate: (id: string) => void
   selectedAppIds: Set<string>
   onToggleSelectApp: (id: string, e: React.MouseEvent) => void
+  /** The Select all box over the rows in view (#170). */
+  selectAllState: SelectAllState
+  onToggleSelectAll: () => void
   onClearSelection: () => void
   searchQuery: string
   onSearchChange: (q: string) => void
@@ -151,6 +157,20 @@ export function DeliberationRoster({
         )}
       </div>
 
+      {/* Select all: the rows in view, never the ones the filters hide. */}
+      {!loading && filteredCandidates.length > 0 && (
+        <label className="flex cursor-pointer items-center gap-2.5 border-b border-slate-200 px-3 py-1.5 text-[11px] text-slate-600 hover:bg-slate-50">
+          <SelectAllBox state={selectAllState} onToggle={onToggleSelectAll} />
+          <span>
+            {selectAllState !== 'all'
+              ? `Select all ${filteredCandidates.length} in view`
+              : filteredCandidates.length === 1
+                ? 'The 1 in view is selected'
+                : `All ${filteredCandidates.length} in view selected`}
+          </span>
+        </label>
+      )}
+
       {/* Candidates List */}
       <div className="flex-1 overflow-y-auto divide-y divide-slate-100">
         {loading ? (
@@ -241,5 +261,27 @@ export function DeliberationRoster({
         )}
       </div>
     </Card>
+  )
+}
+
+/**
+ * A checkbox with a third, "some" state. `indeterminate` exists only as a DOM
+ * property — there is no attribute or React prop for it — so it is set on the
+ * element after each render.
+ */
+function SelectAllBox({ state, onToggle }: { state: SelectAllState; onToggle: () => void }) {
+  const ref = useRef<HTMLInputElement>(null)
+  useEffect(() => {
+    if (ref.current) ref.current.indeterminate = state === 'some'
+  }, [state])
+  return (
+    <input
+      ref={ref}
+      type="checkbox"
+      checked={state === 'all'}
+      onChange={onToggle}
+      aria-label="Select all candidates in view"
+      className="h-3.5 w-3.5 rounded border-slate-300 text-bruin-600 focus:ring-bruin-500"
+    />
   )
 }
