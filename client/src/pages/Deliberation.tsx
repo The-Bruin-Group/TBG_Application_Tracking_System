@@ -22,13 +22,21 @@ import {
 import { usePersistedToggle } from '../components/usePersistedToggle'
 import { extractKeywords, type WordFrequency } from '../lib/wordCloud'
 import { deliberationNotes, notesMatching } from '../lib/deliberationNotes'
-import { countByCohort, matchesCohort, matchesSearchAndStatus, rankCandidates } from '../lib/rosterFilters'
+import {
+  countByCohort,
+  keepVisibleSelection,
+  matchesCohort,
+  matchesSearchAndStatus,
+  rankCandidates,
+  selectAllState,
+} from '../lib/rosterFilters'
 import { analytics } from '../lib/analytics'
 import { Button, SectionHeading } from '../components/ui'
 import { ExportDecisionsMenu, type DecisionExportGroup } from '../components/ExportDecisionsMenu'
 import { exportDecisionCsv, partitionByDecision } from '../lib/decisionExport'
 import { ChartIcon, PersonIcon } from '../components/icons'
 import {
+  BatchDecisionModal,
   CutoffAdvanceModal,
   DeliberationDossier,
   DeliberationHeadshotPanel,
@@ -221,6 +229,8 @@ export default function Deliberation() {
   const [busy, setBusy] = useState(false)
   const [cutoffCount, setCutoffCount] = useState<number>(10)
   const [showCutoffModal, setShowCutoffModal] = useState(false)
+  // The bulk decision waiting on its confirm dialog, if any.
+  const [pendingBatch, setPendingBatch] = useState<'advance' | 'reject' | null>(null)
   const [showStats, toggleStats] = usePersistedToggle(
     'tbg_deliberation_show_stats',
     () => typeof window === 'undefined' || window.innerWidth >= 1280,
@@ -271,6 +281,17 @@ export default function Deliberation() {
     () => searchedCandidates.filter((c) => matchesCohort(c, cohortFilter)),
     [searchedCandidates, cohortFilter],
   )
+
+  // Bulk selection only ever covers rows in view (#170). Ticks a filter change
+  // hides are dropped here, during render, rather than in an effect: an effect
+  // would leave one render in which the bar still counts them.
+  const visibleIds = useMemo(
+    () => filteredCandidates.map((c) => c.application.id),
+    [filteredCandidates],
+  )
+  const keptSelection = keepVisibleSelection(selectedAppIds, visibleIds)
+  if (keptSelection) setSelectedAppIds(keptSelection)
+  const selectAll = selectAllState(selectedAppIds, visibleIds)
 
   // Selected candidate detail
   const activeCandidate = useMemo(
@@ -548,6 +569,30 @@ export default function Deliberation() {
     refetch()
   }
 
+  function toggleSelectAll() {
+    setSelectedAppIds(selectAll === 'all' ? new Set() : new Set(visibleIds))
+  }
+
+  /** Names for the confirm dialog, in roster order. */
+  const pendingNames = useMemo(
+    () =>
+      filteredCandidates
+        .filter((c) => selectedAppIds.has(c.application.id))
+        .map((c) => c.application.full_name),
+    [filteredCandidates, selectedAppIds],
+  )
+
+  async function confirmPendingBatch() {
+    const action = pendingBatch
+    try {
+      if (action === 'advance') await handleBatchAdvance()
+      else if (action === 'reject') await handleBatchReject()
+    } finally {
+      // Closed even when the call fails, so the page is usable again.
+      setPendingBatch(null)
+    }
+  }
+
   function toggleSelectApp(id: string, e: React.MouseEvent) {
     e.stopPropagation()
     const next = new Set(selectedAppIds)
@@ -609,6 +654,8 @@ export default function Deliberation() {
           onSelectCandidate={setSelectedId}
           selectedAppIds={selectedAppIds}
           onToggleSelectApp={toggleSelectApp}
+          selectAllState={selectAll}
+          onToggleSelectAll={toggleSelectAll}
           onClearSelection={() => setSelectedAppIds(new Set())}
           searchQuery={searchQuery}
           onSearchChange={setSearchQuery}
@@ -621,8 +668,8 @@ export default function Deliberation() {
           currentStage={currentStage}
           isFinalStage={isFinalStage}
           onOpenCutoffModal={() => setShowCutoffModal(true)}
-          onBatchAdvance={handleBatchAdvance}
-          onBatchReject={handleBatchReject}
+          onBatchAdvance={() => setPendingBatch('advance')}
+          onBatchReject={() => setPendingBatch('reject')}
           onBatchNotify={handleBatchNotify}
           loading={loading}
           busy={busy}
@@ -679,6 +726,15 @@ export default function Deliberation() {
           </div>
         )}
       </div>
+
+      <BatchDecisionModal
+        action={pendingBatch}
+        names={pendingNames}
+        isFinalStage={isFinalStage}
+        onClose={() => setPendingBatch(null)}
+        onConfirm={confirmPendingBatch}
+        busy={busy}
+      />
 
       <CutoffAdvanceModal
         isOpen={showCutoffModal}

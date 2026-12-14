@@ -122,3 +122,42 @@ export function countByCohort(
 
   return counts
 }
+
+/** Whether the visible roster is unticked, partly ticked or fully ticked. */
+export type SelectAllState = 'none' | 'some' | 'all'
+
+/**
+ * The state of the "Select all" box over what the roster is showing.
+ * Only visible rows count: ticks the filters hide are dropped (see
+ * `keepVisibleSelection`), so there are none to count.
+ */
+export function selectAllState(selected: Set<string>, visibleIds: string[]): SelectAllState {
+  if (visibleIds.length === 0) return 'none'
+  let ticked = 0
+  for (const id of visibleIds) if (selected.has(id)) ticked += 1
+  if (ticked === 0) return 'none'
+  return ticked === visibleIds.length ? 'all' : 'some'
+}
+
+/**
+ * The selection minus any candidate the filters now hide, or null when nothing
+ * was hidden (so the caller can skip a state update).
+ *
+ * Bulk actions act on the selection, and a tick the reader cannot see is a
+ * decision they cannot check: narrow to "Sophomore", tick three, widen to
+ * "All", narrow to "Undecided" — and a bulk Reject used to include anyone
+ * still ticked from before, on screen or not. Dropping hidden ticks means the
+ * rows a bulk action touches are exactly the ticked rows in view.
+ */
+export function keepVisibleSelection(selected: Set<string>, visibleIds: string[]): Set<string> | null {
+  const visible = new Set(visibleIds)
+  let hidden = false
+  for (const id of selected) {
+    if (!visible.has(id)) {
+      hidden = true
+      break
+    }
+  }
+  if (!hidden) return null
+  return new Set([...selected].filter((id) => visible.has(id)))
+}

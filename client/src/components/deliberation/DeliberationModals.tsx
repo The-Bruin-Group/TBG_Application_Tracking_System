@@ -66,3 +66,78 @@ export function CutoffAdvanceModal({
     </div>
   )
 }
+
+/** How many names the confirm dialog lists before "and N more". */
+const BATCH_NAMES_SHOWN = 5
+
+/**
+ * Confirms a bulk Advance/Accept or Reject before it runs (#170). Both used to
+ * fire on one click; with Select all a stray click could decide a whole
+ * cohort. The dialog names who is affected so the count can be checked
+ * against the people, not just the number.
+ */
+export function BatchDecisionModal({
+  action,
+  names,
+  isFinalStage,
+  onClose,
+  onConfirm,
+  busy,
+}: {
+  action: 'advance' | 'reject' | null
+  names: string[]
+  isFinalStage: boolean
+  onClose: () => void
+  onConfirm: () => void
+  busy: boolean
+}) {
+  if (!action) return null
+  const n = names.length
+  const people = `${n} candidate${n === 1 ? '' : 's'}`
+  const verb = action === 'reject' ? 'Reject' : isFinalStage ? 'Accept' : 'Advance'
+  const shown = names.slice(0, BATCH_NAMES_SHOWN)
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4"
+      role="alertdialog"
+      aria-modal="true"
+    >
+      <Card className="w-full max-w-md p-6 shadow-xl space-y-4">
+        <h3 className="font-display text-lg font-bold text-bruin-900">
+          {verb} {people}?
+        </h3>
+        <ul className="space-y-0.5 text-sm text-slate-700">
+          {shown.map((name, i) => (
+            <li key={i} className="truncate">
+              {name}
+            </li>
+          ))}
+          {n > shown.length && (
+            <li className="text-xs text-slate-500">and {n - shown.length} more</li>
+          )}
+        </ul>
+        <p className="text-xs text-slate-500">
+          {action === 'reject'
+            ? 'They will be marked Not Selected. Each can be reset from their dossier.'
+            : isFinalStage
+              ? 'They will be marked Accepted.'
+              : 'They will move to the next round.'}
+        </p>
+        <div className="flex items-center justify-end gap-2 pt-2">
+          <Button variant="secondary" size="sm" onClick={onClose} disabled={busy}>
+            Cancel
+          </Button>
+          <Button
+            variant={action === 'reject' ? 'danger' : 'gold'}
+            size="sm"
+            onClick={onConfirm}
+            disabled={busy || n === 0}
+          >
+            {busy ? 'Working…' : `${verb} ${people}`}
+          </Button>
+        </div>
+      </Card>
+    </div>
+  )
+}
