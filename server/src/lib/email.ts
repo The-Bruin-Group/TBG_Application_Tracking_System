@@ -34,6 +34,7 @@ const TBG_SIGNATURE_HTML = `
 `
 
 const FROM_EMAIL = 'The Bruin Group <recruiting@thebruingroup-recruitment.com>' // Must stay on a domain verified in Resend
+const REPLY_TO_EMAIL = 'thebruingroup@gmail.com' // The From domain has no inbox, so replies go here
 
 /**
  * HTML entity escaping for user-provided variables interpolated into email bodies.
@@ -85,6 +86,7 @@ export async function sendEmail(
       },
       body: JSON.stringify({
         from: FROM_EMAIL,
+        reply_to: REPLY_TO_EMAIL,
         to: payload.to,
         subject: payload.subject,
         html: finalHtml,
@@ -118,6 +120,7 @@ export async function sendEmailBatch(
     for (const chunk of chunks(payloads, EMAIL_BATCH_SIZE)) {
       const formattedChunk = chunk.map((payload) => ({
         from: FROM_EMAIL,
+        reply_to: REPLY_TO_EMAIL,
         to: payload.to,
         subject: payload.subject,
         html: `
