@@ -14,6 +14,8 @@ import { computeRebalance, type RebalanceRow } from '../lib/pairwiseRebalance'
 import {
   generatePairwisePlan,
   computeGraphConnectivity,
+  countComparisons,
+  GRADE_RANK,
   planCoverage,
   REVIEWER_COMPARISON_CAP,
   COVERAGE_MIN,
@@ -24,13 +26,6 @@ import {
 /**
  * Pairwise comparison reads and writes for the application (resume) round.
  */
-
-function connectedComponents(
-  appIds: string[],
-  comparisons: { application_a_id: string; application_b_id: string }[],
-): string[][] {
-  return computeGraphConnectivity(appIds, comparisons).components
-}
 
 /**
  * The name-blind comparison queue. A member always gets their own; an admin
@@ -163,17 +158,9 @@ export async function getPairwiseSummary(
   const compList = snap.comparisons.filter(inPool(pool))
   const appIds = eligible(snap, pool).map((a) => a.id)
 
-  const coverage = new Map<string, number>(appIds.map((id) => [id, 0]))
-  for (const c of compList) {
-    if (coverage.has(c.application_a_id)) {
-      coverage.set(c.application_a_id, (coverage.get(c.application_a_id) ?? 0) + 1)
-    }
-    if (coverage.has(c.application_b_id)) {
-      coverage.set(c.application_b_id, (coverage.get(c.application_b_id) ?? 0) + 1)
-    }
-  }
+  const coverage = countComparisons(compList)
 
-  const components = connectedComponents(appIds, compList)
+  const components = computeGraphConnectivity(appIds, compList).components
 
   const reviewerLoad = progress.map((p) => ({
     reviewer: p.reviewer as User,
@@ -196,9 +183,7 @@ export async function getPairwiseSummary(
     connected_components: components.length,
     largest_component_size: components[0]?.length ?? 0,
     disconnected_applicant_ids: components.slice(1).flat(),
-    low_coverage_applicant_ids: [...coverage.entries()]
-      .filter(([, count]) => count < targetCoverage)
-      .map(([id]) => id),
+    low_coverage_applicant_ids: appIds.filter((id) => (coverage.get(id) ?? 0) < targetCoverage),
     reviewer_load: reviewerLoad,
   }
 }
@@ -215,12 +200,7 @@ export async function getAssignedComparisonCounts(
   pool: ApplicantPool | 'all',
 ): Promise<Map<string, number>> {
   const snap = await loadPairwiseSnapshot(cycleId)
-  const counts = new Map<string, number>()
-  for (const c of snap.comparisons.filter(inPool(pool))) {
-    counts.set(c.application_a_id, (counts.get(c.application_a_id) ?? 0) + 1)
-    counts.set(c.application_b_id, (counts.get(c.application_b_id) ?? 0) + 1)
-  }
-  return counts
+  return countComparisons(snap.comparisons.filter(inPool(pool)))
 }
 
 /**
@@ -234,14 +214,6 @@ export async function getPoolComparisonCount(
 ): Promise<number> {
   const snap = await loadPairwiseSnapshot(cycleId)
   return snap.comparisons.filter(inPool(pool)).length
-}
-
-const GRADE_RANK: Record<GradeCohort, number> = {
-  freshman: 1,
-  sophomore: 2,
-  junior_transfer: 3,
-  junior: 4,
-  senior: 5,
 }
 
 /** A plan, and the coverage it was planned for. */
@@ -292,14 +264,9 @@ function planFromSnapshot(
     throw new Error('No active reviewers selected. Please select at least one reviewer.')
   }
 
-  const coverage = new Map<string, number>()
+  const coverage = countComparisons(snap.comparisons.filter(inPool(pool)))
   const load = new Map<string, number>()
-  for (const c of snap.comparisons) {
-    load.set(c.reviewer_id, (load.get(c.reviewer_id) ?? 0) + 1)
-    if (!inPool(pool)(c)) continue
-    coverage.set(c.application_a_id, (coverage.get(c.application_a_id) ?? 0) + 1)
-    coverage.set(c.application_b_id, (coverage.get(c.application_b_id) ?? 0) + 1)
-  }
+  for (const c of snap.comparisons) load.set(c.reviewer_id, (load.get(c.reviewer_id) ?? 0) + 1)
 
   const coveragePlan = planCoverage({
     candidates: apps,

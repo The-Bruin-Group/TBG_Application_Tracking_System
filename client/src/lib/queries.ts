@@ -17,7 +17,7 @@ import {
   type ApplicationScore,
   type RankingRow,
   type RoundCategory,
-  type RubricBand,
+  type RubricBandRow,
 } from '../api/scoring'
 import {
   getCandidateDeliberationDetail,
@@ -235,7 +235,7 @@ export function roundCategoriesQuery(cycleId: string | undefined, stage: Stage |
 export function rubricBandsQuery(cycleId: string | undefined, stage: Stage | null) {
   return {
     queryKey: ['rubric-bands', cycleId, stage] as const,
-    queryFn: (): Promise<RubricBand[]> => getRubricBands(cycleId!, stage!),
+    queryFn: (): Promise<RubricBandRow[]> => getRubricBands(cycleId!, stage!),
     ...SLOW_CHANGING,
   }
 }

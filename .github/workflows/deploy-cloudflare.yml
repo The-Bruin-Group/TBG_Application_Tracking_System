@@ -1,12 +1,10 @@
 name: Deploy to Cloudflare Workers
 
-# PRs to main run the build + typecheck as a required check. Pushes to main (and
-# manual dispatch) additionally deploy the Worker and smoke-test the result, so a
-# misconfigured deploy fails the run instead of surfacing later as a 401/405.
+# Pushes to main (and manual dispatch) migrate the database, deploy the Worker and
+# smoke-test the result, so a misconfigured deploy fails the run instead of
+# surfacing later as a 401/405. PRs are typechecked, built and tested by ci.yml.
 on:
   push:
-    branches: [main]
-  pull_request:
     branches: [main]
   workflow_dispatch:
 
@@ -17,14 +15,12 @@ concurrency:
 jobs:
   # Apply pending DB migrations BEFORE the Worker deploys, so code that expects a
   # new column never reaches users ahead of the column existing (the failure that
-  # shipped `field_config`). Runs only on push to main / manual dispatch — never
-  # on PRs — and `deploy` gates on it, so a failed migration blocks the deploy.
-  # These migrations were already executed once against an ephemeral DB by the
-  # Migration Apply Check in ci.yml; this is the real apply against the live DB.
+  # shipped `field_config`). `deploy` needs this job, so a failed migration blocks
+  # the deploy. The Schema Drift job in ci.yml already ran these migrations against
+  # an ephemeral DB; this is the real apply against the live one.
   apply-migrations:
     name: Apply DB migrations
     runs-on: ubuntu-latest
-    if: ${{ github.event_name != 'pull_request' }}
     permissions:
       contents: read
 
@@ -65,15 +61,11 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
   deploy:
-    name: Build, typecheck & deploy
+    name: Build & deploy
     runs-on: ubuntu-latest
     permissions:
       contents: read
-    # Wait for migrations, but still run build/typecheck on PRs where the
-    # migration job is skipped. Block only when migrations actually failed or
-    # were cancelled — never deploy code against an un-migrated database.
     needs: apply-migrations
-    if: ${{ always() && needs.apply-migrations.result != 'failure' && needs.apply-migrations.result != 'cancelled' }}
 
     steps:
       - name: Checkout repository
@@ -86,11 +78,7 @@ jobs:
           cache: 'npm'
 
       - name: Install dependencies
-        run: npm ci || npm install
-
-      - name: Typecheck server
-        id: typecheck
-        run: npx tsc --noEmit -p server/tsconfig.json
+        run: npm ci
 
       - name: Build worker + client
         id: build
@@ -103,14 +91,12 @@ jobs:
           # prebuild guard (scripts/check-build-env.mjs) fails the build if it is
           # ever set to a value with a path.
 
-      # Everything below runs only on pushes to main / manual dispatch — never on PRs.
       # Deploy with the repo's own pinned wrangler (already installed by `npm ci`).
       # cloudflare/wrangler-action installs its own default wrangler@3.x, which has a
       # peer-dependency conflict with @cloudflare/workers-types@5 and fails ERESOLVE.
       # wrangler reads the credentials from these env vars automatically.
       - name: Deploy to Cloudflare Workers
         id: deploy
-        if: ${{ github.event_name != 'pull_request' }}
         run: npx wrangler deploy
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -118,13 +104,12 @@ jobs:
 
       - name: Smoke test the deployment
         id: smoke
-        if: ${{ github.event_name != 'pull_request' }}
         run: npm run smoke
 
       - name: Job summary
         if: always()
         run: |
-          res() { case "$1" in success) echo "✅ pass";; failure) echo "❌ fail";; skipped) echo "⏭️ skipped (PR — deploy runs on push to main)";; cancelled) echo "🚫 cancelled";; '') echo "⏭️ skipped (PR — deploy runs on push to main)";; *) echo "$1";; esac; }
+          res() { case "$1" in success) echo "✅ pass";; failure) echo "❌ fail";; skipped) echo "⏭️ skipped";; cancelled) echo "🚫 cancelled";; *) echo "$1";; esac; }
           {
             echo "### Deploy to Cloudflare Workers"
             echo ""
@@ -132,7 +117,6 @@ jobs:
             echo ""
             echo "| Step | Result |"
             echo "|---|---|"
-            echo "| Typecheck server | $(res '${{ steps.typecheck.outcome }}') |"
             echo "| Build worker + client | $(res '${{ steps.build.outcome }}') |"
             echo "| Deploy Worker | $(res '${{ steps.deploy.outcome }}') |"
             echo "| Smoke test | $(res '${{ steps.smoke.outcome }}') |"

@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react'
 import { Link } from 'react-router-dom'
-import { getAdminOverview, type AdminOverview } from '../api/overview'
+import { createEmptyOverview, getAdminOverview, type AdminOverview } from '../api/overview'
 import { COHORT_STAGES, STAGE_LABELS, reviewRouteForStage } from '../types'
 import { useCycle } from '../context/CycleContext'
 import { useQuery } from '@tanstack/react-query'
@@ -452,34 +452,3 @@ function SectionLabel({
     </h2>
   )
 }
-
-function createEmptyOverview(): AdminOverview {
-  return {
-    applicants: 0,
-    in_round: 0,
-    reviewed: 0,
-    awaiting_review: 0,
-    undecided: 0,
-    graders_total: 0,
-    graders_active: 0,
-    graders_not_started: 0,
-    graders_behind: 0,
-    total_reviews: 0,
-    drafts: 0,
-    stage_counts: {
-      application: 0,
-      coffee_chat: 0,
-      group_showcase: 0,
-      decision: 0,
-    },
-    attention: [],
-    decisions: {
-      advanced: 0,
-      hold: 0,
-      rejected: 0,
-      pending: 0,
-    },
-    reviewer_breakdown: [],
-  }
-}
-

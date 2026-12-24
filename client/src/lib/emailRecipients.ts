@@ -1,6 +1,7 @@
 import type { DeliberationCandidate } from '../api/deliberation'
 import type { Stage } from '../types'
 import type { DecisionGroups } from './decisionExport'
+import { matchesPerson } from './personSearch'
 
 /** Resend's free tier sends at most this many emails a day. */
 export const RESEND_DAILY_CAP = 100
@@ -41,14 +42,7 @@ export function filterRecipients(
   const shown = excludeAlreadyNotified
     ? pool.filter((c) => !c.application.decision_notified_at)
     : pool
-  const q = search.trim().toLowerCase()
-  if (!q) return shown
-  return shown.filter(
-    (c) =>
-      c.application.full_name.toLowerCase().includes(q) ||
-      c.application.email.toLowerCase().includes(q) ||
-      (c.application.major?.toLowerCase().includes(q) ?? false),
-  )
+  return shown.filter((c) => matchesPerson(c.application, search))
 }
 
 /** Which template an advancing candidate gets at the end of each round. */

@@ -44,10 +44,9 @@ import {
   DeliberationRoster,
   DeliberationStatsPanel,
   type CohortFilter,
+  type DeliberationReview,
   type StatusFilter,
 } from '../components/deliberation'
-
-type DeliberationReview = DeliberationCandidateDetail['reviews'][number]
 
 /** Reviews belonging to the active deliberation round for a candidate detail. */
 function reviewsForStage(

@@ -99,7 +99,7 @@ db/                The database as source of truth
   schema.sql     Full current schema — a fresh database needs only this
   seed.sql       Development applicants
   migrations/    Ordered deltas for already-deployed databases
-  tests/         SQL grant, role and lifecycle suites; adversarial harnesses
+  tests/         SQL grant, role and lifecycle suites
 server/            Cloudflare Worker backend (Hono; the only database client)
   src/
     index.ts     Worker entry: CORS, routing, static-asset fallback
@@ -124,7 +124,7 @@ docs/            Design system, roadmap, test infra
 ## Testing
 
 ```bash
-npm test               # client suites + adversarial security harnesses
+npm test               # client and Worker suites
 npm run test:client    # Node test runner (client/src/__tests__)
 npm run build          # tsc + vite — the type-check and bundle gate
 npm run db:test        # checks browser roles reach nothing, against $DATABASE_URL

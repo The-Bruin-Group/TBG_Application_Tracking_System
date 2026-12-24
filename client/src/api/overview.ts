@@ -77,7 +77,7 @@ export async function getAdminOverview(cycleId: string): Promise<AdminOverview> 
   return apiGet<AdminOverview>(`/api/reports/overview?cycle_id=${encodeURIComponent(cycleId)}`)
 }
 
-function createEmptyOverview(): AdminOverview {
+export function createEmptyOverview(): AdminOverview {
   return {
     applicants: 0,
     in_round: 0,

@@ -1,7 +1,8 @@
 name: Scalability Load Test
 
-# Deliberately off the per-PR gate: seeding a large cohort is slow. Run it on
-# demand (choose a tier) or nightly against the default branch.
+# Seeds a fixed dataset and times the hot reads, so the result only changes when
+# the schema or this suite does: it runs on PRs that touch those, or on demand
+# (choose a tier). Not a required check. The rebuild is tracked in #125.
 on:
   workflow_dispatch:
     inputs:
@@ -10,8 +11,12 @@ on:
         type: choice
         default: large
         options: [small, large, xl]
-  schedule:
-    - cron: '0 8 * * *'   # 08:00 UTC nightly (large tier)
+  pull_request:
+    paths:
+      - 'db/schema.sql'
+      - 'db/tests/ci/0*.sql'
+      - 'db/tests/load/**'
+      - '.github/workflows/load-test.yml'
 
 concurrency:
   group: load-test-${{ github.ref }}
@@ -24,7 +29,7 @@ jobs:
 
     services:
       postgres:
-        image: postgres:15-alpine
+        image: postgres:17-alpine
         env:
           POSTGRES_DB: tbg_ats_perf
           POSTGRES_USER: postgres
@@ -45,17 +50,8 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v5
 
-      - name: Set up Node.js
-        uses: actions/setup-node@v5
-        with:
-          node-version: '22.18'
-          cache: 'npm'
-
       - name: Install PostgreSQL Client
         run: sudo apt-get update && sudo apt-get install -y postgresql-client
-
-      - name: Install dependencies
-        run: npm ci
 
       - name: Apply Supabase Compatibility Shim
         run: psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f db/tests/ci/00_auth_shim.sql
@@ -65,7 +61,7 @@ jobs:
         run: psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f db/tests/ci/01_grants.sql
 
       - name: Apply Database Schema
-        run: npm run db:schema
+        run: psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f db/schema.sql
 
       - name: Seed Load Dataset (${{ env.TIER }})
         id: seed

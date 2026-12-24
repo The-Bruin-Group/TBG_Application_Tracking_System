@@ -4,8 +4,6 @@ import { computeAdminOverview } from '../data/overview'
 
 // =============================================================================
 // Simulation & Mock Utilities for Supabase Responses
-// (moved from client/src/__tests__/milestone2_dashboards.test.ts with the
-// overview itself in stage 2d)
 // =============================================================================
 
 interface MockDbState {
@@ -80,14 +78,9 @@ function createMockSupabase(db: MockDbState) {
 }
 
 
+describe('computeAdminOverview', () => {
 
-// =============================================================================
-// TEST SUITE: Empirical Adversarial Stress Testing
-// =============================================================================
-
-describe('Milestone 2 Stress Testing: Overview & Dashboards', () => {
-
-  describe('Admin Overview: Edge Cases & Query Fallbacks', () => {
+  describe('empty cycles, paging and round metrics', () => {
     it('handles null / empty cycleId gracefully', async () => {
       const mockSupa = createMockSupabase({
         cycles: [],
@@ -488,7 +481,7 @@ describe('Milestone 2 Stress Testing: Overview & Dashboards', () => {
     })
   })
 
-  describe('Member Home: Stage Routing & Progress Tracking', () => {
+  describe('which applicants and comparisons count', () => {
     it('handles unexpected applicant stage strings gracefully without crash', async () => {
       const mockSupa = createMockSupabase({
         cycles: [
@@ -594,8 +587,5 @@ describe('Milestone 2 Stress Testing: Overview & Dashboards', () => {
       assert.strictEqual(res.awaiting_review, 2)
       assert.strictEqual(res.drafts, 1)
     })
-  })
-
-  describe('Member Home: Edge Cases', () => {
   })
 })

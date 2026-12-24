@@ -24,12 +24,14 @@ import { defaultReviewerIds, selectionChanges } from '../lib/roundSignups'
 import { type RankingRow } from '../api/scoring'
 import { useCycle } from '../context/CycleContext'
 import {
+  GRADE_COHORT_LABELS,
   type Application,
   type GradeCohort,
   type PairwiseAssignmentSummary,
   type Stage,
 } from '../types'
 import { toCohortStage } from '../api/deliberation'
+import { COHORT_ORDER, type CohortFilter } from '../lib/rosterFilters'
 import { usePersistedToggle } from '../components/usePersistedToggle'
 import { ROSTER_HEADSHOTS_KEY } from '../lib/headshots'
 import { ShowPhotosToggle } from '../components/ui'
@@ -41,7 +43,6 @@ import {
   PairwiseOperationsPanel,
 } from '../components/rankings'
 
-type CohortFilter = GradeCohort | 'all'
 
 /**
  * Admin ranking view across all recruitment stages.
@@ -530,11 +531,11 @@ export default function ApplicationRankings() {
       className="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs outline-none focus:border-bruin-500 shadow-xs"
     >
       <option value="all">All cohorts</option>
-      <option value="freshman">Freshman</option>
-      <option value="sophomore">Sophomore</option>
-      <option value="junior">Junior</option>
-      <option value="junior_transfer">Junior Transfer</option>
-      <option value="senior">Senior</option>
+      {COHORT_ORDER.map((cohort) => (
+        <option key={cohort} value={cohort}>
+          {GRADE_COHORT_LABELS[cohort]}
+        </option>
+      ))}
     </select>
   )
 

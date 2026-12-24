@@ -105,7 +105,7 @@ values
 ### Free-Tier Inactivity Mitigation
 Supabase free-tier databases auto-pause after **7 days of zero API calls**. During the 3–5 month gap between recruitment seasons:
 * The repository includes an automated keepalive heartbeat (`.github/workflows/supabase-keepalive.yml`) that pings the database every 3 days.
-* Ensure repository secrets `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` are configured under **GitHub Settings $\rightarrow$ Secrets and variables $\rightarrow$ Actions**.
+* Ensure the repository secret `DATABASE_URL` (the Session pooler URI) is configured under **GitHub Settings $\rightarrow$ Secrets and variables $\rightarrow$ Actions**.
 
 ### Upgrading for Live Cycles
 During active recruitment cycles (2–4 weeks), it is strongly recommended to upgrade the Supabase project to the **Pro Tier ($25/mo)** to enable:
@@ -123,8 +123,8 @@ large synthetic cycle and a suite times each path with `EXPLAIN (ANALYZE)`, asse
 point-lookups stay index-backed and nothing blows past a generous ceiling.
 
 * **In CI:** the **Scalability Load Test** workflow (`.github/workflows/load-test.yml`)
-  runs on demand (Actions → Run workflow → pick `small` / `large` / `xl`) and nightly at
-  the `large` tier. It is intentionally off the per-PR gate — seeding is slow.
+  runs on demand (Actions → Run workflow → pick `small` / `large` / `xl`), and at the
+  `large` tier on PRs that change `db/schema.sql` or the load suite. It is not a required check.
 * **Locally** (against a throwaway database with the shim + schema + grants applied):
   ```bash
   TIER=large DATABASE_URL="postgresql://postgres:password@localhost:5432/tbg_ats_perf" npm run db:load
@@ -177,8 +177,9 @@ Worker (`server/src/index.ts` → `dist/worker.js`) and the client (`client/dist
 ### Deploying the Worker (CI)
 
 CI/CD lives in `.github/workflows/deploy-cloudflare.yml` (on push to `main`):
-1. Builds the client with the `VITE_*` secrets baked in at build time.
-2. Runs `wrangler deploy` via `cloudflare/wrangler-action@v3`, which reads
+1. Applies pending migrations to the live database.
+2. Builds the client with the `VITE_*` secrets baked in at build time.
+3. Runs the repo's own `npx wrangler deploy`, which reads
    `wrangler.jsonc` (Worker name, `main: dist/worker.js`, the `assets` binding, and
    `run_worker_first` for `/api/*`, `/groups/*`, `/health`).
 

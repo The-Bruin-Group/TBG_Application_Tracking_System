@@ -1,14 +1,11 @@
 name: Run DB Migrations
 
-# Manual only: applying DDL to the live database is a deliberate act. Pick a mode
-# when dispatching. Every run prints the plan (which migrations are pending)
-# first; 'apply' and 'baseline' then act on the database, 'plan' does not.
+# Manual only. Merging to main already applies pending migrations
+# (deploy-cloudflare.yml); this is for checking what is pending, or applying
+# without a deploy. Every run prints the plan first.
 #
 #   plan     — list pending migrations, change nothing (safe, default)
 #   apply    — run every pending migration in order (each atomic)
-#   baseline — record all not-yet-tracked files as applied WITHOUT running them.
-#              Use this exactly once, when introducing the tracking table on a
-#              database whose migrations were already applied by hand.
 #
 # Connection: DATABASE_URL must be Supabase's *Session pooler* URI (Dashboard →
 # Project Settings → Database → Connection string → Session pooler, port 5432,
@@ -18,14 +15,10 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: 'plan (list only) | apply (run pending) | baseline (record as applied, run nothing)'
+        description: 'plan (list only) | apply (run pending)'
         type: choice
         default: plan
-        options: [plan, apply, baseline]
-      baseline_through:
-        description: 'baseline only: highest migration number to record as already-applied, inclusive (e.g. 037). Leave blank to baseline every untracked file. Ignored for plan/apply.'
-        type: string
-        default: ''
+        options: [plan, apply]
 
 concurrency:
   group: db-migrate
@@ -56,5 +49,4 @@ jobs:
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           MIGRATION_ACTOR: ${{ github.actor }}
-          BASELINE_THROUGH: ${{ github.event.inputs.baseline_through }}
         run: bash db/migrate.sh "${{ github.event.inputs.mode }}"

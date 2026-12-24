@@ -1,6 +1,4 @@
-import type { ApplicantPool } from '../types'
-
-export type GroupPoolLike = ApplicantPool | 'mixed'
+import type { ApplicantPool, GroupPool } from '../types'
 
 /** The identity the picker needs for anyone already seated in a group. */
 export interface MoveTargetMember {
@@ -13,7 +11,7 @@ export interface MoveTargetMember {
 export interface MoveTargetGroup {
   id: string
   label: string
-  pool: GroupPoolLike
+  pool: GroupPool
   capacity: number
   members: MoveTargetMember[]
 }
@@ -30,7 +28,7 @@ export interface SwapTargetOption {
 export interface MoveTargetOption {
   id: string
   label: string
-  pool: GroupPoolLike
+  pool: GroupPool
   memberCount: number
   capacity: number
   /** At capacity — the DB trigger would reject a move into it. */
@@ -59,8 +57,8 @@ export interface MoveTargetOption {
  */
 export function derivePoolFromMembers(
   memberPools: ApplicantPool[],
-  currentPool: GroupPoolLike,
-): GroupPoolLike {
+  currentPool: GroupPool,
+): GroupPool {
   const distinct = new Set(memberPools)
   if (distinct.size === 0) return currentPool
   if (distinct.size === 1) return [...distinct][0]
@@ -126,17 +124,6 @@ export function buildMoveTargets(
 }
 
 /**
- * The pool a group's badge will read once `applicantPool` joins it — used to
- * warn before a cross-pool move, not to write anything.
- */
-export function poolAfterAdding(
-  group: MoveTargetGroup,
-  applicantPool: ApplicantPool,
-): GroupPoolLike {
-  return derivePoolFromMembers([...group.members.map((m) => m.pool), applicantPool], group.pool)
-}
-
-/**
  * Both groups' badges after a swap. A move can only ever change ONE group's
  * pool; a trade changes both, and a cross-pool trade turns both 'mixed' at
  * once — so the warning has to name both or it understates what happens.
@@ -149,7 +136,7 @@ export function poolsAfterSwap(input: {
   toGroup: MoveTargetGroup
   applicationId: string
   partnerApplicationId: string
-}): { from: GroupPoolLike; to: GroupPoolLike } {
+}): { from: GroupPool; to: GroupPool } {
   const { fromGroup, toGroup, applicationId, partnerApplicationId } = input
 
   const applicant = fromGroup.members.find((m) => m.application_id === applicationId)

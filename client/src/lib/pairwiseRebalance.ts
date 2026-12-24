@@ -51,6 +51,8 @@
  *   pools) the leftover rows simply stay put — best-effort and still safe.
  */
 
+import { pairKey } from './pairwiseMatching'
+
 export interface RebalanceRow {
   id: string
   reviewer_id: string
@@ -75,10 +77,6 @@ export interface RebalanceResult {
    * level sit above it and receive nothing.
    */
   finalTotalLoad: Map<string, number>
-}
-
-function pairKey(a: string, b: string): string {
-  return a < b ? `${a}__${b}` : `${b}__${a}`
 }
 
 // ---- Minimal Dinic max-flow over integer capacities ----

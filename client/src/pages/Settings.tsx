@@ -6,12 +6,7 @@ import { updateOwnName } from '../api/team'
 import { invalidateStaff } from '../lib/queries'
 import { getSignedAvatarUrl, removeOwnAvatar, uploadOwnAvatar } from '../lib/avatars'
 import { IMAGE_ACCEPT } from '../lib/imageUploads'
-
-const ROLE_LABELS: Record<string, string> = {
-  admin: 'Admin',
-  member: 'Club member',
-  applicant: 'Applicant',
-}
+import { ROLE_LABELS } from '../types'
 
 /**
  * Account settings for staff.
@@ -166,7 +161,7 @@ export default function Settings() {
                 {preview || user.full_name}
               </p>
               <p className="truncate text-xs text-slate-500">
-                {user.email} · {ROLE_LABELS[role] ?? role}
+                {user.email} · {ROLE_LABELS[role]}
               </p>
             </div>
 

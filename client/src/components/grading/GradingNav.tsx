@@ -1,4 +1,4 @@
-import type { Application, Stage } from '../../types'
+import type { Application } from '../../types'
 
 export function ChevronIcon({ dir }: { dir: 'left' | 'right' }) {
   return (
@@ -83,10 +83,6 @@ export function CandidateIdentity({ app, size = 'lg' }: { app: Application; size
       </div>
     </div>
   )
-}
-
-export function isLiveRound(stage: Stage | null): boolean {
-  return stage === 'coffee_chat' || stage === 'group_showcase' || stage === 'final_round'
 }
 
 /** The bar's buttons, which all share one shape. */

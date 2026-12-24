@@ -172,4 +172,40 @@ describe('client architecture', () => {
     )
     assert.deepEqual(offenders, [])
   })
+
+  /**
+   * One name, one definition (#188). Copies of a helper drift: one of the
+   * five applicant searches survived a missing email and four threw, and two
+   * different RubricBand types shared a name. Need it in a second file? Export
+   * it from the first. If the two really mean different things, name them so.
+   */
+  it('no top-level name is defined in two files', () => {
+    // Every component file may have its own Props.
+    const allowed = new Set(['Props'])
+    const homes = new Map<string, string[]>()
+    for (const { path, code } of files) {
+      // App.tsx binds each lazy-loaded page to that page's own name.
+      if (path === 'App.tsx') continue
+      const declared = code.matchAll(
+        /^(?:export )?(?:default )?(?:async )?(?:function|const|interface|type|class) ([A-Za-z_]\w*)/gm,
+      )
+      for (const name of new Set([...declared].map((m) => m[1]))) {
+        homes.set(name, [...(homes.get(name) ?? []), path])
+      }
+    }
+    const repeated = [...homes].filter(([name, paths]) => paths.length > 1 && !allowed.has(name))
+    assert.deepEqual(repeated, [])
+  })
+
+  it('applicant search and the live-round check are not written out inline', () => {
+    // Inline copies have no name for the rule above to catch.
+    const inline = [
+      { pattern: /full_name\.toLowerCase\(\)\.includes/, home: 'lib/personSearch.ts' },
+      { pattern: /'coffee_chat' \|\| \w+ === 'group_showcase' \|\| \w+ === 'final_round'/, home: 'types/index.ts' },
+    ]
+    const offenders = inline.flatMap(({ pattern, home }) =>
+      files.filter((f) => f.path !== home && pattern.test(f.code)).map((f) => `${f.path}: use ${home}`),
+    )
+    assert.deepEqual(offenders, [])
+  })
 })

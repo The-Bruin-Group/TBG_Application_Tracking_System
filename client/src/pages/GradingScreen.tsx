@@ -10,7 +10,7 @@ import {
 } from '../lib/gradingQueue'
 import { useAuthedSession } from '../context/SessionContext'
 import { useCycle } from '../context/CycleContext'
-import type { Review, RubricBand } from '../types'
+import type { GradeCategory, Review, RubricBand } from '../types'
 import { ROUND_CONFIG, STAGE_LABELS, isComplete } from '../types'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
@@ -29,12 +29,8 @@ import {
   GroupPicker,
   GroupScoresheet,
   QueuePanel,
-  type GradeCategory,
-  type NoteField,
   type QueueGroup,
 } from '../components/grading'
-
-export type { GradeCategory, NoteField }
 
 /**
  * The grading surface, used by both members and admins.

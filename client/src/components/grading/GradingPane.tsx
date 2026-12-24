@@ -1,25 +1,14 @@
 import { useState } from 'react'
-import type { Application, Review, RubricBand, Stage } from '../../types'
-import { NOTE_MAX_LENGTH, NOTE_WARN_REMAINING, STAGE_LABELS } from '../../types'
+import type { Application, GradeCategory, NoteField, Review, RubricBand, Stage } from '../../types'
+import { NOTE_MAX_LENGTH, NOTE_WARN_REMAINING, STAGE_LABELS, isLiveRound } from '../../types'
 import { Card, formatDate } from '../ui'
 import { useMediaQuery } from '../../lib/useMediaQuery'
-import { CandidateIdentity, FinalRoundBar, NavArrows, isLiveRound } from './GradingNav'
+import { CandidateIdentity, FinalRoundBar, NavArrows } from './GradingNav'
 import { InterviewContext, ResumeDocument } from './GradingDocuments'
 import { FinalRoundGuidelines } from './FinalRoundGuidelines'
 import { FinalRoundRubric } from './FinalRoundRubric'
 import { ScoreScale, bandSelected } from './ScoreScale'
 import { useReviewDrafts, type Draft } from './useReviewDrafts'
-
-export interface GradeCategory {
-  id: string
-  label: string
-}
-
-export interface NoteField {
-  id: string
-  label: string
-  placeholder?: string
-}
 
 /** "1,240 / 20,000", amber in the last NOTE_WARN_REMAINING and red over it. */
 export function NoteCounter({ length, id }: { length: number; id?: string }) {

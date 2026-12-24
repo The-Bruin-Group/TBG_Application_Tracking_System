@@ -1,5 +1,5 @@
 import type { Application, PairwiseComparisonQueueItem, Review, Stage } from '../types'
-import { isComplete } from '../types'
+import { isComplete, isLiveRound } from '../types'
 
 /** A reviewer's workload for the current stage, as shown on the member home. */
 export interface MemberQueueStats {
@@ -35,7 +35,7 @@ export function summarizeMemberQueue(stage: Stage, data: MemberQueueData): Membe
     return { stage, mode: 'pairwise', assigned, done, remaining: Math.max(0, assigned - done), pairwiseItems: items }
   }
 
-  if (stage === 'coffee_chat' || stage === 'group_showcase' || stage === 'final_round') {
+  if (isLiveRound(stage)) {
     const apps = data.apps ?? []
     const reviews = data.reviews ?? []
     const categoryIds = data.categoryKeys ?? []

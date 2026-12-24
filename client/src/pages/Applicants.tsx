@@ -10,7 +10,7 @@ import {
 import { useCycle } from '../context/CycleContext'
 import { useSession } from '../context/SessionContext'
 import type { Application, Cycle, Referral, Stage } from '../types'
-import { COHORT_STAGES, STAGE_LABELS } from '../types'
+import { COHORT_STAGES, LIVE_ROUNDS, STAGE_LABELS, isLiveRound } from '../types'
 import {
   DEFAULT_SORT,
   scoreSortable,
@@ -24,6 +24,7 @@ import { ErrorBoundary } from '../components/ErrorBoundary'
 import { MOBILE_QUERY, useMediaQuery } from '../lib/useMediaQuery'
 import { usePersistedToggle } from '../components/usePersistedToggle'
 import { ROSTER_HEADSHOTS_KEY } from '../lib/headshots'
+import { matchesPerson } from '../lib/personSearch'
 import {
   Avatar,
   Card,
@@ -44,8 +45,6 @@ type StageFilter = Stage | 'all'
  * answers to the same question, and two controls could disagree.
  */
 type ReferralFilter = 'all' | 'any' | `by:${string}`
-
-const REVIEW_ROUNDS: Stage[] = ['coffee_chat', 'group_showcase', 'final_round']
 
 /**
  * The sort control's options, in the order they are offered. Score is dropped
@@ -377,7 +376,7 @@ function Roster({
         queryFn: (): Promise<(AdjustedScore & { stage: Stage })[]> =>
           isAdmin
             ? Promise.all(
-                REVIEW_ROUNDS.map((s) =>
+                LIVE_ROUNDS.map((s) =>
                   getAdjustedScores(cycle.id, s).then((rows) =>
                     rows.map((r) => ({ ...r, stage: s })),
                   ),
@@ -506,7 +505,6 @@ function Roster({
   const autoRejectedFilterOn = isAdmin && onlyAutoRejected && autoRejectedCount > 0
 
   const visible = useMemo(() => {
-    const q = query.trim().toLowerCase()
     return apps.filter((app) => {
       if (autoRejectedFilterOn && !app.auto_rejected) return false
       // Filtering by round is an admin-only control.
@@ -521,12 +519,7 @@ function Roster({
           if (!forApp.some((r) => r.author_id === authorId)) return false
         }
       }
-      if (!q) return true
-      return (
-        app.full_name.toLowerCase().includes(q) ||
-        app.email.toLowerCase().includes(q) ||
-        app.major.toLowerCase().includes(q)
-      )
+      return matchesPerson(app, query)
     })
   }, [apps, query, stageFilter, isAdmin, cycle, activeReferralFilter, referralsByApp, autoRejectedFilterOn])
 
@@ -593,7 +586,7 @@ function Roster({
         caption: 'BT strength',
       }
     }
-    if (isAdmin && REVIEW_ROUNDS.includes(stage)) {
+    if (isAdmin && isLiveRound(stage)) {
       const adj = adjustedByStage.get(`${app.id}:${stage}`)
       if (adj && adj.raw_mean !== null) {
         const adjusted = adj.adjusted_mean !== null ? `adj ${adj.adjusted_mean.toFixed(1)} · ` : ''

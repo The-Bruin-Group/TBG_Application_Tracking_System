@@ -11,7 +11,6 @@ import {
   removePnmGroupMember,
   resetPnmGroups,
   swapPnmGroupMembers,
-  type GroupPool,
   type PnmGroup,
   type PnmGroupMember,
 } from '../api/groups'
@@ -35,18 +34,13 @@ import { useCycle } from '../context/CycleContext'
 import { useAuthedSession } from '../context/SessionContext'
 import {
   GRADE_COHORT_LABELS,
+  GROUP_POOL_LABELS,
   STAGE_LABELS,
   stageRevealsIdentity,
   type GradeCohort,
   type RoundPhase,
   type Stage,
 } from '../types'
-
-const GROUP_POOL_LABELS: Record<GroupPool, string> = {
-  freshman: 'Freshman',
-  sophomore_plus: 'Sophomore+',
-  mixed: 'Mixed',
-}
 
 const GROUPABLE_STAGES: Stage[] = ['coffee_chat', 'group_showcase']
 

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { Application, Stage, User } from '../types'
-import { HEAR_ABOUT_LABELS, ROUND_CONFIG, STAGE_LABELS, VOTE_LEVELS, reviewCategories } from '../types'
+import { HEAR_ABOUT_LABELS, ROUND_CONFIG, STAGE_LABELS, VOTE_LEVELS, isLiveRound, reviewCategories } from '../types'
 import {
   Avatar,
   Drawer,
@@ -19,6 +19,7 @@ import { Spinner } from './ui'
 import { getRoundReviewNotes } from '../api/scoring'
 import { castDeliberationVote, getMyDeliberationVotes, type DeliberationVote } from '../api/deliberation'
 import { WordCloud } from './WordCloud'
+import { HighlightedText } from './HighlightedText'
 import { extractKeywords, type WordFrequency } from '../lib/wordCloud'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { adjustedScoresQuery, applicationsQuery, deliberationDetailQuery, referralsQuery } from '../lib/queries'
@@ -28,8 +29,6 @@ interface Props {
   users: User[]
   onClose: () => void
 }
-
-const REVIEW_ROUNDS: Stage[] = ['coffee_chat', 'group_showcase', 'final_round']
 
 /**
  * How long a fetched materials payload is trusted. Its resume link is signed
@@ -79,7 +78,7 @@ export default function ApplicationDrawer({
   // The scorecard follows the candidate's own round for everyone; the round is
   // shown to members too (only the round filter and status stay admin-only).
   const scorecardStage: Stage = app.stage
-  const isReviewRound = REVIEW_ROUNDS.includes(scorecardStage)
+  const isReviewRound = isLiveRound(scorecardStage)
   const isApplicationRound = scorecardStage === 'application'
 
   /**
@@ -622,29 +621,5 @@ function ScoreChip({ label, value }: { label: string; value: number | null }) {
     >
       {label} {value ?? '—'}
     </span>
-  )
-}
-
-/** Highlights the selected word-cloud term's surface forms within a note. */
-function HighlightedText({ text, terms }: { text: string; terms: string[] | null }) {
-  if (!terms || terms.length === 0 || !text) return <>{text}</>
-  const lookup = new Set(terms.map((t) => t.toLowerCase()))
-  const escaped = [...terms]
-    .sort((a, b) => b.length - a.length)
-    .map((t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
-    .join('|')
-  const parts = text.split(new RegExp(`(${escaped})`, 'gi'))
-  return (
-    <>
-      {parts.map((part, i) =>
-        lookup.has(part.toLowerCase()) ? (
-          <mark key={i} className="bg-gold-200 text-gold-900 font-semibold px-0.5 rounded">
-            {part}
-          </mark>
-        ) : (
-          part
-        ),
-      )}
-    </>
   )
 }
