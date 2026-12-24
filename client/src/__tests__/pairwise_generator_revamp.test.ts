@@ -423,66 +423,6 @@ describe('Pairwise Generator Revamp — TDD Suite', () => {
       assert.equal(typeof ActiveReviewerModal, 'function', 'ActiveReviewerModal must be a function component')
     })
 
-    it('simulates ActiveReviewerModal local draft state: cancel/close discards unsaved changes without calling onSave', () => {
-      let savedSelection: string[] | null | undefined = undefined
-      let closed = false
-
-      // Initial parent state: all 3 users active (null)
-      const initialSelection: string[] | null = null
-      let draftState = initialSelection !== null ? initialSelection : mockTeam.map((m) => m.user.id)
-
-      // User toggles off u2 in draft
-      draftState = draftState.filter((id) => id !== 'u2')
-      assert.deepEqual(draftState, ['u1', 'u3'])
-
-      // User clicks Cancel / Close
-      const onCancel = () => {
-        closed = true
-        // onSave is NOT called
-      }
-      onCancel()
-
-      assert.equal(closed, true, 'Modal closed')
-      assert.equal(savedSelection, undefined, 'Parent onSave must not be called on cancel/close')
-    })
-
-    it('simulates ActiveReviewerModal commit on Done: commits draft changes to parent onSave', () => {
-      let savedSelection: string[] | null | undefined = undefined
-      let closed = false
-
-      const allIds = mockTeam.map((m) => m.user.id)
-      let draftState = [...allIds]
-
-      // Toggle off u3 in draft
-      draftState = draftState.filter((id) => id !== 'u3')
-
-      // User clicks Done
-      const onDone = () => {
-        const isAll = draftState.length === allIds.length && allIds.every((id) => draftState.includes(id))
-        savedSelection = isAll ? null : draftState
-        closed = true
-      }
-      onDone()
-
-      assert.equal(closed, true)
-      assert.deepEqual(savedSelection, ['u1', 'u2'], 'Parent onSave must be committed with draft state on Done')
-    })
-
-    it('simulates ActiveReviewerModal Reset to All: commits null (all active) on Done', () => {
-      let savedSelection: string[] | null | undefined = undefined
-      const allIds = mockTeam.map((m) => m.user.id)
-      let draftState = ['u1'] // partial draft
-
-      // Reset to all
-      draftState = [...allIds]
-
-      // Commit on Done
-      const isAll = draftState.length === allIds.length && allIds.every((id) => draftState.includes(id))
-      savedSelection = isAll ? null : draftState
-
-      assert.equal(savedSelection, null, 'Saving when all reviewers are selected should commit null (representing all)')
-    })
-
     it('invalidates preview result upon parameter changes (targetCoverage, mode, reviewers)', () => {
       let previewResult: any = { newPairs: [{ reviewer_id: 'u1', application_a_id: 'c1', application_b_id: 'c2' }] }
 

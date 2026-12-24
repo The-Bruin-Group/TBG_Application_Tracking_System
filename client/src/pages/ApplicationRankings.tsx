@@ -19,7 +19,8 @@ import {
 import type { PairwisePreview } from '../api/pairwise'
 import { PreFlightPreviewModal } from '../components/pairwise/PreFlightPreviewModal'
 import { ActiveReviewerModal } from '../components/pairwise/ActiveReviewerModal'
-import { adjustedScoresQuery, applicationsQuery, rankingsQuery, scoresQuery, teamQuery } from '../lib/queries'
+import { adjustedScoresQuery, applicationsQuery, rankingsQuery, roundSignupsQuery, scoresQuery, teamQuery } from '../lib/queries'
+import { defaultReviewerIds, selectionChanges } from '../lib/roundSignups'
 import { type RankingRow } from '../api/scoring'
 import { useCycle } from '../context/CycleContext'
 import {
@@ -144,6 +145,12 @@ export default function ApplicationRankings() {
     ...teamQuery(cycle?.id, 'application'),
     enabled: pairwiseEnabled,
   })
+  const { data: signups, error: signupsError } = useQuery({
+    ...roundSignupsQuery(cycle?.id),
+    enabled: pairwiseEnabled,
+  })
+  // null = the default (whoever signed up); a list = this admin's own pick,
+  // which lasts for this visit only.
   const [activeReviewerIds, setActiveReviewerIds] = useState<string[] | null>(null)
   const [reviewerModalOpen, setReviewerModalOpen] = useState(false)
 
@@ -154,10 +161,27 @@ export default function ApplicationRankings() {
     [teamMembers],
   )
 
-  const effectiveActiveReviewerIds = useMemo(() => {
-    if (activeReviewerIds !== null) return activeReviewerIds
-    return activeMembers.map((m) => m.user.id)
-  }, [activeReviewerIds, activeMembers])
+  const signedUpIds = useMemo(
+    () => signups?.filter((s) => s.stage === 'application').map((s) => s.user_id) ?? null,
+    [signups],
+  )
+  // Empty until the sign-ups load, and if they fail to: that blocks Generate
+  // with "pick at least one", rather than quietly planning for everyone.
+  const defaultIds = useMemo(
+    () => (signedUpIds ? defaultReviewerIds(activeMembers.map((m) => m.user.id), signedUpIds) : []),
+    [signedUpIds, activeMembers],
+  )
+  const effectiveActiveReviewerIds = activeReviewerIds ?? defaultIds
+  const reviewerSource =
+    activeReviewerIds !== null
+      ? 'Your own pick, for this visit only.'
+      : signupsError
+        ? 'Sign-ups could not be loaded.'
+        : !signedUpIds
+          ? null
+          : signedUpIds.length > 0
+            ? 'Everyone signed up for Resume Review.'
+            : 'Nobody has signed up for Resume Review yet, so everyone is included.'
 
   /**
    * Comparisons per candidate, decided by reviewer room rather than typed in
@@ -166,7 +190,7 @@ export default function ApplicationRankings() {
    * loaded; Preview and Generate recompute it from a fresh snapshot.
    */
   const coveragePlan = useMemo<CoveragePlan | null>(() => {
-    if (!apps || !assignedCounts || !teamMembers) return null
+    if (!apps || !assignedCounts || !teamMembers || (!signedUpIds && !activeReviewerIds)) return null
     const loads = new Map(teamMembers.map((m) => [m.user.id, m.assigned]))
     const chosen = new Set(effectiveActiveReviewerIds)
     return planCoverage({
@@ -178,7 +202,7 @@ export default function ApplicationRankings() {
         .filter((m) => chosen.has(m.user.id))
         .map((m) => ({ id: m.user.id, assigned: loads.get(m.user.id) ?? 0 })),
     })
-  }, [apps, assignedCounts, teamMembers, activeMembers, effectiveActiveReviewerIds])
+  }, [apps, assignedCounts, teamMembers, activeMembers, effectiveActiveReviewerIds, signedUpIds, activeReviewerIds])
 
   // What prune, the coverage summary and the tables measure against. Falls back
   // to the minimum while loading or blocked, the least anyone will be given.
@@ -190,9 +214,10 @@ export default function ApplicationRankings() {
   const [previewResult, setPreviewResult] = useState<PairwisePreview | null>(null)
 
   // Invalidate stale pre-flight preview result whenever generation parameters change
+  const reviewerKey = effectiveActiveReviewerIds.join(',')
   useEffect(() => {
     setPreviewResult(null)
-  }, [targetCoverage, mode, activeReviewerIds])
+  }, [targetCoverage, mode, reviewerKey])
 
   const { data: assignmentSummary, isLoading: summaryLoading } = useQuery({
     queryKey: ['pairwise', cycle?.id, 'summary', targetCoverage],
@@ -450,6 +475,24 @@ export default function ApplicationRankings() {
 
   async function handleRebalance() {
     if (!cycle) return
+    if (effectiveActiveReviewerIds.length === 0) {
+      setActionError('No active reviewers selected. Please select at least one reviewer.')
+      return
+    }
+    // Anyone not selected gives up all their open work, so a pick narrowed for
+    // one top-up must not strip the rest of the team by surprise.
+    const chosen = new Set(effectiveActiveReviewerIds)
+    const losing = (teamMembers ?? []).filter((m) => !chosen.has(m.user.id) && m.assigned > m.complete)
+    if (
+      losing.length > 0 &&
+      !window.confirm(
+        `Rebalance across the ${chosen.size} selected reviewer${chosen.size === 1 ? '' : 's'}? ` +
+          `Unfinished comparisons held by ${losing.map((m) => m.user.full_name).join(', ')} will be handed to them, ` +
+          'which may take some past 80. Submitted comparisons stay as they are.',
+      )
+    ) {
+      return
+    }
     setRebalancing(true)
     setActionError(null)
     setActionSuccess(null)
@@ -459,6 +502,7 @@ export default function ApplicationRankings() {
       const summary = await rebalancePairwiseAssignments({
         cycleId: cycle.id,
         targetComparisonsPerApplicant: targetCoverage,
+        reviewerIds: effectiveActiveReviewerIds,
       })
       setLastSummary(summary)
       setActionSuccess(`Rebalanced ${summary.moved ?? 0} assignment${(summary.moved ?? 0) === 1 ? '' : 's'} across reviewers.`)
@@ -542,6 +586,7 @@ export default function ApplicationRankings() {
             }}
             activeReviewerCount={effectiveActiveReviewerIds.length}
             totalReviewerCount={activeMembers.length}
+            reviewerSource={reviewerSource}
             onOpenReviewerModal={() => setReviewerModalOpen(true)}
             onPreview={handlePreview}
             previewLoading={previewLoading}
@@ -646,12 +691,17 @@ export default function ApplicationRankings() {
       <ActiveReviewerModal
         isOpen={reviewerModalOpen}
         onClose={() => setReviewerModalOpen(false)}
+        title="Active reviewers"
+        description="Select who should receive new comparisons. This does not change anyone's sign-up."
         onSave={(ids) => {
-          setActiveReviewerIds(ids)
+          // Back on the default list means following it again as sign-ups change.
+          const { added, removed } = selectionChanges(defaultIds, ids)
+          setActiveReviewerIds(added.length + removed.length === 0 ? null : ids)
           setPreviewResult(null)
         }}
         activeMembers={activeMembers}
-        selectedReviewerIds={activeReviewerIds}
+        selectedIds={effectiveActiveReviewerIds}
+        defaultIds={defaultIds}
       />
     </div>
   )

@@ -13,6 +13,7 @@ import type { Stage } from '../types'
 import { STAGE_LABELS, reviewRouteForStage } from '../types'
 import { summarizeMemberQueue, type MemberQueueStats } from '../lib/memberQueue'
 import RoundTimeline from '../components/RoundTimeline'
+import RoundSignups from '../components/RoundSignups'
 import { Button, Spinner } from '../components/ui'
 
 /**
@@ -156,8 +157,10 @@ export default function MemberHome() {
         )}
       </WelcomeBox>
 
-      <div className="mx-auto w-full max-w-4xl">
+      <div className="mx-auto w-full max-w-4xl space-y-6">
         <RoundTimeline cycle={cycle} showPhase />
+        {/* Nothing left to sign up for once the last round is over. */}
+        {stage !== 'decision' && <RoundSignups cycle={cycle} />}
       </div>
     </Centered>
   )

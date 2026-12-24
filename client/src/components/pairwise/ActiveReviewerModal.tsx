@@ -6,27 +6,30 @@ import { XIcon } from '../icons'
 export interface ActiveReviewerModalProps {
   isOpen: boolean
   onClose: () => void
-  selectedReviewerIds?: string[] | null
-  activeReviewerIds?: string[] | null
+  title: string
+  description: string
   activeMembers: TeamRow[]
-  onSave: (reviewerIds: string[] | null) => void
+  /** Who is ticked when the modal opens. */
+  selectedIds: string[]
+  /** Who Reset goes back to. */
+  defaultIds: string[]
+  onSave: (ids: string[]) => void
 }
 
 export function ActiveReviewerModal({
   isOpen,
   onClose,
-  selectedReviewerIds,
-  activeReviewerIds,
+  title,
+  description,
   activeMembers,
+  selectedIds,
+  defaultIds,
   onSave,
 }: ActiveReviewerModalProps) {
-  const currentSelection = selectedReviewerIds !== undefined ? selectedReviewerIds : (activeReviewerIds ?? null)
   const allMemberIds = useMemo(() => activeMembers.map((m) => m.user.id), [activeMembers])
 
   // Local draft state — only committed to parent on "Done"
-  const [draftSelectedIds, setDraftSelectedIds] = useState<string[]>(() =>
-    currentSelection !== null ? currentSelection : allMemberIds
-  )
+  const [draftSelectedIds, setDraftSelectedIds] = useState<string[]>(selectedIds)
 
   /**
    * Start the draft over only when the modal OPENS — never while it is open.
@@ -42,7 +45,7 @@ export function ActiveReviewerModal({
   const [wasOpen, setWasOpen] = useState(isOpen)
   if (isOpen !== wasOpen) {
     setWasOpen(isOpen)
-    if (isOpen) setDraftSelectedIds(currentSelection !== null ? currentSelection : allMemberIds)
+    if (isOpen) setDraftSelectedIds(selectedIds)
   }
 
   if (!isOpen) return null
@@ -61,8 +64,8 @@ export function ActiveReviewerModal({
     setDraftSelectedIds([])
   }
 
-  const handleResetToAll = () => {
-    setDraftSelectedIds(allMemberIds)
+  const handleReset = () => {
+    setDraftSelectedIds(defaultIds)
   }
 
   const handleCancel = () => {
@@ -71,10 +74,7 @@ export function ActiveReviewerModal({
   }
 
   const handleDone = () => {
-    const isAll =
-      draftSelectedIds.length === allMemberIds.length &&
-      allMemberIds.every((id) => draftSelectedIds.includes(id))
-    onSave(isAll ? null : draftSelectedIds)
+    onSave(draftSelectedIds)
     onClose()
   }
 
@@ -83,9 +83,9 @@ export function ActiveReviewerModal({
       <div className="w-full max-w-md max-h-[85vh] flex flex-col rounded-2xl border border-slate-200 bg-white p-6 shadow-xl animate-in fade-in zoom-in-95 duration-150 overflow-hidden">
         <div className="flex items-start justify-between border-b border-slate-100 pb-3">
           <div>
-            <h3 className="text-base font-bold text-slate-900">Active reviewers</h3>
+            <h3 className="text-base font-bold text-slate-900">{title}</h3>
             <p className="mt-0.5 text-xs text-slate-500">
-              Select which active team members should receive new pairwise assignments.
+              {description}
             </p>
           </div>
           <button
@@ -149,7 +149,7 @@ export function ActiveReviewerModal({
           <Button
             variant="secondary"
             size="sm"
-            onClick={handleResetToAll}
+            onClick={handleReset}
           >
             Reset
           </Button>

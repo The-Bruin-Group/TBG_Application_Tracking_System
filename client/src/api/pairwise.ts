@@ -409,8 +409,13 @@ export async function reassignReviewerQueue(input: {
 export async function rebalancePairwiseAssignments(input: {
   cycleId: string
   targetComparisonsPerApplicant: number
+  /**
+   * Who shares the open work. Anyone else gives up all of theirs, which is how
+   * someone who dropped out is relieved of it.
+   */
+  reviewerIds: string[]
 }): Promise<PairwiseAssignmentSummary> {
-  const { cycleId, targetComparisonsPerApplicant } = input
+  const { cycleId, targetComparisonsPerApplicant, reviewerIds } = input
 
   // Migration 054 moved the rebalance APPLY into the database because the plan
   // could not be trusted at scale. The plan itself is still computed here, from
@@ -419,7 +424,11 @@ export async function rebalancePairwiseAssignments(input: {
   const snap = await loadPairwiseSnapshot(cycleId, true)
   const rows: RebalanceRow[] = snap.comparisons
   const cohortById = new Map<string, GradeCohort>(snap.applications.map((a) => [a.id, a.cohort]))
-  const memberIds = snap.reviewers.map((m) => m.id)
+  const chosen = new Set(reviewerIds)
+  const memberIds = snap.reviewers.filter((m) => m.is_active && chosen.has(m.id)).map((m) => m.id)
+  if (memberIds.length === 0) {
+    throw new Error('No active reviewers selected. Please select at least one reviewer.')
+  }
 
   // Bucket every comparison by its cohort. Pairs are normally cohort-homogeneous;
   // a mixed pair (cohort fallback at generation time) is assigned to the MORE
