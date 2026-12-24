@@ -131,14 +131,14 @@ describe('/api/cycles', () => {
     assert.equal((await call('GET', '/api/cycles', null)).status, 401)
   })
 
-  it('anyone signed in lists cycles, and the webhook secret is never selected', async () => {
+  it('anyone signed in lists cycles, with the columns spelled out', async () => {
     for (const who of [APPLICANT, MEMBER, ADMIN]) {
       const res = await call('GET', '/api/cycles', who.id)
       assert.equal(res.status, 200, who.role)
     }
     for (const url of captured.gets) {
       const select = new URL(url).searchParams.get('select')!
-      assert.doesNotMatch(select, /webhook_secret|\*/)
+      assert.doesNotMatch(select, /\*/)
     }
   })
 
@@ -198,7 +198,6 @@ describe('/api/cycles', () => {
     const res = await call('PATCH', `/api/cycles/${CYCLE_ID}`, ADMIN.id, {
       current_stage: 'coffee_chat',
       is_active: false,
-      webhook_secret: 'mine',
       name: 'Renamed',
     })
     assert.equal(res.status, 204)

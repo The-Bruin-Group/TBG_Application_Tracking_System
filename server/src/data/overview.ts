@@ -6,7 +6,7 @@ import { serviceClient } from './client'
 /** The database client, typed from the one data/client.ts builds. */
 type Db = ReturnType<typeof serviceClient>
 
-/** The cycle columns the overview shows — never webhook_secret. */
+/** The cycle columns the overview shows. */
 type Cycle = Record<string, unknown> & { id: string; current_stage: Stage }
 
 const STAGE_LABELS: Record<Stage, string> = {

@@ -40,12 +40,12 @@ declare
     'batch_advance_candidates_for_actor', 'batch_set_candidate_status_for_actor',
     'claim_pnm_group_for_actor', 'close_cycle', 'create_cycle', 'delete_applicant_account',
     'delete_cycle', 'deliberation_scores_adjusted', 'generate_pnm_groups',
-    'get_candidate_deliberation_detail', 'get_cycle_webhook_secret',
+    'get_candidate_deliberation_detail',
     'get_stage_deliberation_data', 'move_pnm_group_member_for_actor',
     'pairwise_admin_snapshot', 'pairwise_reviewer_progress', 'prune_pairwise_comparisons',
     'reassign_pairwise_reviewer', 'rebalance_pairwise_comparisons',
     'reset_candidate_stage_status_for_actor', 'reset_pnm_groups',
-    'rotate_cycle_webhook_secret', 'round_review_notes', 'save_cycle_questions',
+    'round_review_notes', 'save_cycle_questions',
     'clear_not_checked_in_pnm_members_for_actor', 'remove_pnm_group_member_for_actor',
     'swap_pnm_group_members_for_actor',
     'update_cycle_field_config'
@@ -129,7 +129,7 @@ begin
   perform set_config('request.jwt.claims', '{"role": "authenticated"}', true);
   perform set_config('role', 'authenticated', true);
   begin
-    perform public.get_cycle_webhook_secret(gen_random_uuid());
+    perform public.close_cycle(gen_random_uuid());
   exception when others then v_state := sqlstate; v_msg := sqlerrm;
   end;
   reset role;
