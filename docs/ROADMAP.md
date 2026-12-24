@@ -80,14 +80,12 @@ no assignment UI — `review_assignments` is populated only by seed data.
 - [ ] The `fun` question exists in the database but the application form does not ask it
 - [ ] `applicant_pool` is derived from `grad_year` in the frontend helper and stored as a
       column in the database — the frontend copy should go
-- [~] Tests exist now — 308 client and 409 Worker unit/integration tests, adversarial
-      harnesses, and 17 SQL suites (15 run by CI). Still thin on the Bradley-Terry solver
+- [~] Tests exist now — client, Worker and SQL suites, all run by CI. Still thin on the Bradley-Terry solver
       and the coverage-component logic, where a silent bug would be most costly: the
       solver has no convergence test against a known closed-form answer
-- [x] CI on every PR — `.github/workflows/ci.yml` runs four jobs: lint/build/tests plus
-      the adversarial suite; `schema.sql` against a throwaway Postgres for the security and
-      cascade suites; a migration-apply check against the base branch's schema; and a
-      schema-drift check that builds the database both ways and diffs them
+- [x] CI on every PR — `.github/workflows/ci.yml` runs three jobs: lint/typecheck/build/
+      tests; the SQL suites against a throwaway Postgres; and a schema-drift check that
+      builds the database from `schema.sql` and from the migrations and diffs them
 - [x] `.env.example` at the repo root (db/backend tooling) and in `client/` (Vite browser
       vars)
 - [ ] `exceljs` has a moderate advisory; npm's suggested fix is a downgrade to 3.4.0,
