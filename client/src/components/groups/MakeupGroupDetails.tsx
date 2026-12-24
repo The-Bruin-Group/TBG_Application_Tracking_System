@@ -110,6 +110,11 @@ export function MakeupGroupDetails({
         </div>
       )}
       {error && <p className="text-sm text-danger-fg">{error}</p>}
+      {canEdit && !editing && !group.scheduled_at && (
+        <p className="text-xs text-slate-600">
+          Set a time so no-shows can be cleared and graders are sent here by &ldquo;Next group&rdquo;.
+        </p>
+      )}
       {group.hosts.length === 0 && (
         <p className="text-xs text-slate-600">
           Best hosted by someone who also graded a regular group. Scores are adjusted for harsh and
