@@ -307,6 +307,7 @@ describe('POST /api/deliberation/notify-round', () => {
     const batch = captured.resendBatchCalls[0]
     assert.equal(batch.length, 2)
     assert.equal(batch[0].to, 'alice@ucla.edu')
+    assert.equal(batch[0].reply_to, 'thebruingroup@gmail.com')
     assert.match(batch[0].subject, /Invitation to TBG Coffee Chats/)
     assert.match(batch[0].html, /Alice/)
     assert.equal(batch[1].to, 'bob@ucla.edu')
@@ -489,6 +490,7 @@ describe('POST /api/deliberation/notify-round', () => {
     assert.equal(data.errors, 0)
     assert.equal(captured.resendSingleCalls.length, 1)
     assert.equal(captured.resendSingleCalls[0].to, 'fallback@ucla.edu')
+    assert.equal(captured.resendSingleCalls[0].reply_to, 'thebruingroup@gmail.com')
     assert.equal(captured.events.length, 1)
   })
 })
