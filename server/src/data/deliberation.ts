@@ -9,32 +9,26 @@ import type { Actor } from '../authz/actor'
 import { HttpError, notFound } from '../authz/errors'
 import { requirePhase, type RoundPhase } from '../authz/phase'
 import { isAdmin, requireAdmin, requireStaff, storagePathBelongsTo } from '../authz/policies'
+import { COHORT_STAGES, cohortStage } from '../lib/stages'
 import { serviceClient } from './client'
 import { signObjects } from './documents'
+import { refusal } from './refusal'
 import { chunks } from './shape'
 
 /**
- * The transition functions refuse bad input with their own P0001 messages,
- * which still reach the admin as a 422; anything else is unexpected and becomes
- * a generic 500 rather than echoing Postgres.
- */
-function refusal(what: string, error: { code?: string; message: string }): Error {
-  if (error.code === 'P0001') return new HttpError(422, error.message)
-  return new Error(`${what} failed: ${error.message}`)
-}
-
-/**
  * Advance candidates to a stage (admin only). The actor is recorded against
- * every application in application_events (migration 20260911180000).
+ * every application in application_events (migration 20260911180000). Returns
+ * how many applications moved.
  */
-export async function advanceCandidates(env: Bindings, actor: Actor, input: DeliberationAdvancePayload) {
+export async function advanceCandidates(env: Bindings, actor: Actor, input: DeliberationAdvancePayload): Promise<number> {
   requireAdmin(actor)
-  const { error } = await serviceClient(env).rpc('batch_advance_candidates_for_actor', {
+  const { data, error } = await serviceClient(env).rpc('batch_advance_candidates_for_actor', {
     p_app_ids: input.app_ids,
     p_target_stage: input.target_stage,
     p_actor: actor.id,
   })
   if (error) throw refusal('advance', error)
+  return data as number
 }
 
 /** Set candidates' status — a decision (admin only). The actor is recorded. */
@@ -120,11 +114,6 @@ export async function recordNotified(
 // ---------------------------------------------------------------------------
 // Reads for the deliberation screen (admin)
 // ---------------------------------------------------------------------------
-
-/** Final round shares the group-showcase cohort gate. */
-const cohortStage = (stage: Stage): Stage => (stage === 'final_round' ? 'group_showcase' : stage)
-
-const COHORT: Stage[] = ['application', 'coffee_chat', 'group_showcase', 'decision']
 
 /**
  * The deliberation roster for a round (admin only): get_stage_deliberation_data,
@@ -224,9 +213,11 @@ export async function advanceToNextRound(env: Bindings, actor: Actor, appId: str
   const { data: app, error } = await serviceClient(env).from('applications').select('stage').eq('id', appId).maybeSingle()
   if (error) throw new Error(`application lookup failed: ${error.message}`)
   if (!app) throw notFound('application not found')
-  const next = COHORT[COHORT.indexOf(cohortStage(app.stage as Stage)) + 1]
+  const next = COHORT_STAGES[COHORT_STAGES.indexOf(cohortStage(app.stage as Stage)) + 1]
   if (!next) return null
-  await advanceCandidates(env, actor, { app_ids: [appId], target_stage: next } as DeliberationAdvancePayload)
+  const moved = await advanceCandidates(env, actor, { app_ids: [appId], target_stage: next } as DeliberationAdvancePayload)
+  // Deleted between the lookup and the move.
+  if (moved === 0) throw notFound('application not found')
   return next
 }
 

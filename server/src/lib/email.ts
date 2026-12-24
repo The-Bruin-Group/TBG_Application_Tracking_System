@@ -1,3 +1,8 @@
+import { chunks } from '../data/shape'
+
+/** The most emails one Resend batch call takes. */
+export const EMAIL_BATCH_SIZE = 100
+
 export interface EmailPayload {
   to: string
   subject: string
@@ -108,11 +113,9 @@ export async function sendEmailBatch(
 ): Promise<{ success: boolean; data?: any[]; error?: string }> {
   if (payloads.length === 0) return { success: true, data: [] }
   try {
-    const BATCH_SIZE = 100
     const allResults: any[] = []
 
-    for (let i = 0; i < payloads.length; i += BATCH_SIZE) {
-      const chunk = payloads.slice(i, i + BATCH_SIZE)
+    for (const chunk of chunks(payloads, EMAIL_BATCH_SIZE)) {
       const formattedChunk = chunk.map((payload) => ({
         from: FROM_EMAIL,
         to: payload.to,

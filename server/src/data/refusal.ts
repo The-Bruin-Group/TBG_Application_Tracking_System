@@ -1,0 +1,12 @@
+import { HttpError } from '../authz/errors'
+
+/**
+ * Turn a failed database function call into the error to throw. Our functions
+ * refuse bad input with messages written for the admin, under P0001 or 22000
+ * ("Applications must close after they open."), and those reach them as a 422.
+ * Anything else is unexpected: a generic 500 that never echoes Postgres.
+ */
+export function refusal(what: string, error: { code?: string; message: string }): Error {
+  if (error.code === 'P0001' || error.code === '22000') return new HttpError(422, error.message)
+  return new Error(`${what} failed: ${error.message}`)
+}

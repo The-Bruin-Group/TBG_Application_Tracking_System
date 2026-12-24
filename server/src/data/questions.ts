@@ -1,8 +1,8 @@
 import type { Bindings } from '../types'
 import type { Actor } from '../authz/actor'
-import { HttpError } from '../authz/errors'
 import { requireAdmin } from '../authz/policies'
 import { serviceClient } from './client'
+import { refusal } from './refusal'
 
 /**
  * A cycle's application questions, in form order. Anyone signed in — the
@@ -17,12 +17,6 @@ export async function listQuestions(env: Bindings, _actor: Actor, cycleId: strin
     .order('position', { ascending: true })
   if (error) throw new Error(`questions read failed: ${error.message}`)
   return data ?? []
-}
-
-/** The cycle functions' 22000 is a bad value the admin can fix; the rest is a 500. */
-function refusal(what: string, error: { code?: string; message: string }): Error {
-  if (error.code === '22000' || error.code === 'P0001') return new HttpError(422, error.message)
-  return new Error(`${what} failed: ${error.message}`)
 }
 
 /**

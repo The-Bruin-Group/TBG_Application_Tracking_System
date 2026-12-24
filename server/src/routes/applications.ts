@@ -14,7 +14,6 @@ import { readBody, readQuery } from '../lib/http'
 import { driveConfigured } from '../lib/drive'
 import { applicationResponses, applicationReviews, listApplications } from '../data/applicants'
 import {
-  advanceApplication,
   findMyApplication,
   submitApplication,
   updateApplication,
@@ -83,11 +82,6 @@ router.patch('/:id', async (c) => {
   const [payload, err] = await readBody(c, ApplicationUpdateSchema)
   if (err) return err
   return c.json(await updateApplication(c.env, c.get('actor'), c.req.param('id'), payload))
-})
-
-/** POST /api/applications/:id/advance — admin moves one applicant to the next round. */
-router.post('/:id/advance', async (c) => {
-  return c.json(await advanceApplication(c.env, c.get('actor'), c.req.param('id')))
 })
 
 /** POST /api/applications/import — admin spreadsheet import. */

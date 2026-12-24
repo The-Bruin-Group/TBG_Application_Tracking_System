@@ -11,6 +11,7 @@ import {
   storagePathBelongsTo,
 } from '../authz/policies'
 import { serviceClient } from './client'
+import { chunks } from './shape'
 
 /**
  * Files in the `documents` bucket. The browser never reads or writes the bucket
@@ -185,11 +186,11 @@ export async function signDocumentUrls(
   }
 
   // 100 paths per lookup keeps the `in` filter's URL short.
-  for (let i = 0; i < rest.length; i += LOOKUP_CHUNK) {
+  for (const batch of chunks(rest, LOOKUP_CHUNK)) {
     const { data, error } = await serviceClient(env)
       .from('documents')
       .select('kind, storage_path, application:applications(id, applicant_id, cycle:cycles(current_stage, applications_close_at))')
-      .in('storage_path', rest.slice(i, i + LOOKUP_CHUNK))
+      .in('storage_path', batch)
     if (error) throw new Error(`document lookup failed: ${error.message}`)
 
     for (const row of (data ?? []) as unknown as {

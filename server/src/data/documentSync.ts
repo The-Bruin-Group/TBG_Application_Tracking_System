@@ -1,5 +1,6 @@
 import type { Bindings, DocSyncMessage } from '../types'
 import { serviceClient } from './client'
+import { chunks } from './shape'
 
 /**
  * The documents-table and Storage side of the Drive import: the doc-sync queue
@@ -160,9 +161,7 @@ export async function chargeReenqueued(env: Bindings, rows: StalledImport[]) {
 
   const updates: { attempts: number; ids: string[] }[] = []
   for (const [attempts, ids] of byAttempts) {
-    for (let i = 0; i < ids.length; i += CHARGE_CHUNK) {
-      updates.push({ attempts, ids: ids.slice(i, i + CHARGE_CHUNK) })
-    }
+    for (const batch of chunks(ids, CHARGE_CHUNK)) updates.push({ attempts, ids: batch })
   }
 
   const db = serviceClient(env)
