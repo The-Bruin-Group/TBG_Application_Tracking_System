@@ -1967,28 +1967,6 @@ create trigger users_staff_domain
 -- Signup: every new account is an applicant
 -- ---------------------------------------------------------------------------
 
--- Best-effort first/last split for legacy single-field names. A name with no
--- space is all first name and an EMPTY surname: the old inline version used
--- substr(n, strpos(n,' ') + 1), and strpos returns 0 when there is no space, so
--- 'Cher' came back as first 'Cher', last 'Cher' and stored as "Cher Cher".
--- No longer called at signup (names come straight from the form); retained for
--- any remaining callers of the single-field split.
-create or replace function split_full_name(p_name text)
-returns table (first_name text, last_name text)
-language sql immutable as $$
-  with cleaned as (
-    select btrim(regexp_replace(coalesce(p_name, ''), '\s+', ' ', 'g')) as n
-  )
-  select
-    case when n = '' then '' else split_part(n, ' ', 1) end,
-    case
-      when n = '' then ''
-      when strpos(n, ' ') = 0 then ''
-      else substr(n, strpos(n, ' ') + 1)
-    end
-  from cleaned;
-$$;
-
 create or replace function handle_new_user() returns trigger
 language plpgsql security definer set search_path = public, pg_temp as $$
 declare
@@ -2415,6 +2393,78 @@ grant execute on function application_rankings(uuid, applicant_pool) to service_
 -- constant; the global μ and zero-centering keep results sane but not provably
 -- comparable across islands. For a single round of a club cohort this is
 -- almost always fine.
+-- The model above, for whoever gathers the observations: one entry per score in
+-- each of p_candidate, p_scorer (indexes from 1) and p_score. Returns
+-- μ + candidate_i for each candidate, not yet clamped.
+create or replace function fit_candidate_scores(
+  p_candidate    integer[],
+  p_scorer       integer[],
+  p_score        double precision[],
+  p_n_candidates integer,
+  p_n_scorers    integer
+)
+returns double precision[]
+language plpgsql immutable security invoker set search_path = public as $$
+declare
+  mu     double precision;
+  c      double precision[] := array_fill(0::double precision, array[p_n_candidates]);
+  r      double precision[] := array_fill(0::double precision, array[p_n_scorers]);
+  c_sum  double precision[];
+  c_cnt  integer[];
+  r_sum  double precision[];
+  r_cnt  integer[];
+  m      integer := cardinality(p_score);
+  it     integer;
+  k      integer;
+  i      integer;
+  rmean  double precision;
+  lambda constant double precision := 1.0; -- scorer-effect shrinkage
+  iters  constant integer          := 100;
+begin
+  select avg(x) into mu from unnest(p_score) x;
+
+  for it in 1..iters loop
+    -- Candidate effects: mean residual after removing μ and the scorer effect.
+    c_sum := array_fill(0::double precision, array[p_n_candidates]);
+    c_cnt := array_fill(0, array[p_n_candidates]);
+    for k in 1..m loop
+      c_sum[p_candidate[k]] := c_sum[p_candidate[k]] + (p_score[k] - mu - r[p_scorer[k]]);
+      c_cnt[p_candidate[k]] := c_cnt[p_candidate[k]] + 1;
+    end loop;
+    for i in 1..p_n_candidates loop
+      if c_cnt[i] > 0 then
+        c[i] := c_sum[i] / c_cnt[i];
+      end if;
+    end loop;
+
+    -- Scorer effects: ridge-regularized mean residual after μ and candidate.
+    r_sum := array_fill(0::double precision, array[p_n_scorers]);
+    r_cnt := array_fill(0, array[p_n_scorers]);
+    for k in 1..m loop
+      r_sum[p_scorer[k]] := r_sum[p_scorer[k]] + (p_score[k] - mu - c[p_candidate[k]]);
+      r_cnt[p_scorer[k]] := r_cnt[p_scorer[k]] + 1;
+    end loop;
+    for i in 1..p_n_scorers loop
+      r[i] := r_sum[i] / (r_cnt[i] + lambda);
+    end loop;
+
+    -- Anchor: scorer effects sum to zero, keeping μ + candidate on-scale.
+    select avg(x) into rmean from unnest(r) x;
+    for i in 1..p_n_scorers loop
+      r[i] := r[i] - rmean;
+    end loop;
+  end loop;
+
+  for i in 1..p_n_candidates loop
+    c[i] := mu + c[i];
+  end loop;
+  return c;
+end;
+$$;
+
+revoke all on function fit_candidate_scores(integer[], integer[], double precision[], integer, integer)
+  from public, anon, authenticated, service_role;
+
 create or replace function application_scores_adjusted(p_cycle uuid, p_stage stage)
 returns table (
   application_id uuid,
@@ -2432,20 +2482,7 @@ declare
   v_ov      double precision[]; -- observation -> score
   n         integer;            -- candidates
   nr        integer;            -- reviewers
-  m         integer;            -- observations
-  mu        double precision;
-  c         double precision[]; -- candidate effects
-  r         double precision[]; -- reviewer effects
-  c_sum     double precision[];
-  c_cnt     integer[];
-  r_sum     double precision[];
-  r_cnt     integer[];
-  it        integer;
-  k         integer;
-  i         integer;
-  rmean     double precision;
-  lambda    constant double precision := 1.0; -- reviewer-effect shrinkage
-  iters     constant integer          := 100;
+  v_fit     double precision[]; -- fitted score per candidate
 begin
 
   select array_agg(distinct rs.application_id order by rs.application_id)
@@ -2478,44 +2515,8 @@ begin
   where rs.cycle_id = p_cycle and rs.stage = p_stage
     and rs.submitted_at is not null and rs.is_complete
     and rs.overall_score is not null;
-  m := coalesce(array_length(v_ov, 1), 0);
 
-  select avg(x) into mu from unnest(v_ov) x;
-
-  c := array_fill(0::double precision, array[n]);
-  r := array_fill(0::double precision, array[nr]);
-
-  for it in 1..iters loop
-    -- Candidate effects: mean residual after removing μ and the reviewer effect.
-    c_sum := array_fill(0::double precision, array[n]);
-    c_cnt := array_fill(0, array[n]);
-    for k in 1..m loop
-      c_sum[v_oa[k]] := c_sum[v_oa[k]] + (v_ov[k] - mu - r[v_or[k]]);
-      c_cnt[v_oa[k]] := c_cnt[v_oa[k]] + 1;
-    end loop;
-    for i in 1..n loop
-      if c_cnt[i] > 0 then
-        c[i] := c_sum[i] / c_cnt[i];
-      end if;
-    end loop;
-
-    -- Reviewer effects: ridge-regularized mean residual after μ and candidate.
-    r_sum := array_fill(0::double precision, array[nr]);
-    r_cnt := array_fill(0, array[nr]);
-    for k in 1..m loop
-      r_sum[v_or[k]] := r_sum[v_or[k]] + (v_ov[k] - mu - c[v_oa[k]]);
-      r_cnt[v_or[k]] := r_cnt[v_or[k]] + 1;
-    end loop;
-    for i in 1..nr loop
-      r[i] := r_sum[i] / (r_cnt[i] + lambda);
-    end loop;
-
-    -- Anchor: reviewer effects sum to zero, keeping μ + candidate on-scale.
-    select avg(x) into rmean from unnest(r) x;
-    for i in 1..nr loop
-      r[i] := r[i] - rmean;
-    end loop;
-  end loop;
+  v_fit := fit_candidate_scores(v_oa, v_or, v_ov, n, nr);
 
   -- Subquery columns are aliased to non-OUT names (mean_val/cnt) so plpgsql
   -- never confuses them with the RETURNS TABLE output columns. The adjusted
@@ -2524,8 +2525,8 @@ begin
   select
     v_app_ids[gs.idx],
     agg.mean_val,
-    round(greatest(1.0, least(5.0, mu + c[gs.idx]))::numeric, 4),
-    round((greatest(1.0, least(5.0, mu + c[gs.idx])) - agg.mean_val)::numeric, 4),
+    round(greatest(1.0, least(5.0, v_fit[gs.idx]))::numeric, 4),
+    round((greatest(1.0, least(5.0, v_fit[gs.idx])) - agg.mean_val)::numeric, 4),
     agg.cnt
   from generate_series(1, n) as gs(idx)
   cross join lateral (
@@ -2986,8 +2987,8 @@ alter table deliberation_flags enable row level security;
 comment on table deliberation_flags is
   'Admin flags on candidates during one round''s deliberation (#165). Row = flagged. Written only by the Worker.';
 
--- Bias-adjusted scoring engine for deliberation votes (two-way additive model:
--- ridge-regularized alternating means over candidate and voter effects).
+-- Bias-adjusted deliberation votes: the same model as the rubric rounds,
+-- fit_candidate_scores(), with voters as the scorers.
 create or replace function deliberation_scores_adjusted(p_cycle uuid, p_stage stage)
 returns table (
   application_id uuid,
@@ -3008,19 +3009,7 @@ declare
   n           integer;            -- candidates
   nr          integer;            -- voters
   m           integer;            -- observations
-  mu          double precision;
-  c           double precision[]; -- candidate effects
-  r           double precision[]; -- voter effects
-  c_sum       double precision[];
-  c_cnt       integer[];
-  r_sum       double precision[];
-  r_cnt       integer[];
-  it          integer;
-  k           integer;
-  i           integer;
-  rmean       double precision;
-  lambda      constant double precision := 1.0; -- voter-effect shrinkage
-  iters       constant integer          := 100;
+  v_fit       double precision[]; -- fitted score per candidate
 begin
 
   select array_agg(distinct dv.application_id order by dv.application_id)
@@ -3059,39 +3048,7 @@ begin
     return;
   end if;
 
-  select avg(val) into mu from unnest(v_ov) as val;
-
-  c := array_fill(0.0::double precision, array[n]);
-  r := array_fill(0.0::double precision, array[nr]);
-
-  for it in 1..iters loop
-    c_sum := array_fill(0.0::double precision, array[n]);
-    c_cnt := array_fill(0, array[n]);
-    for k in 1..m loop
-      c_sum[v_oa[k]] := c_sum[v_oa[k]] + (v_ov[k] - mu - r[v_ovr[k]]);
-      c_cnt[v_oa[k]] := c_cnt[v_oa[k]] + 1;
-    end loop;
-    for i in 1..n loop
-      if c_cnt[i] > 0 then
-        c[i] := c_sum[i] / c_cnt[i];
-      end if;
-    end loop;
-
-    r_sum := array_fill(0.0::double precision, array[nr]);
-    r_cnt := array_fill(0, array[nr]);
-    for k in 1..m loop
-      r_sum[v_ovr[k]] := r_sum[v_ovr[k]] + (v_ov[k] - mu - c[v_oa[k]]);
-      r_cnt[v_ovr[k]] := r_cnt[v_ovr[k]] + 1;
-    end loop;
-    for i in 1..nr loop
-      r[i] := r_sum[i] / (r_cnt[i] + lambda);
-    end loop;
-
-    select avg(val) into rmean from unnest(r) as val;
-    for i in 1..nr loop
-      r[i] := r[i] - coalesce(rmean, 0.0);
-    end loop;
-  end loop;
+  v_fit := fit_candidate_scores(v_oa, v_ovr, v_ov, n, nr);
 
   return query
   with stats as (
@@ -3108,8 +3065,8 @@ begin
   select
     v_app_ids[idx] as application_id,
     round(s.raw_avg, 2) as raw_mean,
-    round(greatest(1.0, least(5.0, (mu + c[idx])))::numeric, 2) as adjusted_mean,
-    round((greatest(1.0, least(5.0, (mu + c[idx])))::numeric - s.raw_avg), 2) as adjustment,
+    round(greatest(1.0, least(5.0, v_fit[idx]))::numeric, 2) as adjusted_mean,
+    round((greatest(1.0, least(5.0, v_fit[idx]))::numeric - s.raw_avg), 2) as adjustment,
     s.vote_cnt as n_reviews,
     s.min_s    as low_score,
     s.max_s    as high_score
