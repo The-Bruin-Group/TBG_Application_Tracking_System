@@ -269,7 +269,7 @@ describe('poolsAfterSwap — the badge preview for a trade', () => {
 
   it('turns BOTH groups mixed on a cross-pool trade', () => {
     // A move only ever dirties one group; a trade dirties both at once, which
-    // is why the warning cannot reuse poolAfterAdding.
+    // is why the warning names both groups.
     const from = freshmanGroup('1', 2)
     const to = sophomoreGroup('2', 2)
     assert.deepEqual(
