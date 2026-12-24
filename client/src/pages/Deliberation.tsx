@@ -19,7 +19,9 @@ import {
   deliberationAdjustedScoresQuery,
   deliberationDetailQuery,
   deliberationRosterQuery,
+  makeupQuery,
 } from '../lib/queries'
+import { MAKEUP_STAGES } from '../lib/makeups'
 import { usePersistedToggle } from '../components/usePersistedToggle'
 import { extractKeywords, type WordFrequency } from '../lib/wordCloud'
 import { deliberationNotes, notesMatching } from '../lib/deliberationNotes'
@@ -220,6 +222,14 @@ export default function Deliberation() {
     }
     return map
   }, [delibAdjustedRows])
+
+  // Make-up scores rank with everyone else's; the badge only says where they
+  // came from (#175).
+  const { data: makeupIds } = useQuery({
+    ...makeupQuery(cycle?.id, currentStage),
+    enabled: !!cycle && MAKEUP_STAGES.includes(currentStage),
+  })
+  const makeupAppIds = useMemo(() => new Set(makeupIds ?? []), [makeupIds])
 
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [searchQuery, setSearchQuery] = useState('')
@@ -681,6 +691,7 @@ export default function Deliberation() {
           onCohortFilterChange={setCohortFilter}
           cohortCounts={cohortCounts}
           ranks={ranks}
+          makeupAppIds={makeupAppIds}
           statusFilter={statusFilter}
           onStatusFilterChange={setStatusFilter}
           currentStage={currentStage}
@@ -696,6 +707,7 @@ export default function Deliberation() {
         {/* Middle Column: Rendered Candidate Dossier */}
         <DeliberationDossier
           activeCandidate={activeCandidate}
+          isMakeup={!!activeCandidate && makeupAppIds.has(activeCandidate.application.id)}
           currentStage={currentStage}
           nextCohortStage={nextCohortStage}
           isFinalStage={isFinalStage}

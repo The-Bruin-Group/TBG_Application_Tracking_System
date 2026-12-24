@@ -1,4 +1,5 @@
 import type { ApplicantPool, GroupPool } from '../types'
+import { isUpcomingMakeup } from './makeups'
 
 /** The identity the picker needs for anyone already seated in a group. */
 export interface MoveTargetMember {
@@ -167,14 +168,19 @@ export function poolsAfterSwap(input: {
  * and treating "not loaded yet" as "nobody came" would offer to empty every
  * group in the round. The database refuses that case too, but the button
  * should never get that far.
+ *
+ * A make-up group that hasn't met yet has no no-shows, and the sweep skips it.
  */
 export function countSeatedNoShows(
-  groups: { members: { application_id: string }[] }[],
+  groups: { is_makeup?: boolean; members: { application_id: string }[] }[],
   checkedInAppIds: Set<string> | null,
 ): number | null {
   if (!checkedInAppIds) return null
   return groups.reduce(
-    (n, group) => n + group.members.filter((m) => !checkedInAppIds.has(m.application_id)).length,
+    (n, group) =>
+      isUpcomingMakeup(group, checkedInAppIds)
+        ? n
+        : n + group.members.filter((m) => !checkedInAppIds.has(m.application_id)).length,
     0,
   )
 }

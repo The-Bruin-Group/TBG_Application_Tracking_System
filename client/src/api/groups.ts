@@ -1,5 +1,5 @@
 import type { ApplicantPool, GradeCohort, GroupPool, Stage, Standing } from '../types'
-import { apiGet, apiPost } from '../lib/api'
+import { apiDelete, apiGet, apiPatch, apiPost } from '../lib/api'
 
 export interface PnmGroupMember {
   application_id: string
@@ -29,6 +29,8 @@ export interface PnmGroup {
   capacity: number
   scheduled_at: string | null
   location: string | null
+  /** An extra group for people who missed the round (#175). */
+  is_makeup: boolean
   members: PnmGroupMember[]
   hosts: PnmGroupHost[]
 }
@@ -166,6 +168,39 @@ export async function clearNotCheckedInPnmMembers(
     cycleId,
     stage,
   })
+}
+
+export interface MakeupDetails {
+  scheduled_at: string | null
+  location: string | null
+}
+
+export interface CreateMakeupGroupResult {
+  group_id: string
+  label: string
+  applicants_assigned: number
+}
+
+/** Add a make-up group to a drawn round and seat these applicants (admin only). */
+export function createMakeupGroup(
+  input: { cycle_id: string; stage: Stage; application_ids: string[] } & MakeupDetails,
+): Promise<CreateMakeupGroupResult> {
+  return apiPost<CreateMakeupGroupResult>('/api/groups/makeup', input)
+}
+
+export function updateMakeupGroup(groupId: string, input: MakeupDetails): Promise<void> {
+  return apiPatch<void>(`/api/groups/makeup/${groupId}`, input)
+}
+
+/** Refused while anyone is still in the group. */
+export function deleteMakeupGroup(groupId: string): Promise<void> {
+  return apiDelete<void>(`/api/groups/makeup/${groupId}`)
+}
+
+/** Applications seated in a round's make-up groups, including any since rejected. */
+export function listMakeupApplicationIds(cycleId: string, stage: Stage): Promise<string[]> {
+  const params = new URLSearchParams({ cycle_id: cycleId, stage })
+  return apiGet<string[]>(`/api/groups/makeup?${params}`)
 }
 
 export interface SwapGroupMembersResult {

@@ -2,7 +2,7 @@ import { describe, it, beforeEach, afterEach } from 'node:test'
 import assert from 'node:assert/strict'
 import crypto from 'node:crypto'
 import { clearActorCache } from '../authz/actor'
-import { SERVICE_KEY, answerUsers, call, pgrst, pgrstError, user } from './support/worker'
+import { SERVICE_KEY, answerUsers, call, eqFilter, pgrst, pgrstError, user } from './support/worker'
 
 const ADMIN = user('admin')
 const MEMBER = user('member')
@@ -17,9 +17,12 @@ const APP_B_ID = crypto.randomUUID()
 
 interface Captured {
   rpcs: { name: string; body: any }[]
+  writes: { method: string; url: string; body: any }[]
   headers: Headers[]
 }
 let captured: Captured
+/** What a read or write of pnm_groups answers. */
+let groupRows: unknown[]
 let rpcError: { code: string; message: string } | null
 
 const RESULTS: Record<string, unknown> = {
@@ -36,6 +39,9 @@ const RESULTS: Record<string, unknown> = {
   clear_not_checked_in_pnm_members_for_actor: {
     removed: 7, assignments_removed: 9, application_ids: [APP_ID, APP_B_ID],
   },
+  create_makeup_pnm_group_for_actor: {
+    group_id: GROUP_ID, label: 'Coffee Chat Make-up 1', applicants_assigned: 2,
+  },
   swap_pnm_group_members_for_actor: {
     swapped: true,
     a_from_group_id: 'g-a', a_to_group_id: 'g-b', a_from_group_pool: 'mixed',
@@ -47,7 +53,7 @@ const RESULTS: Record<string, unknown> = {
 const realFetch = globalThis.fetch
 
 function installStub() {
-  captured = { rpcs: [], headers: [] }
+  captured = { rpcs: [], writes: [], headers: [] }
   globalThis.fetch = (async (input: any, init?: RequestInit): Promise<Response> => {
     const url = typeof input === 'string' ? input : input.url
     captured.headers.push(new Headers(init?.headers))
@@ -59,6 +65,11 @@ function installStub() {
       captured.rpcs.push({ name: rpc[1], body: JSON.parse(init!.body as string) })
       if (rpcError) return pgrstError(400, rpcError)
       return new Response(JSON.stringify(RESULTS[rpc[1]] ?? null), { status: 200, headers: { 'content-type': 'application/json' } })
+    }
+    if (url.includes('/rest/v1/pnm_groups')) {
+      const method = init?.method ?? 'GET'
+      if (method !== 'GET') captured.writes.push({ method, url, body: init?.body ? JSON.parse(init.body as string) : null })
+      return pgrst(init, groupRows)
     }
     return pgrst(init, null)
   }) as typeof fetch
@@ -72,10 +83,17 @@ const REMOVE = { application_id: APP_ID, stage: 'coffee_chat' }
 const CLEAR = { cycle_id: CYCLE_ID, stage: 'coffee_chat' }
 const SWAP = { application_a_id: APP_ID, application_b_id: APP_B_ID, stage: 'coffee_chat' }
 
+const MAKEUP = {
+  cycle_id: CYCLE_ID, stage: 'coffee_chat', application_ids: [APP_ID, APP_B_ID],
+  scheduled_at: '2027-01-20T02:00:00.000Z', location: 'Kerckhoff',
+}
+const DETAILS = { scheduled_at: null, location: ' ' }
+
 describe('groups', () => {
   beforeEach(() => {
     clearActorCache()
     rpcError = null
+    groupRows = []
     installStub()
   })
 
@@ -90,7 +108,7 @@ describe('groups', () => {
   it('every write is admin only — a member gets 403 and nothing is called', async () => {
     for (const [path, body] of [
       ['generate', GENERATE], ['reset', RESET], ['move', MOVE],
-      ['remove', REMOVE], ['clear-no-shows', CLEAR], ['swap', SWAP],
+      ['remove', REMOVE], ['clear-no-shows', CLEAR], ['swap', SWAP], ['makeup', MAKEUP],
     ] as const) {
       const res = await call('POST', `/api/groups/${path}`, MEMBER.id, body)
       assert.equal(res.status, 403, path)
@@ -207,6 +225,73 @@ describe('groups', () => {
     const res = await call('POST', '/api/groups/move', ADMIN.id, MOVE)
     assert.equal(res.status, 500)
     assert.deepEqual(await res.json(), { detail: 'Internal Server Error' })
+  })
+
+  it('a make-up group is one rpc, with the caller as the actor', async () => {
+    const res = await call('POST', '/api/groups/makeup', ADMIN.id, { ...MAKEUP, p_actor: MEMBER.id })
+    assert.equal(res.status, 201)
+    assert.deepEqual(captured.rpcs, [{
+      name: 'create_makeup_pnm_group_for_actor',
+      body: {
+        p_cycle: CYCLE_ID, p_stage: 'coffee_chat', p_applications: [APP_ID, APP_B_ID],
+        p_scheduled_at: MAKEUP.scheduled_at, p_location: 'Kerckhoff', p_actor: ADMIN.id,
+      },
+    }])
+    assert.deepEqual(await res.json(), RESULTS.create_makeup_pnm_group_for_actor)
+  })
+
+  it('make-ups are coffee chat only, for 1 to 12 people', async () => {
+    for (const bad of [
+      { stage: 'group_showcase' },
+      { application_ids: [] },
+      { application_ids: Array.from({ length: 13 }, () => crypto.randomUUID()) },
+      { scheduled_at: 'tomorrow' },
+    ]) {
+      const res = await call('POST', '/api/groups/makeup', ADMIN.id, { ...MAKEUP, ...bad })
+      assert.equal(res.status, 422, JSON.stringify(bad))
+    }
+    assert.equal(captured.rpcs.length, 0)
+  })
+
+  it('changing or deleting a make-up is admin only', async () => {
+    assert.equal((await call('PATCH', `/api/groups/makeup/${GROUP_ID}`, MEMBER.id, DETAILS)).status, 403)
+    assert.equal((await call('DELETE', `/api/groups/makeup/${GROUP_ID}`, MEMBER.id)).status, 403)
+    assert.equal(captured.writes.length, 0)
+  })
+
+  it('a make-up edit writes only its time and place, and only to a make-up group', async () => {
+    groupRows = [{ id: GROUP_ID }]
+    const res = await call('PATCH', `/api/groups/makeup/${GROUP_ID}`, ADMIN.id, { ...DETAILS, capacity: 99 })
+    assert.equal(res.status, 204)
+    assert.deepEqual(captured.writes[0].body, { scheduled_at: null, location: null })
+    assert.equal(eqFilter(captured.writes[0].url, 'id'), GROUP_ID)
+    assert.equal(eqFilter(captured.writes[0].url, 'is_makeup'), 'true')
+
+    groupRows = []
+    assert.equal((await call('PATCH', `/api/groups/makeup/${GROUP_ID}`, ADMIN.id, DETAILS)).status, 404)
+  })
+
+  it('only an empty make-up group can be deleted', async () => {
+    groupRows = [{ id: GROUP_ID, pnm_group_members: [{ application_id: APP_ID }] }]
+    assert.equal((await call('DELETE', `/api/groups/makeup/${GROUP_ID}`, ADMIN.id)).status, 409)
+    groupRows = []
+    assert.equal((await call('DELETE', `/api/groups/makeup/${GROUP_ID}`, ADMIN.id)).status, 404)
+    assert.equal(captured.writes.length, 0)
+
+    groupRows = [{ id: GROUP_ID, pnm_group_members: [] }]
+    assert.equal((await call('DELETE', `/api/groups/makeup/${GROUP_ID}`, ADMIN.id)).status, 204)
+    assert.deepEqual(captured.writes.map((w) => w.method), ['DELETE'])
+  })
+
+  it('the make-up list is staff only and flattens to application ids', async () => {
+    const path = `/api/groups/makeup?cycle_id=${CYCLE_ID}&stage=coffee_chat`
+    assert.equal((await call('GET', path, APPLICANT.id)).status, 403)
+    groupRows = [
+      { pnm_group_members: [{ application_id: APP_ID }] },
+      { pnm_group_members: [{ application_id: APP_B_ID }] },
+    ]
+    const res = await call('GET', path, MEMBER.id)
+    assert.deepEqual(await res.json(), [APP_ID, APP_B_ID])
   })
 
   it('every database call uses the service key', async () => {

@@ -15,6 +15,7 @@ import {
   Card,
   EmptyState,
   SectionHeading,
+  formatDateTime,
   ShowPhotosToggle,
   Spinner,
   StageBadge,
@@ -82,12 +83,17 @@ export default function CheckIn() {
 
   // application_id → assigned group, so the roster can name it in one lookup.
   const groupByApp = useMemo(() => {
-    const map = new Map<string, { label: string; hosts: string[] }>()
+    const map = new Map<string, { label: string; hosts: string[]; makeup: string | null }>()
     for (const group of groups ?? []) {
       for (const member of group.members) {
         map.set(member.application_id, {
           label: group.label,
           hosts: group.hosts.map((h) => h.full_name),
+          makeup: group.is_makeup
+            ? [group.scheduled_at && formatDateTime(group.scheduled_at), group.location]
+                .filter(Boolean)
+                .join(' · ') || 'Time not set'
+            : null,
         })
       }
     }
@@ -293,6 +299,11 @@ export default function CheckIn() {
                             <span className="inline-flex items-center rounded-full bg-bruin-50 px-2.5 py-1 text-[11px] font-semibold text-bruin-700 ring-1 ring-inset ring-bruin-100">
                               {group.label}
                             </span>
+                            {group.makeup && (
+                              <div className="mt-1 text-[11px] font-medium text-gold-700">
+                                {group.makeup}
+                              </div>
+                            )}
                             {group.hosts.length > 0 && (
                               <div className="mt-1 text-[11px] text-slate-400">
                                 with {group.hosts.join(', ')}

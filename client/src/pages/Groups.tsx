@@ -1,4 +1,4 @@
-import { useState, useMemo } from 'react'
+import { useState, useMemo, type ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
   claimPnmGroupReviews,
@@ -14,7 +14,7 @@ import {
   type PnmGroup,
   type PnmGroupMember,
 } from '../api/groups'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { attendanceQuery, groupableQuery, groupsQuery } from '../lib/queries'
 import { usePersistedToggle } from '../components/usePersistedToggle'
 import { ROSTER_HEADSHOTS_KEY } from '../lib/headshots'
@@ -28,8 +28,11 @@ import {
   Spinner,
 } from '../components/ui'
 import { CheckIcon } from '../components/icons'
+import { MakeupGroupDetails } from '../components/groups/MakeupGroupDetails'
+import { MakeupGroupForm } from '../components/groups/MakeupGroupForm'
 import { MoveApplicantMenu } from '../components/groups/MoveApplicantMenu'
 import { countSeatedNoShows, type MoveTargetGroup } from '../lib/groupMoves'
+import { isUpcomingMakeup, MAKEUP_STAGES } from '../lib/makeups'
 import { useCycle } from '../context/CycleContext'
 import { useAuthedSession } from '../context/SessionContext'
 import {
@@ -48,6 +51,7 @@ export default function Groups() {
   const { role, user } = useAuthedSession()
   const { cycle } = useCycle()
   const navigate = useNavigate()
+  const queryClient = useQueryClient()
   const stage = cycle?.current_stage ?? null
   const canGroup = stage ? GROUPABLE_STAGES.includes(stage) : false
   const [busyGroup, setBusyGroup] = useState<string | null>(null)
@@ -56,6 +60,7 @@ export default function Groups() {
   const [groupSize, setGroupSize] = useState(DEFAULT_GROUP_SIZE)
   const [message, setMessage] = useState<string | null>(null)
   const [movingAppId, setMovingAppId] = useState<string | null>(null)
+  const [addingMakeup, setAddingMakeup] = useState(false)
 
   /**
    * Photos on the group lists, off by default and sharing the roster's key.
@@ -142,12 +147,31 @@ export default function Groups() {
     [groupable, groupedAppIds],
   )
 
+  // Ungrouped alone isn't "missed": someone checked in can be between groups.
+  const missedUngrouped = useMemo(
+    () => ungrouped.filter((app) => checkedInAppIds && !checkedInAppIds.has(app.application_id)),
+    [ungrouped, checkedInAppIds],
+  )
+
   // Null until attendance loads — the same guard as checkedInAppIds. An empty
   // set would read as "nobody came" and make the sweep offer to empty the round.
   const seatedNoShowCount = useMemo(
     () => countSeatedNoShows(groups ?? [], checkedInAppIds),
     [groups, checkedInAppIds],
   )
+
+  // Every group change can move someone in or out of a make-up, which
+  // deliberation and the missed list read under a key of their own.
+  async function refreshGroups() {
+    queryClient.invalidateQueries({ queryKey: ['makeup', cycle?.id] })
+    await refetch()
+  }
+
+  async function handleMakeupChanged(note: string) {
+    setAddingMakeup(false)
+    setMessage(note)
+    await refreshGroups()
+  }
 
   async function handleGenerate() {
     if (!cycle || !stage) return
@@ -156,7 +180,7 @@ export default function Groups() {
     try {
       const result = await generatePnmGroups(cycle.id, stage, groupSize)
       setMessage(`Created ${result.groups_created} groups for ${result.applicants_assigned} applicants.`)
-      await refetch()
+      await refreshGroups()
     } catch (err) {
       setMessage(err instanceof Error ? err.message : 'Failed to generate groups.')
     } finally {
@@ -178,7 +202,7 @@ export default function Groups() {
       setMessage(
         `Regenerated ${result.groups_created} groups for ${result.applicants_assigned} applicants.`,
       )
-      await refetch()
+      await refreshGroups()
     } catch (err) {
       setMessage(err instanceof Error ? err.message : 'Failed to regenerate groups.')
     } finally {
@@ -202,7 +226,7 @@ export default function Groups() {
         )
       }
       setMessage(parts.join(' '))
-      await refetch()
+      await refreshGroups()
     } catch (err) {
       setMessage(err instanceof Error ? err.message : 'Failed to move applicant.')
     } finally {
@@ -228,7 +252,7 @@ export default function Groups() {
         )
       }
       setMessage(parts.join(' '))
-      await refetch()
+      await refreshGroups()
     } catch (err) {
       setMessage(err instanceof Error ? err.message : 'Failed to swap applicants.')
     } finally {
@@ -249,7 +273,7 @@ export default function Groups() {
           ? `Moved ${applicantName} out of their group (${result.assignments_removed} grading assignment${result.assignments_removed === 1 ? '' : 's'} cleared).`
           : `${applicantName} was already out of a group.`,
       )
-      await refetch()
+      await refreshGroups()
     } catch (err) {
       setMessage(err instanceof Error ? err.message : 'Failed to remove the applicant.')
     } finally {
@@ -273,7 +297,7 @@ export default function Groups() {
       setMessage(
         `Moved ${result.removed} applicant${result.removed === 1 ? '' : 's'} out of their groups.`,
       )
-      await refetch()
+      await refreshGroups()
     } catch (err) {
       setMessage(err instanceof Error ? err.message : 'Failed to clear the no-shows.')
     } finally {
@@ -401,7 +425,14 @@ export default function Groups() {
               <Button
                 variant="secondary"
                 onClick={() => setConfirmingReset(true)}
-                disabled={generating}
+                // The draw itself only runs in setup, so past it this would
+                // delete every group and then fail to replace them.
+                disabled={generating || cycle.current_phase !== 'setup'}
+                title={
+                  cycle.current_phase !== 'setup'
+                    ? 'Groups can only be redrawn during setup'
+                    : undefined
+                }
               >
                 Regenerate groups
               </Button>
@@ -414,7 +445,8 @@ export default function Groups() {
         <Card className="border-danger/30 bg-danger-bg/40 px-4 py-3">
           <p className="text-sm text-slate-700">
             This deletes the current {STAGE_LABELS[stage]} groups and reshuffles everyone,
-            including candidates who advanced since they were last drawn. Members who claimed
+            including anyone in a make-up group and candidates who advanced since they were last
+            drawn. Members who claimed
             groups will need to re-claim, and their grading assignments are cleared —{' '}
             <span className="font-semibold">already-submitted grades are kept.</span>
           </p>
@@ -435,7 +467,22 @@ export default function Groups() {
           moveTargets={moveTargets}
           movingAppId={movingAppId}
           onMove={handleMove}
-        />
+          onAddMakeup={
+            MAKEUP_STAGES.includes(stage) && missedUngrouped.length > 0 && !addingMakeup
+              ? () => setAddingMakeup(true)
+              : undefined
+          }
+        >
+          {addingMakeup && (
+            <MakeupGroupForm
+              cycleId={cycle.id}
+              stage={stage}
+              applicants={missedUngrouped}
+              onCreated={handleMakeupChanged}
+              onCancel={() => setAddingMakeup(false)}
+            />
+          )}
+        </UnassignedCard>
       )}
 
       {groupRows.length === 0 ? (
@@ -468,6 +515,7 @@ export default function Groups() {
               onMove={handleMove}
               onSwap={handleSwap}
               onRemoveNoShow={handleRemoveNoShow}
+              onMakeupChanged={handleMakeupChanged}
             />
           ))}
         </div>
@@ -491,6 +539,7 @@ function GroupCard({
   onMove,
   onSwap,
   onRemoveNoShow,
+  onMakeupChanged,
 }: {
   group: PnmGroup
   currentUserId: string
@@ -509,9 +558,12 @@ function GroupCard({
   onMove: (applicationId: string, toGroupId: string) => void
   onSwap: (applicationId: string, partnerApplicationId: string) => void
   onRemoveNoShow: (applicationId: string, applicantName: string) => void
+  onMakeupChanged: (message: string) => void
 }) {
   const [confirmingRemoveId, setConfirmingRemoveId] = useState<string | null>(null)
   const chosen = group.hosts.some((host) => host.member_id === currentUserId)
+  // Absence isn't a verdict on people whose make-up hasn't happened.
+  const upcoming = checkedInAppIds !== null && isUpcomingMakeup(group, checkedInAppIds)
   const checkedInCount = group.members.filter((m) =>
     checkedInAppIds?.has(m.application_id),
   ).length
@@ -525,6 +577,11 @@ function GroupCard({
             <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-600">
               {GROUP_POOL_LABELS[group.pool]}
             </span>
+            {group.is_makeup && (
+              <span className="rounded-full bg-gold-100 px-2 py-0.5 text-[11px] font-semibold text-gold-700">
+                Make-up
+              </span>
+            )}
           </div>
           <p className="mt-1 text-xs text-slate-500">
             {group.members.length} / {group.capacity} applicants
@@ -546,6 +603,10 @@ function GroupCard({
           </Button>
         )}
       </div>
+
+      {group.is_makeup && (
+        <MakeupGroupDetails group={group} canEdit={canMove} onChanged={onMakeupChanged} />
+      )}
 
       <ul className="divide-y divide-slate-100">
         {group.members.map((member) => {
@@ -608,7 +669,7 @@ function GroupCard({
                 {checkedInAppIds && (
                   <AttendanceBadge
                     checkedIn={checkedInAppIds.has(member.application_id)}
-                    decided={phase !== undefined && phase !== 'setup'}
+                    decided={phase !== undefined && phase !== 'setup' && !upcoming}
                   />
                 )}
                 {canMove && (
@@ -629,7 +690,8 @@ function GroupCard({
               {confirming && (
                 <div className="mt-2 flex flex-wrap items-center justify-end gap-2 rounded-lg border border-warning/30 bg-warning-bg/60 px-3 py-2 sm:ml-11">
                   <p className="min-w-0 flex-1 text-xs text-slate-700">
-                    <span className="font-semibold">{member.full_name}</span> never checked in.
+                    <span className="font-semibold">{member.full_name}</span>{' '}
+                    {upcoming ? 'hasn’t checked in yet.' : 'never checked in.'}
                     Take them out of {group.label}? They stay in the round, and can be placed
                     again if they turn up.
                   </p>
@@ -690,6 +752,8 @@ function UnassignedCard({
   moveTargets,
   movingAppId,
   onMove,
+  onAddMakeup,
+  children,
 }: {
   applicants: PnmGroupMember[]
   stage: Stage
@@ -698,18 +762,30 @@ function UnassignedCard({
   moveTargets: MoveTargetGroup[]
   movingAppId: string | null
   onMove: (applicationId: string, toGroupId: string) => void
+  /** Opens the make-up form; absent when it doesn't apply or is already open. */
+  onAddMakeup?: () => void
+  /** The open make-up form, above the list. */
+  children?: ReactNode
 }) {
   return (
     <Card className="overflow-hidden border-gold-300/60">
-      <div className="border-b border-slate-200 bg-gold-50/50 px-5 py-4">
-        <h2 className="text-base font-semibold text-slate-900">
-          Not checked in ({applicants.length})
-        </h2>
-        <p className="mt-1 text-xs text-slate-600">
-          Eligible for {STAGE_LABELS[stage]} but sitting in no group. If one of them turns
-          up, place them straight back without reshuffling the round.
-        </p>
+      <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-200 bg-gold-50/50 px-5 py-4">
+        <div className="min-w-0 flex-1">
+          <h2 className="text-base font-semibold text-slate-900">
+            Not checked in ({applicants.length})
+          </h2>
+          <p className="mt-1 text-xs text-slate-600">
+            Eligible for {STAGE_LABELS[stage]} but sitting in no group. If one of them turns
+            up, place them straight back without reshuffling the round.
+          </p>
+        </div>
+        {onAddMakeup && (
+          <Button size="sm" onClick={onAddMakeup}>
+            Add make-up group
+          </Button>
+        )}
       </div>
+      {children}
 
       <ul className="divide-y divide-slate-100">
         {applicants.map((applicant) => (
