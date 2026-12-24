@@ -27,6 +27,7 @@ export function DeliberationRoster({
   onCohortFilterChange,
   cohortCounts,
   ranks,
+  makeupAppIds,
   statusFilter,
   onStatusFilterChange,
   currentStage,
@@ -55,6 +56,8 @@ export function DeliberationRoster({
   cohortCounts: Record<GradeCohort, number> & { total: number }
   /** Each candidate's rank in the whole round (see rankCandidates); null if unscored. */
   ranks: Map<string, number | null>
+  /** Candidates seated in one of this round's make-up groups (#175). */
+  makeupAppIds: Set<string>
   statusFilter: StatusFilter
   onStatusFilterChange: (s: StatusFilter) => void
   currentStage: Stage
@@ -252,6 +255,11 @@ export function DeliberationRoster({
                     ) : (
                       <span className="inline-flex items-center rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600">
                         Undecided
+                      </span>
+                    )}
+                    {makeupAppIds.has(c.application.id) && (
+                      <span className="inline-flex items-center rounded-full bg-gold-100 px-2 py-0.5 text-[11px] font-semibold text-gold-700">
+                        Make-up
                       </span>
                     )}
                     {c.application.decision_notified_at && (

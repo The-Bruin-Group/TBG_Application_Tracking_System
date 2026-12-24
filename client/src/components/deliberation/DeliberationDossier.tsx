@@ -24,6 +24,7 @@ export interface CandidateAdjustedSummary {
 
 export function DeliberationDossier({
   activeCandidate,
+  isMakeup,
   currentStage,
   nextCohortStage,
   isFinalStage,
@@ -46,6 +47,8 @@ export function DeliberationDossier({
   busy,
 }: {
   activeCandidate: DeliberationCandidate | null
+  /** Seated in a make-up group this round (#175). */
+  isMakeup: boolean
   currentStage: Stage
   nextCohortStage: Stage | null
   isFinalStage: boolean
@@ -92,6 +95,11 @@ export function DeliberationDossier({
                 <div>
                   <h2 className="font-display text-xl font-bold text-bruin-900">
                     {activeCandidate.application.full_name}
+                    {isMakeup && (
+                      <span className="ml-2 inline-block rounded-full bg-gold-100 px-2 py-0.5 align-middle font-sans text-[11px] font-semibold text-gold-700">
+                        Make-up
+                      </span>
+                    )}
                   </h2>
                   <p className="text-xs text-slate-500">
                     {[

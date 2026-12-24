@@ -735,6 +735,28 @@ export const ClearNotCheckedInSchema = z.object({
 })
 export type ClearNotCheckedInPayload = z.infer<typeof ClearNotCheckedInSchema>
 
+/** When and where a make-up meets. Both can wait until it's arranged. */
+const MakeupDetails = {
+  scheduled_at: z.string().datetime({ offset: true }).nullable(),
+  location: z.string().trim().max(200).nullable(),
+}
+
+/**
+ * Coffee chats only for now (#175). The database function takes either in-person
+ * round, so offering Group Showcase make-ups means widening this and the
+ * client's MAKEUP_STAGES.
+ */
+export const CreateMakeupGroupSchema = z.object({
+  cycle_id: z.string().uuid(),
+  stage: z.literal('coffee_chat'),
+  application_ids: z.array(z.string().uuid()).min(1).max(12),
+  ...MakeupDetails,
+})
+export type CreateMakeupGroupPayload = z.infer<typeof CreateMakeupGroupSchema>
+
+export const UpdateMakeupGroupSchema = z.object(MakeupDetails)
+export type UpdateMakeupGroupPayload = z.infer<typeof UpdateMakeupGroupSchema>
+
 export const NotifyCandidatesSchema = z.object({
   appIds: z.array(z.string().uuid()).max(2000).optional(),
   app_ids: z.array(z.string().uuid()).max(2000).optional(),

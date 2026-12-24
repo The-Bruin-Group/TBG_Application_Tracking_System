@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { claimPnmGroupReviews } from '../api/groups'
+import { checkInTimes } from '../lib/makeups'
 import {
   buildQueueGroups,
   groupProgress,
@@ -126,6 +127,7 @@ export default function GradingScreen() {
     () => (attendance ? new Set(attendance.map((a) => a.application_id)) : null),
     [attendance],
   )
+  const checkIns = useMemo(() => (attendance ? checkInTimes(attendance) : null), [attendance])
 
   const categories: GradeCategory[] = useMemo(() => {
     return (rawCategories ?? []).map((c) => ({ id: c.key, label: c.label }))
@@ -211,8 +213,8 @@ export default function GradingScreen() {
   // Every group in the round with your progress through it. Built from the
   // full group list: the queue only ever holds the one selected group.
   const groups = useMemo(
-    () => groupProgress(isGroupStage ? pnmGroups : null, (id) => isDone(reviewFor.get(id)), user.id),
-    [isGroupStage, pnmGroups, reviewFor, isDone, user.id],
+    () => groupProgress(isGroupStage ? pnmGroups : null, (id) => isDone(reviewFor.get(id)), user.id, checkIns),
+    [isGroupStage, pnmGroups, reviewFor, isDone, user.id, checkIns],
   )
   const hostedGroupId = groups.find((g) => g.hosting)?.id ?? null
   const activeGroupLabel = groups.find((g) => g.id === selectedGroupId)?.label ?? null

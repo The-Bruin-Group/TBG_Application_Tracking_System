@@ -28,6 +28,13 @@
 --   N9. The bulk clear removes exactly the applicants with no attendance row.
 --  N10. A member calling the new cores directly is stopped by their own rights.
 --  N11. The new *_for_actor entry points refuse a non-service caller.
+--   M1. A make-up group is created, labelled and seated in one call (#175).
+--   M2. The bulk clear leaves a make-up nobody has checked in to alone...
+--   M3. ...even after an early check-in, and clears its no-shows once it has met.
+--   M4. Refused: someone already checked in, nobody chosen, no regular groups
+--       yet, a locked phase, a non-service caller. Nothing is left behind.
+--   M5. Refused: someone already in a group, or rejected.
+--   M6. Only a make-up with nobody active in it can be deleted.
 -- ===========================================================================
 
 begin;
@@ -155,9 +162,12 @@ declare
   v_a5       uuid := '96000000-0000-4000-8000-0000000000a5';
   v_a6       uuid := '96000000-0000-4000-8000-0000000000a6';
   v_a7       uuid := '96000000-0000-4000-8000-0000000000a7';
+  v_a8       uuid := '96000000-0000-4000-8000-0000000000a8';
   v_a9       uuid := '96000000-0000-4000-8000-0000000000a9';
   v_cycle    uuid := '96000000-0000-4000-8000-0000000000c1';
   v_n        integer;
+  v_mk       uuid;
+  v_states   text[] := '{}';
   v_state2   text;
   v_result   jsonb;
   v_state    text;
@@ -423,6 +433,150 @@ begin
     v_passed := v_passed + 1; raise notice '  [PASS] N11: the new entry points refuse a non-service caller';
   else
     raise exception '  [FAIL] N11: sqlstate=%', v_state;
+  end if;
+
+  -- M1. Two no-shows get a make-up group; the second make-up takes the next number.
+  v_tests := v_tests + 1;
+  perform ats_test._test_as('service_role');
+  v_result := public.create_makeup_pnm_group_for_actor(
+    v_cycle, 'coffee_chat', array[v_a4, v_a8, v_a4], now() + interval '1 day', '  Kerckhoff  ', v_admin);
+  v_mk := (v_result ->> 'group_id')::uuid;
+  v_result := public.create_makeup_pnm_group_for_actor(
+    v_cycle, 'coffee_chat', array[v_a7], null, '', v_admin);
+  perform ats_test._test_reset();
+  if (select (label, is_makeup, location, pool, capacity)::text from pnm_groups where id = v_mk)
+       = '("Coffee Chat Make-up 1",t,Kerckhoff,mixed,5)'
+     and (select count(*) from pnm_group_members where group_id = v_mk) = 2
+     and v_result ->> 'label' = 'Coffee Chat Make-up 2'
+     and exists (select 1 from application_events
+                  where application_id = v_a4 and actor_id = v_admin
+                    and note = 'Placed in Coffee Chat Make-up 1 (coffee_chat)') then
+    v_passed := v_passed + 1; raise notice '  [PASS] M1: a make-up group is created and seated';
+  else
+    raise exception '  [FAIL] M1: %', (select g::text from pnm_groups g where id = v_mk);
+  end if;
+
+  -- M2. Nobody has checked in to either make-up, so the sweep passes them by.
+  v_tests := v_tests + 1;
+  perform ats_test._test_as('service_role');
+  v_result := public.clear_not_checked_in_pnm_members_for_actor(v_cycle, 'coffee_chat', v_admin);
+  perform ats_test._test_reset();
+  select count(*) into v_n from pnm_group_members m join pnm_groups g on g.id = m.group_id
+   where g.cycle_id = v_cycle and g.is_makeup;
+  if (v_result ->> 'removed')::int = 0 and v_n = 3 then
+    v_passed := v_passed + 1; raise notice '  [PASS] M2: the bulk clear leaves an upcoming make-up alone';
+  else
+    raise exception '  [FAIL] M2: % left=%', v_result, v_n;
+  end if;
+
+  -- M3. One of the two checks in a day before the make-up: it still hasn't met.
+  -- Once its time comes the same check-in counts, and the other is a no-show.
+  -- Make-up 2 has no time set, so it still waits.
+  v_tests := v_tests + 1;
+  insert into round_attendance (cycle_id, application_id, stage, checked_in_by)
+  values (v_cycle, v_a4, 'coffee_chat', v_admin);
+  perform ats_test._test_as('service_role');
+  v_result := public.clear_not_checked_in_pnm_members_for_actor(v_cycle, 'coffee_chat', v_admin);
+  perform ats_test._test_reset();
+  if (v_result ->> 'removed')::int <> 0 then
+    raise exception '  [FAIL] M3: an early check-in cleared the make-up: %', v_result;
+  end if;
+  update pnm_groups set scheduled_at = now() + interval '30 minutes' where id = v_mk;
+  perform ats_test._test_as('service_role');
+  v_result := public.clear_not_checked_in_pnm_members_for_actor(v_cycle, 'coffee_chat', v_admin);
+  perform ats_test._test_reset();
+  if v_result -> 'application_ids' = to_jsonb(array[v_a8])
+     and exists (select 1 from pnm_group_members where application_id = v_a7) then
+    v_passed := v_passed + 1; raise notice '  [PASS] M3: a make-up is cleared only once it has met';
+  else
+    raise exception '  [FAIL] M3: %', v_result;
+  end if;
+
+  -- M4. Each refusal, and no group left behind by any of them.
+  v_tests := v_tests + 1; v_states := '{}';
+  select count(*) into v_n from pnm_groups where cycle_id = v_cycle;
+  perform ats_test._test_as('service_role');
+  begin perform public.create_makeup_pnm_group_for_actor(v_cycle, 'coffee_chat', array[v_a8, v_a4], null, null, v_admin);
+  exception when others then v_states := v_states || sqlerrm; end;
+  begin perform public.create_makeup_pnm_group_for_actor(v_cycle, 'coffee_chat', '{}', null, null, v_admin);
+  exception when others then v_states := v_states || sqlerrm; end;
+  begin perform public.create_makeup_pnm_group_for_actor(v_cycle, 'group_showcase', array[v_a8], null, null, v_admin);
+  exception when others then v_states := v_states || sqlerrm; end;
+  perform ats_test._test_as('authenticated', v_member2);
+  begin perform public.create_makeup_pnm_group_for_actor(v_cycle, 'coffee_chat', array[v_a8], null, null, v_member2);
+  exception when others then v_states := v_states || sqlstate; end;
+  perform ats_test._test_reset();
+  perform set_config('request.jwt.claims', '{"role":"service_role"}', true);
+  update cycles set current_phase = 'deliberation' where id = v_cycle;
+  begin perform public.create_makeup_pnm_group_for_actor(v_cycle, 'coffee_chat', array[v_a8], null, null, v_admin);
+  exception when others then v_states := v_states || sqlerrm; end;
+  if v_states = array[
+       'someone selected has already checked in for this round',
+       'a make-up group needs between 1 and 12 applicants',
+       'generate this round''s groups before adding a make-up group',
+       '42501',
+       'make-up groups can only be added during the setup or grading phases']
+     and (select count(*) from pnm_groups where cycle_id = v_cycle) = v_n then
+    v_passed := v_passed + 1; raise notice '  [PASS] M4: ineligible make-ups are refused whole';
+  else
+    raise exception '  [FAIL] M4: %', v_states;
+  end if;
+
+  -- M5. Nobody is taken out of a group they are already in, or added once rejected.
+  v_tests := v_tests + 1; v_states := '{}';
+  update cycles set current_phase = 'grading' where id = v_cycle;
+  select count(*) into v_n from pnm_groups where cycle_id = v_cycle;
+  select group_id into v_mk from pnm_group_members where application_id = v_a7;
+  perform ats_test._test_as('service_role');
+  begin perform public.create_makeup_pnm_group_for_actor(v_cycle, 'coffee_chat', array[v_a8, v_a7], null, null, v_admin);
+  exception when others then v_states := v_states || sqlerrm; end;
+  perform ats_test._test_reset();
+  perform set_config('request.jwt.claims', '{"role":"service_role"}', true);
+  update applications set status = 'rejected' where id = v_a8;
+  begin perform public.create_makeup_pnm_group_for_actor(v_cycle, 'coffee_chat', array[v_a8], null, null, v_admin);
+  exception when others then v_states := v_states || sqlerrm; end;
+  if v_states = array[
+       'someone selected is already in a group for this round',
+       'rejected applicants cannot be put in a make-up group']
+     and (select group_id from pnm_group_members where application_id = v_a7) = v_mk
+     and (select count(*) from pnm_groups where cycle_id = v_cycle) = v_n then
+    v_passed := v_passed + 1; raise notice '  [PASS] M5: a make-up never takes someone from another group';
+  else
+    raise exception '  [FAIL] M5: %', v_states;
+  end if;
+
+  -- M6. A make-up is deleted only with nobody active in it. A withdrawn member
+  -- doesn't block it, and their host's assignment goes with them.
+  v_tests := v_tests + 1; v_state := null; v_state2 := null;
+  perform ats_test._test_as('service_role');
+  perform public.claim_pnm_group_for_actor(v_mk, v_member2);
+  begin perform public.delete_makeup_pnm_group_for_actor(v_mk, v_admin);
+  exception when others then v_state := sqlerrm; end;
+  perform ats_test._test_as('authenticated', v_member2);
+  begin perform public.delete_makeup_pnm_group_for_actor(v_mk, v_member2);
+  exception when others then v_state2 := sqlstate; end;
+  perform ats_test._test_reset();
+  if v_state is distinct from 'move everyone out of this make-up group before deleting it'
+     or v_state2 is distinct from '42501'
+     or not exists (select 1 from review_assignments where application_id = v_a7 and reviewer_id = v_member2) then
+    raise exception '  [FAIL] M6: % %', v_state, v_state2;
+  end if;
+  perform set_config('request.jwt.claims', '{"role":"service_role"}', true);
+  update applications set status = 'withdrawn' where id = v_a7;
+  -- Called before the checks: one expression would read them from a snapshot
+  -- taken before the delete.
+  v_result := jsonb_build_array(public.delete_makeup_pnm_group_for_actor(v_mk, v_admin));
+  v_result := v_result || to_jsonb(public.delete_makeup_pnm_group_for_actor(v_mk, v_admin));
+  v_result := v_result || to_jsonb(public.delete_makeup_pnm_group_for_actor(v_g1, v_admin));
+  if v_result = '[true, false, false]'
+     and exists (select 1 from pnm_groups where id = v_g1)
+     and not exists (select 1 from pnm_group_members where application_id = v_a7)
+     and not exists (select 1 from review_assignments where application_id = v_a7 and reviewer_id = v_member2)
+     and exists (select 1 from application_events where application_id = v_a7 and actor_id = v_admin
+                  and note like '%make-up group deleted') then
+    v_passed := v_passed + 1; raise notice '  [PASS] M6: only a make-up with nobody active in it is deleted';
+  else
+    raise exception '  [FAIL] M6: % or something was left behind', v_result;
   end if;
 
   raise notice '=======================================================';

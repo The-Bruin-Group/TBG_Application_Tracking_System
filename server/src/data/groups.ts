@@ -2,13 +2,16 @@ import type {
   Bindings,
   ClaimGroupPayload,
   ClearNotCheckedInPayload,
+  CreateMakeupGroupPayload,
   GenerateGroupsPayload,
   MoveGroupMemberPayload,
   RemoveGroupMemberPayload,
   ResetGroupsPayload,
   SwapGroupMembersPayload,
+  UpdateMakeupGroupPayload,
 } from '../types'
 import type { Actor } from '../authz/actor'
+import { notFound } from '../authz/errors'
 import { requireAdmin, requireStaff, storagePathBelongsTo } from '../authz/policies'
 import { serviceClient } from './client'
 import { signObjects } from './documents'
@@ -174,6 +177,61 @@ export async function swapGroupMembers(env: Bindings, actor: Actor, input: SwapG
 }
 
 // ---------------------------------------------------------------------------
+// Make-up groups (#175)
+// ---------------------------------------------------------------------------
+
+/**
+ * Add a make-up group to a drawn round and seat the people who missed it (admin
+ * only). One database call, so nobody is seated unless everyone can be.
+ */
+export async function createMakeupGroup(env: Bindings, actor: Actor, input: CreateMakeupGroupPayload) {
+  requireAdmin(actor)
+  const { data, error } = await serviceClient(env).rpc('create_makeup_pnm_group_for_actor', {
+    p_cycle: input.cycle_id,
+    p_stage: input.stage,
+    p_applications: input.application_ids,
+    p_scheduled_at: input.scheduled_at,
+    p_location: input.location,
+    p_actor: actor.id,
+  })
+  if (error) throw refusal('make-up group creation', error)
+
+  const result = parse(data)
+  return {
+    group_id: String(result?.group_id),
+    label: String(result?.label ?? ''),
+    applicants_assigned: result?.applicants_assigned ?? 0,
+  }
+}
+
+/** Change when and where a make-up group meets (admin only). */
+export async function updateMakeupGroup(env: Bindings, actor: Actor, groupId: string, input: UpdateMakeupGroupPayload) {
+  requireAdmin(actor)
+  const { data, error } = await serviceClient(env)
+    .from('pnm_groups')
+    .update({ scheduled_at: input.scheduled_at, location: input.location || null })
+    .eq('id', groupId)
+    .eq('is_makeup', true)
+    .select('id')
+  if (error) throw new Error(`make-up group update failed: ${error.message}`)
+  if (!data?.length) throw notFound('Make-up group not found')
+}
+
+/**
+ * Delete a make-up group with nobody active in it (admin only). One database
+ * call, so nobody can be seated between the check and the delete.
+ */
+export async function deleteMakeupGroup(env: Bindings, actor: Actor, groupId: string) {
+  requireAdmin(actor)
+  const { data, error } = await serviceClient(env).rpc('delete_makeup_pnm_group_for_actor', {
+    p_group: groupId,
+    p_actor: actor.id,
+  })
+  if (error) throw refusal('make-up group delete', error)
+  if (data !== true) throw notFound('Make-up group not found')
+}
+
+// ---------------------------------------------------------------------------
 // Reads (staff — pnm_groups_read / pnm_group_members_read / pnm_group_hosts_read)
 // ---------------------------------------------------------------------------
 
@@ -229,7 +287,7 @@ export async function listGroups(env: Bindings, actor: Actor, cycleId: string, s
   const { data, error } = await serviceClient(env)
     .from('pnm_groups')
     .select(`
-      id, cycle_id, stage, label, pool, capacity, scheduled_at, location,
+      id, cycle_id, stage, label, pool, capacity, scheduled_at, location, is_makeup,
       pnm_group_members ( application_id, applications ( ${MEMBER_APP_COLUMNS} ) ),
       pnm_group_hosts ( member_id, users ( full_name, email ) )
     `)
@@ -255,6 +313,7 @@ export async function listGroups(env: Bindings, actor: Actor, cycleId: string, s
     capacity: row.capacity,
     scheduled_at: row.scheduled_at ?? null,
     location: row.location ?? null,
+    is_makeup: row.is_makeup === true,
     members: (row.pnm_group_members ?? []).filter(active).map((m: any) => toMember(m.applications, headshot)),
     hosts: (row.pnm_group_hosts ?? []).map((h: any) => ({
       member_id: h.member_id,
@@ -262,6 +321,23 @@ export async function listGroups(env: Bindings, actor: Actor, cycleId: string, s
       email: h.users?.email ?? '',
     })),
   }))
+}
+
+/**
+ * The applications seated in a round's make-up groups (staff). Just the ids, so
+ * deliberation can badge them without reading every group and signing its
+ * headshots. Unlike listGroups it keeps candidates since rejected.
+ */
+export async function makeupApplicationIds(env: Bindings, actor: Actor, cycleId: string, stage: string) {
+  requireStaff(actor)
+  const { data, error } = await serviceClient(env)
+    .from('pnm_groups')
+    .select('pnm_group_members ( application_id )')
+    .eq('cycle_id', cycleId)
+    .eq('stage', stage)
+    .eq('is_makeup', true)
+  if (error) throw new Error(`make-up groups read failed: ${error.message}`)
+  return (data ?? []).flatMap((g) => g.pnm_group_members.map((m) => m.application_id as string))
 }
 
 /** Applicants in a round who could be put in a group — active, by name (staff). */

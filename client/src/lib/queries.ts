@@ -1,6 +1,6 @@
 import { listApplications, listUsers } from '../api/applications'
 import { listAttendance, type AttendanceRecord } from '../api/attendance'
-import { listGroupableApplicants, listPnmGroups, type PnmGroup, type PnmGroupMember } from '../api/groups'
+import { listGroupableApplicants, listMakeupApplicationIds, listPnmGroups, type PnmGroup, type PnmGroupMember } from '../api/groups'
 import { listReferrals } from '../api/referrals'
 import { listRoundSignups, type RoundSignup } from '../api/roundSignups'
 import { listTeam, type TeamRow } from '../api/team'
@@ -121,6 +121,14 @@ export function groupsQuery(cycleId: string | undefined, stage: Stage | null) {
   return {
     queryKey: ['groups', cycleId, stage] as const,
     queryFn: (): Promise<PnmGroup[]> => listPnmGroups(cycleId!, stage!),
+  }
+}
+
+/** Who is in a round's make-up groups, for deliberation's badge and the missed list. */
+export function makeupQuery(cycleId: string | undefined, stage: Stage) {
+  return {
+    queryKey: ['makeup', cycleId, stage] as const,
+    queryFn: (): Promise<string[]> => listMakeupApplicationIds(cycleId!, stage),
   }
 }
 

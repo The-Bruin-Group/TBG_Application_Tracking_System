@@ -47,7 +47,8 @@ declare
     'reset_candidate_stage_status_for_actor', 'reset_pnm_groups',
     'round_review_notes', 'save_cycle_questions',
     'clear_not_checked_in_pnm_members_for_actor', 'remove_pnm_group_member_for_actor',
-    'swap_pnm_group_members_for_actor',
+    'swap_pnm_group_members_for_actor', 'create_makeup_pnm_group_for_actor',
+    'delete_makeup_pnm_group_for_actor',
     'update_cycle_field_config'
   ];
 begin

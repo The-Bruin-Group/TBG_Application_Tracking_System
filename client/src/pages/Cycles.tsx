@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom'
 import type { Season, Stage, RoundPhase } from '../types'
 import { SEASON_LABELS, STAGE_LABELS, STAGE_ORDER, stageState, ROUND_PHASE_LABELS } from '../types'
 import { useCycle, type NewCycleInput } from '../context/CycleContext'
+import { MissedCandidatesNotice } from '../components/groups/MissedCandidatesNotice'
 import { Button, Card, SectionHeading, Spinner, formatDate } from '../components/ui'
 import { TrashIcon } from '../components/icons'
 
@@ -349,6 +350,9 @@ export default function Cycles() {
                         {ROUND_PHASE_LABELS[phase]}
                       </span>
                       <span className="block text-xs text-slate-500">{helperText}</span>
+                      {phase === 'deliberation' && pending === phase && (
+                        <MissedCandidatesNotice cycleId={cycle.id} stage={cycle.current_stage} />
+                      )}
                     </div>
 
                     {!isActive &&

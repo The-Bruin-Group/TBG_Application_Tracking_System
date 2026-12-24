@@ -7,6 +7,8 @@
  * group whose real size was not five and split a single selected group in two.
  */
 
+import { isUpcomingMakeup, type CheckInTimes } from './makeups'
+
 /** The shape of a real group, as returned by `listPnmGroups`. */
 export interface GroupMembership {
   id: string
@@ -17,6 +19,8 @@ export interface GroupMembership {
 /** A group plus who is hosting it — enough to say where the reviewer sits. */
 export interface HostedGroup extends GroupMembership {
   hosts: { member_id: string }[]
+  is_makeup?: boolean
+  scheduled_at?: string | null
 }
 
 /** Anything queue-row-shaped: the grading screen's rows, or a test stub. */
@@ -78,6 +82,8 @@ export interface GroupProgress {
   done: number
   /** Whether this reviewer is a host of the group (claimed it). */
   hosting: boolean
+  /** A make-up that hasn't met, so there is nobody to grade in it yet. */
+  upcoming: boolean
 }
 
 const GRADEABLE = (status?: string) => status !== 'withdrawn' && status !== 'rejected'
@@ -91,6 +97,8 @@ export function groupProgress(
   groups: HostedGroup[] | null | undefined,
   isDone: (applicationId: string) => boolean,
   userId: string,
+  /** Null while attendance loads, when no make-up counts as having met. */
+  checkIns: CheckInTimes | null,
 ): GroupProgress[] {
   return (groups ?? []).map((group) => {
     const members = group.members.filter((m) => GRADEABLE(m.status))
@@ -100,6 +108,7 @@ export function groupProgress(
       total: members.length,
       done: members.filter((m) => isDone(m.application_id)).length,
       hosting: group.hosts.some((h) => h.member_id === userId),
+      upcoming: isUpcomingMakeup(group, checkIns ?? new Map()),
     }
   })
 }
@@ -109,7 +118,8 @@ export function groupProgress(
  *
  * Graders pick the group they start at and work forward from there, so this
  * walks the draw order from the group after the current one, wrapping past the
- * end, and stops at the first group with someone left to grade. Returns null
+ * end, and stops at the first group with someone left to grade. A make-up that
+ * hasn't met is passed over: going there would claim it. Returns null
  * when every group is finished (or empty) — there is nowhere useful to go.
  *
  * A current group that is missing from the list (null, or redrawn away) has no
@@ -123,7 +133,7 @@ export function pickNextGroup(
   // current === -1 makes the first candidate index 0: start from the top.
   for (let step = 1; step <= groups.length; step++) {
     const group = groups[(current + step) % groups.length]
-    if (group.id !== currentGroupId && group.done < group.total) return group.id
+    if (group.id !== currentGroupId && !group.upcoming && group.done < group.total) return group.id
   }
   return null
 }

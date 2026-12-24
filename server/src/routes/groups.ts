@@ -4,11 +4,13 @@ import { CycleStageQuerySchema } from '../types'
 import {
   ClaimGroupSchema,
   ClearNotCheckedInSchema,
+  CreateMakeupGroupSchema,
   GenerateGroupsSchema,
   MoveGroupMemberSchema,
   RemoveGroupMemberSchema,
   ResetGroupsSchema,
   SwapGroupMembersSchema,
+  UpdateMakeupGroupSchema,
 } from '../types'
 import { authMiddleware } from '../middleware/auth'
 import { actorMiddleware } from '../authz/actor'
@@ -16,13 +18,17 @@ import { readBody, readQuery } from '../lib/http'
 import {
   claimGroup,
   clearNotCheckedIn,
+  createMakeupGroup,
+  deleteMakeupGroup,
   generateGroups,
   groupableApplicants,
   listGroups,
+  makeupApplicationIds,
   moveGroupMember,
   removeGroupMember,
   resetGroups,
   swapGroupMembers,
+  updateMakeupGroup,
 } from '../data/groups'
 
 const router = new Hono<AppContext>()
@@ -105,6 +111,34 @@ router.post('/swap', async (c) => {
   const [payload, err] = await readBody(c, SwapGroupMembersSchema)
   if (err) return err
   return c.json(await swapGroupMembers(c.env, c.get('actor'), payload))
+})
+
+/** GET /api/groups/makeup?cycle_id&stage — application ids seated in make-up groups (staff). */
+router.get('/makeup', async (c) => {
+  const [q, err] = readQuery(c, CycleStageQuerySchema)
+  if (err) return err
+  return c.json(await makeupApplicationIds(c.env, c.get('actor'), q.cycle_id, q.stage))
+})
+
+/** POST /api/groups/makeup: add a group for people who missed the round (admin only). */
+router.post('/makeup', async (c) => {
+  const [payload, err] = await readBody(c, CreateMakeupGroupSchema)
+  if (err) return err
+  return c.json(await createMakeupGroup(c.env, c.get('actor'), payload), 201)
+})
+
+/** PATCH /api/groups/makeup/:id: change its time and place (admin only). */
+router.patch('/makeup/:id{[0-9a-fA-F-]{36}}', async (c) => {
+  const [payload, err] = await readBody(c, UpdateMakeupGroupSchema)
+  if (err) return err
+  await updateMakeupGroup(c.env, c.get('actor'), c.req.param('id'), payload)
+  return c.body(null, 204)
+})
+
+/** DELETE /api/groups/makeup/:id: remove an empty make-up group (admin only). */
+router.delete('/makeup/:id{[0-9a-fA-F-]{36}}', async (c) => {
+  await deleteMakeupGroup(c.env, c.get('actor'), c.req.param('id'))
+  return c.body(null, 204)
 })
 
 export default router
