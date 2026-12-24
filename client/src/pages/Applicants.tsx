@@ -13,6 +13,7 @@ import type { Application, Cycle, Referral, Stage } from '../types'
 import { COHORT_STAGES, LIVE_ROUNDS, STAGE_LABELS, isLiveRound } from '../types'
 import {
   DEFAULT_SORT,
+  hasReached,
   scoreSortable,
   sortRoster,
   type RosterSort,
@@ -257,23 +258,23 @@ export default function Applicants() {
   const { role } = useSession()
   const isAdmin = role === 'admin'
 
-  // A `?stage=` param (e.g. from the dashboard's Stage Breakdown cards) preselects
-  // the round filter; anything unrecognized falls back to showing all.
+  // `?stage=` lists candidates sitting at a round now; `?reached=` (the admin
+  // home's stage cards) lists everyone who got at least that far. Anything
+  // unrecognized falls back to showing all.
   const [searchParams, setSearchParams] = useSearchParams()
+  const reached = searchParams.has('reached')
   const stageFilter: StageFilter = (() => {
-    const param = searchParams.get('stage')
+    const param = searchParams.get(reached ? 'reached' : 'stage')
     return param && (COHORT_STAGES as readonly string[]).includes(param)
       ? (param as Stage)
       : 'all'
   })()
 
-  const setStageFilter = (stage: StageFilter) => {
+  const setStageFilter = (stage: StageFilter, reached: boolean) => {
     setSearchParams((prev) => {
-      if (stage === 'all') {
-        prev.delete('stage')
-      } else {
-        prev.set('stage', stage)
-      }
+      prev.delete('stage')
+      prev.delete('reached')
+      if (stage !== 'all') prev.set(reached ? 'reached' : 'stage', stage)
       return prev
     })
   }
@@ -309,6 +310,7 @@ export default function Applicants() {
             cycle={cycle}
             isAdmin={isAdmin}
             stageFilter={stageFilter}
+            reached={reached}
             onStageFilterChange={setStageFilter}
             columns={columns}
           />
@@ -322,13 +324,16 @@ function Roster({
   cycle,
   isAdmin,
   stageFilter,
+  reached,
   onStageFilterChange,
   columns,
 }: {
   cycle: Cycle
   isAdmin: boolean
   stageFilter: StageFilter
-  onStageFilterChange: (stage: StageFilter) => void
+  /** The filter means "got at least this far" rather than "is here now". */
+  reached: boolean
+  onStageFilterChange: (stage: StageFilter, reached: boolean) => void
   columns: Columns
 }) {
   const { user } = useSession()
@@ -414,7 +419,7 @@ function Roster({
    * never a render where the list is ordered by a key the controls have
    * already stopped showing.
    */
-  const activeSort = sort.key === 'score' && !scoreSortable(stageFilter, isAdmin) ? DEFAULT_SORT : sort
+  const activeSort = sort.key === 'score' && !scoreSortable(stageFilter, isAdmin, reached) ? DEFAULT_SORT : sort
   const [selectedId, setSelectedId] = useState<string | null>(null)
 
   const parentRef = useRef<HTMLDivElement>(null)
@@ -508,7 +513,9 @@ function Roster({
     return apps.filter((app) => {
       if (autoRejectedFilterOn && !app.auto_rejected) return false
       // Filtering by round is an admin-only control.
-      if (isAdmin && stageFilter !== 'all' && app.stage !== stageFilter) return false
+      if (isAdmin && stageFilter !== 'all') {
+        if (reached ? !hasReached(app, stageFilter) : app.stage !== stageFilter) return false
+      }
       // Club members only see applicants in the current round of the active cycle.
       if (!isAdmin && app.stage !== cycle.current_stage) return false
       if (activeReferralFilter !== 'all') {
@@ -521,7 +528,7 @@ function Roster({
       }
       return matchesPerson(app, query)
     })
-  }, [apps, query, stageFilter, isAdmin, cycle, activeReferralFilter, referralsByApp, autoRejectedFilterOn])
+  }, [apps, query, stageFilter, reached, isAdmin, cycle, activeReferralFilter, referralsByApp, autoRejectedFilterOn])
 
   /**
    * Sorting runs here rather than on the server: the roster already holds the
@@ -689,16 +696,32 @@ function Roster({
             {/* Filtering by round is admin-only; members only see the current cycle round. */}
             {isAdmin && (
               <select
-                value={stageFilter}
-                onChange={(e) => onStageFilterChange(e.target.value as StageFilter)}
+                aria-label="Filter by round"
+                value={reached && stageFilter !== 'all' ? `reached:${stageFilter}` : stageFilter}
+                onChange={(e) => {
+                  const value = e.target.value
+                  onStageFilterChange(
+                    value.replace('reached:', '') as StageFilter,
+                    value.startsWith('reached:'),
+                  )
+                }}
                 className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs outline-none focus:border-bruin-800 focus:ring-1 focus:ring-bruin-800 transition cursor-pointer font-medium text-slate-700"
               >
                 <option value="all">All rounds</option>
-                {COHORT_STAGES.map((stage) => (
-                  <option key={stage} value={stage}>
-                    {STAGE_LABELS[stage]}
-                  </option>
-                ))}
+                <optgroup label="Currently in">
+                  {COHORT_STAGES.map((stage) => (
+                    <option key={stage} value={stage}>
+                      {STAGE_LABELS[stage]}
+                    </option>
+                  ))}
+                </optgroup>
+                <optgroup label="Reached">
+                  {COHORT_STAGES.map((stage) => (
+                    <option key={stage} value={`reached:${stage}`}>
+                      Reached {STAGE_LABELS[stage]}
+                    </option>
+                  ))}
+                </optgroup>
               </select>
             )}
             {referralFilterOn && (
@@ -756,7 +779,7 @@ function Roster({
               className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs outline-none focus:border-bruin-800 focus:ring-1 focus:ring-bruin-800 transition cursor-pointer font-medium text-slate-700"
             >
               {SORT_OPTIONS.filter(
-                (o) => o.key !== 'score' || scoreSortable(stageFilter, isAdmin),
+                (o) => o.key !== 'score' || scoreSortable(stageFilter, isAdmin, reached),
               ).map((o) => (
                 <option key={`${o.key}:${o.dir}`} value={`${o.key}:${o.dir}`}>
                   {o.label}
@@ -842,7 +865,7 @@ function Roster({
                     // with a 1-to-5 mean; ordering by it would read as a
                     // ranking of two different scales.
                     disabledReason={
-                      scoreSortable(stageFilter, isAdmin) ? undefined : 'Pick a round to sort by score'
+                      scoreSortable(stageFilter, isAdmin, reached) ? undefined : 'Pick a round to sort by score'
                     }
                   />
                   {showReviewers && <th className="px-5 py-3.5">Reviewers</th>}

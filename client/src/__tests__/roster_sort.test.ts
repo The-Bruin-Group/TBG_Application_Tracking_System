@@ -2,6 +2,7 @@ import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   compareRoster,
+  hasReached,
   scoreSortable,
   sortRoster,
   type RosterSort,
@@ -11,7 +12,7 @@ import type { Application, Stage } from '../types/index.ts'
 
 function app(
   full_name: string,
-  overrides: { stage?: Stage; grad_year?: number; major?: string } = {},
+  overrides: { stage?: Stage; status?: Application['status']; grad_year?: number; major?: string } = {},
 ): Application {
   return {
     id: full_name,
@@ -141,12 +142,26 @@ describe('rosterSort', () => {
       assert.equal(scoreSortable('decision', true), true)
     })
 
+    it('is off for everyone who reached the application round, on for later ones', () => {
+      assert.equal(scoreSortable('application', true, true), false)
+      assert.equal(scoreSortable('coffee_chat', true, true), true)
+    })
+
     it('is always on for members, whose roster is one round already', () => {
       // The round filter is admin-only and stageFilter defaults to 'all', so
       // keying off the filter alone left members with a permanently disabled
       // header telling them to pick a round they have no control for.
       assert.equal(scoreSortable('all', false), true)
       assert.equal(scoreSortable('application', false), true)
+    })
+  })
+
+  describe('hasReached', () => {
+    it('includes those at or past the stage, whatever their outcome, but not withdrawn', () => {
+      assert.equal(hasReached(app('A'), 'coffee_chat'), false)
+      assert.equal(hasReached(app('B', { stage: 'coffee_chat', status: 'rejected' }), 'coffee_chat'), true)
+      assert.equal(hasReached(app('C', { stage: 'decision', status: 'accepted' }), 'coffee_chat'), true)
+      assert.equal(hasReached(app('D', { stage: 'decision', status: 'withdrawn' }), 'coffee_chat'), false)
     })
   })
 })

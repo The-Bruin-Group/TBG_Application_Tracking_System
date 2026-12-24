@@ -80,7 +80,10 @@ export interface AdminOverview {
   graders_behind: number
   total_reviews: number
   drafts: number
+  /** Where each application sits now, rejected ones included. */
   stage_counts: Record<string, number>
+  /** How many got at least as far as each stage, whatever happened after. */
+  reached_counts: Record<string, number>
   attention: OverviewAttentionItem[]
   decisions: DecisionBreakdown
   reviewer_breakdown: ReviewerProgressSummary[]
@@ -188,6 +191,15 @@ export async function computeAdminOverview(cycleId: string, db: Db): Promise<Adm
     if (app.stage && stage_counts[app.stage] !== undefined) {
       stage_counts[app.stage] += 1
     }
+  }
+
+  // A rejection leaves the stage where the candidate was cut, so whoever sits
+  // at a later stage passed through every earlier one: add up from the end.
+  const reached_counts: Record<string, number> = {}
+  let reached = 0
+  for (const stage of ['decision', 'group_showcase', 'coffee_chat', 'application']) {
+    reached += stage_counts[stage]
+    reached_counts[stage] = reached
   }
 
   const inRoundApps = activeApps.filter(
@@ -474,6 +486,7 @@ export async function computeAdminOverview(cycleId: string, db: Db): Promise<Adm
     total_reviews,
     drafts,
     stage_counts,
+    reached_counts,
     attention,
     decisions,
     reviewer_breakdown,
@@ -494,6 +507,12 @@ function createEmptyOverview(): AdminOverview {
     total_reviews: 0,
     drafts: 0,
     stage_counts: {
+      application: 0,
+      coffee_chat: 0,
+      group_showcase: 0,
+      decision: 0,
+    },
+    reached_counts: {
       application: 0,
       coffee_chat: 0,
       group_showcase: 0,
