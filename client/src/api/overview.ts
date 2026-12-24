@@ -62,7 +62,10 @@ export interface AdminOverview {
   graders_behind: number
   total_reviews: number
   drafts: number
+  /** Where each application sits now, rejected ones included. */
   stage_counts: Record<string, number>
+  /** How many got at least as far as each stage, whatever happened after. */
+  reached_counts: Record<string, number>
   attention: OverviewAttentionItem[]
   decisions: DecisionBreakdown
   reviewer_breakdown: ReviewerProgressSummary[]
@@ -91,6 +94,12 @@ export function createEmptyOverview(): AdminOverview {
     total_reviews: 0,
     drafts: 0,
     stage_counts: {
+      application: 0,
+      coffee_chat: 0,
+      group_showcase: 0,
+      decision: 0,
+    },
+    reached_counts: {
       application: 0,
       coffee_chat: 0,
       group_showcase: 0,

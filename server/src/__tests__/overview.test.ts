@@ -229,6 +229,30 @@ describe('computeAdminOverview', () => {
       assert.strictEqual(res.undecided, 2)
     })
 
+    it('counts everyone who reached a stage, including those rejected there or later', async () => {
+      const app = (id: string, stage: string, status: string) => ({ id, stage, status, cycle_id: 'c1' })
+      const mockSupa = createMockSupabase({
+        cycles: [{ id: 'c1', name: 'Fall 2026', season: 'fall', year: 2026, is_active: true, current_stage: 'decision' }],
+        applications: [
+          app('a1', 'application', 'rejected'),
+          app('a2', 'application', 'rejected'),
+          app('a3', 'coffee_chat', 'rejected'),
+          app('a4', 'decision', 'accepted'),
+          app('a5', 'decision', 'rejected'),
+          app('a6', 'decision', 'withdrawn'),
+        ],
+        pairwise_comparisons: [],
+        reviews: [],
+        review_scores: [],
+        review_assignments: [],
+        round_categories: [],
+      })
+
+      const res = await computeAdminOverview('c1', mockSupa as any)
+      assert.deepStrictEqual(res.stage_counts, { application: 2, coffee_chat: 1, group_showcase: 0, decision: 2 })
+      assert.deepStrictEqual(res.reached_counts, { application: 5, coffee_chat: 3, group_showcase: 2, decision: 2 })
+    })
+
     it('computes Round 1 pairwise metrics, coverage, and blockers', async () => {
       const mockSupa = createMockSupabase({
         cycles: [

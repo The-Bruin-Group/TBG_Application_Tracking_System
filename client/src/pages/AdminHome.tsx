@@ -331,15 +331,17 @@ export default function AdminHome() {
         </div>
       </div>
 
-      {/* Headcount per stage. Where the cycle currently sits is the Cycle
-          progress box's job, so these read uniformly. */}
+      {/* How many candidates reached each stage, including those cut there or
+          later, so the counts hold up once decisions are made. Where
+          the cycle currently sits is the Cycle progress box's job, so these
+          read uniformly. */}
       <section>
-        <SectionLabel>Stages</SectionLabel>
+        <SectionLabel>Reached each stage</SectionLabel>
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
           {COHORT_STAGES.map((stage) => (
             <Link
               key={stage}
-              to={`/applicants?stage=${stage}`}
+              to={`/applicants?reached=${stage}`}
               className="flex flex-col justify-between rounded-xl border border-slate-200 bg-white p-3 text-slate-900 transition-all hover:border-slate-300 hover:shadow-md"
             >
               <span className="text-[11px] font-semibold text-slate-500">
@@ -347,7 +349,7 @@ export default function AdminHome() {
               </span>
               <div className="mt-1.5">
                 <span className="text-lg font-bold text-slate-900">
-                  {overview.stage_counts[stage] || 0}
+                  {overview.reached_counts[stage] || 0}
                 </span>
                 <span className="ml-1.5 text-[11px] text-slate-500">candidates</span>
               </div>

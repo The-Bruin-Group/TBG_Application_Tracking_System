@@ -1,4 +1,4 @@
-import { COHORT_STAGES, type Application } from '../types'
+import { COHORT_STAGES, type Application, type Stage } from '../types'
 
 /**
  * Sorting for the Applicants roster.
@@ -36,6 +36,9 @@ export type ScoreOf = (app: Application) => number | null
  * as a ranking — 0.87 would sort below 4.2 while meaning nothing of the sort.
  * Every other key is comparable across rounds and stays available.
  *
+ * Everyone who reached the application round is a mixed list too, so it does not
+ * qualify; those who reached any later round all carry 1-to-5 means.
+ *
  * Members always qualify: their roster is filtered to the cycle's current round
  * before it ever reaches here, and the round filter is an admin-only control.
  * Keying this off the filter alone would leave every member looking at a
@@ -46,8 +49,16 @@ export type ScoreOf = (app: Application) => number | null
  * those are all 1-to-5 means and each cell names its round, so the scale is
  * still one scale.
  */
-export const scoreSortable = (stageFilter: string, isAdmin: boolean) =>
-  !isAdmin || stageFilter !== 'all'
+export const scoreSortable = (stageFilter: string, isAdmin: boolean, reached = false) =>
+  !isAdmin || (stageFilter !== 'all' && !(reached && stageFilter === 'application'))
+
+/**
+ * Whether a candidate got at least as far as `stage`, wherever they ended up.
+ * Withdrawn candidates are left out, matching the admin home's reached counts.
+ */
+export const hasReached = (app: Pick<Application, 'stage' | 'status'>, stage: Stage) =>
+  app.status !== 'withdrawn' &&
+  COHORT_STAGES.indexOf(app.stage) >= COHORT_STAGES.indexOf(stage)
 
 /** Ascending, with a stable alphabetical tiebreak so equal keys never shuffle. */
 function byName(a: Application, b: Application) {
