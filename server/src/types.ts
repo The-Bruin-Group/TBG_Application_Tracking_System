@@ -78,7 +78,6 @@ export const GpaTypeEnum = z.enum(['high_school', 'college'])
 export type GpaType = z.infer<typeof GpaTypeEnum>
 
 export const HearAboutEnum = z.enum(['friend', 'tbg_event', 'eaf', 'social_media', 'other'])
-export type HearAbout = z.infer<typeof HearAboutEnum>
 
 
 export const DocumentKindEnum = z.enum(['resume', 'name_blocked_resume', 'headshot'])
@@ -88,12 +87,10 @@ export const StageEnum = z.enum(['application', 'coffee_chat', 'group_showcase',
 export type Stage = z.infer<typeof StageEnum>
 
 export const AttendanceStageEnum = z.enum(['coffee_chat', 'group_showcase'])
-export type AttendanceStage = z.infer<typeof AttendanceStageEnum>
 
 // 'advanced' was a fifth value that nothing ever wrote — advancing moves the stage
 // and resets status to 'in_progress'. Removed in migration 20260921000100.
 export const ApplicationStatusEnum = z.enum(['in_progress', 'accepted', 'rejected', 'withdrawn'])
-export type ApplicationStatus = z.infer<typeof ApplicationStatusEnum>
 
 /**
  * The statuses a deliberation decision may set. Deliberately narrower than
@@ -115,7 +112,6 @@ export type ApplicationStatus = z.infer<typeof ApplicationStatusEnum>
  * direct call. (It also refused 'advanced', until that value left the enum.)
  */
 export const DecisionStatusEnum = z.enum(['accepted', 'rejected'])
-export type DecisionStatus = z.infer<typeof DecisionStatusEnum>
 
 export const RoleEnum = z.enum(['admin', 'member', 'applicant'])
 export type Role = z.infer<typeof RoleEnum>
@@ -226,7 +222,6 @@ export const StaffRoleEnum = z.enum(['admin', 'member'])
 export type StaffRole = z.infer<typeof StaffRoleEnum>
 
 export const PairwiseReasonEnum = z.enum(['resume', 'why_tbg', 'why_consulting', 'overall'])
-export type PairwiseReason = z.infer<typeof PairwiseReasonEnum>
 
 export const ApplicantPoolEnum = z.enum(['freshman', 'sophomore_plus'])
 export type ApplicantPool = z.infer<typeof ApplicantPoolEnum>
@@ -238,7 +233,6 @@ export const ResponseInSchema = z.object({
   prompt: z.string().max(2000).nullable().optional(),
   answer: z.string().max(20000).default(''),
 })
-export type ResponseIn = z.infer<typeof ResponseInSchema>
 
 
 export const ApplicationSubmissionSchema = z.object({
@@ -578,14 +572,12 @@ export type ReferralSavePayload = z.infer<typeof ReferralSaveSchema>
 export const TeamSetRoleSchema = z.object({
   role: StaffRoleEnum,
 })
-export type TeamSetRolePayload = z.infer<typeof TeamSetRoleSchema>
 
 // Search term for promoting an existing account to staff. Bounded so it cannot
 // be used to scan the whole user table, and trimmed before the min-length check.
 export const TeamUserSearchSchema = z.object({
   q: z.string().trim().min(2).max(100),
 })
-export type TeamUserSearchQuery = z.infer<typeof TeamUserSearchSchema>
 
 export const DeliberationAdvanceSchema = z.object({
   appIds: z.array(z.string().uuid()).optional(),
@@ -789,7 +781,6 @@ export const NotifyRoundCandidatesSchema = z.object({
   rejected_template_override: data.rejected_template_override || data.rejectedTemplateOverride,
   skip_already_notified: data.skipAlreadyNotified !== undefined ? data.skipAlreadyNotified : data.skip_already_notified,
 }))
-export type NotifyRoundCandidatesPayload = z.infer<typeof NotifyRoundCandidatesSchema>
 
 export const EmailTemplateSchema = z.object({
   id: z.string().uuid().optional(),

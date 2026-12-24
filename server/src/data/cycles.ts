@@ -1,8 +1,10 @@
 import type { Bindings, CycleCreatePayload, CycleUpdatePayload } from '../types'
 import type { Actor } from '../authz/actor'
-import { HttpError, conflict, notFound } from '../authz/errors'
+import { conflict, notFound } from '../authz/errors'
 import { requireAdmin } from '../authz/policies'
 import { serviceClient } from './client'
+import { refusal } from './refusal'
+import { chunks } from './shape'
 
 /**
  * Recruitment cycles: the list every screen starts from, and the admin's
@@ -31,16 +33,13 @@ export async function listCycles(env: Bindings, _actor: Actor) {
 }
 
 /**
- * The cycle functions refuse with their own messages, written for the admin:
- * 22000 for a bad value ("Applications must close after they open."), 23505 for
- * a duplicate season, 42501 for the one state rule left once the admin check
- * has passed ("Close the cycle before deleting it."). Those reach the admin;
- * anything else is a generic 500.
+ * Two more refusals the cycle functions word for the admin: 23505 for a
+ * duplicate season, and 42501 for the one state rule left once the admin check
+ * has passed ("Close the cycle before deleting it.").
  */
-function refusal(what: string, error: { code?: string; message: string }): Error {
-  if (error.code === '22000' || error.code === 'P0001') return new HttpError(422, error.message)
+function cycleRefusal(what: string, error: { code?: string; message: string }): Error {
   if (error.code === '23505' || error.code === '42501') return conflict(error.message)
-  return new Error(`${what} failed: ${error.message}`)
+  return refusal(what, error)
 }
 
 export async function createCycle(env: Bindings, actor: Actor, input: CycleCreatePayload) {
@@ -55,20 +54,20 @@ export async function createCycle(env: Bindings, actor: Actor, input: CycleCreat
     p_activate: input.activate,
     p_copy_questions_from: input.copy_questions_from ?? null,
   })
-  if (error) throw refusal('create cycle', error)
+  if (error) throw cycleRefusal('create cycle', error)
   return data as { id: string }
 }
 
 export async function activateCycle(env: Bindings, actor: Actor, cycleId: string) {
   requireAdmin(actor)
   const { error } = await serviceClient(env).rpc('activate_cycle', { p_cycle: cycleId })
-  if (error) throw error.code === '22000' ? notFound(error.message) : refusal('activate cycle', error)
+  if (error) throw error.code === '22000' ? notFound(error.message) : cycleRefusal('activate cycle', error)
 }
 
 export async function closeCycle(env: Bindings, actor: Actor, cycleId: string) {
   requireAdmin(actor)
   const { error } = await serviceClient(env).rpc('close_cycle', { p_cycle: cycleId })
-  if (error) throw error.code === '22000' ? notFound(error.message) : refusal('close cycle', error)
+  if (error) throw error.code === '22000' ? notFound(error.message) : cycleRefusal('close cycle', error)
 }
 
 /** Storage removes by name in batches; 1,000 is the API's page size. */
@@ -92,12 +91,11 @@ export async function deleteCycle(
   requireAdmin(actor)
   const db = serviceClient(env)
   const { data, error } = await db.rpc('delete_cycle', { p_cycle: cycleId })
-  if (error) throw error.code === '22000' ? notFound(error.message) : refusal('delete cycle', error)
+  if (error) throw error.code === '22000' ? notFound(error.message) : cycleRefusal('delete cycle', error)
 
   const paths = ((data as { storage_paths?: string[] } | null)?.storage_paths ?? []).filter(Boolean)
   let unremoved = 0
-  for (let i = 0; i < paths.length; i += REMOVE_CHUNK) {
-    const chunk = paths.slice(i, i + REMOVE_CHUNK)
+  for (const chunk of chunks(paths, REMOVE_CHUNK)) {
     const { error: rmError } = await db.storage.from('documents').remove(chunk)
     if (rmError) {
       console.error('delete cycle: could not remove document files', cycleId, rmError.message)
@@ -130,6 +128,6 @@ export async function updateCycleRound(
     .update(fields)
     .eq('id', cycleId)
     .select('id')
-  if (error) throw refusal('update cycle', error)
+  if (error) throw cycleRefusal('update cycle', error)
   if (!data || data.length === 0) throw notFound('cycle not found')
 }

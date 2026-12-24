@@ -1,5 +1,5 @@
 import { Hono } from 'hono'
-import type { AppContext } from '../types'
+import type { AppContext, Bindings, Stage } from '../types'
 import {
   CycleQuerySchema,
   CycleStageQuerySchema,
@@ -12,10 +12,11 @@ import {
   NotifyRoundCandidatesSchema,
 } from '../types'
 import { authMiddleware } from '../middleware/auth'
-import { actorMiddleware } from '../authz/actor'
+import { actorMiddleware, type Actor } from '../authz/actor'
 import { requireAdmin } from '../authz/policies'
 import { readBody, readQuery } from '../lib/http'
-import { interpolate, sendEmailBatch, sendEmail } from '../lib/email'
+import { EMAIL_BATCH_SIZE, interpolate, sendEmailBatch, sendEmail } from '../lib/email'
+import { STAGE_LABELS } from '../lib/stages'
 import {
   advanceCandidates,
   advanceToNextRound,
@@ -30,7 +31,9 @@ import {
   resetCandidate,
   setCandidateStatus,
   setFlag,
+  type NotifyTarget,
 } from '../data/deliberation'
+import { chunks } from '../data/shape'
 import { templatesForCycle } from '../data/templates'
 
 const router = new Hono<AppContext>()
@@ -170,19 +173,90 @@ const DEFAULT_EMAIL_TEMPLATES: Record<string, { subject: string; html_body: stri
   },
 }
 
-const STAGE_LABELS: Record<string, string> = {
-  application: 'Application',
-  coffee_chat: 'Coffee Chat',
-  group_showcase: 'Group Showcase',
-  final_round: 'Final Round',
-  decision: 'Decision',
-}
-
 const STATUS_LABELS: Record<string, string> = {
   in_progress: 'In Progress',
   accepted: 'Accepted',
   rejected: 'Rejected',
   withdrawn: 'Withdrawn',
+}
+
+type OutgoingEmail = { to: string; subject: string; html: string; text?: string }
+
+/** One candidate's email, and the note its audit event will carry. */
+interface PreparedEmail {
+  appId: string
+  note: string
+  emailPayload: OutgoingEmail
+}
+
+/** Fill a template in for one candidate. Only the HTML body escapes values. */
+function renderEmail(
+  template: { subject: string; html_body: string; text_body?: string | null },
+  app: NotifyTarget & { email: string },
+  status: string,
+  cycleName: string,
+): OutgoingEmail {
+  const context = {
+    first_name: app.first_name || '',
+    last_name: app.last_name || '',
+    full_name: app.full_name || '',
+    stage: STAGE_LABELS[app.stage as Stage] || app.stage,
+    status,
+    cycle_name: cycleName,
+  }
+  return {
+    to: app.email,
+    subject: interpolate(template.subject, context, { escapeHtml: false }),
+    html: interpolate(template.html_body, context, { escapeHtml: true }),
+    text: template.text_body ? interpolate(template.text_body, context, { escapeHtml: false }) : undefined,
+  }
+}
+
+const hasUsableEmail = (app: NotifyTarget): app is NotifyTarget & { email: string } =>
+  !!app.email && !!app.email.trim() && app.email.includes('@')
+
+/**
+ * Send prepared emails in batches and record each one delivered. A batch that
+ * fails is retried one recipient at a time.
+ */
+async function sendAndRecord(env: Bindings, actor: Actor, resendApiKey: string, prepared: PreparedEmail[]) {
+  const record = (items: PreparedEmail[]) =>
+    recordNotified(env, actor, items.map(({ appId, note }) => ({ appId, note })))
+
+  const batches = chunks(prepared, EMAIL_BATCH_SIZE)
+  const results = await mapWithConcurrency(batches, EMAIL_CHUNK_CONCURRENCY, async (batch) => {
+    const batchResult = await sendEmailBatch(resendApiKey, batch.map((item) => item.emailPayload))
+    if (batchResult.success) {
+      await record(batch)
+      return { sent: batch.length, errors: 0 }
+    }
+
+    console.error(`Batch send failed: ${batchResult.error}. Falling back to individual sends.`)
+    const delivered: PreparedEmail[] = []
+    for (const item of batch) {
+      const singleResult = await sendEmail(resendApiKey, item.emailPayload)
+      if (singleResult.success) delivered.push(item)
+      else console.error(`Failed to send email to ${item.emailPayload.to}: ${singleResult.error}`)
+    }
+    // One write for the batch's deliveries rather than one per recipient.
+    await record(delivered)
+    return { sent: delivered.length, errors: batch.length - delivered.length }
+  })
+
+  let sent = 0
+  let errors = 0
+  results.forEach((r, i) => {
+    if (r.status === 'fulfilled') {
+      sent += r.value.sent
+      errors += r.value.errors
+    } else {
+      // The batch threw outside the per-send error handling, so nothing in it
+      // can be assumed delivered.
+      errors += batches[i].length
+      console.error('Email chunk failed:', r.reason instanceof Error ? r.reason.message : r.reason)
+    }
+  })
+  return { sent, errors }
 }
 
 /**
@@ -210,19 +284,12 @@ router.post('/notify', async (c) => {
   const cycleName = await loadCycleName(c.env, actor, cycleId)
   const templateMap = await templatesForCycle(c.env, actor, cycleId)
 
-
-  let successCount = 0
   let skipCount = 0
-  let errCount = 0
 
-  const prepared: Array<{
-    appId: string
-    stage: string
-    emailPayload: { to: string; subject: string; html: string; text?: string }
-  }> = []
+  const prepared: PreparedEmail[] = []
 
   for (const app of apps) {
-    if (!app.email || !app.email.trim() || !app.email.includes('@')) {
+    if (!hasUsableEmail(app)) {
       skipCount++
       continue
     }
@@ -250,81 +317,15 @@ router.post('/notify', async (c) => {
       continue
     }
 
-    const context = {
-      first_name: app.first_name || '',
-      last_name: app.last_name || '',
-      full_name: app.full_name || '',
-      stage: STAGE_LABELS[app.stage] || app.stage,
-      status: STATUS_LABELS[app.status] || app.status,
-      cycle_name: cycleName,
-    }
-
-    const subject = interpolate(template.subject, context, { escapeHtml: false })
-    const htmlBody = interpolate(template.html_body, context, { escapeHtml: true })
-    const textBody = template.text_body ? interpolate(template.text_body, context, { escapeHtml: false }) : undefined
-
     prepared.push({
       appId: app.id,
-      stage: app.stage,
-      emailPayload: {
-        to: app.email,
-        subject,
-        html: htmlBody,
-        text: textBody,
-      },
+      note: `Decision email sent for stage ${app.stage} via Resend`,
+      emailPayload: renderEmail(template, app, STATUS_LABELS[app.status] || app.status, cycleName),
     })
   }
 
-  // Batch send in chunks of up to 100 emails
-  const BATCH_SIZE = 100
-
-  const chunks: (typeof prepared)[] = []
-  for (let i = 0; i < prepared.length; i += BATCH_SIZE) {
-    chunks.push(prepared.slice(i, i + BATCH_SIZE))
-  }
-
-  const results = await mapWithConcurrency(chunks, EMAIL_CHUNK_CONCURRENCY, async (chunk) => {
-    const emailPayloads = chunk.map((item) => item.emailPayload)
-
-    const batchResult = await sendEmailBatch(resendApiKey, emailPayloads)
-
-    const note = (item: (typeof chunk)[number]) => `Decision email sent for stage ${item.stage} via Resend`
-
-    if (batchResult.success) {
-      await recordNotified(c.env, actor, chunk.map((item) => ({ appId: item.appId, note: note(item) })))
-      return { success: chunk.length, errors: 0 }
-    }
-
-    console.error(`Batch send failed: ${batchResult.error}. Falling back to individual sends.`)
-    const delivered: typeof chunk = []
-    let localErrCount = 0
-    for (const item of chunk) {
-      const singleResult = await sendEmail(resendApiKey, item.emailPayload)
-      if (singleResult.success) {
-        delivered.push(item)
-      } else {
-        localErrCount++
-        console.error(`Failed to send email to ${item.emailPayload.to}: ${singleResult.error}`)
-      }
-    }
-    // One write for the chunk's deliveries rather than one per recipient.
-    await recordNotified(c.env, actor, delivered.map((item) => ({ appId: item.appId, note: note(item) })))
-    return { success: delivered.length, errors: localErrCount }
-  })
-
-  results.forEach((r, i) => {
-    if (r.status === 'fulfilled') {
-      successCount += r.value.success
-      errCount += r.value.errors
-    } else {
-      // The chunk threw outside the per-send error handling, so nothing in it
-      // can be assumed delivered.
-      errCount += chunks[i].length
-      console.error('Email chunk failed:', r.reason instanceof Error ? r.reason.message : r.reason)
-    }
-  })
-
-  return c.json({ success: true, sent: successCount, skipped: skipCount, errors: errCount })
+  const { sent, errors } = await sendAndRecord(c.env, actor, resendApiKey, prepared)
+  return c.json({ success: true, sent, skipped: skipCount, errors })
 })
 
 /**
@@ -364,7 +365,6 @@ router.post('/notify-round', async (c) => {
   const cycleName = await loadCycleName(c.env, actor, cycleId)
   const templateMap = await templatesForCycle(c.env, actor, cycleId)
 
-
   let advancingTemplateType = 'coffee_chat'
   if (payload.stage === 'coffee_chat') {
     advancingTemplateType = 'group_showcase'
@@ -385,13 +385,7 @@ router.post('/notify-round', async (c) => {
   const advancingSet = new Set(advancingIds)
   const rejectedSet = new Set(rejectedIds)
 
-  let successCount = 0
-
-  const prepared: Array<{
-    appId: string
-    emailPayload: { to: string; subject: string; html: string; text?: string }
-    decisionType: 'advancing' | 'rejected'
-  }> = []
+  const prepared: PreparedEmail[] = []
 
   const isAcceptedStage = ['group_showcase', 'final_round', 'decision'].includes(payload.stage)
 
@@ -406,7 +400,7 @@ router.post('/notify-round', async (c) => {
       continue
     }
 
-    if (!app.email || !app.email.trim() || !app.email.includes('@')) {
+    if (!hasUsableEmail(app)) {
       skipCount++
       errCount++
       continue
@@ -426,82 +420,16 @@ router.post('/notify-round', async (c) => {
       continue
     }
 
-    const context = {
-      first_name: app.first_name || '',
-      last_name: app.last_name || '',
-      full_name: app.full_name || '',
-      stage: STAGE_LABELS[app.stage] || app.stage,
-      status: isAdvancing ? (isAcceptedStage ? 'Accepted' : 'Advanced') : 'Rejected',
-      cycle_name: cycleName,
-    }
-
-    const subject = interpolate(activeTemplate.subject, context, { escapeHtml: false })
-    const htmlBody = interpolate(activeTemplate.html_body, context, { escapeHtml: true })
-    const textBody = activeTemplate.text_body
-      ? interpolate(activeTemplate.text_body, context, { escapeHtml: false })
-      : undefined
-
+    const status = isAdvancing ? (isAcceptedStage ? 'Accepted' : 'Advanced') : 'Rejected'
     prepared.push({
       appId: app.id,
-      emailPayload: {
-        to: app.email,
-        subject,
-        html: htmlBody,
-        text: textBody,
-      },
-      decisionType: isAdvancing ? 'advancing' : 'rejected',
+      note: `Decision email sent (${isAdvancing ? 'advancing' : 'rejected'}) for round ${payload.stage} via Resend`,
+      emailPayload: renderEmail(activeTemplate, app, status, cycleName),
     })
   }
 
-  const BATCH_SIZE = 100
-
-  const chunks: (typeof prepared)[] = []
-  for (let i = 0; i < prepared.length; i += BATCH_SIZE) {
-    chunks.push(prepared.slice(i, i + BATCH_SIZE))
-  }
-
-  const results = await mapWithConcurrency(chunks, EMAIL_CHUNK_CONCURRENCY, async (chunk) => {
-    const emailPayloads = chunk.map((item) => item.emailPayload)
-
-    const batchResult = await sendEmailBatch(resendApiKey, emailPayloads)
-
-    const note = (item: (typeof chunk)[number]) => `Decision email sent (${item.decisionType}) for round ${payload.stage} via Resend`
-
-    if (batchResult.success) {
-      await recordNotified(c.env, actor, chunk.map((item) => ({ appId: item.appId, note: note(item) })))
-      return { success: chunk.length, errors: 0 }
-    }
-
-    console.error(`Batch send failed: ${batchResult.error}. Falling back to individual sends.`)
-    const delivered: typeof chunk = []
-    let localErrCount = 0
-    for (const item of chunk) {
-      const singleResult = await sendEmail(resendApiKey, item.emailPayload)
-      if (singleResult.success) {
-        delivered.push(item)
-      } else {
-        localErrCount++
-        console.error(`Failed to send email to ${item.emailPayload.to}: ${singleResult.error}`)
-      }
-    }
-    // One write for the chunk's deliveries rather than one per recipient.
-    await recordNotified(c.env, actor, delivered.map((item) => ({ appId: item.appId, note: note(item) })))
-    return { success: delivered.length, errors: localErrCount }
-  })
-
-  results.forEach((r, i) => {
-    if (r.status === 'fulfilled') {
-      successCount += r.value.success
-      errCount += r.value.errors
-    } else {
-      // The chunk threw outside the per-send error handling, so nothing in it
-      // can be assumed delivered.
-      errCount += chunks[i].length
-      console.error('Email chunk failed:', r.reason instanceof Error ? r.reason.message : r.reason)
-    }
-  })
-
-  return c.json({ success: true, sent: successCount, skipped: skipCount, errors: errCount })
+  const { sent, errors } = await sendAndRecord(c.env, actor, resendApiKey, prepared)
+  return c.json({ success: true, sent, skipped: skipCount, errors: errCount + errors })
 })
 
 export default router

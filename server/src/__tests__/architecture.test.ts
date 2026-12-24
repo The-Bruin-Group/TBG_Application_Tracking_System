@@ -58,4 +58,18 @@ describe('architecture', () => {
       .map((f) => f.path)
     assert.deepEqual(offenders, [])
   })
+
+  it('no top-level name is defined in two files', () => {
+    // Every route file has its own `router`; anything else defined twice is a
+    // copy that can drift (#189).
+    const homes = new Map<string, string[]>()
+    for (const f of files) {
+      for (const m of f.code.matchAll(/^(?:export )?(?:async )?(?:function|const|interface|type|class) (\w+)/gm)) {
+        if (m[1] === 'router') continue
+        homes.set(m[1], [...(homes.get(m[1]) ?? []), f.path])
+      }
+    }
+    const repeated = [...homes].filter(([, paths]) => paths.length > 1)
+    assert.deepEqual(repeated, [], 'give it one home and import it')
+  })
 })

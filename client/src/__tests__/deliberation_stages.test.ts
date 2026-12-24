@@ -1,8 +1,10 @@
 import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import type { Stage } from '../types/index.ts'
 import { COHORT_STAGES, STAGE_ORDER } from '../types/index.ts'
 import { toCohortStage } from '../api/deliberation.ts'
+import { COHORT_STAGES as SERVER_COHORT_STAGES, cohortStage } from '../../../server/src/lib/stages.ts'
 import { showsResume } from '../components/deliberation/DeliberationResumePanel.tsx'
 
 // What survived of milestone5_deliberation (#127): the two rules in it that the
@@ -21,6 +23,19 @@ describe('toCohortStage', () => {
     for (const stage of STAGE_ORDER) {
       assert.ok(COHORT_STAGES.includes(toCohortStage(stage)), `${stage} -> ${toCohortStage(stage)}`)
     }
+  })
+
+  it('is the same rule in the Worker and in SQL', () => {
+    assert.deepEqual(SERVER_COHORT_STAGES, COHORT_STAGES)
+    for (const stage of STAGE_ORDER) assert.equal(cohortStage(stage), toCohortStage(stage))
+
+    const schema = readFileSync(new URL('../../../db/schema.sql', import.meta.url), 'utf8')
+    const body = schema.match(/create or replace function cohort_stage\(s stage\)[\s\S]*?as \$\$([\s\S]*?)\$\$/)?.[1]
+    assert.equal(
+      body?.trim(),
+      "select case when s = 'final_round' then 'group_showcase'::stage else s end;",
+      'cohort_stage() changed: change toCohortStage and the Worker cohortStage with it',
+    )
   })
 })
 

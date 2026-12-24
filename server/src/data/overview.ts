@@ -1,6 +1,7 @@
 import type { Bindings, Stage } from '../types'
 import type { Actor } from '../authz/actor'
 import { requireAdmin } from '../authz/policies'
+import { STAGE_LABELS, cohortStage } from '../lib/stages'
 import { serviceClient } from './client'
 
 /** The database client, typed from the one data/client.ts builds. */
@@ -8,14 +9,6 @@ type Db = ReturnType<typeof serviceClient>
 
 /** The cycle columns the overview shows. */
 type Cycle = Record<string, unknown> & { id: string; current_stage: Stage }
-
-const STAGE_LABELS: Record<Stage, string> = {
-  application: 'Application',
-  coffee_chat: 'Coffee Chat',
-  group_showcase: 'Group Showcase',
-  final_round: 'Final Round',
-  decision: 'Decision',
-}
 
 /** Where an admin grades each round (client/src/types reviewRouteForStage, admin branch). */
 const ADMIN_REVIEW_ROUTE: Record<Stage, string> = {
@@ -165,8 +158,7 @@ export async function computeAdminOverview(cycleId: string, db: Db): Promise<Adm
   // The cohort position the current phase maps to. During the Final Round event
   // the club is at `final_round` but candidates sit at the `group_showcase`
   // cohort gate, so reconcile the two before comparing against `a.stage`.
-  const currentCohort: Stage =
-    currentStage === 'final_round' ? 'group_showcase' : currentStage
+  const currentCohort = cohortStage(currentStage)
 
   // 2. Query all applications in this cycle
   const { data: appRows, error: appErr } = await db

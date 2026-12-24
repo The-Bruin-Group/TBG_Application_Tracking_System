@@ -540,6 +540,76 @@ describe('POST /api/deliberation/notify', () => {
   })
 })
 
+describe('both notify routes send and record the same way', () => {
+  afterEach(() => {
+    globalThis.fetch = realFetch
+  })
+
+  const candidate = (over: Record<string, unknown>) => ({
+    id: crypto.randomUUID(),
+    cycle_id: CYCLE_ID,
+    email: 'pat@ucla.edu',
+    first_name: 'Pat',
+    last_name: '<b>',
+    full_name: 'Pat <b>',
+    stage: 'coffee_chat',
+    status: 'in_progress',
+    decision_notified_at: null,
+    ...over,
+  })
+  const post = (path: string, body: unknown) =>
+    app.request(path, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${makeToken(ADMIN_USER)}` },
+      body: JSON.stringify(body),
+    }, ENV)
+  const template = {
+    cycle_id: null,
+    template_type: 'coffee_chat',
+    subject: '{{full_name}}: {{stage}}',
+    html_body: '<p>{{full_name}} {{status}}</p>',
+    text_body: null,
+  }
+
+  it('escapes only the HTML body, and each route words its own status and audit note', async () => {
+    const one = candidate({})
+    installStub({ apps: [one], templates: [template] })
+    await post('/api/deliberation/notify', { app_ids: [one.id] })
+    assert.equal(captured.resendBatchCalls[0][0].subject, 'Pat <b>: Coffee Chat')
+    assert.match(captured.resendBatchCalls[0][0].html, /Pat &lt;b&gt; In Progress/)
+    assert.equal(captured.events[0].note, 'Decision email sent for stage coffee_chat via Resend')
+
+    installStub({ apps: [one], templates: [template] })
+    await post('/api/deliberation/notify-round', { cycle_id: CYCLE_ID, stage: 'application', advancing_app_ids: [one.id] })
+    assert.match(captured.resendBatchCalls[0][0].html, /Pat &lt;b&gt; Advanced/)
+    assert.equal(captured.events[0].note, 'Decision email sent (advancing) for round application via Resend')
+  })
+
+  it('a candidate whose email could not be sent is an error and is not recorded', async () => {
+    const one = candidate({})
+    for (const [path, body] of [
+      ['/api/deliberation/notify', { app_ids: [one.id] }],
+      ['/api/deliberation/notify-round', { cycle_id: CYCLE_ID, stage: 'application', advancing_app_ids: [one.id] }],
+    ] as const) {
+      installStub({ apps: [one], resendBatchFail: true, resendSingleFail: true })
+      const res = await post(path, body)
+      assert.deepEqual(await res.json(), { success: true, sent: 0, skipped: 0, errors: 1 }, path)
+      assert.deepEqual(captured.events, [], path)
+      assert.deepEqual(captured.applicationsUpdated, [], path)
+    }
+  })
+
+  it('a missing address is skipped by both, and also an error when closing a round', async () => {
+    const one = candidate({ email: null })
+    installStub({ apps: [one] })
+    assert.deepEqual(await (await post('/api/deliberation/notify', { app_ids: [one.id] })).json(), { success: true, sent: 0, skipped: 1, errors: 0 })
+    assert.deepEqual(
+      await (await post('/api/deliberation/notify-round', { cycle_id: CYCLE_ID, stage: 'application', advancing_app_ids: [one.id] })).json(),
+      { success: true, sent: 0, skipped: 1, errors: 1 },
+    )
+  })
+})
+
 describe('Templates routes (/api/templates)', () => {
   // The actor cache would otherwise carry a role from one case into the next.
   beforeEach(() => clearActorCache())

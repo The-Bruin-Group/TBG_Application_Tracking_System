@@ -143,6 +143,7 @@ describe('deliberation reads', () => {
     appStage = 'coffee_chat'
     headshots = []
     rpcResult = {
+      batch_advance_candidates_for_actor: 1,
       get_stage_deliberation_data: { stage: 'coffee_chat', cycleId: CYCLE_ID, candidates: [{ application: { id: APP_ID } }] },
       get_candidate_deliberation_detail: {
         reviews: [{ id: 'r1' }],
@@ -208,6 +209,11 @@ describe('deliberation reads', () => {
     assert.deepEqual(await (await call('POST', `/api/deliberation/candidates/${APP_ID}/advance`, ADMIN.id)).json(), { stage: null })
     assert.deepEqual(rpcs, [])
     assert.equal((await call('POST', `/api/deliberation/candidates/${APP_ID}/advance`, MEMBER.id)).status, 403)
+  })
+
+  it('advancing an application deleted between the lookup and the move is 404', async () => {
+    rpcResult.batch_advance_candidates_for_actor = 0
+    assert.equal((await call('POST', `/api/deliberation/candidates/${APP_ID}/advance`, ADMIN.id)).status, 404)
   })
 
   it('every database and storage call uses the service key', async () => {

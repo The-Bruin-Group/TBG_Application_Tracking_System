@@ -17,10 +17,10 @@ const router = new Hono<AppContext>()
 
 router.use('*', authMiddleware, actorMiddleware)
 
-const Cycle = z.object({ cycle_id: z.string().uuid() })
-const CycleStage = Cycle.extend({ stage: StageEnum })
-const CycleOptStage = Cycle.extend({ stage: StageEnum.optional() })
-const CyclePool = Cycle.extend({ pool: ApplicantPoolEnum.optional() })
+const CycleQuery = z.object({ cycle_id: z.string().uuid() })
+const CycleStage = CycleQuery.extend({ stage: StageEnum })
+const CycleOptStage = CycleQuery.extend({ stage: StageEnum.optional() })
+const CyclePool = CycleQuery.extend({ pool: ApplicantPoolEnum.optional() })
 
 /** Every route here is staff only; the checks live in data/scoring. */
 

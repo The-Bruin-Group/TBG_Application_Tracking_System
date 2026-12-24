@@ -1,6 +1,7 @@
 import type { Bindings, DocSyncMessage } from '../types'
 import { DriveAuthError, driveAccessToken, driveConfigured } from '../lib/drive'
 import { chargeReenqueued, findStalledImports, retireExhaustedImports } from '../data/documentSync'
+import { chunks } from '../data/shape'
 
 /**
  * How long a row may sit un-imported before the sweep assumes its message is
@@ -91,8 +92,7 @@ export async function handleReconcile(
   }))
 
   let sent = 0
-  for (let i = 0; i < messages.length; i += SEND_CHUNK) {
-    const chunk = messages.slice(i, i + SEND_CHUNK)
+  for (const chunk of chunks(messages, SEND_CHUNK)) {
     try {
       await env.DOC_SYNC.sendBatch(chunk.map((body) => ({ body })))
       sent += chunk.length

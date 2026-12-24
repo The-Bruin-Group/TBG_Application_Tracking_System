@@ -9,22 +9,10 @@ import type {
   SwapGroupMembersPayload,
 } from '../types'
 import type { Actor } from '../authz/actor'
-import { HttpError } from '../authz/errors'
 import { requireAdmin, requireStaff, storagePathBelongsTo } from '../authz/policies'
 import { serviceClient } from './client'
 import { signObjects } from './documents'
-
-/**
- * The group functions refuse with their own messages under P0001 — "groups can
- * only be generated during the setup phase", "Group 3 is full (5 of 5 seats
- * taken)" — written for the admin reading them, so those still reach the
- * client as a 422. Anything else is unexpected and becomes a generic 500
- * instead of echoing Postgres, which the old route did for every error.
- */
-function refusal(what: string, error: { code?: string; message: string }): Error {
-  if (error.code === 'P0001') return new HttpError(422, error.message)
-  return new Error(`${what} failed: ${error.message}`)
-}
+import { refusal } from './refusal'
 
 const parse = (data: unknown) => (typeof data === 'string' ? JSON.parse(data) : data) as Record<string, any> | null
 
