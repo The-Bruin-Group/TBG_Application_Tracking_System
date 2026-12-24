@@ -14,19 +14,18 @@ first and import it from both the page and the test.
 | Client logic and components | `client/src/__tests__/*.test.ts` | `npm run test:client` | `node:test` via tsx. Components render with `renderToStaticMarkup`. |
 | Worker routes and data | `server/src/__tests__/*.test.ts` | `npm run test:worker` | Each route against a stubbed Supabase, through `support/worker.ts`. Who may do what is tested here. |
 | Database | `db/tests/test_*.sql` | `psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f <file>` | Plain `DO` blocks that `raise notice '[PASS] …'` and `raise exception` on failure. No pgTAP: CI does not install it. |
-| Schema | `db/tests/ci/check_schema_drift.sh` | CI only | `db/schema.sql` must match the migrations. |
-| Migrations | CI "Migration Apply Check" | CI only | New migrations apply cleanly on top of the base branch's schema. |
-| Load | `db/tests/load/*` | `load-test.yml` (manual or nightly) | Times the hot read paths on a seeded cohort. Being rebuilt under #125. |
+| Schema and migrations | `db/tests/ci/check_schema_drift.sh` | CI only | Replays the migrations, so a broken one fails here, and checks the result matches `db/schema.sql`. |
+| Load | `db/tests/load/*` | `load-test.yml` (manual, or on PRs that change the schema or the load suite) | Times the hot read paths on a seeded cohort. Being rebuilt under #125. |
 
 `npm test` runs the client and Worker suites. Typecheck separately: `npm run build`
 for the client, `npx tsc --noEmit -p server/tsconfig.json` for the Worker
-(tsx strips types without checking them).
+(tsx strips types without checking them). CI runs both.
 
 ## SQL suites in CI
-Each `db/tests/test_*.sql` runs as its own step in the
-"PostgreSQL Schema & RLS Security Suite" job of `.github/workflows/ci.yml`. A new
-suite is not run until it gets a step there: add one, and a row in that job's
-summary. The database is plain Postgres plus `db/tests/ci/00_auth_shim.sql` and
+`db/tests/run_suites.sh` runs every `db/tests/test_*.sql` in the
+"PostgreSQL Schema & RLS Security Suite" job of `.github/workflows/ci.yml`, so a
+new suite needs no wiring. Each suite must roll back, and can assume an empty
+database. It is Postgres 17, production's version, plus `db/tests/ci/00_auth_shim.sql` and
 `01_grants.sql`, applied before `db/schema.sql`.
 
 To run them locally without Docker, see `docs/MAINTAINER_RUNBOOK.md`.

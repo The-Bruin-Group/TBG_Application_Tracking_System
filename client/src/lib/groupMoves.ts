@@ -126,17 +126,6 @@ export function buildMoveTargets(
 }
 
 /**
- * The pool a group's badge will read once `applicantPool` joins it — used to
- * warn before a cross-pool move, not to write anything.
- */
-export function poolAfterAdding(
-  group: MoveTargetGroup,
-  applicantPool: ApplicantPool,
-): GroupPoolLike {
-  return derivePoolFromMembers([...group.members.map((m) => m.pool), applicantPool], group.pool)
-}
-
-/**
  * Both groups' badges after a swap. A move can only ever change ONE group's
  * pool; a trade changes both, and a cross-pool trade turns both 'mixed' at
  * once — so the warning has to name both or it understates what happens.

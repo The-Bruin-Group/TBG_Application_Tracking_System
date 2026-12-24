@@ -1,5 +1,16 @@
 import { useState } from 'react'
 
+/** The saved value, or the default when nothing is stored or storage throws. */
+export function readPersistedToggle(key: string, getDefault: () => boolean): boolean {
+  try {
+    const saved = localStorage.getItem(key)
+    if (saved !== null) return saved === 'true'
+  } catch {
+    // fall through to the default
+  }
+  return getDefault()
+}
+
 /**
  * A boolean saved per browser.
  *
@@ -10,15 +21,7 @@ import { useState } from 'react'
  * viewport, which must not be read during module evaluation.
  */
 export function usePersistedToggle(key: string, getDefault: () => boolean) {
-  const [value, setValue] = useState(() => {
-    try {
-      const saved = localStorage.getItem(key)
-      if (saved !== null) return saved === 'true'
-    } catch {
-      // fall through to the default
-    }
-    return getDefault()
-  })
+  const [value, setValue] = useState(() => readPersistedToggle(key, getDefault))
 
   function toggle() {
     setValue((prev) => {
