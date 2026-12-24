@@ -178,6 +178,23 @@ export const GRADE_RANK: Record<GradeCohort, number> = {
   senior: 5,
 }
 
+/** A comparison's identity whichever way round the two are given. */
+export function pairKey(a: string, b: string): string {
+  return a < b ? `${a}__${b}` : `${b}__${a}`
+}
+
+/** How many of these comparisons each applicant appears in; absent means none. */
+export function countComparisons(
+  comparisons: { application_a_id: string; application_b_id: string }[],
+): Map<string, number> {
+  const counts = new Map<string, number>()
+  for (const c of comparisons) {
+    counts.set(c.application_a_id, (counts.get(c.application_a_id) ?? 0) + 1)
+    counts.set(c.application_b_id, (counts.get(c.application_b_id) ?? 0) + 1)
+  }
+  return counts
+}
+
 /**
  * Computes connected components across a set of applicants given their comparison edges.
  */
@@ -268,8 +285,7 @@ export function generatePairwisePlan(input: PairwisePlanInput): PairwisePlanResu
     const cA = candidateCohortMap.get(idA)
     const cB = candidateCohortMap.get(idB)
     if (cA && cB && cA !== cB) {
-      const key = cA < cB ? `${cA}__${cB}` : `${cB}__${cA}`
-      cohortBridgeSet.add(key)
+      cohortBridgeSet.add(pairKey(cA, cB))
     }
   }
 
@@ -278,8 +294,9 @@ export function generatePairwisePlan(input: PairwisePlanInput): PairwisePlanResu
       p.application_a_id < p.application_b_id
         ? [p.application_a_id, p.application_b_id]
         : [p.application_b_id, p.application_a_id]
-    existingPairSet.add(`${p.reviewer_id}__${first}__${second}`)
-    candidatePairCounts.set(`${first}__${second}`, (candidatePairCounts.get(`${first}__${second}`) ?? 0) + 1)
+    const key = pairKey(first, second)
+    existingPairSet.add(`${p.reviewer_id}__${key}`)
+    candidatePairCounts.set(key, (candidatePairCounts.get(key) ?? 0) + 1)
     recordCohortBridge(first, second)
 
     if (appPairCount.has(first)) {
@@ -309,14 +326,14 @@ export function generatePairwisePlan(input: PairwisePlanInput): PairwisePlanResu
     if (candA.id === candB.id || candA.pool !== candB.pool) return false
     const [first, second] =
       candA.id < candB.id ? [candA.id, candB.id] : [candB.id, candA.id]
-    const pairKey = `${first}__${second}`
+    const key = pairKey(first, second)
 
     // Find active reviewer with lightest queue who doesn't hold this pair
     let chosenReviewer: PairwiseReviewer | null = null
     let minLoad = Infinity
 
     for (const r of activeReviewers) {
-      if (existingPairSet.has(`${r.id}__${pairKey}`)) continue
+      if (existingPairSet.has(`${r.id}__${key}`)) continue
       const load = reviewerLoadMap.get(r.id) ?? 0
       if (load >= maxPerReviewer) continue
       if (load < minLoad) {
@@ -327,8 +344,8 @@ export function generatePairwisePlan(input: PairwisePlanInput): PairwisePlanResu
 
     if (!chosenReviewer) return false
 
-    existingPairSet.add(`${chosenReviewer.id}__${pairKey}`)
-    candidatePairCounts.set(pairKey, (candidatePairCounts.get(pairKey) ?? 0) + 1)
+    existingPairSet.add(`${chosenReviewer.id}__${key}`)
+    candidatePairCounts.set(key, (candidatePairCounts.get(key) ?? 0) + 1)
     reviewerLoadMap.set(chosenReviewer.id, (reviewerLoadMap.get(chosenReviewer.id) ?? 0) + 1)
     remainingCapacity -= 1
     appPairCount.set(candA.id, (appPairCount.get(candA.id) ?? 0) + 1)
@@ -394,7 +411,7 @@ export function generatePairwisePlan(input: PairwisePlanInput): PairwisePlanResu
 
         if (group1.length === 0 || group2.length === 0) continue
 
-        const bridgeKey = cohort1 < cohort2 ? `${cohort1}__${cohort2}` : `${cohort2}__${cohort1}`
+        const bridgeKey = pairKey(cohort1, cohort2)
         if (!cohortBridgeSet.has(bridgeKey)) {
           // Create bridge connection between adjacent cohorts with lowest coverage
           const sortedG1 = [...group1].sort(
@@ -457,10 +474,10 @@ export function generatePairwisePlan(input: PairwisePlanInput): PairwisePlanResu
 
           potentialPartners.sort((b1, b2) => {
             // 1. Candidate pair uniqueness (prioritize candidate pairs never compared before)
-            const pairKey1 = candA.id < b1.id ? `${candA.id}__${b1.id}` : `${b1.id}__${candA.id}`
-            const pairKey2 = candA.id < b2.id ? `${candA.id}__${b2.id}` : `${b2.id}__${candA.id}`
-            const times1 = candidatePairCounts.get(pairKey1) ?? 0
-            const times2 = candidatePairCounts.get(pairKey2) ?? 0
+            const key1 = pairKey(candA.id, b1.id)
+            const key2 = pairKey(candA.id, b2.id)
+            const times1 = candidatePairCounts.get(key1) ?? 0
+            const times2 = candidatePairCounts.get(key2) ?? 0
             if (times1 !== times2) return times1 - times2
 
             // 2. Lowest comparison count on partner
@@ -498,10 +515,10 @@ export function generatePairwisePlan(input: PairwisePlanInput): PairwisePlanResu
             if (fallbackPartners.length === 0) continue
 
             fallbackPartners.sort((b1, b2) => {
-              const pairKey1 = candA.id < b1.id ? `${candA.id}__${b1.id}` : `${b1.id}__${candA.id}`
-              const pairKey2 = candA.id < b2.id ? `${candA.id}__${b2.id}` : `${b2.id}__${candA.id}`
-              const times1 = candidatePairCounts.get(pairKey1) ?? 0
-              const times2 = candidatePairCounts.get(pairKey2) ?? 0
+              const key1 = pairKey(candA.id, b1.id)
+              const key2 = pairKey(candA.id, b2.id)
+              const times1 = candidatePairCounts.get(key1) ?? 0
+              const times2 = candidatePairCounts.get(key2) ?? 0
               if (times1 !== times2) return times1 - times2
 
               return (appPairCount.get(b1.id) ?? 0) - (appPairCount.get(b2.id) ?? 0)

@@ -8,6 +8,7 @@ import { STAGE_LABELS, stageRevealsIdentity } from '../types'
 import { usePersistedToggle } from '../components/usePersistedToggle'
 import { applicationsQuery, attendanceQuery, groupsQuery } from '../lib/queries'
 import { ROSTER_HEADSHOTS_KEY } from '../lib/headshots'
+import { matchesPerson } from '../lib/personSearch'
 import {
   Avatar,
   Button,
@@ -109,16 +110,7 @@ export default function CheckIn() {
     [apps, stage],
   )
 
-  const visible = useMemo(() => {
-    const q = query.trim().toLowerCase()
-    if (!q) return roster
-    return roster.filter(
-      (app) =>
-        app.full_name.toLowerCase().includes(q) ||
-        app.email.toLowerCase().includes(q) ||
-        app.major.toLowerCase().includes(q),
-    )
-  }, [roster, query])
+  const visible = useMemo(() => roster.filter((app) => matchesPerson(app, query)), [roster, query])
 
   const checkedInCount = useMemo(
     () => roster.filter((app) => present.has(app.id)).length,

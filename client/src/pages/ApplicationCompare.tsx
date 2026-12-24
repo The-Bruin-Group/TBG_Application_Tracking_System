@@ -6,6 +6,7 @@ import { submitPairwiseComparison } from '../api/pairwise'
 import { useAuthedSession } from '../context/SessionContext'
 import { useCycle } from '../context/CycleContext'
 import { resolveDocumentUrl } from '../lib/documents'
+import { COHORT_ORDER } from '../lib/rosterFilters'
 import type {
   ApplicantPool,
   GradeCohort,
@@ -995,11 +996,11 @@ function ComparisonQueueDrawer({
                   className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-800 shadow-xs focus:border-bruin-500 focus:outline-none focus:ring-1 focus:ring-bruin-500"
                 >
                   <option value="all">All grades</option>
-                  <option value="freshman">Freshman</option>
-                  <option value="sophomore">Sophomore</option>
-                  <option value="junior">Junior</option>
-                  <option value="junior_transfer">Junior Transfer</option>
-                  <option value="senior">Senior</option>
+                  {COHORT_ORDER.map((cohort) => (
+                    <option key={cohort} value={cohort}>
+                      {GRADE_COHORT_LABELS[cohort]}
+                    </option>
+                  ))}
                 </select>
               </div>
 

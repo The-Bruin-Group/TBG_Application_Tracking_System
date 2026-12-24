@@ -1,6 +1,7 @@
 import type { DeliberationCandidate } from '../api/deliberation'
 import type { GradeCohort, Stage } from '../types'
 import { GRADE_COHORT_LABELS } from '../types'
+import { matchesPerson } from './personSearch'
 
 export type CohortFilter = GradeCohort | 'all'
 export type StatusFilter = 'all' | 'undecided' | 'advancing' | 'rejected' | 'flagged'
@@ -42,14 +43,7 @@ export function matchesSearchAndStatus(
   // Flagged in this round (#165), whatever the decision.
   if (statusFilter === 'flagged' && !candidate.flagged) return false
 
-  const q = searchQuery.trim().toLowerCase()
-  if (!q) return true
-
-  return (
-    app.full_name.toLowerCase().includes(q) ||
-    app.email.toLowerCase().includes(q) ||
-    app.major.toLowerCase().includes(q)
-  )
+  return matchesPerson(app, searchQuery)
 }
 
 /** The cohort half of the roster filter. `'all'` lets everything through. */

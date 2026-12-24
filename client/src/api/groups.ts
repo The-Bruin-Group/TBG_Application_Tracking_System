@@ -1,7 +1,5 @@
-import type { ApplicantPool, GradeCohort, Stage, Standing } from '../types'
+import type { ApplicantPool, GradeCohort, GroupPool, Stage, Standing } from '../types'
 import { apiGet, apiPost } from '../lib/api'
-
-export type GroupPool = ApplicantPool | 'mixed'
 
 export interface PnmGroupMember {
   application_id: string

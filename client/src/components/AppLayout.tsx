@@ -3,6 +3,7 @@ import { NavLink, Outlet, useLocation } from 'react-router-dom'
 import { useSession } from '../context/SessionContext'
 import { useCycle } from '../context/CycleContext'
 import type { Cycle, Role, Stage } from '../types'
+import { ROLE_LABELS } from '../types'
 import { Avatar, Drawer } from './ui'
 import { FloatingMenuButton, useHideOnScroll } from './FloatingMenuButton'
 import { getSignedAvatarUrl } from '../lib/avatars'
@@ -144,6 +145,7 @@ export const NAV_BY_ROLE: Record<Role, NavGroup[]> = {
   ],
 }
 
+/** Add a `stages` array to an item to show it only in those rounds. */
 export function getNavGroups(role: Role, currentStage?: Stage | null) {
   return NAV_BY_ROLE[role]
     .map((group) => ({
@@ -161,17 +163,6 @@ export function getNavGroups(role: Role, currentStage?: Stage | null) {
     }))
     // Hide navigation sections if all items inside are filtered out
     .filter((group) => group.items.length > 0)
-}
-
-/**
- * Base navigation template. 
- * Add a `stages` array to any item to restrict its visibility to specific cycle stages.
- */
-
-const ROLE_LABELS: Record<Role, string> = {
-  admin: 'Admin',
-  member: 'Club member',
-  applicant: 'Applicant',
 }
 
 /**

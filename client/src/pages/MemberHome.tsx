@@ -10,7 +10,7 @@ import {
 import { useAuthedSession } from '../context/SessionContext'
 import { useCycle } from '../context/CycleContext'
 import type { Stage } from '../types'
-import { STAGE_LABELS, reviewRouteForStage } from '../types'
+import { STAGE_LABELS, isLiveRound, reviewRouteForStage } from '../types'
 import { summarizeMemberQueue, type MemberQueueStats } from '../lib/memberQueue'
 import RoundTimeline from '../components/RoundTimeline'
 import RoundSignups from '../components/RoundSignups'
@@ -45,8 +45,7 @@ export default function MemberHome() {
    * blank the real screen's copy.
    */
   const isPairwiseRound = stage === 'application'
-  const isGradedRound =
-    stage === 'coffee_chat' || stage === 'group_showcase' || stage === 'final_round'
+  const isGradedRound = isLiveRound(stage)
   const hasCycle = !!cycle
 
   // A member's filter is ignored server-side; their own id lands on the same

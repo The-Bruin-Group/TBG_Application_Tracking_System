@@ -1,4 +1,4 @@
-import { supabase } from './supabase'
+import { supabase, viteEnv } from './supabase'
 
 /**
  * Thin client for the Cloudflare Worker backend (server/).
@@ -9,9 +9,6 @@ import { supabase } from './supabase'
  * through here; everything else still uses supabase-js directly for now.
  */
 
-// Vite provides `import.meta.env`; under the plain Node test runner it is
-// undefined, and the session now imports this module (see lib/supabase.ts).
-const viteEnv = (import.meta as unknown as { env?: Record<string, string | undefined> }).env
 const rawBase = viteEnv?.VITE_API_URL ?? ''
 
 // No trailing slash, so `${API_BASE}${path}` with a leading-slash path is clean.

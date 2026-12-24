@@ -2,7 +2,6 @@ import { supabase } from '../lib/supabase'
 import { apiDelete, apiGet, apiPatch, apiPost } from '../lib/api'
 import type {
   Application,
-  EssayResponse,
   GpaType,
   HearAbout,
   Review,
@@ -41,11 +40,6 @@ export async function listUsers(): Promise<User[]> {
   return apiGet<User[]>('/api/team/staff')
 }
 
-/** One application's written answers, in form order (staff, or the applicant). */
-export async function getApplicationResponses(applicationId: string): Promise<EssayResponse[]> {
-  return apiGet<EssayResponse[]>(`/api/applications/${applicationId}/responses`)
-}
-
 /**
  * Reviews written about one application: every review for an admin, only your
  * own for a member.
@@ -53,18 +47,6 @@ export async function getApplicationResponses(applicationId: string): Promise<Es
 export async function listReviews(applicationId: string): Promise<Review[]> {
   return apiGet<Review[]>(`/api/applications/${applicationId}/reviews`)
 }
-
-/**
- * Move an applicant to the next round (admin-only). Migrated behind the service
- * (Slice 3): the server owns the cohort transition, the status reset to
- * in_progress, and the audit event — all in one atomic transaction, gated on the
- * admin role. No-op on the last stage. Signature unchanged, so the call site
- * (Applicants.tsx) is untouched.
- */
-export async function advanceStage(applicationId: string): Promise<void> {
-  await apiPost(`/api/applications/${applicationId}/advance`)
-}
-
 
 export interface Question {
   id: string

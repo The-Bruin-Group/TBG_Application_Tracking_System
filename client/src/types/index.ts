@@ -6,6 +6,12 @@
 
 export type Role = 'admin' | 'member' | 'applicant'
 
+export const ROLE_LABELS: Record<Role, string> = {
+  admin: 'Admin',
+  member: 'Club member',
+  applicant: 'Applicant',
+}
+
 /** Ordered stages of the recruitment funnel. */
 export type Stage =
   | 'application'
@@ -55,6 +61,13 @@ export const STAGE_LABELS: Record<Stage, string> = {
  */
 export function stageRevealsIdentity(stage: Stage): boolean {
   return stage !== 'application'
+}
+
+/** The rounds reviewers score in person, with a rubric. */
+export const LIVE_ROUNDS: Stage[] = ['coffee_chat', 'group_showcase', 'final_round']
+
+export function isLiveRound(stage: Stage | null): boolean {
+  return stage !== null && LIVE_ROUNDS.includes(stage)
 }
 
 /**
@@ -136,11 +149,14 @@ export interface Referral {
  */
 export type ApplicantPool = 'freshman' | 'sophomore_plus'
 
-export const APPLICANT_POOL_LABELS: Record<ApplicantPool, string> = {
+/** What a coffee chat or showcase group holds: one pool, or both. */
+export type GroupPool = ApplicantPool | 'mixed'
+
+export const GROUP_POOL_LABELS: Record<GroupPool, string> = {
   freshman: 'Freshman',
   sophomore_plus: 'Sophomore+',
+  mixed: 'Mixed',
 }
-export const POOL_LABELS = APPLICANT_POOL_LABELS
 
 /**
  * Granular academic cohort levels for accurate peer-to-peer resume comparisons.
@@ -336,22 +352,6 @@ export interface PairwiseAssignmentSummary {
 }
 
 /**
- * Admin-facing application ranking row. `score` is a pool-relative
- * Bradley-Terry strength estimate. Uncertainty lets admins see which candidates
- * need more comparisons.
- */
-export interface CalibratedRanking {
-  application_id: string
-  pool: ApplicantPool
-  rank: number
-  score: number
-  wins: number
-  losses: number
-  comparison_count: number
-  uncertainty: number
-}
-
-/**
  * One reviewer's pass over one application, at one round.
  *
  * `scores` is keyed by category id — and the categories depend on the round: a
@@ -543,17 +543,6 @@ export interface TimelineEvent {
 }
 
 // ---------------------------------------------------------------------------
-// Aggregates
-// ---------------------------------------------------------------------------
-
-/** A club account plus the workload attached to it, for the team screen. */
-export interface TeamMember {
-  user: User
-  assigned: number
-  submitted: number
-}
-
-// ---------------------------------------------------------------------------
 // Cycle
 // ---------------------------------------------------------------------------
 
@@ -608,31 +597,4 @@ export type StageState = 'complete' | 'active' | 'draft'
 export function stageState(stage: Stage, current: Stage): StageState {
   const delta = STAGE_ORDER.indexOf(stage) - STAGE_ORDER.indexOf(current)
   return delta < 0 ? 'complete' : delta === 0 ? 'active' : 'draft'
-}
-
-/** One row of the admin home "needs attention" list. */
-export interface AttentionItem {
-  key: string
-  title: string
-  detail: string
-  count: number
-  tone: 'warn' | 'ok'
-  /** Where clicking it should take you. */
-  to: string
-}
-
-/** Everything the admin home screen renders, computed server-side. */
-export interface AdminOverview {
-  cycle: Cycle
-  applicants: number
-  in_round: number
-  reviewed: number
-  awaiting_review: number
-  undecided: number
-  graders_total: number
-  graders_active: number
-  graders_behind: number
-  graders_not_started: number
-  total_reviews: number
-  attention: AttentionItem[]
 }

@@ -7,18 +7,13 @@ import {
   type MoveTargetOption,
 } from '../../lib/groupMoves'
 import type { ApplicantPool } from '../../types'
+import { GROUP_POOL_LABELS } from '../../types'
 import { ArrowRightIcon } from '../icons'
 import { useDismiss } from '../useDismiss'
 
 /** w-72, in px — the placement maths needs the number the class encodes. */
 const MENU_WIDTH = 288
 const GUTTER = 8
-
-const POOL_LABELS: Record<string, string> = {
-  freshman: 'Freshman',
-  sophomore_plus: 'Sophomore+',
-  mixed: 'Mixed',
-}
 
 /** Chevron for the swap disclosure; rotates a quarter turn when open. */
 function Chevron({ open }: { open: boolean }) {
@@ -192,7 +187,7 @@ export function MoveApplicantMenu({
           <div className="shrink-0 border-b border-slate-100 px-3 py-2">
             <p className="truncate text-xs font-semibold text-slate-900">{applicantName}</p>
             <p className="mt-0.5 text-[11px] text-slate-500">
-              Move to · {POOL_LABELS[applicantPool] ?? applicantPool} applicant
+              Move to · {GROUP_POOL_LABELS[applicantPool]} applicant
             </p>
           </div>
 
@@ -223,7 +218,7 @@ export function MoveApplicantMenu({
                           {target.label}
                         </span>
                         <span className="block text-[11px] text-slate-500">
-                          {POOL_LABELS[target.pool] ?? target.pool}
+                          {GROUP_POOL_LABELS[target.pool]}
                           {target.crossPool && !target.moveDisabled && (
                             <span className="ml-1 font-semibold text-warning-fg">
                               · becomes mixed

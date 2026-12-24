@@ -4,7 +4,6 @@ import type { ApplicantPool } from '../types'
 import {
   buildMoveTargets,
   derivePoolFromMembers,
-  poolAfterAdding,
   poolsAfterSwap,
   countSeatedNoShows,
   type MoveTargetGroup,
@@ -94,25 +93,6 @@ describe('derivePoolFromMembers — mirrors sync_pnm_group_pool', () => {
   it('leaves an emptied group with the pool it was drawn as', () => {
     // Nothing to derive from; the label still says which pool it was for.
     assert.equal(derivePoolFromMembers([], 'sophomore_plus'), 'sophomore_plus')
-  })
-})
-
-describe('poolAfterAdding — the badge preview shown before a move', () => {
-  it('is unchanged for a same-pool move', () => {
-    assert.equal(poolAfterAdding(freshmanGroup('1', 2), 'freshman'), 'freshman')
-  })
-
-  it('becomes mixed for a cross-pool move', () => {
-    assert.equal(poolAfterAdding(freshmanGroup('1', 2), 'sophomore_plus'), 'mixed')
-  })
-
-  it('stays mixed when the destination already holds both pools', () => {
-    const both = group({
-      id: '9',
-      pool: 'mixed',
-      members: [...members('b', 1, 'freshman'), ...members('bx', 1, 'sophomore_plus')],
-    })
-    assert.equal(poolAfterAdding(both, 'freshman'), 'mixed')
   })
 })
 

@@ -1,5 +1,5 @@
 import { apiGet } from '../lib/api'
-import type { ApplicantPool, Stage } from '../types'
+import type { ApplicantPool, RubricBand, Stage } from '../types'
 
 /**
  * Scoring reads.
@@ -63,12 +63,10 @@ export interface RoundCategory {
   position: number
 }
 
-export interface RubricBand {
+/** A rubric band as stored: which round, and which category (null = all). */
+export interface RubricBandRow extends RubricBand {
   stage: Stage
   category_key: string | null
-  score: number
-  title: string
-  detail: string
 }
 
 /** A query string from the parameters that are set. */
@@ -148,8 +146,8 @@ export async function getRoundCategories(
   return apiGet<RoundCategory[]>(`/api/cycles/${cycleId}/categories?${qs({ stage })}`)
 }
 
-export async function getRubricBands(cycleId: string, stage?: Stage): Promise<RubricBand[]> {
-  return apiGet<RubricBand[]>(`/api/cycles/${cycleId}/rubric-bands?${qs({ stage })}`)
+export async function getRubricBands(cycleId: string, stage?: Stage): Promise<RubricBandRow[]> {
+  return apiGet<RubricBandRow[]>(`/api/cycles/${cycleId}/rubric-bands?${qs({ stage })}`)
 }
 
 /** One candidate's round score, plain and reviewer-bias-adjusted. */

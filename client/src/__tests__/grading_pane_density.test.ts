@@ -2,8 +2,7 @@ import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
 import * as React from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import type { Application, Review, RubricBand } from '../types/index.ts'
-import type { GradeCategory } from '../components/grading/GradingPane.tsx'
+import type { Application, GradeCategory, Review, RubricBand } from '../types/index.ts'
 
 // tsx compiles .tsx here with the classic JSX transform (React.createElement),
 // not the app's react-jsx, so the component needs a global React before it is

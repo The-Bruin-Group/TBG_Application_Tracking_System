@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Application, Review, Stage } from '../../types'
 import { STAGE_LABELS, overallScore } from '../../types'
+import { matchesPerson } from '../../lib/personSearch'
 import { Avatar, Drawer } from '../ui'
 
 export type QueueRow = { app: Application; review: Review | null; done: boolean }
@@ -89,16 +90,7 @@ export function QueuePanel({
   const doneCount = queue.filter((q) => q.done).length
   const isFinal = stage === 'final_round'
 
-  const filteredQueue = useMemo(() => {
-    const q = query.trim().toLowerCase()
-    if (!q) return queue
-    return queue.filter(
-      (r) =>
-        r.app.full_name.toLowerCase().includes(q) ||
-        r.app.major?.toLowerCase().includes(q) ||
-        r.app.email?.toLowerCase().includes(q),
-    )
-  }, [queue, query])
+  const filteredQueue = useMemo(() => queue.filter((r) => matchesPerson(r.app, query)), [queue, query])
 
   return (
     <Drawer
