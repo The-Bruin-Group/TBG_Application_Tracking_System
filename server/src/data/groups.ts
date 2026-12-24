@@ -11,7 +11,7 @@ import type {
   UpdateMakeupGroupPayload,
 } from '../types'
 import type { Actor } from '../authz/actor'
-import { conflict, notFound } from '../authz/errors'
+import { notFound } from '../authz/errors'
 import { requireAdmin, requireStaff, storagePathBelongsTo } from '../authz/policies'
 import { serviceClient } from './client'
 import { signObjects } from './documents'
@@ -218,26 +218,17 @@ export async function updateMakeupGroup(env: Bindings, actor: Actor, groupId: st
 }
 
 /**
- * Delete a make-up group nobody is in (admin only). Members are taken out first,
- * by the ordinary remove, because that is what hands back their hosts'
- * grading assignments; deleting the group would leave those behind.
+ * Delete a make-up group with nobody active in it (admin only). One database
+ * call, so nobody can be seated between the check and the delete.
  */
 export async function deleteMakeupGroup(env: Bindings, actor: Actor, groupId: string) {
   requireAdmin(actor)
-  const db = serviceClient(env)
-  const { data, error } = await db
-    .from('pnm_groups')
-    .select('id, pnm_group_members ( application_id )')
-    .eq('id', groupId)
-    .eq('is_makeup', true)
-    .maybeSingle()
-  if (error) throw new Error(`make-up group read failed: ${error.message}`)
-  if (!data) throw notFound('Make-up group not found')
-  if (data.pnm_group_members.length > 0) {
-    throw conflict('Move everyone out of this make-up group before deleting it')
-  }
-  const { error: deleteError } = await db.from('pnm_groups').delete().eq('id', groupId)
-  if (deleteError) throw new Error(`make-up group delete failed: ${deleteError.message}`)
+  const { data, error } = await serviceClient(env).rpc('delete_makeup_pnm_group_for_actor', {
+    p_group: groupId,
+    p_actor: actor.id,
+  })
+  if (error) throw refusal('make-up group delete', error)
+  if (data !== true) throw notFound('Make-up group not found')
 }
 
 // ---------------------------------------------------------------------------

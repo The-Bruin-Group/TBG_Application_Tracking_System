@@ -32,7 +32,7 @@ import { MakeupGroupDetails } from '../components/groups/MakeupGroupDetails'
 import { MakeupGroupForm } from '../components/groups/MakeupGroupForm'
 import { MoveApplicantMenu } from '../components/groups/MoveApplicantMenu'
 import { countSeatedNoShows, type MoveTargetGroup } from '../lib/groupMoves'
-import { isUpcomingMakeup, MAKEUP_STAGES } from '../lib/makeups'
+import { checkInTimes, isUpcomingMakeup, MAKEUP_STAGES } from '../lib/makeups'
 import { useCycle } from '../context/CycleContext'
 import { useAuthedSession } from '../context/SessionContext'
 import {
@@ -101,6 +101,7 @@ export default function Groups() {
     () => (attendance ? new Set(attendance.map((a) => a.application_id)) : null),
     [attendance],
   )
+  const checkIns = useMemo(() => (attendance ? checkInTimes(attendance) : null), [attendance])
 
   // Everyone eligible for this round, so the page can surface the ones sitting
   // in no group at all — candidates who advanced after the draw. Admin-only:
@@ -156,8 +157,8 @@ export default function Groups() {
   // Null until attendance loads — the same guard as checkedInAppIds. An empty
   // set would read as "nobody came" and make the sweep offer to empty the round.
   const seatedNoShowCount = useMemo(
-    () => countSeatedNoShows(groups ?? [], checkedInAppIds),
-    [groups, checkedInAppIds],
+    () => countSeatedNoShows(groups ?? [], checkIns),
+    [groups, checkIns],
   )
 
   // Every group change can move someone in or out of a make-up, which
@@ -507,6 +508,7 @@ export default function Groups() {
               busy={busyGroup === group.id}
               onChoose={() => handleChoose(group)}
               checkedInAppIds={checkedInAppIds}
+              upcoming={checkIns !== null && isUpcomingMakeup(group, checkIns)}
               showPhotos={showPhotos}
               phase={cycle?.current_phase}
               canMove={canMove}
@@ -531,6 +533,7 @@ function GroupCard({
   busy,
   onChoose,
   checkedInAppIds,
+  upcoming,
   showPhotos,
   phase,
   canMove,
@@ -547,6 +550,8 @@ function GroupCard({
   busy: boolean
   onChoose: () => void
   checkedInAppIds: Set<string> | null
+  /** A make-up that hasn't met: absence isn't a verdict on its people yet. */
+  upcoming: boolean
   /** Required, not optional: a photo per member is a full-size upload per
    * member, so a new caller has to decide rather than inherit a default. */
   showPhotos: boolean
@@ -562,8 +567,6 @@ function GroupCard({
 }) {
   const [confirmingRemoveId, setConfirmingRemoveId] = useState<string | null>(null)
   const chosen = group.hosts.some((host) => host.member_id === currentUserId)
-  // Absence isn't a verdict on people whose make-up hasn't happened.
-  const upcoming = checkedInAppIds !== null && isUpcomingMakeup(group, checkedInAppIds)
   const checkedInCount = group.members.filter((m) =>
     checkedInAppIds?.has(m.application_id),
   ).length

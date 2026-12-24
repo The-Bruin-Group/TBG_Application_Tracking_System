@@ -9,17 +9,37 @@ export const MAKEUP_STAGES: readonly Stage[] = ['coffee_chat']
 /** Mirrors create_makeup_pnm_group_for_actor. */
 export const MAX_MAKEUP_SIZE = 12
 
+/** When each checked-in applicant arrived, by application id. */
+export type CheckInTimes = ReadonlyMap<string, string>
+
+export function checkInTimes(attendance: { application_id: string; checked_in_at: string }[]): CheckInTimes {
+  return new Map(attendance.map((a) => [a.application_id, a.checked_in_at]))
+}
+
+/** How long before a make-up's time a check-in counts as arriving for it. */
+const EARLY_ARRIVAL_MS = 60 * 60_000
+
 /**
- * A make-up group nobody has checked in to yet. Its people are waiting for it
- * rather than missing, so the no-show sweep and the attendance badges leave them
- * alone. Same rule as clear_not_checked_in_pnm_members_core: check-ins, not the
- * clock, since a make-up can run late or have no time set.
+ * A make-up group that hasn't met yet. Its people are waiting for it rather than
+ * missing, so the no-show sweep, the attendance badges and the grading screen's
+ * "Next group" leave it alone.
+ *
+ * Same rule as clear_not_checked_in_pnm_members_core: attendance is per round,
+ * not per group, so someone who turned up to the regular session doesn't count
+ * as the make-up meeting. With no time set there is no telling, so it stays
+ * upcoming.
  */
 export function isUpcomingMakeup(
-  group: { is_makeup?: boolean; members: { application_id: string }[] },
-  checkedInAppIds: Set<string>,
+  group: { is_makeup?: boolean; scheduled_at?: string | null; members: { application_id: string }[] },
+  checkIns: CheckInTimes,
 ): boolean {
-  return !!group.is_makeup && !group.members.some((m) => checkedInAppIds.has(m.application_id))
+  if (!group.is_makeup) return false
+  if (!group.scheduled_at) return true
+  const opens = Date.parse(group.scheduled_at) - EARLY_ARRIVAL_MS
+  return !group.members.some((m) => {
+    const at = checkIns.get(m.application_id)
+    return at !== undefined && Date.parse(at) >= opens
+  })
 }
 
 /**

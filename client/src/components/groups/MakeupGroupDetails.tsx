@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, type FormEvent } from 'react'
 import { deleteMakeupGroup, updateMakeupGroup, type PnmGroup } from '../../api/groups'
 import { fromLocalInput, toLocalInput } from '../../lib/makeups'
 import { Button, formatDateTime } from '../ui'
@@ -44,10 +44,24 @@ export function MakeupGroupDetails({
     }
   }
 
+  function handleSave(e: FormEvent) {
+    e.preventDefault()
+    void run(
+      () =>
+        updateMakeupGroup(group.id, {
+          scheduled_at: fromLocalInput(time),
+          location: location.trim() || null,
+        }),
+      `Updated ${group.label}.`,
+    )
+  }
+
   return (
     <div className="space-y-3 border-b border-slate-200 bg-gold-50/50 px-5 py-3">
       {editing ? (
-        <>
+        // A form, so the browser refuses a half-filled time. Its value reads as
+        // blank, which would otherwise save as no time.
+        <form onSubmit={handleSave} className="space-y-3">
           <MakeupDetailsFields
             time={time}
             onTimeChange={setTime}
@@ -56,27 +70,20 @@ export function MakeupGroupDetails({
             disabled={busy}
           />
           <div className="flex justify-end gap-2">
-            <Button size="sm" variant="secondary" onClick={() => setEditing(false)} disabled={busy}>
+            <Button
+              type="button"
+              size="sm"
+              variant="secondary"
+              onClick={() => setEditing(false)}
+              disabled={busy}
+            >
               Cancel
             </Button>
-            <Button
-              size="sm"
-              disabled={busy}
-              onClick={() =>
-                run(
-                  () =>
-                    updateMakeupGroup(group.id, {
-                      scheduled_at: fromLocalInput(time),
-                      location: location.trim() || null,
-                    }),
-                  `Updated ${group.label}.`,
-                )
-              }
-            >
+            <Button type="submit" size="sm" disabled={busy}>
               {busy ? 'Saving…' : 'Save'}
             </Button>
           </div>
-        </>
+        </form>
       ) : (
         <div className="flex flex-wrap items-center justify-between gap-2">
           <p className="text-sm text-slate-700">

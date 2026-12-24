@@ -23,6 +23,8 @@ interface Captured {
 let captured: Captured
 /** What a read or write of pnm_groups answers. */
 let groupRows: unknown[]
+/** What the make-up delete answers: false when there is no such group. */
+let deleteResult: boolean
 let rpcError: { code: string; message: string } | null
 
 const RESULTS: Record<string, unknown> = {
@@ -64,7 +66,8 @@ function installStub() {
     if (rpc) {
       captured.rpcs.push({ name: rpc[1], body: JSON.parse(init!.body as string) })
       if (rpcError) return pgrstError(400, rpcError)
-      return new Response(JSON.stringify(RESULTS[rpc[1]] ?? null), { status: 200, headers: { 'content-type': 'application/json' } })
+      const result = rpc[1] === 'delete_makeup_pnm_group_for_actor' ? deleteResult : RESULTS[rpc[1]] ?? null
+      return new Response(JSON.stringify(result), { status: 200, headers: { 'content-type': 'application/json' } })
     }
     if (url.includes('/rest/v1/pnm_groups')) {
       const method = init?.method ?? 'GET'
@@ -94,6 +97,7 @@ describe('groups', () => {
     clearActorCache()
     rpcError = null
     groupRows = []
+    deleteResult = true
     installStub()
   })
 
@@ -257,6 +261,7 @@ describe('groups', () => {
     assert.equal((await call('PATCH', `/api/groups/makeup/${GROUP_ID}`, MEMBER.id, DETAILS)).status, 403)
     assert.equal((await call('DELETE', `/api/groups/makeup/${GROUP_ID}`, MEMBER.id)).status, 403)
     assert.equal(captured.writes.length, 0)
+    assert.equal(captured.rpcs.length, 0)
   })
 
   it('a make-up edit writes only its time and place, and only to a make-up group', async () => {
@@ -271,16 +276,20 @@ describe('groups', () => {
     assert.equal((await call('PATCH', `/api/groups/makeup/${GROUP_ID}`, ADMIN.id, DETAILS)).status, 404)
   })
 
-  it('only an empty make-up group can be deleted', async () => {
-    groupRows = [{ id: GROUP_ID, pnm_group_members: [{ application_id: APP_ID }] }]
-    assert.equal((await call('DELETE', `/api/groups/makeup/${GROUP_ID}`, ADMIN.id)).status, 409)
-    groupRows = []
-    assert.equal((await call('DELETE', `/api/groups/makeup/${GROUP_ID}`, ADMIN.id)).status, 404)
-    assert.equal(captured.writes.length, 0)
+  it('deleting a make-up is one rpc; its refusal and a missing group are told apart', async () => {
+    const path = `/api/groups/makeup/${GROUP_ID}`
+    assert.equal((await call('DELETE', path, ADMIN.id)).status, 204)
+    assert.deepEqual(captured.rpcs, [{
+      name: 'delete_makeup_pnm_group_for_actor', body: { p_group: GROUP_ID, p_actor: ADMIN.id },
+    }])
 
-    groupRows = [{ id: GROUP_ID, pnm_group_members: [] }]
-    assert.equal((await call('DELETE', `/api/groups/makeup/${GROUP_ID}`, ADMIN.id)).status, 204)
-    assert.deepEqual(captured.writes.map((w) => w.method), ['DELETE'])
+    deleteResult = false
+    assert.equal((await call('DELETE', path, ADMIN.id)).status, 404)
+
+    rpcError = { code: 'P0001', message: 'move everyone out of this make-up group before deleting it' }
+    const refused = await call('DELETE', path, ADMIN.id)
+    assert.equal(refused.status, 422)
+    assert.deepEqual(await refused.json(), { detail: rpcError.message })
   })
 
   it('the make-up list is staff only and flattens to application ids', async () => {

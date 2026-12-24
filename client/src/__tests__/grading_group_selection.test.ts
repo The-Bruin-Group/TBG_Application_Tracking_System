@@ -149,7 +149,7 @@ describe('Grading queue — real PNM group selection', () => {
       const b = group('g-b', 'Bravo', 4)
       const graded = new Set(['g-a-a1', 'g-a-a2', 'g-b-a4'])
 
-      const progress = groupProgress([hosted(a), hosted(b)], (id) => graded.has(id), 'me')
+      const progress = groupProgress([hosted(a), hosted(b)], (id) => graded.has(id), 'me', null)
 
       assert.deepEqual(
         progress.map((g) => [g.label, g.done, g.total]),
@@ -162,7 +162,7 @@ describe('Grading queue — real PNM group selection', () => {
       a.members[1].status = 'withdrawn'
       a.members[2].status = 'rejected'
 
-      const [progress] = groupProgress([hosted(a)], (id) => id === 'g-a-a2', 'me')
+      const [progress] = groupProgress([hosted(a)], (id) => id === 'g-a-a2', 'me', null)
 
       assert.equal(progress.total, 2, 'only the two active members can be graded')
       assert.equal(progress.done, 0, 'a withdrawn member’s old grade does not count')
@@ -172,19 +172,19 @@ describe('Grading queue — real PNM group selection', () => {
       const a = group('g-a', 'Alpha', 2)
       const b = group('g-b', 'Bravo', 2)
 
-      const progress = groupProgress([hosted(a, 'someone-else'), hosted(b, 'someone-else', 'me')], () => false, 'me')
+      const progress = groupProgress([hosted(a, 'someone-else'), hosted(b, 'someone-else', 'me')], () => false, 'me', null)
 
       assert.deepEqual(progress.map((g) => g.hosting), [false, true])
     })
 
     it('is empty when the round has no groups', () => {
-      assert.deepEqual(groupProgress(null, () => true, 'me'), [])
+      assert.deepEqual(groupProgress(null, () => true, 'me', null), [])
     })
   })
 
   describe('Next group', () => {
     const p = (id: string, done: number, total: number): GroupProgress => ({
-      id, label: id, done, total, hosting: false,
+      id, label: id, done, total, hosting: false, upcoming: false,
     })
 
     it('moves forward in draw order to the next unfinished group', () => {
@@ -200,6 +200,18 @@ describe('Grading queue — real PNM group selection', () => {
     it('wraps past the end back to the start', () => {
       const groups = [p('g1', 2, 5), p('g2', 5, 5), p('g3', 5, 5)]
       assert.equal(pickNextGroup(groups, 'g3'), 'g1')
+    })
+
+    it('passes over a make-up that has not met, and offers it once it has', () => {
+      const regular = { ...group('g1', 'Group 1', 1), hosts: [] }
+      const current = { ...group('g2', 'Group 2', 1), hosts: [] }
+      const makeup = { ...group('m1', 'Make-up 1', 1), hosts: [], is_makeup: true, scheduled_at: '2027-01-20T02:00:00Z' }
+      const next = (checkIns: Map<string, string> | null) =>
+        pickNextGroup(
+          groupProgress([regular, current, makeup], (id) => id === 'g2-a1', 'me', checkIns), 'g2')
+      assert.equal(next(null), 'g1')
+      assert.equal(next(new Map()), 'g1')
+      assert.equal(next(new Map([['m1-a1', '2027-01-20T02:05:00Z']])), 'm1')
     })
 
     it('never offers the group you are already on', () => {

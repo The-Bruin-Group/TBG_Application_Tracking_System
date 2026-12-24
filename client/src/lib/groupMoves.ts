@@ -1,5 +1,5 @@
 import type { ApplicantPool, GroupPool } from '../types'
-import { isUpcomingMakeup } from './makeups'
+import { isUpcomingMakeup, type CheckInTimes } from './makeups'
 
 /** The identity the picker needs for anyone already seated in a group. */
 export interface MoveTargetMember {
@@ -172,15 +172,15 @@ export function poolsAfterSwap(input: {
  * A make-up group that hasn't met yet has no no-shows, and the sweep skips it.
  */
 export function countSeatedNoShows(
-  groups: { is_makeup?: boolean; members: { application_id: string }[] }[],
-  checkedInAppIds: Set<string> | null,
+  groups: { is_makeup?: boolean; scheduled_at?: string | null; members: { application_id: string }[] }[],
+  checkIns: CheckInTimes | null,
 ): number | null {
-  if (!checkedInAppIds) return null
+  if (!checkIns) return null
   return groups.reduce(
     (n, group) =>
-      isUpcomingMakeup(group, checkedInAppIds)
+      isUpcomingMakeup(group, checkIns)
         ? n
-        : n + group.members.filter((m) => !checkedInAppIds.has(m.application_id)).length,
+        : n + group.members.filter((m) => !checkIns.has(m.application_id)).length,
     0,
   )
 }

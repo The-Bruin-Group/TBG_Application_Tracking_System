@@ -327,6 +327,7 @@ describe('poolsAfterSwap — the badge preview for a trade', () => {
 
 describe('countSeatedNoShows — the gate on the bulk sweep', () => {
   const groups = [freshmanGroup('1', 2), freshmanGroup('2', 3)]
+  const checkedIn = (...ids: string[]) => new Map(ids.map((id) => [id, '2027-01-20T02:00:00Z']))
 
   it('is null while attendance has not loaded, NOT zero', () => {
     // An unloaded Set and an empty one are the same shape and opposite
@@ -336,21 +337,21 @@ describe('countSeatedNoShows — the gate on the bulk sweep', () => {
   })
 
   it('counts everyone seated when nobody has checked in yet', () => {
-    assert.equal(countSeatedNoShows(groups, new Set()), 5)
+    assert.equal(countSeatedNoShows(groups, checkedIn()), 5)
   })
 
   it('counts only the seated applicants with no check-in', () => {
-    assert.equal(countSeatedNoShows(groups, new Set(['1-m0', '2-m0', '2-m1'])), 2)
+    assert.equal(countSeatedNoShows(groups, checkedIn('1-m0', '2-m0', '2-m1')), 2)
   })
 
   it('is zero — not null — once everyone seated has checked in', () => {
     // Zero disables the button for a different reason than null does, and the
     // page tells the admin which: "everyone has checked in" vs "still loading".
-    const all = new Set(groups.flatMap((g) => g.members.map((m) => m.application_id)))
+    const all = checkedIn(...groups.flatMap((g) => g.members.map((m) => m.application_id)))
     assert.equal(countSeatedNoShows(groups, all), 0)
   })
 
   it('ignores check-ins for applicants who are in no group', () => {
-    assert.equal(countSeatedNoShows(groups, new Set(['someone-else'])), 5)
+    assert.equal(countSeatedNoShows(groups, checkedIn('someone-else')), 5)
   })
 })
