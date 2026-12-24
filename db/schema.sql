@@ -144,7 +144,6 @@ create table cycles (
   round_started_at      timestamptz,
   round_ends_at         timestamptz,
   decisions_release_at  timestamptz,
-  webhook_secret        text not null default encode(gen_random_bytes(16), 'hex'),
   field_config          jsonb not null default '{}'::jsonb,
   is_active             boolean not null default false,
   created_at            timestamptz not null default now(),
@@ -1705,8 +1704,7 @@ grant execute on function update_cycle_field_config(uuid, jsonb) to service_role
 -- Cycle lifecycle (identical to db/migrations/004)
 -- ---------------------------------------------------------------------------
 
--- The Worker reads cycles with the service key. webhook_secret leaves the
--- database only through get_cycle_webhook_secret() (admins, via the Worker).
+-- The Worker reads cycles with the service key.
 grant select on cycles to service_role;
 
 -- ---------------------------------------------------------------------------
@@ -1909,59 +1907,6 @@ comment on table staff_email_domains is
 
 alter table staff_email_domains enable row level security;
 
-
--- Admin-only access to a cycle's Google Form webhook secret. The secret is
--- never in the columns the client selects from `cycles`; it is only ever read
--- or changed through these functions, which back the Google Form admin page.
-create or replace function get_cycle_webhook_secret(p_cycle uuid default null)
-returns jsonb
-language plpgsql stable security definer set search_path = public as $$
-declare
-  target record;
-begin
-
-  if p_cycle is not null then
-    select id, name, webhook_secret, is_active into target from cycles where id = p_cycle;
-  else
-    select id, name, webhook_secret, is_active into target from cycles where is_active limit 1;
-  end if;
-
-  if target.id is null then
-    raise exception 'cycle not found' using errcode = '22000';
-  end if;
-
-  return jsonb_build_object(
-    'cycle_id', target.id,
-    'cycle_name', target.name,
-    'is_active', target.is_active,
-    'webhook_secret', target.webhook_secret
-  );
-end;
-$$;
-
-create or replace function rotate_cycle_webhook_secret(p_cycle uuid)
-returns jsonb
-language plpgsql security definer set search_path = public as $$
-declare
-  new_secret text;
-begin
-
-  new_secret := encode(gen_random_bytes(16), 'hex');
-
-  update cycles set webhook_secret = new_secret where id = p_cycle;
-
-  if not found then
-    raise exception 'cycle not found' using errcode = '22000';
-  end if;
-
-  return jsonb_build_object('cycle_id', p_cycle, 'webhook_secret', new_secret);
-end;
-$$;
-
-revoke all on function get_cycle_webhook_secret(uuid) from public, anon, authenticated;
-revoke all on function rotate_cycle_webhook_secret(uuid) from public, anon, authenticated;
-grant execute on function get_cycle_webhook_secret(uuid) to service_role;
-grant execute on function rotate_cycle_webhook_secret(uuid) to service_role;
 
 create or replace function email_domain_allows_staff(p_email citext) returns boolean
 language sql stable security definer set search_path = public as $$

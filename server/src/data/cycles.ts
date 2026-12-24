@@ -8,10 +8,9 @@ import { serviceClient } from './client'
  * Recruitment cycles: the list every screen starts from, and the admin's
  * controls over them.
  *
- * The columns are spelled out, never `*`. The browser used to read cycles
- * through a column-level grant that leaves out webhook_secret — the one secret
- * on the row, left from the retired Google Form sync. The service key
- * ignores column grants, so this list is now the thing keeping it private.
+ * The columns are spelled out, never `*`. Every signed-in user, applicants
+ * included, gets this list, and the service key ignores column grants, so a
+ * column added to the table stays private until it is named here.
  */
 export const CYCLE_COLUMNS =
   'id, name, season, year, is_active, current_stage, current_phase, applications_open_at, applications_close_at, round_started_at, round_ends_at, decisions_release_at, field_config'
@@ -111,8 +110,8 @@ export async function deleteCycle(
 /**
  * Move the cycle's round or phase (admin only). Only these two columns are
  * writable here — the old cycles_admin_write policy let an admin's browser
- * update any column, including webhook_secret and is_active, which have their
- * own routes. A stage change resets the phase to 'setup' in the database
+ * update any column, including is_active, which has its own routes. A stage
+ * change resets the phase to 'setup' in the database
  * (reset_phase_on_stage_change).
  */
 export async function updateCycleRound(
