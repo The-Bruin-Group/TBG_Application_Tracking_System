@@ -70,6 +70,7 @@ declare
     'application_events', 'application_responses', 'applications', 'cycles', 'deliberation_votes',
     'documents', 'pairwise_comparisons', 'pnm_group_hosts', 'pnm_group_members',
     'pnm_groups', 'questions', 'referrals', 'review_assignments', 'reviews', 'round_attendance',
+    'round_participants',
     'users'
   ];
 begin

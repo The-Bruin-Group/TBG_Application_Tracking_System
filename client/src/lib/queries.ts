@@ -2,6 +2,7 @@ import { listApplications, listUsers } from '../api/applications'
 import { listAttendance, type AttendanceRecord } from '../api/attendance'
 import { listGroupableApplicants, listPnmGroups, type PnmGroup, type PnmGroupMember } from '../api/groups'
 import { listReferrals } from '../api/referrals'
+import { listRoundSignups, type RoundSignup } from '../api/roundSignups'
 import { listTeam, type TeamRow } from '../api/team'
 import type { QueryClient } from '@tanstack/react-query'
 import { listGradingQueue, listReviewsForReviewer } from '../api/reviews'
@@ -120,6 +121,17 @@ export function groupsQuery(cycleId: string | undefined, stage: Stage | null) {
   return {
     queryKey: ['groups', cycleId, stage] as const,
     queryFn: (): Promise<PnmGroup[]> => listPnmGroups(cycleId!, stage!),
+  }
+}
+
+/**
+ * Who is signed up for each round of a cycle. Read by both home screens and the
+ * pairwise generator, whose default reviewers are the resume round's sign-ups.
+ */
+export function roundSignupsQuery(cycleId: string | undefined) {
+  return {
+    queryKey: ['round-signups', cycleId] as const,
+    queryFn: (): Promise<RoundSignup[]> => listRoundSignups(cycleId!),
   }
 }
 

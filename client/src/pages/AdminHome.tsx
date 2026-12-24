@@ -5,6 +5,7 @@ import { COHORT_STAGES, STAGE_LABELS, reviewRouteForStage } from '../types'
 import { useCycle } from '../context/CycleContext'
 import { useQuery } from '@tanstack/react-query'
 import RoundTimeline from '../components/RoundTimeline'
+import RoundSignups from '../components/RoundSignups'
 import { Button, Card, EmptyState, Spinner } from '../components/ui'
 import { ArrowRightIcon, CheckIcon } from '../components/icons'
 
@@ -193,6 +194,13 @@ export default function AdminHome() {
           }
         />
       </section>
+
+      {currentStage !== 'decision' && (
+        <section>
+          <SectionLabel>Who's taking part</SectionLabel>
+          <RoundSignups cycle={cycle} candidateCount={overview.stage_counts.application} />
+        </section>
+      )}
 
       {/* Pipeline & graders */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">

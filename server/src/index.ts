@@ -17,6 +17,7 @@ import pairwiseRouter from './routes/pairwise'
 import referralsRouter from './routes/referrals'
 import reportsRouter from './routes/reports'
 import reviewsRouter from './routes/reviews'
+import roundSignupsRouter from './routes/roundSignups'
 import scoringRouter from './routes/scoring'
 import teamRouter from './routes/team'
 import templatesRouter from './routes/templates'
@@ -109,6 +110,7 @@ app.route('/api/pairwise', pairwiseRouter)
 app.route('/api/referrals', referralsRouter)
 app.route('/api/reports', reportsRouter)
 app.route('/api/reviews', reviewsRouter)
+app.route('/api/round-signups', roundSignupsRouter)
 app.route('/api/scoring', scoringRouter)
 app.route('/api/team', teamRouter)
 app.route('/api/templates', templatesRouter)

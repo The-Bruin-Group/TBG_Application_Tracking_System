@@ -133,6 +133,7 @@ export function PairwiseOperationsPanel({
   onModeChange,
   activeReviewerCount,
   totalReviewerCount,
+  reviewerSource,
   onOpenReviewerModal,
   onPreview,
   previewLoading,
@@ -159,6 +160,8 @@ export function PairwiseOperationsPanel({
   onModeChange: (mode: 'full' | 'top_up') => void
   activeReviewerCount: number
   totalReviewerCount: number
+  /** Where the selection came from; null while loading. */
+  reviewerSource: string | null
   onOpenReviewerModal: () => void
   onPreview: () => void
   previewLoading: boolean
@@ -261,6 +264,10 @@ export function PairwiseOperationsPanel({
           comparison{(poolComparisonCount ?? 0) === 1 ? '' : 's'} generated across all cohorts
         </p>
       </div>
+
+      {reviewerSource && cyclePresent && (
+        <p className="mt-2.5 text-xs text-slate-500">Reviewers: {reviewerSource}</p>
+      )}
 
       {noReviewers && cyclePresent && (
         <p className="mt-2.5 text-xs font-medium text-warning-fg">

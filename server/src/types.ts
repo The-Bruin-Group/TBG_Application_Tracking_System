@@ -539,6 +539,19 @@ export const AttendanceUndoSchema = z.object({
 })
 export type AttendanceUndoPayload = z.infer<typeof AttendanceUndoSchema>
 
+/** The rounds that need people, in order. Decision has nothing to sign up for. */
+export const SIGNUP_STAGES = ['application', 'coffee_chat', 'group_showcase', 'final_round'] as const
+export type SignupStage = (typeof SIGNUP_STAGES)[number]
+
+export const RoundSignupSchema = z.object({
+  cycle_id: z.string().uuid(),
+  stage: z.enum(SIGNUP_STAGES),
+  signed_up: z.boolean(),
+  /** Admins only; left out, it is the caller. */
+  user_ids: z.array(z.string().uuid()).min(1).max(500).optional(),
+})
+export type RoundSignupPayload = z.infer<typeof RoundSignupSchema>
+
 export const ReferralSaveSchema = z.object({
   cycleId: z.string().uuid().optional(),
   cycle_id: z.string().uuid().optional(),

@@ -592,6 +592,26 @@ create index round_attendance_by_cycle_stage_idx on round_attendance (cycle_id, 
 create trigger round_attendance_updated_at before update on round_attendance
   for each row execute function set_updated_at();
 
+-- Staff signed up to take part in a round (#183). A row means signed up;
+-- withdrawing deletes it. The application round's list is the pairwise
+-- generator's default reviewer set. Only the Worker reads or writes it, and who
+-- may change what until when is server/src/data/roundSignups.ts.
+create table round_participants (
+  cycle_id   uuid not null references cycles(id) on delete cascade,
+  user_id    uuid not null references users(id) on delete cascade,
+  stage      stage not null check (stage <> 'decision'),
+  created_at timestamptz not null default now(),
+  primary key (cycle_id, user_id, stage)
+);
+
+create index round_participants_user_idx on round_participants (user_id);
+
+revoke all on table round_participants from public, anon, authenticated;
+alter table round_participants enable row level security;
+
+comment on table round_participants is
+  'Staff signed up for a round of a cycle (#183). Row = signed up. Written only by the Worker.';
+
 create or replace function check_group_capacity() returns trigger
 language plpgsql as $$
 declare
