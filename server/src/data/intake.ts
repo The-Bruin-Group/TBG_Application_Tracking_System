@@ -7,7 +7,6 @@ import type {
   DocSyncMessage,
   DocumentKind,
   GpaType,
-  HearAbout,
   ImportIssue,
   ImportRowOutcome,
   Standing,
@@ -22,11 +21,10 @@ import { autoRejectByCohort } from './autoReject'
 
 /**
  * Applications that arrive from outside the portal: the admin's spreadsheet
- * import and the Google Form webhook. Neither runs as the applicant, so both
- * write with the service key; the import is authorized by the admin actor, the
- * webhook by the cycle's secret (see routes/webhooks.ts).
+ * import. It does not run as the applicant, so it writes with the service key,
+ * authorized by the admin actor.
  *
- * Neither ever sends stage or status. Under the service key the stage trigger
+ * It never sends stage or status. Under the service key the stage trigger
  * passes every write, so sending them on a resubmission or an overwrite would
  * quietly reset an advanced or rejected candidate to application/in_progress;
  * new rows take the column defaults instead.
@@ -126,9 +124,6 @@ export function deriveStanding(
  * else has a college one to report. Note this reads the applicant's *standing*,
  * so it is only as right as `deriveStanding` was — a standing off by a year
  * mislabels the GPA too.
- *
- * Shared with the Google Form webhook, which has to answer the same question
- * from the same two inputs.
  */
 export function deriveGpaType(standing: Standing, cycle: { season: string }): GpaType {
   return standing === 'freshman' && cycle.season === 'fall' ? 'high_school' : 'college'
@@ -366,124 +361,6 @@ export async function importApplications(
     },
     toEnqueue,
   }
-}
-
-// ---------------------------------------------------------------------------
-// Google Form webhook (authorized by the cycle's secret, not an actor)
-// ---------------------------------------------------------------------------
-
-export interface WebhookCycle {
-  id: string
-  name: string
-  webhook_secret: string
-  season: string
-  year: number
-}
-
-/** The live cycle the form feeds, secret included so the route can check it. */
-export async function findActiveCycle(env: Bindings): Promise<WebhookCycle | null> {
-  const { data, error } = await serviceClient(env)
-    .from('cycles')
-    .select('id, name, webhook_secret, season, year')
-    .eq('is_active', true)
-    .maybeSingle()
-  if (error) throw new Error(`active cycle lookup failed: ${error.message}`)
-  return data as WebhookCycle | null
-}
-
-export interface FormApplication {
-  first_name: string
-  middle_name: string | null
-  last_name: string
-  email: string
-  phone: string | null
-  ucla_uid: string
-  grad_year: number
-  standing: string
-  majors: string
-  minor: string | null
-  /** Null when the applicant reported no readable GPA. Never 0 — see the note in routes/webhooks. */
-  gpa: number | null
-  gpa_type: string
-  /** Omitted when no question matched, so a resubmission cannot erase one. */
-  hear_about?: HearAbout[]
-}
-
-/**
- * Record a form submission in `cycle`, linking the account with the same UCLA
- * UID if one exists, and return the application id. A resubmission updates the
- * same row (unique on cycle_id, ucla_uid). applicant_id is sent only when an
- * account matched, so a resubmission never unlinks one.
- */
-export async function upsertFormApplication(
-  env: Bindings,
-  cycle: WebhookCycle,
-  form: FormApplication,
-): Promise<string> {
-  const db = serviceClient(env)
-  const { data: account } = await db.from('users').select('id').eq('ucla_uid', form.ucla_uid).maybeSingle()
-  // Whether this is a first submission. Only a new application can be
-  // auto-rejected (#171); a resubmission updates a row the room may already
-  // have reset.
-  const { data: prior, error: priorErr } = await db
-    .from('applications')
-    .select('id')
-    .eq('cycle_id', cycle.id)
-    .eq('ucla_uid', form.ucla_uid)
-    .maybeSingle()
-  if (priorErr) throw new Error(`form application lookup failed: ${priorErr.message}`)
-
-  const { data, error } = await db
-    .from('applications')
-    .upsert(
-      {
-        cycle_id: cycle.id,
-        ...(account?.id ? { applicant_id: account.id } : {}),
-        ...form,
-        submitted_at: new Date().toISOString(),
-      },
-      { onConflict: 'cycle_id,ucla_uid' },
-    )
-    .select('id')
-    .single()
-  if (error || !data) throw new Error(`form application upsert failed: ${error?.message ?? 'no row'}`)
-  if (!prior) await autoRejectByCohort(env, [data.id as string])
-  return data.id as string
-}
-
-/** Record the submission's Drive documents. Best effort, as before. */
-export async function upsertFormDocuments(env: Bindings, rows: ReturnType<typeof driveDocumentRow>[]) {
-  if (rows.length === 0) return
-  const { error } = await serviceClient(env).from('documents').upsert(rows, { onConflict: 'application_id,kind' })
-  if (error) console.error('webhook: documents upsert failed:', error.message)
-}
-
-export interface FormQuestion {
-  id: string
-  key: string
-  prompt: string
-}
-
-export async function cycleQuestions(env: Bindings, cycleId: string): Promise<FormQuestion[]> {
-  const { data, error } = await serviceClient(env).from('questions').select('id, key, prompt').eq('cycle_id', cycleId)
-  if (error) console.error('webhook: questions lookup failed:', error.message)
-  return (data ?? []) as FormQuestion[]
-}
-
-/**
- * Record the submission's written answers. `answer` is jsonb (migration 043);
- * a written answer is stored as a JSON string, and the compute_word_count
- * trigger derives word_count. Best effort, as before.
- */
-export async function upsertFormResponses(
-  env: Bindings,
-  rows: { application_id: string; question_id: string; answer: string }[],
-) {
-  if (rows.length === 0) return
-  const { error } = await serviceClient(env)
-    .from('application_responses')
-    .upsert(rows, { onConflict: 'application_id,question_id' })
-  if (error) console.error('webhook: responses upsert failed:', error.message)
 }
 
 /**

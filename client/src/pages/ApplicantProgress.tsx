@@ -1,4 +1,6 @@
 import { useState } from 'react'
+import { useNavigate } from 'react-router-dom'
+import { applicationWindow } from '../lib/applicationForm'
 import { useAuthedSession } from '../context/SessionContext'
 import { useCycle } from '../context/CycleContext'
 import {
@@ -32,7 +34,8 @@ import { CheckIcon } from '../components/icons'
  */
 export default function ApplicantProgress() {
   const { user } = useAuthedSession()
-  const { cycle, loading: cycleLoading } = useCycle()
+  const { cycle, activeCycle, loading: cycleLoading } = useCycle()
+  const navigate = useNavigate()
 
   const {
     data: app,
@@ -67,14 +70,22 @@ export default function ApplicantProgress() {
     )
   }
 
+  const status = applicationWindow(activeCycle)
+
   if (!app) {
+    const hint =
+      status === 'open' && activeCycle
+        ? `Apply to ${activeCycle.name} by ${formatDateTime(activeCycle.applications_close_at)}. Your progress will appear here once you submit.`
+        : status === 'upcoming' && activeCycle
+          ? `Applications for ${activeCycle.name} open ${formatDateTime(activeCycle.applications_open_at)}.`
+          : status === 'closed' && activeCycle
+            ? `Applications for ${activeCycle.name} are closed.`
+            : 'Applications are not open right now. Check back when the next recruitment cycle begins.'
     return (
       <div className="space-y-6">
         <Card className="flex flex-col items-center gap-4 py-8">
-          <EmptyState
-            title="No application on file"
-            hint="Please submit your application via our Google Form. Once submitted, your progress will appear here (ensure you use the same UCLA UID)."
-          />
+          <EmptyState title="No application on file" hint={hint} />
+          {status === 'open' && <Button onClick={() => navigate('/apply')}>Start your application</Button>}
         </Card>
 
         {/* Account Deletion for unapplied users */}
@@ -278,6 +289,15 @@ export default function ApplicantProgress() {
           <div className="flex flex-wrap items-center gap-3">
             {!isDecided && (
               <>
+                {status === 'open' && cycle?.id === activeCycle?.id && (
+                  <button
+                    type="button"
+                    onClick={() => navigate('/apply')}
+                    className="rounded-lg border border-slate-300 bg-white px-3.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition"
+                  >
+                    Edit application
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => {

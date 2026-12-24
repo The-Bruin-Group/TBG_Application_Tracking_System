@@ -10,9 +10,8 @@ import { serviceClient } from './client'
  *
  * The columns are spelled out, never `*`. The browser used to read cycles
  * through a column-level grant that leaves out webhook_secret — the one secret
- * on the row, which is what authenticates the Google Form. The service key
- * ignores column grants, so this list is now the thing keeping it private
- * (the webhook settings screen has its own admin-only route for it).
+ * on the row, left from the retired Google Form sync. The service key
+ * ignores column grants, so this list is now the thing keeping it private.
  */
 export const CYCLE_COLUMNS =
   'id, name, season, year, is_active, current_stage, current_phase, applications_open_at, applications_close_at, round_started_at, round_ends_at, decisions_release_at, field_config'
@@ -134,23 +133,4 @@ export async function updateCycleRound(
     .select('id')
   if (error) throw refusal('update cycle', error)
   if (!data || data.length === 0) throw notFound('cycle not found')
-}
-
-/**
- * A cycle's Google Form webhook secret (admin only), or the live cycle's when
- * `cycleId` is omitted. The one read that may return webhook_secret.
- */
-export async function webhookConfig(env: Bindings, actor: Actor, cycleId?: string) {
-  requireAdmin(actor)
-  const { data, error } = await serviceClient(env).rpc('get_cycle_webhook_secret', { p_cycle: cycleId ?? null })
-  if (error) throw error.code === '22000' ? notFound(error.message) : refusal('webhook secret', error)
-  return data
-}
-
-/** Replace a cycle's webhook secret (admin only); the Apps Script must be updated to match. */
-export async function rotateWebhookSecret(env: Bindings, actor: Actor, cycleId: string) {
-  requireAdmin(actor)
-  const { data, error } = await serviceClient(env).rpc('rotate_cycle_webhook_secret', { p_cycle: cycleId })
-  if (error) throw error.code === '22000' ? notFound(error.message) : refusal('rotate webhook secret', error)
-  return data
 }

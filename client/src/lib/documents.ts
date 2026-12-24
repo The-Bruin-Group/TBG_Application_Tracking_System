@@ -1,5 +1,5 @@
 import { uploadToSignedUrl } from './supabase'
-import { apiPost } from './api'
+import { apiGet, apiPost } from './api'
 import { imageFormatError } from './imageUploads'
 import type { DocumentKind } from '../types'
 
@@ -168,4 +168,19 @@ export function resolveDocumentUrl(path?: string | null): string | null {
   } catch {
     return '/resume-placeholder.pdf'
   }
+}
+
+/**
+ * Whether the Google account that fetches a spreadsheet import's Drive files is
+ * still reachable. The credential dies silently — a password change or a
+ * revoked app — so the import page checks rather than assumes.
+ */
+export interface DriveStatus {
+  ok: boolean
+  account?: string | null
+  error?: string
+}
+
+export async function getDriveStatus(): Promise<DriveStatus> {
+  return apiGet<DriveStatus>('/api/documents/drive-status')
 }

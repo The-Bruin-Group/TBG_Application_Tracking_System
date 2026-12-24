@@ -231,7 +231,7 @@ export interface Application {
    *  image is never streamed. */
   headshot_url?: string
   /**
-   * Import state of each document. Google Form uploads are copied out of Drive
+   * Import state of each document. Spreadsheet imports are copied out of Drive
    * asynchronously, so 'pending' means the row exists and the bytes are still
    * on their way — distinct from the document never having been provided.
    */
@@ -250,7 +250,6 @@ export interface Application {
   responses: EssayResponse[]
   /** Member ids responsible for reviewing this application. */
   assigned_reviewer_ids: string[]
-  additional_comments?: string
   /**
    * Admins' roster only: rejected at intake as a junior or senior (#171) and
    * still rejected. Lets an admin check the list before decisions go out.

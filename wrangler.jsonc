@@ -27,11 +27,10 @@
     // SPA for client routes via the ASSETS binding.
     "run_worker_first": ["/api/*", "/health"]
   },
-  // Asynchronous import of Google Form file uploads. The webhook writes the
-  // documents row and enqueues; a consumer pulls the bytes out of Drive into
-  // Supabase Storage. Decoupling them is what keeps the webhook fast enough to
-  // answer inside Apps Script's UrlFetch timeout on deadline night, when
-  // hundreds of submissions arrive within an hour.
+  // Asynchronous import of the Drive files a spreadsheet import links to. The
+  // import writes the documents rows and enqueues; a consumer pulls the bytes
+  // out of Drive into Supabase Storage, so a few hundred files never have to
+  // fit inside one request.
   //
   // Both queues must exist before `wrangler deploy` will accept this config:
   //   npx wrangler queues create doc-sync

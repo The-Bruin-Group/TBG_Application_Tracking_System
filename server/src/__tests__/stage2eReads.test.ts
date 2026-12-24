@@ -37,7 +37,6 @@ function installStub() {
     const rpc = url.match(/\/rest\/v1\/rpc\/([a-z_]+)/)
     if (rpc) {
       rpcs.push({ name: rpc[1], body: JSON.parse(init!.body as string) })
-      if (rpc[1] === 'rotate_cycle_webhook_secret') return Response.json({ webhook_secret: 'new' })
       return Response.json(rpc[1] === 'update_cycle_field_config' ? null : [])
     }
     const u = new URL(url)
@@ -70,9 +69,6 @@ const STAFF: Route[] = [
 const ADMIN_ONLY: Route[] = [
   ['PUT', `/api/cycles/${CYCLE_ID}/questions`, { questions: [{ prompt: 'Why?' }] }],
   ['PUT', `/api/cycles/${CYCLE_ID}/field-config`, { config: { phone: { required: true } } }],
-  ['GET', `/api/webhooks/secret?cycle_id=${CYCLE_ID}`],
-  ['GET', '/api/webhooks/secret'],
-  ['POST', '/api/webhooks/secret/rotate', { cycle_id: CYCLE_ID }],
   ['GET', `/api/applications/existing?cycle_id=${CYCLE_ID}`],
   ['GET', '/api/team/users/search?q=ab'],
   ['PATCH', `/api/team/users/${crypto.randomUUID()}/name`, { first_name: 'Jo', last_name: 'Bruin' }],
@@ -112,14 +108,23 @@ describe('stage 2e reads and admin functions', () => {
 
   it('the admin functions reach the same database functions with the same arguments', async () => {
     await call('PUT', `/api/cycles/${CYCLE_ID}/questions`, ADMIN.id, { questions: [{ prompt: 'Why?' }] })
-    await call('GET', '/api/webhooks/secret', ADMIN.id)
-    const rotate = await call('POST', '/api/webhooks/secret/rotate', ADMIN.id, { cycle_id: CYCLE_ID })
-    assert.deepEqual(await rotate.json(), { webhook_secret: 'new' })
     assert.deepEqual(rpcs, [
       { name: 'save_cycle_questions', body: { p_cycle: CYCLE_ID, p_questions: [{ prompt: 'Why?' }] } },
-      { name: 'get_cycle_webhook_secret', body: { p_cycle: null } },
-      { name: 'rotate_cycle_webhook_secret', body: { p_cycle: CYCLE_ID } },
     ])
+  })
+
+  it('the retired Google Form sync answers 410, so an old Apps Script fails loudly instead of losing submissions', async () => {
+    for (const path of ['/api/webhooks/google-form', '/api/webhooks/google-form?secret=x', '/api/webhooks/secret']) {
+      const res = await call('POST', path, null, { Email: 'a@ucla.edu' })
+      assert.equal(res.status, 410, path)
+      assert.match(((await res.json()) as any).error, /retired/)
+    }
+  })
+
+  it('the Drive status probe is admin only', async () => {
+    assert.equal((await call('GET', '/api/documents/drive-status', null)).status, 401)
+    assert.equal((await call('GET', '/api/documents/drive-status', MEMBER.id)).status, 403)
+    assert.equal((await call('GET', '/api/documents/drive-status', ADMIN.id)).status, 200)
   })
 
   it('reads are scoped by the query, and every call uses the service key', async () => {

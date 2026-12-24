@@ -1,6 +1,5 @@
 import { describe, it, afterEach } from 'node:test'
 import assert from 'node:assert/strict'
-import { app } from '../index'
 import {
   AUTO_REJECT_NOTE_PREFIX,
   applicantFacingStatus,
@@ -117,67 +116,5 @@ describe('applicantFacingStatus', () => {
   it('always shows in progress and the applicant\'s own withdrawal', () => {
     assert.equal(applicantFacingStatus('in_progress', 'application'), 'in_progress')
     assert.equal(applicantFacingStatus('withdrawn', 'application'), 'withdrawn')
-  })
-})
-
-describe('the Google Form webhook auto-rejects only a first submission', () => {
-  afterEach(() => {
-    globalThis.fetch = realFetch
-  })
-
-  /** `prior`: whether the cycle already holds an application for this UID. */
-  function webhookStub(prior: boolean) {
-    const rpcs: Rpc[] = []
-    globalThis.fetch = (async (input: any, init?: RequestInit) => {
-      const url = typeof input === 'string' ? input : input.url
-      const method = (init?.method || 'GET').toUpperCase()
-      const rpc = url.match(/\/rest\/v1\/rpc\/([a-z_]+)/)
-      if (rpc) {
-        const body = JSON.parse(init!.body as string)
-        rpcs.push({ name: rpc[1], body })
-        return json(body.p_app_ids.length)
-      }
-      if (url.includes('/rest/v1/cycles')) {
-        return json({ id: 'cycle-1', name: 'Fall 2025', webhook_secret: 'right-secret', season: 'fall', year: 2025 })
-      }
-      if (url.includes('/rest/v1/users')) return json({ code: 'PGRST116', message: 'no rows' }, 406)
-      if (url.includes('/rest/v1/applications')) {
-        if (method === 'POST') return json({ id: 'app-1' }) // the upsert
-        const u = new URL(url)
-        if (u.searchParams.get('select') === 'id') return prior ? json({ id: 'app-1' }) : json(null) // the prior lookup
-        return json([{ id: 'app-1', cohort: 'senior', stage: 'application', status: 'in_progress' }]) // the cohort read
-      }
-      return json([])
-    }) as typeof fetch
-    return rpcs
-  }
-
-  const payload = {
-    Email: 'applicant@ucla.edu',
-    'UCLA ID': '123456789',
-    'First name': 'Jo',
-    'Last name': 'Bruin',
-    'Graduation year': '2026',
-    GPA: '3.85',
-    Major: 'Economics',
-  }
-  const post = () =>
-    app.request(
-      '/api/webhooks/google-form',
-      { method: 'POST', headers: { 'content-type': 'application/json', 'x-webhook-secret': 'right-secret' }, body: JSON.stringify(payload) },
-      { ...ENV, DOC_SYNC: { sendBatch: async () => {} } } as unknown as Bindings,
-    )
-
-  it('rejects a senior on their first submission', async () => {
-    const rpcs = webhookStub(false)
-    assert.equal((await post()).status, 200)
-    assert.equal(rpcs.length, 1)
-    assert.equal(rpcs[0].body.p_note, `${AUTO_REJECT_NOTE_PREFIX} senior cohort`)
-  })
-
-  it('never rejects on a resubmission, which the room may have reset', async () => {
-    const rpcs = webhookStub(true)
-    assert.equal((await post()).status, 200)
-    assert.equal(rpcs.length, 0)
   })
 })

@@ -102,7 +102,7 @@ export const NAV_BY_ROLE: Record<Role, NavGroup[]> = {
         { to: '/team', label: 'Team & Access', icon: PersonIcon },
         { to: '/cycles', label: 'Cycles', icon: ClockIcon },
         { to: '/application', label: 'Application Form', icon: DocIcon, stages: ['application'] },
-        { to: '/google-form', label: 'Google Form Sync', icon: ClipboardIcon, stages: ['application']},
+        { to: '/import', label: 'Import Applications', icon: ClipboardIcon, stages: ['application'] },
       ],
     },
   ],
@@ -138,6 +138,7 @@ export const NAV_BY_ROLE: Record<Role, NavGroup[]> = {
       heading: 'Menu',
       items: [
         { to: '/progress', label: 'Application Status', icon: ClockIcon },
+        { to: '/apply', label: 'Application Form', icon: DocIcon, stages: ['application'] },
       ],
     },
   ],

@@ -21,6 +21,7 @@ import {
 import { numericOrNull, pick } from './shape'
 import { applicantFacingStatus, autoRejectByCohort } from './autoReject'
 import { serviceClient } from './client'
+import { findUclaUid } from './users'
 
 /**
  * An application plus the cycle facts every policy needs about it.
@@ -62,6 +63,7 @@ export async function findApplicationContext(
 // ---------------------------------------------------------------------------
 
 const CLOSED = 'applications are closed for this cycle.'
+const NOT_OPEN = 'applications are not open yet for this cycle.'
 
 /**
  * The form fields an applicant (or an admin on their behalf) may write. stage,
@@ -165,12 +167,29 @@ function formRefusal(what: string, error: { code?: string; message: string }): E
 }
 
 /**
+ * An application is unique per cycle by account, by UCLA UID and by email. Only
+ * the first is certainly the caller's own; the others can be a row an admin
+ * imported that no account is linked to, which the applicant cannot see, so
+ * "you already have one" would send them looking for something not there.
+ */
+function duplicateRefusal(message: string): HttpError {
+  if (/ucla_uid|email/i.test(message)) {
+    return conflict('An application with your UCLA UID or email already exists in this cycle. Please contact us.')
+  }
+  return conflict('You already have an application in this cycle.')
+}
+
+/**
  * Submit a new application for the signed-in applicant.
  *
  * Replaces applications_insert_self (applicant_id = auth.uid()) and the
  * deadline in documents_write_own/responses_write_own, which used to refuse the
- * follow-up writes after the close and roll the insert back. Now the deadline is
- * checked first and nothing is written.
+ * follow-up writes after the close and roll the insert back. Now the window
+ * (live cycle, open date, deadline) is checked first and nothing is written.
+ *
+ * The UCLA UID comes from the account, never the request: it is what keeps one
+ * person to one application per cycle, across this form and the spreadsheet
+ * import, so an applicant must not be able to type someone else's.
  *
  * The id is generated here so every document path can be checked before the
  * first write. The five writes are not one transaction; if a later one fails the
@@ -184,12 +203,18 @@ export async function submitApplication(env: Bindings, actor: Actor, payload: Ap
   const db = serviceClient(env)
   const { data: cycle, error: cycleErr } = await db
     .from('cycles')
-    .select('current_stage, applications_close_at')
+    .select('current_stage, is_active, applications_open_at, applications_close_at')
     .eq('id', payload.cycle_id)
     .maybeSingle()
   if (cycleErr) throw new Error(`cycle lookup failed: ${cycleErr.message}`)
   if (!cycle) throw notFound('cycle not found')
-  if (!applicantCanEdit(actor, { applicant_id: actor.id }, cycle)) throw forbidden(CLOSED)
+  if (!cycle.is_active || !applicantCanEdit(actor, { applicant_id: actor.id }, cycle)) throw forbidden(CLOSED)
+  if (cycle.applications_open_at && new Date() < new Date(cycle.applications_open_at)) throw forbidden(NOT_OPEN)
+
+  const uclaUid = await findUclaUid(env, actor.id)
+  if (!uclaUid) {
+    throw new HttpError(422, 'Your account has no UCLA UID, which an application needs. Please contact us to add it.')
+  }
 
   const appId = crypto.randomUUID()
   const docs = documentRows(payload, { id: appId, applicant_id: actor.id })
@@ -198,6 +223,7 @@ export async function submitApplication(env: Bindings, actor: Actor, payload: Ap
     id: appId,
     cycle_id: payload.cycle_id,
     applicant_id: actor.id,
+    ucla_uid: uclaUid,
     ...pick(payload, PROFILE_COLUMNS),
     standing: payload.standing,
     stage: 'application',
@@ -205,7 +231,7 @@ export async function submitApplication(env: Bindings, actor: Actor, payload: Ap
     submitted_at: new Date().toISOString(),
   })
   if (appError) {
-    if (appError.code === '23505') throw new HttpError(409, 'You already have an application in this cycle.')
+    if (appError.code === '23505') throw duplicateRefusal(appError.message)
     throw formRefusal('application insert', appError)
   }
 

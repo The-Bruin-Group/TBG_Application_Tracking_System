@@ -14,7 +14,7 @@ export interface PdfViewerProps {
   maxHeight?: string
   onLoadSuccess?: (numPages: number) => void
   /**
-   * Import state of the underlying document row. Google Form uploads are fetched
+   * Import state of the underlying document row. Files from a spreadsheet import are fetched
    * out of Drive asynchronously, so a document can legitimately exist with no
    * bytes behind it yet — without this the viewer reports "not uploaded", which
    * is wrong and sends reviewers chasing applicants who did nothing wrong.
@@ -207,8 +207,8 @@ export default function PdfViewer({
           </p>
           <p className="mt-0.5 text-xs text-slate-500">
             {failed
-              ? 'An admin can see the reason on the Google Form Sync page.'
-              : 'The file is being copied across from the application form. Check back shortly.'}
+              ? 'An admin can see the reason on the Import Applications page.'
+              : 'The file is being copied across from Google Drive. Check back shortly.'}
           </p>
         </div>
       </div>

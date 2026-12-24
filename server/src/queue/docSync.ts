@@ -44,7 +44,7 @@ const BUCKET_IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp'])
 const RENDITION_PATIENCE = 3
 
 /**
- * Consumer for the `doc-sync` queue: pulls a Google Form upload out of the
+ * Consumer for the `doc-sync` queue: pulls an imported file out of the
  * shared account's Drive and writes the bytes into the Supabase `documents`
  * bucket, then flips the row to 'ready'.
  *
@@ -125,7 +125,7 @@ export async function handleDocSync(
       }
 
       // Drive sniffs content server-side, so its Content-Type beats the guess
-      // the webhook made from the question title — a headshot is as likely to
+      // the import made from the document kind — a headshot is as likely to
       // be a PNG as a JPEG.
       const served =
         source.headers.get('content-type')?.split(';')[0].trim() || row.content_type
