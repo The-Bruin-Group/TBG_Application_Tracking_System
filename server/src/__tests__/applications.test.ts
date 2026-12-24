@@ -8,7 +8,8 @@ import { SERVICE_KEY, answerUsers, call, pgrst, pgrstError, user } from './suppo
 // process against a stubbed PostgREST. These pin who may write what; whether
 // the rows satisfy the schema is the database suite's job.
 
-const APPLICANT = user('applicant')
+const UID = '123456789'
+const APPLICANT = { ...user('applicant'), ucla_uid: UID as string | null }
 const OTHER_APPLICANT = user('applicant')
 const MEMBER = user('member')
 const ADMIN = user('admin')
@@ -32,7 +33,7 @@ let writes: Write[]
 let headers: Headers[]
 let gets: string[]
 let state: {
-  cycle: { current_stage: string; applications_close_at: string } | null
+  cycle: { current_stage: string; applications_close_at: string; applications_open_at?: string; is_active?: boolean } | null
   app: Record<string, any> | null
   fail: { table: string; method: string; error: { code: string; message: string } } | null
   /** The cohort the database would derive for an inserted row (#171). */
@@ -103,11 +104,56 @@ const writesTo = (table: string, method?: string) =>
 describe('applications: submit', () => {
   beforeEach(() => {
     clearActorCache()
-    state = { cycle: { current_stage: 'application', applications_close_at: OPEN }, app: null, fail: null }
+    state = {
+      cycle: { current_stage: 'application', is_active: true, applications_open_at: CLOSED, applications_close_at: OPEN },
+      app: null,
+      fail: null,
+    }
+    APPLICANT.ucla_uid = UID
     installStub()
   })
   afterEach(() => {
     globalThis.fetch = realFetch
+  })
+
+  it('refuses before applications open, and in a cycle that is not live', async () => {
+    state.cycle!.applications_open_at = OPEN
+    const early = await call('POST', '/api/applications', APPLICANT.id, SUBMISSION)
+    assert.equal(early.status, 403)
+    assert.deepEqual(await early.json(), { detail: 'applications are not open yet for this cycle.' })
+
+    state.cycle!.applications_open_at = CLOSED
+    state.cycle!.is_active = false
+    assert.equal((await call('POST', '/api/applications', APPLICANT.id, SUBMISSION)).status, 403)
+    assert.deepEqual(writes, [])
+  })
+
+  it('records the UCLA UID from the account, whatever the body says', async () => {
+    const res = await call('POST', '/api/applications', APPLICANT.id, { ...SUBMISSION, ucla_uid: '999999999' })
+    assert.equal(res.status, 201)
+    assert.equal(writesTo('applications', 'POST')[0].body.ucla_uid, UID)
+  })
+
+  it('an account with no UCLA UID gets a 422 it can act on, and nothing is written', async () => {
+    APPLICANT.ucla_uid = null
+    const res = await call('POST', '/api/applications', APPLICANT.id, SUBMISSION)
+    assert.equal(res.status, 422)
+    assert.match(((await res.json()) as any).detail, /UCLA UID/)
+    assert.deepEqual(writes, [])
+  })
+
+  it('a form with GPA switched off records it as not reported, never 0', async () => {
+    const { gpa: _gpa, ...noGpa } = SUBMISSION
+    assert.equal((await call('POST', '/api/applications', APPLICANT.id, noGpa)).status, 201)
+    assert.equal(writesTo('applications', 'POST')[0].body.gpa, null)
+  })
+
+  it('a clash with an imported application says so, rather than "you already have one"', async () => {
+    const message = 'duplicate key value violates unique constraint "applications_cycle_ucla_uid_idx"'
+    state.fail = { table: 'applications', method: 'POST', error: { code: '23505', message } }
+    const res = await call('POST', '/api/applications', APPLICANT.id, SUBMISSION)
+    assert.equal(res.status, 409)
+    assert.match(((await res.json()) as any).detail, /contact us/)
   })
 
   it('401 without a token', async () => {

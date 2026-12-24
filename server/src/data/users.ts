@@ -51,3 +51,15 @@ export async function findOwnProfile(env: Bindings, userId: string): Promise<Own
   if (error) throw new Error(`profile lookup failed: ${error.message}`)
   return (data as OwnProfile | null) ?? null
 }
+
+/** The UCLA UID on an account, or null for one created before sign-up asked for it. */
+export async function findUclaUid(env: Bindings, userId: string): Promise<string | null> {
+  const { data, error } = await serviceClient(env)
+    .from('users')
+    .select('ucla_uid')
+    .eq('id', userId)
+    .maybeSingle()
+
+  if (error) throw new Error(`UCLA UID lookup failed: ${error.message}`)
+  return (data?.ucla_uid as string | null | undefined) ?? null
+}

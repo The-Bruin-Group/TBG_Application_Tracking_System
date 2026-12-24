@@ -6,7 +6,7 @@ import { serviceClient } from './client'
  * consumer (queue/docSync.ts) and the reconcile sweep (queue/reconcile.ts).
  *
  * No actor here — these run from a queue and a cron trigger, not a request, and
- * only ever touch rows the webhook or the import already wrote. They live in
+ * only ever touch rows the import already wrote. They live in
  * data/ because they hold the service key, which nothing outside data/ may.
  */
 

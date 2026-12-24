@@ -20,7 +20,7 @@ describe('getNavGroups: roles', () => {
   })
 
   it('keeps admin screens out of the member and applicant menus', () => {
-    const adminOnly = ['/rankings', '/deliberation', '/templates', '/team', '/cycles', '/check-in']
+    const adminOnly = ['/rankings', '/deliberation', '/templates', '/team', '/cycles', '/check-in', '/application', '/import']
     for (const stage of ['application', ...LATER] as Stage[]) {
       for (const role of ['member', 'applicant'] as const) {
         const leaked = routes(getNavGroups(role, stage)).filter((r) => adminOnly.includes(r))
@@ -29,7 +29,8 @@ describe('getNavGroups: roles', () => {
     }
   })
 
-  it('gives applicants only their progress page', () => {
+  it('gives applicants their progress page, and the form while the application round is on', () => {
+    assert.deepEqual(routes(getNavGroups('applicant', 'application')), ['/progress', '/apply'])
     assert.deepEqual(routes(getNavGroups('applicant', 'coffee_chat')), ['/progress'])
   })
 })

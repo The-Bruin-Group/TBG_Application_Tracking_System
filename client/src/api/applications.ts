@@ -109,10 +109,10 @@ export interface ApplicationSubmissionPayload {
   standing: Standing
   majors: string
   minor?: string
-  gpa: number
+  /** Null when the cycle's form does not ask for a GPA. */
+  gpa: number | null
   gpa_type: GpaType
   hear_about: HearAbout[]
-  additional_comments?: string
   responses: { prompt_id: string; prompt?: string; answer: string }[]
   resume_filename?: string
   resume_url?: string

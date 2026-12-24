@@ -20,7 +20,7 @@ export interface Bindings {
   ALLOWED_ORIGINS?: string
   RESEND_API_KEY?: string
   ASSETS?: Fetcher
-  // Producer binding for the doc-sync queue. Optional so the webhook degrades
+  // Producer binding for the doc-sync queue. Optional so the import degrades
   // to "row written, nothing enqueued" rather than throwing when the binding is
   // absent (local dev, tests) — the reconcile sweep re-enqueues those rows.
   DOC_SYNC?: Queue<DocSyncMessage>
@@ -199,7 +199,6 @@ export const CycleStageQuerySchema = z.object({
 
 export const CycleQuerySchema = z.object({ cycle_id: z.string().uuid() })
 
-export const CycleOptionalQuerySchema = z.object({ cycle_id: z.string().uuid().optional() })
 
 export const QuestionsSaveSchema = z.object({
   questions: z.array(z.record(z.string(), z.unknown())).max(200),
@@ -255,7 +254,8 @@ export const ApplicationSubmissionSchema = z.object({
   standing: StandingEnum,
   majors: z.string().min(1).max(200).transform((v) => v.trim()),
   minor: z.string().max(200).nullable().optional().transform((v) => (v ? v.trim() : null)),
-  gpa: z.number().min(0).max(4.00),
+  // Null when the cycle's form has GPA switched off: "not reported", never 0.
+  gpa: z.number().min(0).max(4.00).nullable().default(null),
   gpa_type: GpaTypeEnum,
   hear_about: z.array(HearAboutEnum).max(10).default([]),
   additional_comments: z.string().max(5000).nullable().optional(),
@@ -284,8 +284,7 @@ export const ApplicationUpdateSchema = z.object({
   minor: z.string().max(200).nullable().optional().transform((v) => (v ? v.trim() : null)),
   // Nullable as well as optional, and the two mean different things here:
   // omitting `gpa` leaves the stored value alone (see `pick` in data/shape),
-  // while sending null clears it to "not reported". Admin-only -- the
-  // applicant-facing submission schema above still requires a number.
+  // while sending null clears it to "not reported".
   gpa: z.number().min(0).max(4.00).nullable().optional(),
   gpa_type: GpaTypeEnum.optional(),
   hear_about: z.array(HearAboutEnum).max(10).optional(),

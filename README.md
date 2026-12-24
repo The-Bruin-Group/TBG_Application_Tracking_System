@@ -27,9 +27,8 @@ The browser has no access to the database at all.
   admins can view past cycles without disturbing the live one.
 - **Application designer** — an admin defines a cycle's written prompts on the Application
   screen (add, edit, reorder, remove, set required/scored/word-limit); applicants answer
-  them in-app. Two other intake paths exist for a cycle run elsewhere: an admin
-  spreadsheet import, and a Google Form webhook that enqueues each submission's
-  uploads for import from Drive.
+  them in-app at `/apply`. For applications collected elsewhere, an admin can import a
+  spreadsheet, which fetches the linked files from Drive in the background.
 
 ## Tech stack
 

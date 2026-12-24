@@ -14,7 +14,7 @@ import { uploadApplicationDocument } from '../lib/documents'
 import { IMAGE_ACCEPT } from '../lib/imageUploads'
 import { UCLA_MAJORS, UCLA_MINORS } from '../lib/uclaData'
 import { useAsync } from '../components/useAsync'
-import { Card, EmptyState, SectionHeading, Skeleton } from '../components/ui'
+import { Card, EmptyState, SectionHeading, Skeleton, formatDateTime } from '../components/ui'
 import { CheckIcon } from '../components/icons'
 import {
   HEAR_ABOUT_LABELS,
@@ -26,6 +26,8 @@ import {
   type Standing,
 } from '../types'
 import { analytics } from '../lib/analytics'
+import { AnswerField } from '../components/AnswerField'
+import { answerIsValid, applicationWindow, fieldEnabled, wordLimit, type OptionalField } from '../lib/applicationForm'
 import { countWords } from '../lib/wordCount'
 
 const HEAR_ABOUT_OPTIONS = (Object.keys(HEAR_ABOUT_LABELS) as HearAbout[]).map((value) => ({
@@ -65,7 +67,6 @@ const initialFormState = {
   minor: '',
   gpa: 0,
   hear_about: [] as HearAbout[],
-  additional_comments: '',
   resume_filename: '',
   resume_storage_path: '',
   resume_preview_url: '',
@@ -84,79 +85,75 @@ type FormState = typeof initialFormState
 
 const STEPS = [
   { id: 1, title: 'Background & Academics', desc: 'Personal & UCLA details' },
-  { id: 2, title: 'Written Responses', desc: 'Dynamic cycle essays' },
-  { id: 3, title: 'Document Uploads', desc: 'Resumes & headshot' },
-  { id: 4, title: 'Review & Submit', desc: 'Comments & confirmation' },
+  { id: 2, title: 'Written Responses', desc: 'Questions for this cycle' },
+  { id: 3, title: 'Document Uploads', desc: 'Files we need' },
+  { id: 4, title: 'Review & Submit', desc: 'Check and confirm' },
 ]
 
 /**
  * What to tell an applicant about a document on their submitted application.
  *
- * An application that arrived through the Google Form has its files copied out
- * of Drive in the background, so between submitting and the import finishing the
+ * An application an admin imported from a spreadsheet has its files copied out
+ * of Drive in the background, so between the two the
  * row exists with no bytes behind it. Reporting the filename there would claim
  * more than is true; reporting nothing would look like it went missing.
  */
 function documentStatusLabel(
   status: DocumentSyncStatus | undefined,
   filename: string | undefined,
+  path: string | undefined,
 ): string {
-  if (status === 'pending') return 'Importing from your application form…'
+  if (status === 'pending') return 'Still being imported…'
   if (status === 'failed') return 'Could not be imported — please contact us'
-  return filename || 'Uploaded'
+  // A cycle can switch a file off, so having none is normal, not an upload.
+  return filename || (path ? 'Uploaded' : 'Not provided')
 }
 
 export default function ApplicationForm() {
   const { user } = useAuthedSession()
-  const { cycle, loading: cycleLoading } = useCycle()
+  // The live cycle, not whichever one this browser last looked at: only the
+  // live cycle takes applications.
+  const { activeCycle: cycle, loading: cycleLoading } = useCycle()
   const navigate = useNavigate()
 
-  const { data: existingApp, loading: appLoading } = useAsync<Application | null>(
-    () => getMyApplication(cycle?.id),
+  const { data: existingApp, loading: appLoading, error: appError } = useAsync<Application | null>(
+    () => (cycle?.id ? getMyApplication(cycle.id) : Promise.resolve(null)),
     [user.id, cycle?.id],
   )
 
-  const { data: dynamicQuestions, loading: questionsLoading } = useAsync<Question[]>(
+  const { data: dynamicQuestions, loading: questionsLoading, error: questionsError } = useAsync<Question[]>(
     () => (cycle?.id ? getQuestions(cycle.id) : Promise.resolve([])),
     [cycle?.id],
   )
 
-  const effectiveQuestions: Question[] = useMemo(() => {
-    if (dynamicQuestions && dynamicQuestions.length > 0) return dynamicQuestions
-    return [
-      {
-        id: 'why_tbg',
-        cycle_id: cycle?.id ?? '',
-        key: 'why_tbg',
-        position: 1,
-        prompt: 'Why The Bruin Group?',
-        help_text: '150–250 words',
-        is_scored: true,
-        blind_visible: true,
-        is_required: true,
-        word_limit: 250, type: 'text', options: [],
-      },
-      {
-        id: 'why_consulting',
-        cycle_id: cycle?.id ?? '',
-        key: 'why_consulting',
-        position: 2,
-        prompt: 'Why Consulting?',
-        help_text: '150–250 words',
-        is_scored: true,
-        blind_visible: true,
-        is_required: true,
-        word_limit: 250, type: 'text', options: [],
-      },
-    ]
-  }, [dynamicQuestions, cycle?.id])
+  const questions = useMemo(() => dynamicQuestions ?? [], [dynamicQuestions])
+
+  const asks = (field: OptionalField) => fieldEnabled(cycle?.field_config, field)
 
   const [currentStep, setCurrentStep] = useState(1)
-  const [form, setForm] = useState<FormState>(initialFormState)
+  // Start from what sign-up already asked for. The email matters most: it is how
+  // the team reaches them, and the account's address is known to be theirs.
+  const blankForm = useMemo<FormState>(
+    () => ({
+      ...initialFormState,
+      first_name: user.first_name ?? '',
+      last_name: user.last_name ?? '',
+      email: user.email,
+    }),
+    [user.first_name, user.last_name, user.email],
+  )
+  const [form, setForm] = useState<FormState>(blankForm)
   const [responses, setResponses] = useState<Record<string, string>>({})
   const [submitting, setSubmitting] = useState(false)
   const [uploadingKind, setUploadingKind] = useState<DocumentKind | null>(null)
   const [error, setError] = useState<string | null>(null)
+  // The page scrolls inside <main>, and the steps differ in height: without
+  // this, Continue lands partway down the next step.
+  const goToStep = (step: number) => {
+    setError(null)
+    setCurrentStep(step)
+    document.querySelector('main')?.scrollTo({ top: 0 })
+  }
   const [lastSaved, setLastSaved] = useState<Date | null>(null)
   const [restoredDraft, setRestoredDraft] = useState(false)
   const [reviewConfirmed, setReviewConfirmed] = useState(false)
@@ -165,7 +162,8 @@ export default function ApplicationForm() {
     return cycle?.id ? `tbg_app_draft_${user.id}_${cycle.id}` : null
   }, [user.id, cycle?.id])
 
-  const isPastDeadline = cycle ? new Date() >= new Date(cycle.applications_close_at) : false
+  const status = applicationWindow(cycle)
+  const isPastDeadline = status !== 'open'
   const editing = Boolean(existingApp)
 
   // Pre-fill existing submission or load local draft
@@ -190,7 +188,6 @@ export default function ApplicationForm() {
         minor: existingApp.minor ?? '',
         gpa: existingApp.gpa ?? 0,
         hear_about: existingApp.hear_about ?? [],
-        additional_comments: existingApp.additional_comments ?? '',
         resume_filename: existingApp.resume_filename ?? '',
         resume_storage_path: existingApp.resume_url ?? '',
         resume_preview_url: existingApp.resume_url ?? '',
@@ -257,7 +254,7 @@ export default function ApplicationForm() {
   // Prevent accidental navigation if the form is in progress but not submitted
   useEffect(() => {
     if (submitting || isPastDeadline || editing) return
-    const hasFormChanges = JSON.stringify(form) !== JSON.stringify(initialFormState)
+    const hasFormChanges = JSON.stringify(form) !== JSON.stringify(blankForm)
     const isDirty = currentStep > 1 || hasFormChanges || Object.values(responses).some(r => r.length > 0)
     
     if (!isDirty) return
@@ -268,7 +265,7 @@ export default function ApplicationForm() {
     }
     window.addEventListener('beforeunload', handleBeforeUnload)
     return () => window.removeEventListener('beforeunload', handleBeforeUnload)
-  }, [submitting, isPastDeadline, editing, currentStep, responses, form])
+  }, [submitting, isPastDeadline, editing, currentStep, responses, form, blankForm])
 
   const isHsGpa = cycle?.season === 'fall' && form.standing === 'freshman'
 
@@ -345,40 +342,23 @@ export default function ApplicationForm() {
   }
 
   // Step validation rules
-  const step1Valid = useMemo(() => {
-    const hasMajor = Boolean(form.primary_major.trim()) || Boolean(form.majors.trim())
-    return (
-      Boolean(form.first_name.trim()) &&
-      Boolean(form.last_name.trim()) &&
-      Boolean(form.email.trim()) &&
-      Boolean(form.phone.trim()) &&
-      Boolean(form.grad_year) &&
-      Boolean(form.standing) &&
-      hasMajor &&
-      form.gpa > 0 &&
-      form.gpa <= 4.0
-    )
-  }, [form])
+  const hasMajor = Boolean(form.primary_major.trim()) || Boolean(form.majors.trim())
+  const step1Valid =
+    Boolean(form.first_name.trim()) &&
+    Boolean(form.last_name.trim()) &&
+    Boolean(form.email.trim()) &&
+    (!asks('phone') || Boolean(form.phone.trim())) &&
+    Boolean(form.grad_year) &&
+    Boolean(form.standing) &&
+    hasMajor &&
+    (!asks('gpa') || (form.gpa > 0 && form.gpa <= 4.0))
 
-  const step2Valid = useMemo(() => {
-    return effectiveQuestions.every((q) => {
-      const answer = responses[q.id] ?? responses[q.key] ?? ''
-      const words = countWords(answer)
-      const maxLimit = q.word_limit || 250
-      if (q.is_required) {
-        return words >= 1 && words <= maxLimit
-      }
-      return words <= maxLimit
-    })
-  }, [effectiveQuestions, responses])
+  const step2Valid = questions.every((q) => answerIsValid(q, responses[q.id] ?? ''))
 
-  const step3Valid = useMemo(() => {
-    return (
-      Boolean(form.resume_filename.trim()) &&
-      Boolean(form.name_blocked_resume_filename.trim()) &&
-      Boolean(form.headshot_filename.trim())
-    )
-  }, [form])
+  const step3Valid =
+    (!asks('resume') || Boolean(form.resume_filename)) &&
+    (!asks('name_blocked_resume') || Boolean(form.name_blocked_resume_filename)) &&
+    (!asks('headshot') || Boolean(form.headshot_filename))
 
   const allStepsValid = step1Valid && step2Valid && step3Valid
 
@@ -398,10 +378,10 @@ export default function ApplicationForm() {
 
     setSubmitting(true)
     try {
-      const submissionResponses = effectiveQuestions.map((q) => ({
+      const submissionResponses = questions.map((q) => ({
         prompt_id: q.id,
         prompt: q.prompt,
-        answer: responses[q.id] ?? responses[q.key] ?? '',
+        answer: responses[q.id] ?? '',
       }))
 
       const payload: ApplicationSubmissionPayload = {
@@ -416,10 +396,9 @@ export default function ApplicationForm() {
         standing: form.standing as Standing,
         majors: form.majors.trim() || form.primary_major.trim(),
         minor: form.minor && form.minor !== 'None' ? form.minor.trim() : undefined,
-        gpa: Number(form.gpa.toFixed(2)),
+        gpa: asks('gpa') ? Number(form.gpa.toFixed(2)) : (existingApp?.gpa ?? null),
         gpa_type: isHsGpa ? 'high_school' : 'college',
         hear_about: form.hear_about,
-        additional_comments: form.additional_comments || undefined,
         responses: submissionResponses,
         resume_filename: form.resume_filename,
         resume_url: form.resume_storage_path || undefined,
@@ -473,6 +452,34 @@ export default function ApplicationForm() {
           </div>
         </Card>
       </div>
+    )
+  }
+
+  // Without the questions the form would look complete with every essay missing,
+  // and without knowing about an existing application it would offer a second.
+  if (appError || questionsError) {
+    return (
+      <Card>
+        <EmptyState
+          title="We couldn't load your application"
+          hint="Check your connection and refresh the page. Nothing you saved has been lost."
+        />
+      </Card>
+    )
+  }
+
+  if (!existingApp && (status === 'none' || status === 'upcoming')) {
+    return (
+      <Card>
+        <EmptyState
+          title="Applications aren't open yet"
+          hint={
+            status === 'upcoming' && cycle
+              ? `Applications for ${cycle.name} open ${formatDateTime(cycle.applications_open_at)}.`
+              : 'Check back when the next recruitment cycle begins.'
+          }
+        />
+      </Card>
     )
   }
 
@@ -538,7 +545,7 @@ export default function ApplicationForm() {
             <div>
               <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Resume</p>
               <p className="mt-1 text-sm text-slate-700">
-                {documentStatusLabel(existingApp.resume_sync_status, existingApp.resume_filename)}
+                {documentStatusLabel(existingApp.resume_sync_status, existingApp.resume_filename, existingApp.resume_url)}
               </p>
             </div>
             <div>
@@ -547,16 +554,17 @@ export default function ApplicationForm() {
                 {documentStatusLabel(
                   existingApp.name_blocked_resume_sync_status,
                   existingApp.name_blocked_resume_filename,
+                  existingApp.name_blocked_resume_url,
                 )}
               </p>
             </div>
             <div>
               <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Headshot</p>
-              <p className="mt-1 text-sm text-slate-700">{existingApp.headshot_filename ?? 'Uploaded'}</p>
+              <p className="mt-1 text-sm text-slate-700">{documentStatusLabel(undefined, existingApp.headshot_filename, existingApp.headshot_url)}</p>
             </div>
             <div>
               <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Phone</p>
-              <p className="mt-1 text-sm text-slate-700">{existingApp.phone ?? 'Not provided'}</p>
+              <p className="mt-1 text-sm text-slate-700">{existingApp.phone || 'Not provided'}</p>
             </div>
           </div>
 
@@ -602,7 +610,7 @@ export default function ApplicationForm() {
             type="button"
             onClick={() => {
               if (draftKey) localStorage.removeItem(draftKey)
-              setForm(initialFormState)
+              setForm(blankForm)
               setResponses({})
               setCurrentStep(1)
               setRestoredDraft(false)
@@ -627,7 +635,7 @@ export default function ApplicationForm() {
               type="button"
               onClick={() => {
                 if (step.id < currentStep || isCompleted || currentStep === step.id) {
-                  setCurrentStep(step.id)
+                  goToStep(step.id)
                 }
               }}
               className={`flex items-center gap-3 rounded-xl border p-3 text-left transition-all ${
@@ -689,6 +697,7 @@ export default function ApplicationForm() {
                     className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:ring-1 focus:ring-bruin-500"
                   />
                 </label>
+                {asks('middle_name') && (
                 <label className="space-y-1 text-sm font-medium text-slate-700">
                   Middle name <span className="font-normal text-slate-400">(optional)</span>
                   <input
@@ -697,6 +706,7 @@ export default function ApplicationForm() {
                     className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:ring-1 focus:ring-bruin-500"
                   />
                 </label>
+                )}
                 <label className="space-y-1 text-sm font-medium text-slate-700">
                   Last name *
                   <input
@@ -720,6 +730,7 @@ export default function ApplicationForm() {
                     className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:ring-1 focus:ring-bruin-500"
                   />
                 </label>
+                {asks('phone') && (
                 <label className="space-y-1 text-sm font-medium text-slate-700">
                   Phone number *
                   <input
@@ -730,6 +741,7 @@ export default function ApplicationForm() {
                     className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:ring-1 focus:ring-bruin-500"
                   />
                 </label>
+                )}
               </div>
 
               <div className="grid gap-4 sm:grid-cols-2">
@@ -809,6 +821,7 @@ export default function ApplicationForm() {
                   </select>
                 </label>
 
+                {asks('minor') && (
                 <label className="space-y-1 text-sm font-medium text-slate-700">
                   Minor <span className="font-normal text-slate-400">(optional)</span>
                   <select
@@ -824,8 +837,10 @@ export default function ApplicationForm() {
                     ))}
                   </select>
                 </label>
+                )}
               </div>
 
+              {asks('gpa') && (
               <div className="grid gap-4 sm:grid-cols-2">
                 <label className="space-y-1 text-sm font-medium text-slate-700">
                   {isHsGpa ? 'High school GPA *' : 'Cumulative college GPA *'}
@@ -844,7 +859,9 @@ export default function ApplicationForm() {
                   </p>
                 </label>
               </div>
+              )}
 
+              {asks('hear_about') && (
               <div className="space-y-2 text-sm font-medium text-slate-700">
                 <span>How did you hear about The Bruin Group?</span>
                 <div className="grid gap-2 rounded-lg border border-slate-200 bg-slate-50/70 p-4 sm:grid-cols-3">
@@ -870,6 +887,7 @@ export default function ApplicationForm() {
                   ))}
                 </div>
               </div>
+              )}
             </div>
           )}
 
@@ -878,45 +896,20 @@ export default function ApplicationForm() {
             <div className="space-y-6">
               <div className="border-b border-slate-100 pb-3">
                 <h3 className="text-base font-semibold text-slate-900">Step 2: Written responses</h3>
-                <p className="text-xs text-slate-500">Stay within each prompt's word limit.</p>
+                <p className="text-xs text-slate-500">Answer each question. Written answers have a word limit.</p>
               </div>
 
-              {effectiveQuestions.map((q) => {
-                const answer = responses[q.id] ?? responses[q.key] ?? ''
-                const words = countWords(answer)
-                const maxWords = q.word_limit || 250
-                const isOver = words > maxWords
-
-                return (
-                  <label key={q.id} className="block space-y-1 text-sm font-medium text-slate-700">
-                    <div className="flex items-baseline justify-between">
-                      <span>
-                        {q.prompt}
-                        {q.is_required ? (
-                          <span className="ml-1 text-danger">*</span>
-                        ) : (
-                          <span className="ml-1 text-xs font-normal text-slate-400">(optional)</span>
-                        )}
-                      </span>
-                      <span className={`text-xs font-mono ${isOver ? 'text-danger font-bold' : 'text-slate-400'}`}>
-                        {words} / {maxWords} words{isOver ? ' · OVER LIMIT' : ''}
-                      </span>
-                    </div>
-                    {q.help_text && <p className="text-xs text-slate-500">{q.help_text}</p>}
-                    <textarea
-                      value={answer}
-                      onChange={(e) => updateResponse(q.id, e.target.value)}
-                      rows={6}
-                      maxLength={6000}
-                      className={`w-full rounded-lg border px-3 py-2 text-sm outline-none transition ${
-                        isOver
-                          ? 'border-danger/30 bg-danger-bg/20 focus:ring-1 focus:ring-danger'
-                          : 'border-slate-300 focus:ring-1 focus:ring-bruin-500'
-                      }`}
-                    />
-                  </label>
-                )
-              })}
+              {questions.length === 0 && (
+                <p className="text-sm text-slate-500">There are no written questions this cycle.</p>
+              )}
+              {questions.map((q) => (
+                <AnswerField
+                  key={q.id}
+                  question={q}
+                  answer={responses[q.id] ?? ''}
+                  onChange={(answer) => updateResponse(q.id, answer)}
+                />
+              ))}
             </div>
           )}
 
@@ -926,12 +919,13 @@ export default function ApplicationForm() {
               <div className="border-b border-slate-100 pb-3">
                 <h3 className="text-base font-semibold text-slate-900">Step 3: Document Uploads</h3>
                 <p className="text-xs text-slate-500">
-                  Upload your standard resume, name-blind resume for Round 1 reviews, and headshot.
+                  Upload each file below. PDFs up to 10MB, photos up to 5MB.
                 </p>
               </div>
 
               <div className="grid gap-6 sm:grid-cols-3">
                 {/* 1. Standard Resume */}
+                {asks('resume') && (
                 <div className="rounded-xl border border-slate-200 bg-slate-50/50 p-4 flex flex-col justify-between">
                   <div className="space-y-1">
                     <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">Resume (PDF) *</span>
@@ -959,8 +953,10 @@ export default function ApplicationForm() {
                     </label>
                   </div>
                 </div>
+                )}
 
                 {/* 2. Name-Blocked Resume */}
+                {asks('name_blocked_resume') && (
                 <div className="rounded-xl border border-slate-200 bg-slate-50/50 p-4 flex flex-col justify-between">
                   <div className="space-y-1">
                     <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
@@ -998,8 +994,10 @@ export default function ApplicationForm() {
                     </label>
                   </div>
                 </div>
+                )}
 
                 {/* 3. Professional Headshot */}
+                {asks('headshot') && (
                 <div className="rounded-xl border border-slate-200 bg-slate-50/50 p-4 flex flex-col justify-between">
                   <div className="space-y-1">
                     <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">Headshot Photo *</span>
@@ -1029,6 +1027,7 @@ export default function ApplicationForm() {
                     </label>
                   </div>
                 </div>
+                )}
               </div>
             </div>
           )}
@@ -1049,7 +1048,7 @@ export default function ApplicationForm() {
                   </h4>
                   <button
                     type="button"
-                    onClick={() => setCurrentStep(1)}
+                    onClick={() => goToStep(1)}
                     className="text-xs font-semibold text-bruin-700 hover:text-bruin-900 hover:underline"
                   >
                     Edit Step 1 ↗
@@ -1085,7 +1084,7 @@ export default function ApplicationForm() {
                     <span className="text-slate-400 block text-[11px]">
                       {isHsGpa ? 'High School GPA' : 'College GPA'}
                     </span>
-                    <span className="font-semibold text-slate-800">{form.gpa.toFixed(2)}</span>
+                    <span className="font-semibold text-slate-800">{asks('gpa') ? form.gpa.toFixed(2) : 'Not asked'}</span>
                   </div>
                   <div>
                     <span className="text-slate-400 block text-[11px]">Primary Major</span>
@@ -1118,22 +1117,22 @@ export default function ApplicationForm() {
                   </h4>
                   <button
                     type="button"
-                    onClick={() => setCurrentStep(2)}
+                    onClick={() => goToStep(2)}
                     className="text-xs font-semibold text-bruin-700 hover:text-bruin-900 hover:underline"
                   >
                     Edit Step 2 ↗
                   </button>
                 </div>
                 <div className="space-y-4">
-                  {effectiveQuestions.map((q, idx) => {
-                    const answer = responses[q.id] ?? responses[q.key] ?? ''
+                  {questions.map((q, idx) => {
+                    const answer = responses[q.id] ?? ''
                     const words = countWords(answer)
                     return (
                       <div key={q.id || idx} className="space-y-1.5 rounded-lg border border-slate-100 bg-slate-50/60 p-3.5">
                         <div className="flex items-baseline justify-between gap-2">
                           <span className="text-xs font-semibold text-slate-900">{q.prompt}</span>
                           <span className="text-[11px] font-mono text-slate-500 shrink-0">
-                            {words} / {q.word_limit || 250} words
+                            {q.type === 'text' ? `${words} / ${wordLimit(q)} words` : ''}
                           </span>
                         </div>
                         <p className="text-xs leading-relaxed text-slate-700 whitespace-pre-wrap">
@@ -1153,13 +1152,14 @@ export default function ApplicationForm() {
                   </h4>
                   <button
                     type="button"
-                    onClick={() => setCurrentStep(3)}
+                    onClick={() => goToStep(3)}
                     className="text-xs font-semibold text-bruin-700 hover:text-bruin-900 hover:underline"
                   >
                     Edit Step 3 ↗
                   </button>
                 </div>
                 <div className="grid gap-3 text-xs sm:grid-cols-3">
+                  {asks('resume') && (
                   <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-3 flex flex-col justify-between">
                     <div>
                       <span className="text-slate-400 block text-[10px] uppercase font-bold tracking-wider">
@@ -1173,7 +1173,9 @@ export default function ApplicationForm() {
                       ✓ Attached
                     </span>
                   </div>
+                  )}
 
+                  {asks('name_blocked_resume') && (
                   <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-3 flex flex-col justify-between">
                     <div>
                       <span className="text-slate-400 block text-[10px] uppercase font-bold tracking-wider">
@@ -1187,7 +1189,9 @@ export default function ApplicationForm() {
                       ✓ Attached
                     </span>
                   </div>
+                  )}
 
+                  {asks('headshot') && (
                   <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-3 flex flex-col justify-between">
                     <div>
                       <span className="text-slate-400 block text-[10px] uppercase font-bold tracking-wider">
@@ -1201,26 +1205,11 @@ export default function ApplicationForm() {
                       ✓ Attached
                     </span>
                   </div>
+                  )}
                 </div>
               </div>
 
-              {/* Review Section 4: Comments */}
-              <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-5 space-y-4">
-                <label className="block space-y-1 text-sm font-medium text-slate-700">
-                  <span>
-                    Any additional comments or extenuating circumstances?{' '}
-                    <span className="font-normal text-slate-400">(optional)</span>
-                  </span>
-                  <textarea
-                    value={form.additional_comments}
-                    onChange={(e) => updateField('additional_comments', e.target.value)}
-                    rows={3}
-                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:ring-1 focus:ring-bruin-500"
-                  />
-                </label>
-              </div>
-
-              {/* Review Section 5: Review Confirmation Checkbox */}
+              {/* Review Section 4: Review Confirmation Checkbox */}
               <label className="flex items-start gap-3 rounded-xl border border-bruin-200 bg-bruin-50/70 p-4 cursor-pointer select-none">
                 <input
                   type="checkbox"
@@ -1247,7 +1236,7 @@ export default function ApplicationForm() {
                 <button
                   key="nav-back-btn"
                   type="button"
-                  onClick={() => setCurrentStep((prev) => prev - 1)}
+                  onClick={() => goToStep(currentStep - 1)}
                   className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
                 >
                   ← Back
@@ -1277,16 +1266,15 @@ export default function ApplicationForm() {
                     }
                     if (currentStep === 2 && !step2Valid) {
                       setError(
-                        'Please make sure all required essay questions are filled within word limits.',
+                        'Please answer every required question, within the word limits.',
                       )
                       return
                     }
                     if (currentStep === 3 && !step3Valid) {
-                      setError('Please upload your resume, blind resume, and headshot.')
+                      setError('Please upload every file marked with *.')
                       return
                     }
-                    setError(null)
-                    setCurrentStep((prev) => prev + 1)
+                    goToStep(currentStep + 1)
                   }}
                   className="rounded-lg bg-bruin-800 px-5 py-2 text-xs font-semibold text-white shadow-xs hover:bg-bruin-900"
                 >

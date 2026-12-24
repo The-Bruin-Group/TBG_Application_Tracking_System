@@ -10,8 +10,8 @@ import { chunks } from './shape'
  * transfers are left for review: a first-year transfer is the kind of applicant
  * the room still wants to see.
  *
- * Only NEW applications, from all three ways one arrives — the portal, the
- * Google Form webhook and the admin CSV import. A resubmission or an overwrite
+ * Only NEW applications, from both ways one arrives — the portal and the
+ * admin CSV import. A resubmission or an overwrite
  * never rejects, so an admin who resets an auto-rejected applicant (a form
  * answered with the wrong year) is not overruled by the next submission.
  *

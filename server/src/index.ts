@@ -113,8 +113,13 @@ app.route('/api/scoring', scoringRouter)
 app.route('/api/team', teamRouter)
 app.route('/api/templates', templatesRouter)
 
-import webhooksRouter from './routes/webhooks'
-app.route('/api/webhooks', webhooksRouter)
+// The Google Form sync is retired: applicants apply in the ATS. An Apps Script
+// still attached to an old form must be told so. Without this the request falls
+// through to the SPA below, whose 200 reads as "synced" while the submission is
+// lost; a 410 makes the script throw, and Google emails the form's owner.
+app.all('/api/webhooks/*', (c) =>
+  c.json({ ok: false, error: 'Google Form sync has been retired. Applicants now apply in the ATS.' }, 410),
+)
 
 // Fallback to static assets with SPA routing
 app.all('*', async (c) => {

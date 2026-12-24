@@ -263,7 +263,7 @@ export default function ApplicationDrawer({
                 <p className="text-sm text-slate-500">
                   {[app.major, `Class of ${app.grad_year}`].filter(Boolean).join(' · ')}
                   {' · '}
-                  {/* The only place a missing GPA is visible to an admin. The webhook
+                  {/* The only place a missing GPA is visible to an admin. An import
                       records one it could not read as null rather than refusing the
                       submission, so without this the application looks complete. */}
                   {app.gpa === null ? (
