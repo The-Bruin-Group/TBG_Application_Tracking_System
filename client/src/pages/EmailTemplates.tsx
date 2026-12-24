@@ -77,6 +77,7 @@ export default function EmailManagement() {
       getEmailTemplates('global'),
     ]).then(([cycleTpls, globalTpls]) => {
       setTemplates([...cycleTpls, ...globalTpls])
+      setNotification(null)
     })
   }, [cycle?.id])
 
@@ -90,8 +91,14 @@ export default function EmailManagement() {
       setSubject('Update regarding your application')
       setHtmlBody(DEFAULT_HTML)
     }
-    setNotification(null)
   }, [selectedType, templates])
+
+  // The save message is cleared here, not in the effect above: saving changes
+  // `templates` too, so the effect would wipe "Template saved." as it appeared.
+  function selectTemplate(type: typeof selectedType) {
+    setSelectedType(type)
+    setNotification(null)
+  }
 
   // Load candidates for the active round
   async function loadCandidates() {
@@ -404,7 +411,7 @@ export default function EmailManagement() {
                       <button
                         key={type.id}
                         type="button"
-                        onClick={() => setSelectedType(type.id)}
+                        onClick={() => selectTemplate(type.id)}
                         className={`px-3 py-1 rounded-full text-xs font-medium transition-colors cursor-pointer ${
                           selectedType === type.id
                             ? 'bg-bruin-800 text-white shadow-xs'
@@ -509,7 +516,7 @@ export default function EmailManagement() {
                   type="button"
                   onClick={() => {
                     setCandidateFilter('advancing')
-                    setSelectedType(advancingTemplateType)
+                    selectTemplate(advancingTemplateType)
                   }}
                   className={`py-1.5 rounded-md text-center transition cursor-pointer ${
                     candidateFilter === 'advancing'
@@ -523,7 +530,7 @@ export default function EmailManagement() {
                   type="button"
                   onClick={() => {
                     setCandidateFilter('rejected')
-                    setSelectedType('rejected')
+                    selectTemplate('rejected')
                   }}
                   className={`py-1.5 rounded-md text-center transition cursor-pointer ${
                     candidateFilter === 'rejected'
