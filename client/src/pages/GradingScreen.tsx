@@ -170,6 +170,8 @@ export default function GradingScreen() {
         )
         return [...rest, saved]
       })
+      // The applicant drawer's copy of this candidate's reviews.
+      queryClient.invalidateQueries({ queryKey: ['reviews', saved.application_id] })
     },
     [queryClient, user.id, stage],
   )
