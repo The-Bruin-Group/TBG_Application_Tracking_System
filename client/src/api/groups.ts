@@ -51,12 +51,11 @@ export async function listPnmGroups(cycleId: string, stage: Stage): Promise<PnmG
   return apiGet<PnmGroup[]>(`/api/groups?${params}`)
 }
 
-/** Allowed target group sizes, mirroring the DB check in generate_pnm_groups. */
+/** The smallest target size generate_pnm_groups takes; MAX_GROUP_SIZE is the largest. */
 export const MIN_GROUP_SIZE = 2
-export const MAX_GROUP_SIZE = 12
 export const DEFAULT_GROUP_SIZE = 5
 
-
+/** Draw groups for everyone in the round who isn't in one yet. */
 export async function generatePnmGroups(
   cycleId: string,
   stage: Stage,
@@ -80,8 +79,8 @@ export interface ResetGroupsResult {
 }
 
 /**
- * Clear a round's groups so they can be regenerated from scratch. generate is
- * one-shot, so this is the only way to reshuffle after more candidates advance.
+ * Clear a round's groups so they can be regenerated from scratch. generate
+ * leaves existing groups alone, so this is the only way to reshuffle everyone.
  * Wipes the groups, their host claims, and this stage's grading assignments;
  * submitted grades are kept.
  */
@@ -175,26 +174,39 @@ export interface MakeupDetails {
   location: string | null
 }
 
-export interface CreateMakeupGroupResult {
+export interface CreateGroupResult {
   group_id: string
   label: string
   applicants_assigned: number
 }
 
+/** Make one group from these applicants, who must not be in one yet (admin only). */
+export function createPnmGroup(
+  cycleId: string,
+  stage: Stage,
+  applicationIds: string[],
+): Promise<CreateGroupResult> {
+  return apiPost<CreateGroupResult>('/api/groups', {
+    cycle_id: cycleId,
+    stage,
+    application_ids: applicationIds,
+  })
+}
+
+/** Refused while anyone is still in the group. */
+export function deletePnmGroup(groupId: string): Promise<void> {
+  return apiDelete<void>(`/api/groups/${groupId}`)
+}
+
 /** Add a make-up group to a drawn round and seat these applicants (admin only). */
 export function createMakeupGroup(
   input: { cycle_id: string; stage: Stage; application_ids: string[] } & MakeupDetails,
-): Promise<CreateMakeupGroupResult> {
-  return apiPost<CreateMakeupGroupResult>('/api/groups/makeup', input)
+): Promise<CreateGroupResult> {
+  return apiPost<CreateGroupResult>('/api/groups/makeup', input)
 }
 
 export function updateMakeupGroup(groupId: string, input: MakeupDetails): Promise<void> {
   return apiPatch<void>(`/api/groups/makeup/${groupId}`, input)
-}
-
-/** Refused while anyone is still in the group. */
-export function deleteMakeupGroup(groupId: string): Promise<void> {
-  return apiDelete<void>(`/api/groups/makeup/${groupId}`)
 }
 
 /** Applications seated in a round's make-up groups, including any since rejected. */
@@ -220,10 +232,9 @@ export interface SwapGroupMembersResult {
 /**
  * Two applicants trade groups.
  *
- * Unlike a move this works when the other group is FULL: a swap is net-zero on
- * both groups, so the capacity trigger never sees either over its cap. Both
- * must already be seated — with one side ungrouped the server refuses and says
- * to move instead.
+ * Unlike a move this leaves both groups the size they were, so it works even
+ * when the other group is at the maximum. Both must already be seated — with one
+ * side ungrouped the server refuses and says to move instead.
  *
  * Grading claims follow both applicants, and hosts who already submitted keep
  * their assignment. Both pool badges come back, because a cross-pool trade

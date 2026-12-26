@@ -6,6 +6,7 @@ import {
   derivePoolFromMembers,
   poolsAfterSwap,
   countSeatedNoShows,
+  MAX_GROUP_SIZE,
   type MoveTargetGroup,
 } from '../lib/groupMoves.ts'
 
@@ -16,19 +17,18 @@ import {
  * Two DB rules constrain what the picker may offer, and these assertions pin
  * the UI to them rather than to a layout:
  *
- *  1. CAPACITY — check_group_capacity() rejects a move into a group already at
- *     capacity, so a full group must never be presented as clickable. It stays
- *     LISTED, though: an admin needs to see that Group 2 exists and is full,
- *     not watch it disappear.
+ *  1. SIZE — a move makes room in a group already at its drawn size, up to
+ *     MAX_GROUP_SIZE. A group at that maximum must never be presented as
+ *     clickable. It stays LISTED, though: an admin needs to see that Group 2
+ *     exists and is full, not watch it disappear.
  *  2. POOL — groups are drawn pure (all freshman or all sophomore_plus), and
  *     sync_pnm_group_pool() re-derives the badge from the members. A cross-pool
  *     move is allowed but must be flagged, because it flips the destination to
  *     'mixed'. derivePoolFromMembers mirrors that RPC exactly, in both
  *     directions — including a group that becomes pure again.
  *
- * Capacity constrains MOVES only. swap_pnm_group_members is net-zero on both
- * groups, so the trigger never sees either over its cap — a full group is a
- * legal swap destination and must stay reachable that way.
+ * The maximum constrains MOVES only. A swap leaves both groups the size they
+ * were, so a full group is a legal swap destination.
  */
 
 function group(over: Partial<MoveTargetGroup> & { id: string }): MoveTargetGroup {
@@ -98,7 +98,7 @@ describe('derivePoolFromMembers — mirrors sync_pnm_group_pool', () => {
 
 describe('buildMoveTargets', () => {
   const groups = [
-    freshmanGroup('1', 5), // full, same pool
+    freshmanGroup('1', MAX_GROUP_SIZE), // full, same pool
     freshmanGroup('2', 3), // room, same pool
     sophomoreGroup('3', 2), // room, cross pool
     freshmanGroup('4', 0), // room, same pool
@@ -164,18 +164,25 @@ describe('buildMoveTargets', () => {
     ])
   })
 
-  it('reports seats as taken/capacity so the picker can render "3/5"', () => {
-    const target = buildMoveTargets('freshman', null, groups).find((t) => t.id === '2')!
-    assert.equal(target.memberCount, 3)
-    assert.equal(target.capacity, 5)
+  it('a group at its drawn size takes one more, up to the maximum', () => {
+    const at = (filled: number, capacity = 5) =>
+      buildMoveTargets('freshman', null, [freshmanGroup('7', filled, capacity)])[0]
+    assert.deepEqual([at(4).grows, at(4).moveDisabled], [false, false])
+    assert.deepEqual([at(5).grows, at(5).moveDisabled], [true, false])
+    assert.deepEqual([at(11, 11).grows, at(11, 11).moveDisabled], [true, false])
+    assert.deepEqual([at(12, 12).grows, at(12, 12).moveDisabled], [false, true])
+    // The draw can make one bigger than 12, and it is full only at its own size.
+    assert.deepEqual([at(15, 17).grows, at(15, 17).moveDisabled], [false, false])
+    assert.equal(at(17, 17).moveDisabled, true)
   })
 
-  it('treats an over-capacity group as full rather than negative-seated', () => {
-    // Groups drawn at greatest(p_size, take) can exceed a later-lowered target.
-    const over = freshmanGroup('7', 6, 5)
-    const target = buildMoveTargets('freshman', null, [over])[0]
-    assert.equal(target.full, true)
-    assert.equal(target.disabled, true)
+  it('ranks growing a same-pool group above mixing pools, but below a free seat', () => {
+    const order = buildMoveTargets('freshman', null, [
+      sophomoreGroup('1', 2),
+      freshmanGroup('2', 5),
+      freshmanGroup('3', 4),
+    ]).map((t) => t.id)
+    assert.deepEqual(order, ['3', '2', '1'])
   })
 
   it('returns nothing when the only group is the one they are in', () => {
@@ -187,20 +194,20 @@ describe('buildMoveTargets', () => {
 
 describe('buildMoveTargets — swap targets', () => {
   const groups = [
-    freshmanGroup('1', 5), // FULL, same pool
+    freshmanGroup('1', MAX_GROUP_SIZE), // FULL, same pool
     freshmanGroup('2', 3), // room, same pool — where our applicant sits
     sophomoreGroup('3', 2), // room, cross pool
     freshmanGroup('4', 0), // empty
   ]
 
   it('makes a FULL group reachable by trading, not a dead end', () => {
-    // check_group_capacity() rejects a move in, but a swap is net-zero, so the
-    // group never goes over its cap and the row must stay live.
+    // The database refuses a move in, but a swap leaves the size alone, so the
+    // row must stay live.
     const full = buildMoveTargets('freshman', '2', groups).find((t) => t.id === '1')!
     assert.equal(full.full, true)
     assert.equal(full.moveDisabled, true, 'a move into a full group would be refused')
     assert.equal(full.disabled, false, 'but trading with someone inside still works')
-    assert.equal(full.swapTargets.length, 5)
+    assert.equal(full.swapTargets.length, MAX_GROUP_SIZE)
   })
 
   it('offers no swaps at all to an applicant who is in no group', () => {
@@ -236,19 +243,10 @@ describe('buildMoveTargets — swap targets', () => {
     assert.equal(empty.disabled, false, 'it still has a free seat')
   })
 
-  it('is a true dead end only with no seat AND nobody to trade with', () => {
-    const shut = group({ id: '9', capacity: 0, members: [] })
-    const target = buildMoveTargets('freshman', '2', [shut])[0]
-    assert.equal(target.full, true)
-    assert.equal(target.swapTargets.length, 0)
-    assert.equal(target.disabled, true)
-  })
-
-  it('ranks rooms first, then swap-only groups, then dead ends', () => {
-    const shut = group({ id: '9', label: 'Coffee Chat Group 9', capacity: 0, members: [] })
-    const order = buildMoveTargets('freshman', '2', [...groups, shut]).map((t) => t.id)
-    // 4 then 3: same-pool room, cross-pool room; 1 is full but swappable; 9 is inert.
-    assert.deepEqual(order, ['4', '3', '1', '9'])
+  it('ranks groups with room above swap-only ones', () => {
+    const order = buildMoveTargets('freshman', '2', groups).map((t) => t.id)
+    // 4 then 3: same-pool room, cross-pool room; 1 is full but swappable.
+    assert.deepEqual(order, ['4', '3', '1'])
   })
 })
 

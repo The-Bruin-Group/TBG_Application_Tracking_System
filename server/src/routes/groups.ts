@@ -4,6 +4,7 @@ import { CycleStageQuerySchema } from '../types'
 import {
   ClaimGroupSchema,
   ClearNotCheckedInSchema,
+  CreateGroupSchema,
   CreateMakeupGroupSchema,
   GenerateGroupsSchema,
   MoveGroupMemberSchema,
@@ -18,8 +19,9 @@ import { readBody, readQuery } from '../lib/http'
 import {
   claimGroup,
   clearNotCheckedIn,
+  createGroup,
   createMakeupGroup,
-  deleteMakeupGroup,
+  deleteGroup,
   generateGroups,
   groupableApplicants,
   listGroups,
@@ -50,7 +52,20 @@ router.get('/groupable', async (c) => {
   return c.json(await groupableApplicants(c.env, c.get('actor'), q.cycle_id, q.stage))
 })
 
-/** POST /api/groups/generate: draw the round's groups (admin only). */
+/** POST /api/groups: make one group from hand-picked applicants (admin only). */
+router.post('/', async (c) => {
+  const [payload, err] = await readBody(c, CreateGroupSchema)
+  if (err) return err
+  return c.json(await createGroup(c.env, c.get('actor'), payload), 201)
+})
+
+/** DELETE /api/groups/:id: remove an empty group, make-up or not (admin only). */
+router.delete('/:id{[0-9a-fA-F-]{36}}', async (c) => {
+  await deleteGroup(c.env, c.get('actor'), c.req.param('id'))
+  return c.body(null, 204)
+})
+
+/** POST /api/groups/generate: draw groups for everyone not in one yet (admin only). */
 router.post('/generate', async (c) => {
   const [payload, err] = await readBody(c, GenerateGroupsSchema)
   if (err) return err
@@ -132,12 +147,6 @@ router.patch('/makeup/:id{[0-9a-fA-F-]{36}}', async (c) => {
   const [payload, err] = await readBody(c, UpdateMakeupGroupSchema)
   if (err) return err
   await updateMakeupGroup(c.env, c.get('actor'), c.req.param('id'), payload)
-  return c.body(null, 204)
-})
-
-/** DELETE /api/groups/makeup/:id: remove an empty make-up group (admin only). */
-router.delete('/makeup/:id{[0-9a-fA-F-]{36}}', async (c) => {
-  await deleteMakeupGroup(c.env, c.get('actor'), c.req.param('id'))
   return c.body(null, 204)
 })
 

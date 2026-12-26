@@ -36,14 +36,13 @@ function Chevron({ open }: { open: boolean }) {
  *
  * A popover rather than a drag target: it works on a phone (admins run these
  * rounds from the floor), it is keyboard-reachable, and it can show *why* a
- * group is not an option — a group with no free seat stays listed rather than
+ * group is not an option — a group at the maximum stays listed rather than
  * silently vanishing.
  *
  * Each group offers up to two things. Clicking the group MOVES the applicant
- * into a free seat. Expanding it lists the people inside, and clicking one
- * SWAPS the two — which is the only way into a group that is already full,
- * since a trade is net-zero and never trips the capacity trigger. A full group
- * therefore reads "Swap only" instead of going dead.
+ * into it, making it bigger than it was drawn if need be. Expanding it lists the
+ * people inside, and clicking one SWAPS the two, which is the only way into a
+ * group already at the maximum.
  *
  * Cross-pool destinations are offered but flagged: the groups are drawn pure,
  * and a trade across pools turns BOTH groups 'mixed', not just the one.
@@ -205,7 +204,7 @@ export function MoveApplicantMenu({
                       aria-label={
                         target.moveDisabled
                           ? `${target.label} is full`
-                          : `Move to ${target.label}, ${target.memberCount} of ${target.capacity} seats taken`
+                          : `Move to ${target.label}, ${target.memberCount} in it now`
                       }
                       onClick={() => {
                         close()
@@ -224,6 +223,11 @@ export function MoveApplicantMenu({
                               · becomes mixed
                             </span>
                           )}
+                          {target.grows && (
+                            <span className="ml-1 text-slate-600">
+                              · goes to {target.memberCount + 1}
+                            </span>
+                          )}
                           {/* A full group is not a dead end any more: say what
                               is still possible rather than only what is not. */}
                           {target.moveDisabled && canSwap && (
@@ -236,7 +240,7 @@ export function MoveApplicantMenu({
                           target.full ? 'text-slate-400' : 'text-slate-600'
                         }`}
                       >
-                        {target.full ? 'Full' : `${target.memberCount}/${target.capacity}`}
+                        {target.full ? 'Full' : target.memberCount}
                       </span>
                     </button>
 
