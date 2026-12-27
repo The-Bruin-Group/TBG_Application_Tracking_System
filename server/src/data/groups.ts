@@ -81,24 +81,30 @@ function createdGroup(data: unknown) {
 
 /**
  * Delete a group, make-up or not, with nobody active in it (admin only). One
- * database call, so nobody can be seated between the check and the delete.
+ * database call, so nobody can be seated between the check and the delete. A 409
+ * if it has group notes, unless deleteNotes says to delete them too.
  */
-export async function deleteGroup(env: Bindings, actor: Actor, groupId: string) {
+export async function deleteGroup(env: Bindings, actor: Actor, groupId: string, deleteNotes: boolean) {
   requireAdmin(actor)
   const { data, error } = await serviceClient(env).rpc('delete_pnm_group_for_actor', {
     p_group: groupId,
     p_actor: actor.id,
+    p_delete_notes: deleteNotes,
   })
   if (error) throw refusal('group delete', error)
   if (data !== true) throw notFound('Group not found')
 }
 
-/** Wipe the round's groups, host claims and review assignments (admin only). */
+/**
+ * Wipe the round's groups, host claims and review assignments (admin only). A 409
+ * if any has group notes, unless delete_notes says to delete them too.
+ */
 export async function resetGroups(env: Bindings, actor: Actor, input: ResetGroupsPayload) {
   requireAdmin(actor)
   const { data, error } = await serviceClient(env).rpc('reset_pnm_groups', {
     p_cycle: input.cycle_id,
     p_stage: input.stage,
+    p_delete_notes: input.delete_notes,
   })
   if (error) throw refusal('group reset', error)
 

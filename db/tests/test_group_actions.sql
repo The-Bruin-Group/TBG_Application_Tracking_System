@@ -42,6 +42,7 @@
 --   H4. The draw takes only who is left, numbering on from the groups there.
 --   H5. The draw makes the number of groups asked for, shared between the pools,
 --       and brings an impossible count into range.
+--   H6. Groups with notes are neither reshuffled nor deleted, until the notes go.
 -- ===========================================================================
 
 begin;
@@ -711,6 +712,36 @@ begin
     v_passed := v_passed + 1; raise notice '  [PASS] H5: the draw makes the number of groups asked for';
   else
     raise exception '  [FAIL] H5: %', v_states;
+  end if;
+
+  -- H6. A note on one group, emptied of people so only the note is in the way.
+  v_tests := v_tests + 1; v_states := '{}';
+  select id into v_hand from pnm_groups where cycle_id = v_cycle and stage = 'group_showcase' limit 1;
+  delete from pnm_group_members where group_id = v_hand;
+  insert into pnm_group_notes (group_id, author_id, notes) values (v_hand, v_admin, 'Never agreed');
+  perform ats_test._test_as('service_role');
+  begin perform public.reset_pnm_groups(v_cycle, 'group_showcase');
+  exception when others then v_states := v_states || sqlerrm; end;
+  begin perform public.delete_pnm_group_for_actor(v_hand, v_admin);
+  exception when others then v_states := v_states || sqlerrm; end;
+  perform ats_test._test_reset();
+  v_n := (select count(*) from pnm_group_notes where group_id = v_hand);
+  perform ats_test._test_as('service_role');
+  perform public.delete_pnm_group_for_actor(v_hand, v_admin, true);
+  perform ats_test._test_reset();
+  insert into pnm_group_notes (group_id, author_id, notes)
+    select id, v_admin, 'Quiet' from pnm_groups where cycle_id = v_cycle and stage = 'group_showcase' limit 1;
+  perform ats_test._test_as('service_role');
+  perform public.reset_pnm_groups(v_cycle, 'group_showcase', true);
+  perform ats_test._test_reset();
+  if v_states = array[
+       'These groups have 1 group note, which would be deleted with them.',
+       'This group has 1 group note, which would be deleted with it.']
+     and v_n = 1
+     and not exists (select 1 from pnm_groups where cycle_id = v_cycle and stage = 'group_showcase') then
+    v_passed := v_passed + 1; raise notice '  [PASS] H6: groups with notes go only when the admin says so';
+  else
+    raise exception '  [FAIL] H6: %', v_states;
   end if;
 
   raise notice '=======================================================';

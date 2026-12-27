@@ -1,6 +1,6 @@
 import { listApplications, listUsers } from '../api/applications'
 import { listAttendance, type AttendanceRecord } from '../api/attendance'
-import { listGroupableApplicants, listMakeupApplicationIds, listPnmGroups, type PnmGroup, type PnmGroupMember } from '../api/groups'
+import { listGroupableApplicants, listGroupNotes, listMakeupApplicationIds, listPnmGroups, type PnmGroup, type PnmGroupMember } from '../api/groups'
 import { listReferrals } from '../api/referrals'
 import { listRoundSignups, type RoundSignup } from '../api/roundSignups'
 import { listDuplicates } from '../api/duplicates'
@@ -288,6 +288,14 @@ export function deliberationAdjustedScoresQuery(cycleId: string | undefined, sta
             getDeliberationAdjustedScores(cycleId!, 'final_round'),
           ]).then(([a, b]) => [...a, ...b])
         : getDeliberationAdjustedScores(cycleId!, stage),
+  }
+}
+
+/** Notes on the showcase group a candidate is in. The server decides whose. */
+export function groupNotesQuery(applicationId: string | null, userId: string | undefined) {
+  return {
+    queryKey: ['group-notes', applicationId, userId] as const,
+    queryFn: () => listGroupNotes(applicationId!),
   }
 }
 

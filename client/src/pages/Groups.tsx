@@ -31,6 +31,7 @@ import { MakeupGroupForm } from '../components/groups/MakeupGroupForm'
 import { NewGroupForm } from '../components/groups/NewGroupForm'
 import { MoveApplicantMenu } from '../components/groups/MoveApplicantMenu'
 import { countSeatedNoShows, type MoveTargetGroup } from '../lib/groupMoves'
+import { ApiError } from '../lib/api'
 import { planGroups } from '../lib/groupPlan'
 import { checkInTimes, isUpcomingMakeup, MAKEUP_STAGES } from '../lib/makeups'
 import { useCycle } from '../context/CycleContext'
@@ -46,6 +47,21 @@ import {
 } from '../types'
 
 const GROUPABLE_STAGES: Stage[] = ['coffee_chat', 'group_showcase']
+
+/**
+ * Run a deletion the server answers with a 409 when group notes would go too,
+ * and again once the admin agrees. False if they don't.
+ */
+async function confirmingNotes(run: (deleteNotes: boolean) => Promise<unknown>): Promise<boolean> {
+  try {
+    await run(false)
+  } catch (err) {
+    if (!(err instanceof ApiError && err.status === 409)) throw err
+    if (!window.confirm(`${err.message} Delete the notes and go ahead?`)) return false
+    await run(true)
+  }
+  return true
+}
 
 export default function Groups() {
   const { role, user } = useAuthedSession()
@@ -188,7 +204,7 @@ export default function Groups() {
   async function handleDeleteGroup(group: PnmGroup) {
     setDeletingGroupId(group.id)
     try {
-      await deletePnmGroup(group.id)
+      if (!(await confirmingNotes((deleteNotes) => deletePnmGroup(group.id, deleteNotes)))) return
       await handleGroupsChanged(`Deleted ${group.label}.`)
     } catch (err) {
       setMessage(err instanceof Error ? err.message : 'Failed to delete the group.')
@@ -226,7 +242,7 @@ export default function Groups() {
     setGenerating(true)
     setMessage(null)
     try {
-      await resetPnmGroups(cycle.id, stage)
+      if (!(await confirmingNotes((deleteNotes) => resetPnmGroups(cycle.id, stage, deleteNotes)))) return
       const result = await generatePnmGroups(cycle.id, stage, count)
       setMessage(
         `Regenerated ${result.groups_created} groups for ${result.applicants_assigned} applicants.`,

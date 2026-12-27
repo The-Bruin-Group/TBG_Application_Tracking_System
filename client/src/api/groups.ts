@@ -1,5 +1,5 @@
 import type { ApplicantPool, GradeCohort, GroupPool, Stage, Standing } from '../types'
-import { apiDelete, apiGet, apiPatch, apiPost } from '../lib/api'
+import { apiDelete, apiGet, apiPatch, apiPost, apiPut } from '../lib/api'
 
 export interface PnmGroupMember {
   application_id: string
@@ -81,15 +81,17 @@ export interface ResetGroupsResult {
  * Clear a round's groups so they can be regenerated from scratch. generate
  * leaves existing groups alone, so this is the only way to reshuffle everyone.
  * Wipes the groups, their host claims, and this stage's grading assignments;
- * submitted grades are kept.
+ * submitted grades are kept. A 409 if there are group notes and deleteNotes is false.
  */
 export async function resetPnmGroups(
   cycleId: string,
   stage: Stage,
+  deleteNotes: boolean,
 ): Promise<ResetGroupsResult> {
   return await apiPost<ResetGroupsResult>('/api/groups/reset', {
     cycleId,
     stage,
+    delete_notes: deleteNotes,
   })
 }
 
@@ -192,9 +194,9 @@ export function createPnmGroup(
   })
 }
 
-/** Refused while anyone is still in the group. */
-export function deletePnmGroup(groupId: string): Promise<void> {
-  return apiDelete<void>(`/api/groups/${groupId}`)
+/** Refused while anyone is still in the group; a 409 if it has notes and deleteNotes is false. */
+export function deletePnmGroup(groupId: string, deleteNotes: boolean): Promise<void> {
+  return apiDelete<void>(`/api/groups/${groupId}${deleteNotes ? '?delete_notes=true' : ''}`)
 }
 
 /** Add a make-up group to a drawn round and seat these applicants (admin only). */
@@ -264,4 +266,25 @@ export async function listGroupableApplicants(
 ): Promise<PnmGroupMember[]> {
   const params = new URLSearchParams({ cycle_id: cycleId, stage })
   return apiGet<PnmGroupMember[]>(`/api/groups/groupable?${params}`)
+}
+
+/** The caller's own note on a showcase group; '' when there is none. */
+export async function getMyGroupNote(groupId: string): Promise<string> {
+  return (await apiGet<{ notes: string }>(`/api/groups/${groupId}/note`)).notes
+}
+
+/** Save the caller's own note on a showcase group. Blank deletes it. */
+export function saveMyGroupNote(groupId: string, notes: string): Promise<void> {
+  return apiPut<void>(`/api/groups/${groupId}/note`, { notes })
+}
+
+export interface ApplicantGroupNotes {
+  /** The applicant's showcase group, or null when they are in none. */
+  group_label: string | null
+  notes: { text: string; mine: boolean }[]
+}
+
+/** Notes on the showcase group an applicant is in: all for an admin, a member's own. */
+export function listGroupNotes(applicationId: string): Promise<ApplicantGroupNotes> {
+  return apiGet<ApplicantGroupNotes>(`/api/groups/notes?${new URLSearchParams({ application_id: applicationId })}`)
 }
