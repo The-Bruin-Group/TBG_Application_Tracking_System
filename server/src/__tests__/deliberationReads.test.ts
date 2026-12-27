@@ -18,7 +18,8 @@ const APP_ID = crypto.randomUUID()
 const APPLICANT_ACCOUNT = crypto.randomUUID()
 
 let phase: string
-let appStage: string
+let appStage: string | null
+let appStatus: string
 let rpcs: { name: string; body: any }[]
 let writes: { table: string; method: string; body: any }[]
 let reads: URL[]
@@ -66,12 +67,14 @@ function installStub() {
       ])
     }
     if (table === 'applications') {
-      return pgrst(init, { id: APP_ID, applicant_id: APPLICANT_ACCOUNT, cycle_id: CYCLE_ID, stage: appStage, cycle: { current_phase: phase } })
+      if (appStage === null) return pgrst(init, null)
+      return pgrst(init, { id: APP_ID, applicant_id: APPLICANT_ACCOUNT, cycle_id: CYCLE_ID, stage: appStage, status: appStatus, cycle: { current_phase: phase } })
     }
     if (table === 'documents') return Response.json(headshots)
     if (table === 'deliberation_votes') return Response.json([])
     // #165: the roster reads this round's flags; APP_ID is flagged.
     if (table === 'deliberation_flags') return Response.json([{ application_id: APP_ID }])
+    if (table === 'application_notifications') return Response.json([{ application_id: APP_ID, sent_at: '2026-10-01T00:00:00Z' }])
     throw new Error(`unexpected fetch in test: ${url}`)
   }) as typeof fetch
 }
@@ -81,6 +84,7 @@ describe('deliberation votes', () => {
     clearActorCache()
     phase = 'grading'
     appStage = 'coffee_chat'
+    appStatus = 'in_progress'
     rpcResult = {}
     headshots = []
     installStub()
@@ -141,6 +145,7 @@ describe('deliberation reads', () => {
     clearActorCache()
     phase = 'deliberation'
     appStage = 'coffee_chat'
+    appStatus = 'in_progress'
     headshots = []
     rpcResult = {
       batch_advance_candidates_for_actor: 1,
@@ -177,6 +182,10 @@ describe('deliberation reads', () => {
     const flagRead = reads.find((u) => u.pathname.endsWith('/deliberation_flags'))!
     assert.equal(flagRead.searchParams.get('stage'), 'eq.group_showcase', 'final round reads the showcase flags')
 
+    assert.equal(body.candidates[0].notified_at, '2026-10-01T00:00:00Z', 'and whether this round\'s email has gone out')
+    const sentRead = reads.find((u) => u.pathname.endsWith('/application_notifications'))!
+    assert.equal(sentRead.searchParams.get('stage'), 'eq.group_showcase')
+
     headshots[0].storage_path = `${crypto.randomUUID()}/headshot.jpg`
     signed = []
     const again = (await (await call('GET', `/api/deliberation/roster?cycle_id=${CYCLE_ID}&stage=coffee_chat`, ADMIN.id)).json()) as any
@@ -198,22 +207,42 @@ describe('deliberation reads', () => {
     assert.deepEqual(rpcs, [{ name: 'deliberation_scores_adjusted', body: { p_cycle: CYCLE_ID, p_stage: 'coffee_chat' } }])
   })
 
-  it('advancing one candidate goes to the next cohort round through the recorded transition', async () => {
-    appStage = 'coffee_chat'
-    const res = await call('POST', `/api/deliberation/candidates/${APP_ID}/advance`, ADMIN.id)
+  const advance = (from_stage?: string, who = ADMIN) =>
+    call('POST', `/api/deliberation/candidates/${APP_ID}/advance`, who.id, from_stage ? { from_stage } : {})
+
+  it('advancing one candidate goes to the round after the one named, never the one after where they are', async () => {
+    appStage = 'group_showcase'
+    const res = await advance('coffee_chat')
     assert.deepEqual(await res.json(), { stage: 'group_showcase' })
-    assert.deepEqual(rpcs, [{ name: 'batch_advance_candidates_for_actor', body: { p_app_ids: [APP_ID], p_target_stage: 'group_showcase', p_actor: ADMIN.id } }])
+    assert.deepEqual(rpcs, [{
+      name: 'batch_advance_candidates_for_actor',
+      body: { p_app_ids: [APP_ID], p_target_stage: 'group_showcase', p_actor: ADMIN.id, p_from_stage: 'coffee_chat' },
+    }])
 
     rpcs = []
-    appStage = 'decision'
-    assert.deepEqual(await (await call('POST', `/api/deliberation/candidates/${APP_ID}/advance`, ADMIN.id)).json(), { stage: null })
+    assert.deepEqual(await (await advance('decision')).json(), { stage: null })
+    assert.equal((await advance()).status, 422, 'the round is required')
+    assert.equal((await advance('coffee_chat', MEMBER)).status, 403)
     assert.deepEqual(rpcs, [])
-    assert.equal((await call('POST', `/api/deliberation/candidates/${APP_ID}/advance`, MEMBER.id)).status, 403)
   })
 
-  it('advancing an application deleted between the lookup and the move is 404', async () => {
+  it('advancing someone who has already moved on or withdrawn is a 409 that says which', async () => {
     rpcResult.batch_advance_candidates_for_actor = 0
-    assert.equal((await call('POST', `/api/deliberation/candidates/${APP_ID}/advance`, ADMIN.id)).status, 404)
+    appStage = 'group_showcase'
+    const moved = await advance('coffee_chat')
+    assert.equal(moved.status, 409)
+    assert.deepEqual(await moved.json(), { detail: 'They are now in the Group Showcase round.' })
+
+    appStatus = 'withdrawn'
+    const withdrawn = await advance('coffee_chat')
+    assert.equal(withdrawn.status, 409)
+    assert.deepEqual(await withdrawn.json(), { detail: 'They have withdrawn.' })
+  })
+
+  it('advancing an application that no longer exists is 404', async () => {
+    rpcResult.batch_advance_candidates_for_actor = 0
+    appStage = null
+    assert.equal((await advance('coffee_chat')).status, 404)
   })
 
   it('every database and storage call uses the service key', async () => {

@@ -259,7 +259,6 @@ export interface Application {
    */
   resume_is_name_blocked?: boolean
   submitted_at: string
-  decision_notified_at?: string
   stage: Stage
   status: ApplicationStatus
   resume_url: string

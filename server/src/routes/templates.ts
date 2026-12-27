@@ -6,7 +6,7 @@ import { authMiddleware } from '../middleware/auth'
 import { actorMiddleware } from '../authz/actor'
 import { HttpError, notFound } from '../authz/errors'
 import { readBody } from '../lib/http'
-import { listTemplates, saveTemplate } from '../data/templates'
+import { saveTemplate, templatesForCycle } from '../data/templates'
 
 const router = new Hono<AppContext>()
 
@@ -24,10 +24,10 @@ function cycleParam(raw: string): string | null {
   return raw
 }
 
-/** GET /api/templates/:cycleId — a cycle's templates, or `global`. Admin only. */
+/** GET /api/templates/:cycleId — the template in use for each type, for a cycle or `global`. Admin only. */
 router.get('/:cycleId', async (c) => {
   const cycleId = cycleParam(c.req.param('cycleId'))
-  return c.json(await listTemplates(c.env, c.get('actor'), cycleId))
+  return c.json([...(await templatesForCycle(c.env, c.get('actor'), cycleId)).values()])
 })
 
 /** PUT /api/templates/:cycleId/:type — create or replace one template. Admin only. */

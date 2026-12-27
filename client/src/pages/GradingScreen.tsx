@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { claimPnmGroupReviews } from '../api/groups'
 import { checkInTimes } from '../lib/makeups'
@@ -9,6 +9,8 @@ import {
   orderQueueByGroups,
   pickNextGroup,
 } from '../lib/gradingQueue'
+import { failedLoads } from '../lib/failedLoads'
+import { failedDrafts, subscribeHeldDrafts } from '../lib/heldDrafts'
 import { useAuthedSession } from '../context/SessionContext'
 import { useCycle } from '../context/CycleContext'
 import type { GradeCategory, Review, RubricBand } from '../types'
@@ -24,7 +26,7 @@ import {
   rubricBandsQuery,
 } from '../lib/queries'
 import { interviewShortTime, ownInterviewsFirst } from '../lib/interviews'
-import { Button, Card, EmptyState, Spinner } from '../components/ui'
+import { Button, Card, EmptyState, LoadError, Spinner } from '../components/ui'
 import { ArrowRightIcon } from '../components/icons'
 import {
   GradingPane,
@@ -71,25 +73,29 @@ export default function GradingScreen() {
    * disabled query is pending forever.
    */
   const needsQueue = !isGroupStage || selectedGroupId !== null
-  const { data: apps, isLoading: loading } = useQuery({
+  const queueLoad = useQuery({
     ...gradingQueueQuery(cycle?.id, stage, user.id, role, selectedGroupId),
     enabled: hasRound && needsQueue,
   })
+  const { data: apps, isLoading: loading } = queueLoad
 
-  const { data: myReviews, isLoading: reviewsLoading } = useQuery({
+  const reviewsLoad = useQuery({
     ...myReviewsQuery(user.id, stage),
     enabled: hasRound,
   })
+  const { data: myReviews, isLoading: reviewsLoading } = reviewsLoad
 
-  const { data: rawCategories } = useQuery({
+  const categoriesLoad = useQuery({
     ...roundCategoriesQuery(cycle?.id, stage),
     enabled: hasRound,
   })
+  const { data: rawCategories } = categoriesLoad
 
-  const { data: rawRubricBands } = useQuery({
+  const bandsLoad = useQuery({
     ...rubricBandsQuery(cycle?.id, stage),
     enabled: hasRound,
   })
+  const { data: rawRubricBands } = bandsLoad
 
   // The real groups drawn on the server. Coffee Chat and Group Showcase are the
   // only rounds that have them; their size is chosen by an admin, so it must be
@@ -98,11 +104,8 @@ export default function GradingScreen() {
   // rather than resolving [] outside a group round, so this screen never writes
   // an empty answer into a key the others read.
   const roundOpen = !!cycle && !!stage && isGroupStage
-  const {
-    data: pnmGroups,
-    isPending: groupsLoading,
-    refetch: refetchGroups,
-  } = useQuery({ ...groupsQuery(cycle?.id, stage), enabled: roundOpen })
+  const groupsLoad = useQuery({ ...groupsQuery(cycle?.id, stage), enabled: roundOpen })
+  const { data: pnmGroups, isPending: groupsLoading, refetch: refetchGroups } = groupsLoad
 
   /**
    * Who is checked in, for the Not Present badge and the group submit rule.
@@ -168,7 +171,10 @@ export default function GradingScreen() {
   const patchReview = useCallback(
     (saved: Review) => {
       queryClient.setQueryData<Review[]>(myReviewsQuery(user.id, stage).queryKey, (prev) => {
-        const rest = (prev ?? []).filter(
+        // Never start a list from one save: it would read as "nothing else is
+        // scored". With nothing cached, the next visit loads the full list.
+        if (!prev) return undefined
+        const rest = prev.filter(
           (r) => !(r.application_id === saved.application_id && r.stage === saved.stage),
         )
         return [...rest, saved]
@@ -321,6 +327,15 @@ export default function GradingScreen() {
 
   const isMember = role === 'member'
 
+  // Saves that failed after the grader had moved on. A candidate on screen says
+  // so on their own card, so only the others are named here.
+  const lostSaves = useSyncExternalStore(subscribeHeldDrafts, failedDrafts).filter(
+    ({ owner }) =>
+      owner.reviewerId === user.id &&
+      owner.stage === stage &&
+      (isGroupStage ? !queue.some((q) => q.app.id === owner.appId) : owner.appId !== selectedId),
+  )
+
   if (loading || reviewsLoading || interviewsLoading || !cycle || !stage) {
     return (
       <Card>
@@ -357,6 +372,26 @@ export default function GradingScreen() {
             <Button>Go to comparisons <ArrowRightIcon /></Button>
           </Link>
         </div>
+      </Card>
+    )
+  }
+
+  // Before anything that reads the lists: a review that failed to load looks
+  // the same as one never written, and scoring over it would erase it.
+  const failed = failedLoads([
+    reviewsLoad,
+    categoriesLoad,
+    bandsLoad,
+    ...(needsQueue ? [queueLoad] : []),
+    ...(isGroupStage ? [groupsLoad] : []),
+  ])
+  if (failed.length > 0) {
+    return (
+      <Card>
+        <LoadError
+          title="Couldn't load your grading"
+          onRetry={() => failed.forEach((load) => void load.refetch())}
+        />
       </Card>
     )
   }
@@ -430,6 +465,12 @@ export default function GradingScreen() {
 
   const banners = (
     <>
+      {lostSaves.length > 0 && (
+        <p role="alert" className="mb-4 rounded-xl border border-danger/30 bg-danger-bg px-5 py-3 text-sm font-medium text-danger-fg shadow-sm">
+          Changes to {lostSaves.map((d) => d.name).join(', ')} haven&apos;t saved. Open{' '}
+          {lostSaves.length === 1 ? 'that candidate' : 'each candidate'} again to retry, before closing this tab.
+        </p>
+      )}
       {groupComplete && (
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-success/30 bg-success-bg px-5 py-3 text-xs text-success-fg shadow-sm">
           <div className="flex items-center gap-2">
