@@ -9,7 +9,7 @@ import type {
   TimelineEvent,
   User,
 } from '../types'
-import { STAGE_ORDER } from '../types'
+import { COHORT_STAGES } from '../types'
 
 /**
  * The admin-facing applicant reads and the three actions that move someone
@@ -145,15 +145,16 @@ export async function updateApplication(
 
 /**
  * The applicant's progress through the rounds, built from what the page
- * already has — the application and its cycle — rather than fetched.
+ * already has — the application and its cycle — rather than fetched. Group
+ * Showcase and Final Round are one step: nobody is cut between them.
  */
 export function buildTimeline(
   app: Pick<Application, 'stage' | 'submitted_at'>,
   decisionsReleaseAt?: string | null,
 ): TimelineEvent[] {
-  const currentIndex = STAGE_ORDER.indexOf(app.stage)
+  const currentIndex = COHORT_STAGES.indexOf(app.stage === 'final_round' ? 'group_showcase' : app.stage)
 
-  return STAGE_ORDER.map((stage, i): TimelineEvent => {
+  return COHORT_STAGES.map((stage, i): TimelineEvent => {
     const state = i < currentIndex ? 'complete' : i === currentIndex ? 'current' : 'upcoming'
 
     let occurred_at: string | null = null
