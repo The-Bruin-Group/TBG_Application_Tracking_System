@@ -28,3 +28,6 @@ export function voteRound(candidateStage: Stage, cycleStage: Stage): Stage {
   const round = COHORT_STAGES[Math.min(place(candidateStage), place(cycleStage))]
   return round === 'decision' ? 'group_showcase' : round
 }
+
+/** Whether that round is the one being deliberated. Members can't change votes from earlier ones. */
+export const isVoteOpen = (round: Stage, cycleStage: Stage): boolean => round === voteRound(cycleStage, cycleStage)

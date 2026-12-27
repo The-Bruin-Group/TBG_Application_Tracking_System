@@ -1,6 +1,7 @@
 import type { ApplicantPool, Bindings, Stage } from '../types'
 import type { Actor } from '../authz/actor'
 import { requireStaff } from '../authz/policies'
+import { withoutOwn } from './applications'
 import { serviceClient } from './client'
 
 /**
@@ -19,6 +20,10 @@ async function staffRpc(env: Bindings, actor: Actor, fn: string, args: Record<st
   return data ?? []
 }
 
+/** staffRpc for rows about candidates: a member never gets their own. */
+const candidateRpc = async (env: Bindings, actor: Actor, fn: string, args: Record<string, unknown>) =>
+  withoutOwn(env, actor, (await staffRpc(env, actor, fn, args)) as unknown[])
+
 export async function applicationScores(env: Bindings, actor: Actor, cycleId: string, stage?: Stage) {
   requireStaff(actor)
   let query = serviceClient(env)
@@ -28,20 +33,20 @@ export async function applicationScores(env: Bindings, actor: Actor, cycleId: st
   if (stage) query = query.eq('stage', stage)
   const { data, error } = await query
   if (error) throw new Error(`application scores read failed: ${error.message}`)
-  return data ?? []
+  return withoutOwn(env, actor, data ?? [])
 }
 
 export const applicationRankings = (env: Bindings, actor: Actor, cycleId: string, pool?: ApplicantPool) =>
-  staffRpc(env, actor, 'application_rankings', { p_cycle: cycleId, p_pool: pool ?? null })
+  candidateRpc(env, actor, 'application_rankings', { p_cycle: cycleId, p_pool: pool ?? null })
 
 export const pairwiseReviewerProgress = (env: Bindings, actor: Actor, cycleId: string, pool?: ApplicantPool) =>
   staffRpc(env, actor, 'pairwise_reviewer_progress', { p_cycle: cycleId, p_pool: pool ?? null })
 
 export const adjustedScores = (env: Bindings, actor: Actor, cycleId: string, stage: Stage) =>
-  staffRpc(env, actor, 'application_scores_adjusted', { p_cycle: cycleId, p_stage: stage })
+  candidateRpc(env, actor, 'application_scores_adjusted', { p_cycle: cycleId, p_stage: stage })
 
 export const roundReviewNotes = (env: Bindings, actor: Actor, cycleId: string, stage: Stage) =>
-  staffRpc(env, actor, 'round_review_notes', { p_cycle: cycleId, p_stage: stage })
+  candidateRpc(env, actor, 'round_review_notes', { p_cycle: cycleId, p_stage: stage })
 
 /**
  * What a round scores and what each 1-5 means. Anyone signed in (the old

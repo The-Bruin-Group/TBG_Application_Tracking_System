@@ -146,6 +146,11 @@ describe('GET /api/reviews/queue', () => {
     globalThis.fetch = realFetch
   })
 
+  it('leaves out the caller’s own application', async () => {
+    apps[A1].applicant_id = MEMBER.id
+    assert.deepEqual((await queue(MEMBER.id, 'application')).map((a) => a.id), [A2])
+  })
+
   it('401 without a token, 403 for an applicant, 422 without a valid stage', async () => {
     assert.equal((await call('GET', `/api/reviews/queue?cycle_id=${CYCLE_ID}&stage=application`, null)).status, 401)
     assert.equal((await call('GET', `/api/reviews/queue?cycle_id=${CYCLE_ID}&stage=application`, APPLICANT.id)).status, 403)
@@ -316,6 +321,12 @@ describe('GET /api/pairwise/queue', () => {
     assert.equal(lookup().searchParams.has('reviewer_id'), false)
     assert.equal(lookup().searchParams.get('limit'), '1000')
     assert.match(lookup().searchParams.get('order')!, /^submitted_at\.asc\.nullsfirst/)
+  })
+
+  it('leaves out a comparison the caller is in, but not from an admin’s view', async () => {
+    apps[A1].applicant_id = MEMBER.id
+    assert.deepEqual(await pairwise(MEMBER.id), [])
+    assert.equal((await pairwise(ADMIN.id)).length, 2)
   })
 
   it('candidates carry no names, for anyone', async () => {

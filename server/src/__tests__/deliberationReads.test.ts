@@ -18,6 +18,8 @@ const APP_ID = crypto.randomUUID()
 const APPLICANT_ACCOUNT = crypto.randomUUID()
 
 let phase: string
+let cycleStage: string
+let applicantId: string
 let appStage: string | null
 let appStatus: string
 let rpcs: { name: string; body: any }[]
@@ -69,7 +71,7 @@ function installStub() {
     }
     if (table === 'applications') {
       if (appStage === null) return pgrst(init, null)
-      return pgrst(init, { id: APP_ID, applicant_id: APPLICANT_ACCOUNT, cycle_id: CYCLE_ID, stage: appStage, status: appStatus, cycle: { current_phase: phase } })
+      return pgrst(init, { id: APP_ID, applicant_id: applicantId, cycle_id: CYCLE_ID, stage: appStage, status: appStatus, cycle: { current_stage: cycleStage, current_phase: phase } })
     }
     if (table === 'documents') return Response.json(headshots)
     if (table === 'deliberation_votes') return Response.json([])
@@ -84,6 +86,8 @@ describe('deliberation votes', () => {
   beforeEach(() => {
     clearActorCache()
     phase = 'grading'
+    cycleStage = 'coffee_chat'
+    applicantId = APPLICANT_ACCOUNT
     appStage = 'coffee_chat'
     appStatus = 'in_progress'
     rpcResult = {}
@@ -144,8 +148,26 @@ describe('deliberation votes', () => {
     for (const w of writes) assert.equal('score' in w.body, false)
   })
 
+  it('a member can’t change an earlier round’s vote; an admin can', async () => {
+    phase = 'deliberation'
+    cycleStage = 'group_showcase'
+    assert.equal((await vote(MEMBER.id)).status, 409)
+    assert.deepEqual(writes, [])
+    assert.equal((await vote(ADMIN.id)).status, 200)
+  })
+
+  it('nobody votes on their own application, admins included', async () => {
+    phase = 'deliberation'
+    for (const who of [MEMBER, ADMIN]) {
+      applicantId = who.id
+      assert.equal((await vote(who.id)).status, 403)
+    }
+    assert.deepEqual(writes, [])
+  })
+
   it('showcase and final round share one vote and one tally', async () => {
     phase = 'deliberation'
+    cycleStage = 'group_showcase'
     await vote(MEMBER.id, { stage: 'final_round' })
     assert.equal(writes[0].body.stage, 'group_showcase')
     await call('GET', `/api/deliberation/votes/tally?cycle_id=${CYCLE_ID}&stage=final_round`, MEMBER.id)
@@ -154,6 +176,7 @@ describe('deliberation votes', () => {
 
   it('the Decision round reads and saves the showcase votes it is settling', async () => {
     phase = 'deliberation'
+    cycleStage = 'decision'
     await vote(MEMBER.id, { stage: 'decision' })
     assert.equal(writes[0].body.stage, 'group_showcase')
     await call('GET', `/api/deliberation/votes/tally?cycle_id=${CYCLE_ID}&stage=decision`, MEMBER.id)
@@ -172,6 +195,8 @@ describe('deliberation reads', () => {
   beforeEach(() => {
     clearActorCache()
     phase = 'deliberation'
+    cycleStage = 'coffee_chat'
+    applicantId = APPLICANT_ACCOUNT
     appStage = 'coffee_chat'
     appStatus = 'in_progress'
     headshots = []

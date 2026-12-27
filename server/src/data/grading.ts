@@ -5,6 +5,7 @@ import {
   documentVisibleTo,
   isAdmin,
   namesVisible,
+  ownsApplication,
   requireStaff,
   storagePathBelongsTo,
   type CycleFacts,
@@ -213,7 +214,7 @@ export async function gradingQueue(env: Bindings, actor: Actor, q: QueueQuery) {
   // reason — this queue is name-blind for members during the resume round.
   const blindHere = !namesVisible(actor, cycle as CycleFacts)
 
-  const [apps, assignments, responsesOf, docsOf] = await Promise.all([
+  const [candidates, assignments, responsesOf, docsOf] = await Promise.all([
     inChunks<AppRow>(ids, (b) =>
       db
         .from('applications')
@@ -226,6 +227,9 @@ export async function gradingQueue(env: Bindings, actor: Actor, q: QueueQuery) {
     loadResponses(env, ids, blindHere),
     loadDocs(env, ids),
   ])
+
+  // Nobody grades themselves, so their own is not in their queue.
+  const apps = candidates.filter((a) => !ownsApplication(actor, a))
 
   // Every application here is in q.cycle_id, so the cycle read above is each
   // one's own cycle — the one namesVisible must be judged by.
@@ -391,7 +395,10 @@ export async function pairwiseQueue(env: Bindings, actor: Actor, cycleId: string
     }),
   )
 
+  // Nobody judges a comparison they are in.
+  const own = new Set(apps.filter((a) => ownsApplication(actor, a)).map((a) => a.id))
   return comparisons.flatMap((c) => {
+    if (c.reviewer_id === actor.id && (own.has(c.application_a_id) || own.has(c.application_b_id))) return []
     const a = summaries.get(c.application_a_id)
     const b = summaries.get(c.application_b_id)
     if (!a || !b) return []

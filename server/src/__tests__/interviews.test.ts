@@ -222,6 +222,17 @@ describe('interviews', () => {
     ])
   })
 
+  it('nobody picks up their own interview', async () => {
+    const stub = globalThis.fetch
+    globalThis.fetch = (async (input: any, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input.url
+      return url.includes('/rest/v1/applications') ? Response.json([{ id: MY_APP }]) : stub(input, init)
+    }) as typeof fetch
+    const res = await call('PUT', '/api/interviews/interviewers', MEMBER.id, { application_id: MY_APP, slot_id: MINE, on: true })
+    assert.equal(res.status, 403)
+    assert.equal(writes.length, 0)
+  })
+
   it('sign-up opens in the final round only, and can always be closed', async () => {
     const open = (value: boolean) => call('PUT', '/api/interviews/open', ADMIN.id, { cycle_id: CYCLE, open: value })
     assert.equal((await open(true)).status, 204)

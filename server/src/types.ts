@@ -227,9 +227,6 @@ export const AvatarExtSchema = z.object({ ext: z.string().max(8) })
 
 export const StageQuerySchema = z.object({ stage: StageEnum.optional() })
 
-export const StaffRoleEnum = z.enum(['admin', 'member'])
-export type StaffRole = z.infer<typeof StaffRoleEnum>
-
 export const PairwiseReasonEnum = z.enum(['resume', 'why_tbg', 'why_consulting', 'overall'])
 
 export const ApplicantPoolEnum = z.enum(['freshman', 'sophomore_plus'])
@@ -552,7 +549,8 @@ export type ReferralSavePayload = z.infer<typeof ReferralSaveSchema>
 // inferred. fullName/full_name stay accepted for older clients and are split
 // only as a fallback.
 export const TeamSetRoleSchema = z.object({
-  role: StaffRoleEnum,
+  // 'applicant' takes club access away.
+  role: RoleEnum,
 })
 
 // Search term for promoting an existing account to staff. Bounded so it cannot

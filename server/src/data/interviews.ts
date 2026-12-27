@@ -3,6 +3,7 @@ import type { Bindings, InterviewSlotsSchema, InterviewerSchema } from '../types
 import type { Actor } from '../authz/actor'
 import { HttpError, conflict, forbidden, notFound } from '../authz/errors'
 import { isAdmin, requireAdmin, requireSignedIn, requireStaff } from '../authz/policies'
+import { refuseOwnAmong } from './applications'
 import { applicantFacingStage } from './autoReject'
 import { serviceClient } from './client'
 import { refusal } from './refusal'
@@ -193,6 +194,7 @@ export async function setInterviewer(env: Bindings, actor: Actor, input: z.infer
   requireStaff(actor)
   const userId = input.user_id ?? actor.id
   if (userId !== actor.id && !isAdmin(actor)) throw forbidden('You can only change your own interviews.')
+  if (input.on && userId === actor.id) await refuseOwnAmong(env, actor, [input.application_id])
   const { error } = await serviceClient(env).rpc('set_interviewer', {
     p_application: input.application_id,
     p_slot: input.slot_id,

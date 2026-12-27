@@ -26,6 +26,9 @@ interface Comp {
 }
 let comps: Comp[]
 let phase: string
+let cycleStage: string
+/** Applications staff sent in themselves. */
+let ownApps: { id: string; applicant_id: string }[]
 
 interface Captured {
   updates: { url: string; body: any; matched: string[] }[]
@@ -81,13 +84,18 @@ function installStub() {
       return json(body.p_moves.length - 1) // one move collides and is skipped
     }
 
+    if (url.includes('/rest/v1/applications')) {
+      const who = new URL(url).searchParams.get('applicant_id')!
+      return json(ownApps.filter((a) => who.includes(a.applicant_id)))
+    }
+
     if (url.includes('/rest/v1/pairwise_comparisons')) {
       const q = new URL(url).searchParams
       if (method === 'GET') {
         const rows = matching(url)
         if (q.get('select')?.includes('cycle:cycles')) {
           const row = rows[0]
-          return pgrst(init, row ? { ...row, cycle: { current_phase: phase } } : null)
+          return pgrst(init, row ? { ...row, cycle: { current_stage: cycleStage, current_phase: phase } } : null)
         }
         const offset = Number(q.get('offset') ?? 0)
         const limit = Number(q.get('limit') ?? rows.length)
@@ -128,6 +136,8 @@ describe('pairwise', () => {
   beforeEach(() => {
     clearActorCache()
     phase = 'grading'
+    cycleStage = 'application'
+    ownApps = []
     comps = []
     installStub()
   })
@@ -187,6 +197,25 @@ describe('pairwise', () => {
       assert.equal(captured.updates.length, 0)
     })
 
+    it('is closed to members once the resume round is over, though later rounds grade too', async () => {
+      const mine = comp(MEMBER.id, A, B)
+      comps = [mine]
+      cycleStage = 'coffee_chat'
+      assert.equal((await submit(MEMBER.id, mine.id, A)).status, 409)
+      assert.equal(captured.updates.length, 0)
+      assert.equal((await submit(ADMIN.id, mine.id, A)).status, 200)
+    })
+
+    it('nobody judges a comparison they are in, admins included', async () => {
+      for (const who of [MEMBER, ADMIN]) {
+        ownApps = [{ id: B, applicant_id: who.id }]
+        const mine = comp(who.id, A, B)
+        comps = [mine]
+        assert.equal((await submit(who.id, mine.id, B)).status, 403)
+      }
+      assert.equal(captured.updates.length, 0)
+    })
+
     it('an admin may submit anyone\'s comparison in any phase, unscoped', async () => {
       phase = 'closed'
       const theirs = comp(OTHER_MEMBER.id, A, B)
@@ -236,6 +265,16 @@ describe('pairwise', () => {
       assert.equal(body[0].application_b_id, B)
       assert.match(prefer ?? '', /resolution=ignore-duplicates/)
       assert.match(url, /on_conflict=reviewer_id%2Capplication_a_id%2Capplication_b_id/)
+    })
+
+    it('assignments leave a reviewer out of comparisons they are in', async () => {
+      ownApps = [{ id: A, applicant_id: MEMBER.id }]
+      const pair = (reviewer_id: string, a: string, b: string) => ({ cycle_id: CYCLE_ID, reviewer_id, pool: 'freshman', application_a_id: a, application_b_id: b })
+      const res = await call('POST', '/api/pairwise/assignments', ADMIN.id, {
+        assignments: [pair(MEMBER.id, A, B), pair(MEMBER.id, C, D), pair(OTHER_MEMBER.id, A, B)],
+      })
+      assert.deepEqual(await res.json(), { success: true, inserted: 2 })
+      assert.deepEqual(captured.upserts[0].body.map((r: any) => [r.reviewer_id, r.application_a_id]), [[MEMBER.id, C], [OTHER_MEMBER.id, A]])
     })
 
     describe('the per-reviewer cap (#164)', () => {

@@ -17,6 +17,7 @@ let phase: string
 let seated: boolean
 let notes: { author_id: string; notes: string }[]
 let writes: { method: string; url: string; body: any }[]
+let cycleStage: string
 const realFetch = globalThis.fetch
 
 const PATH = `/api/groups/${GROUP_ID}/note`
@@ -28,6 +29,7 @@ describe('group notes', () => {
     clearActorCache()
     stage = 'group_showcase'
     phase = 'grading'
+    cycleStage = 'group_showcase'
     seated = true
     notes = [{ author_id: ADMIN.id, notes: 'admin note' }, { author_id: MEMBER.id, notes: 'member note' }]
     writes = []
@@ -46,7 +48,7 @@ describe('group notes', () => {
       if (url.includes('/rest/v1/pnm_group_members')) {
         return pgrst(init, seated ? [{ group_id: GROUP_ID, pnm_groups: { label: 'Group Showcase Group 2' } }] : [])
       }
-      if (url.includes('/rest/v1/pnm_groups')) return pgrst(init, [{ stage, cycles: { current_phase: phase } }])
+      if (url.includes('/rest/v1/pnm_groups')) return pgrst(init, [{ stage, cycles: { current_stage: cycleStage, current_phase: phase } }])
       return pgrst(init, null)
     }) as typeof fetch
   })
@@ -82,6 +84,12 @@ describe('group notes', () => {
       assert.equal((await save(MEMBER)).status, member, p)
       assert.equal((await save(ADMIN)).status, 204, p)
     }
+  })
+
+  it('members can’t change notes once the round is over; admins can', async () => {
+    cycleStage = 'decision'
+    assert.equal((await save(MEMBER)).status, 409)
+    assert.equal((await save(ADMIN)).status, 204)
   })
 
   it('is for Group Showcase only, and no longer than any other note', async () => {

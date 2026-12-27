@@ -7,9 +7,10 @@ import type {
 } from '../types'
 import type { Actor } from '../authz/actor'
 import { conflict, HttpError, notFound } from '../authz/errors'
-import { requirePhase, type RoundPhase } from '../authz/phase'
-import { isAdmin, requireAdmin, requireStaff, storagePathBelongsTo } from '../authz/policies'
+import { requireCurrentRound, requirePhase, type RoundPhase } from '../authz/phase'
+import { isAdmin, refuseOwnApplication, requireAdmin, requireStaff, storagePathBelongsTo } from '../authz/policies'
 import { COHORT_STAGES, STAGE_LABELS, cohortStage, decisionIn, decisionRound, type Decision } from '../lib/stages'
+import { withoutOwn } from './applications'
 import { serviceClient } from './client'
 import { signObjects } from './documents'
 import { refusal } from './refusal'
@@ -283,7 +284,7 @@ export async function deliberationVoteTally(env: Bindings, actor: Actor, cycleId
   requireStaff(actor)
   const { data, error } = await serviceClient(env).rpc('deliberation_vote_tally', { p_cycle: cycleId, p_stage: decisionRound(stage) })
   if (error) throw new Error(`deliberation votes read failed: ${error.message}`)
-  return data ?? []
+  return withoutOwn(env, actor, (data ?? []) as unknown[])
 }
 
 /**
@@ -322,7 +323,8 @@ export async function advanceToNextRound(env: Bindings, actor: Actor, appId: str
  *   - the cycle is the application's own, never taken from the request;
  *   - Group Showcase and Final Round are one round, so they share one vote, and
  *     a vote during the Decision round is about that round too;
- *   - members vote only during the deliberation phase; admins any time.
+ *   - nobody votes on their own application;
+ *   - members vote only on the round being deliberated; admins any time.
  */
 export async function castVote(
   env: Bindings,
@@ -333,13 +335,18 @@ export async function castVote(
   const db = serviceClient(env)
   const { data: app, error } = await db
     .from('applications')
-    .select('id, cycle_id, cycle:cycles(current_phase)')
+    .select('id, cycle_id, applicant_id, cycle:cycles(current_stage, current_phase)')
     .eq('id', input.application_id)
     .maybeSingle()
   if (error) throw new Error(`application lookup failed: ${error.message}`)
   if (!app) throw notFound('application not found')
-  const cycle = (app as unknown as { cycle: { current_phase: RoundPhase } }).cycle
-  if (!isAdmin(actor)) requirePhase(cycle, ['deliberation'], 'deliberation votes')
+  const cycle = (app as unknown as { cycle: { current_stage: Stage; current_phase: RoundPhase } }).cycle
+  refuseOwnApplication(actor, app as { applicant_id: string | null })
+  const round = decisionRound(input.stage)
+  if (!isAdmin(actor)) {
+    requireCurrentRound({ current_stage: decisionRound(cycle.current_stage) }, round, 'Votes')
+    requirePhase(cycle, ['deliberation'], 'deliberation votes')
+  }
 
   const { data: vote, error: voteErr } = await db
     .from('deliberation_votes')
@@ -348,7 +355,7 @@ export async function castVote(
         cycle_id: app.cycle_id,
         application_id: input.application_id,
         user_id: actor.id,
-        stage: decisionRound(input.stage),
+        stage: round,
         vote: input.vote,
         updated_at: new Date().toISOString(),
       },

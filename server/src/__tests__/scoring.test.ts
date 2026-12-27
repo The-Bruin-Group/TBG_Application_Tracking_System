@@ -7,10 +7,11 @@ import { SERVICE_KEY, answerUsers, call, user } from './support/worker'
 // Stage 2c: scoring reads. Staff only, as each function's is_staff() guard and
 // the views' `where is_staff()` were; the rubric is readable by anyone signed in.
 
+const ADMIN = user('admin')
 const MEMBER = user('member')
 const INACTIVE_MEMBER = user('member', false)
 const APPLICANT = user('applicant')
-const USERS = [MEMBER, INACTIVE_MEMBER, APPLICANT]
+const USERS = [ADMIN, MEMBER, INACTIVE_MEMBER, APPLICANT]
 const CYCLE_ID = crypto.randomUUID()
 
 let rpcs: { name: string; body: any }[]
@@ -53,6 +54,22 @@ describe('/api/scoring', () => {
   })
   afterEach(() => {
     globalThis.fetch = realFetch
+  })
+
+  it('leaves a member’s own application out of scores, rankings and notes, but not an admin’s', async () => {
+    const stub = globalThis.fetch
+    globalThis.fetch = (async (input: any, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input.url
+      if (url.includes('/rest/v1/users')) return stub(input, init)
+      if (url.includes('/rest/v1/applications')) return Response.json([{ id: 'own' }])
+      return Response.json([{ application_id: 'own' }, { application_id: 'other' }])
+    }) as typeof fetch
+    for (const [path, rpc] of STAFF_ROUTES) {
+      if (rpc === 'pairwise_reviewer_progress') continue
+      const seen = async (id: string) => ((await (await call('GET', path, id)).json()) as { application_id: string }[]).map((r) => r.application_id)
+      assert.deepEqual(await seen(MEMBER.id), ['other'], path)
+      assert.deepEqual(await seen(ADMIN.id), ['own', 'other'], path)
+    }
   })
 
   it('every scoring read is 403 for applicants and deactivated staff, and reads nothing', async () => {

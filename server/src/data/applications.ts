@@ -14,6 +14,7 @@ import {
   isAdmin,
   isStaff,
   ownsApplication,
+  refuseOwnApplication,
   requireAdmin,
   storagePathBelongsTo,
   type StoragePathOwner,
@@ -57,6 +58,29 @@ export async function findApplicationContext(
   if (error) throw new Error(`application lookup failed: ${error.message}`)
   if (!data) throw notFound('application not found')
   return data as unknown as ApplicationContext
+}
+
+/** The actor's own applications: staff are promoted from applicant accounts. */
+async function ownApplicationIds(env: Bindings, actor: Actor): Promise<Set<string>> {
+  const { data, error } = await serviceClient(env).from('applications').select('id').eq('applicant_id', actor.id)
+  if (error) throw new Error(`own applications read failed: ${error.message}`)
+  return new Set((data ?? []).map((a) => a.id as string))
+}
+
+/**
+ * Rows about candidates, without any about the member asking: their own scores,
+ * notes and votes are not theirs to see. Admins run the cycle, so they see all.
+ */
+export async function withoutOwn<T>(env: Bindings, actor: Actor, rows: T[]): Promise<T[]> {
+  if (isAdmin(actor) || rows.length === 0) return rows
+  const own = await ownApplicationIds(env, actor)
+  return own.size === 0 ? rows : rows.filter((r) => !own.has((r as { application_id: string }).application_id))
+}
+
+/** Refuse if any of these is the actor's own application. */
+export async function refuseOwnAmong(env: Bindings, actor: Actor, applicationIds: string[]): Promise<void> {
+  const own = await ownApplicationIds(env, actor)
+  if (applicationIds.some((id) => own.has(id))) refuseOwnApplication(actor, { applicant_id: actor.id })
 }
 
 // ---------------------------------------------------------------------------

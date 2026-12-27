@@ -71,6 +71,14 @@ export function requireAdmin(actor: Actor | null | undefined): Actor {
 export const ownsApplication = (actor: Actor, app: ApplicationFacts): boolean =>
   app.applicant_id !== null && app.applicant_id === actor.id
 
+/**
+ * Nobody judges themselves. Staff are promoted from applicant accounts, so
+ * someone can hold both sides in one cycle, admins included.
+ */
+export function refuseOwnApplication(actor: Actor, app: ApplicationFacts): void {
+  if (ownsApplication(actor, app)) throw forbidden('This is your own application, so someone else has to do this.')
+}
+
 /** Applicants edit their own application, answers and uploads until the deadline. */
 export function applicantCanEdit(
   actor: Actor,
