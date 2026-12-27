@@ -65,12 +65,13 @@ exactly one record — their own application. Staff roles are granted on the Tea
 ## Recruitment funnel
 
 ```
-Application → Coffee Chat → Group Showcase → Final Round → Decision
+Application → Coffee Chat → Showcase & Final Round → Decision
 ```
 
 Defined once in `client/src/types/index.ts` and derived by every screen. An applicant's
 `stage` (where one person is) and a cycle's `current_stage` (what the club is working on as
-a whole) are distinct.
+a whole) are distinct. Group Showcase and Final Round are one round, stored as `group_showcase`
+on both; `final_round` only marks the interviews' own reviews, rubric and staff sign-ups.
 
 ## Getting started
 

@@ -10,7 +10,7 @@ import { useQuery } from '@tanstack/react-query'
 import { apiDelete, apiGet, apiPatch, apiPost } from '../lib/api'
 import { useSession } from './SessionContext'
 import type { Cycle, Season, Stage, RoundPhase } from '../types'
-import { STAGE_ORDER } from '../types'
+import { COHORT_STAGES } from '../types'
 
 /**
  * Cycles, and which one you are looking at.
@@ -166,7 +166,7 @@ export function CycleProvider({ children }: { children: ReactNode }) {
 
       advance: async () => {
         if (!cycle) return { error: 'No cycle selected.' }
-        const next = STAGE_ORDER[STAGE_ORDER.indexOf(cycle.current_stage) + 1]
+        const next = COHORT_STAGES[COHORT_STAGES.indexOf(cycle.current_stage) + 1]
         if (!next) return { error: null }
         return act(() => apiPatch(`/api/cycles/${cycle.id}`, { current_stage: next }))
       },

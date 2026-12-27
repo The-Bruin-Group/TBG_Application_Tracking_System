@@ -21,8 +21,9 @@ export type Stage =
   | 'decision'
 
 /**
- * Every phase the cycle runs, in order. This is the *event* axis: the club runs
- * a Group Showcase and then a Final Round, and an applicant attends both.
+ * Every event, in order: an applicant attends a Group Showcase and then a Final
+ * Round interview, each with its own rubric, reviews and staff sign-up. The two
+ * are one round of the cycle, so for rounds use COHORT_STAGES.
  */
 export const STAGE_ORDER: Stage[] = [
   'application',
@@ -33,11 +34,12 @@ export const STAGE_ORDER: Stage[] = [
 ]
 
 /**
- * The *cohort* axis: which round a candidate belongs to. Group Showcase and
+ * The rounds: what a cycle runs and where a candidate stands. Group Showcase and
  * Final Round are one gate here -- nobody is cut between them, so they share a
- * cohort, represented by `group_showcase`. An application never sits at
- * `final_round`. Use this for the applicant funnel: stage filters, the advance
- * action, per-stage occupancy, and "reached each stage" counts.
+ * round, represented by `group_showcase`. Neither an application nor a cycle is
+ * ever at `final_round`. Use this for the cycle controls and the applicant
+ * funnel: stage filters, the advance action, per-stage occupancy, and "reached
+ * each stage" counts.
  */
 export const COHORT_STAGES: Stage[] = [
   'application',
@@ -53,6 +55,10 @@ export const STAGE_LABELS: Record<Stage, string> = {
   final_round: 'Final Round',
   decision: 'Decision',
 }
+
+/** The name of a cycle's round, where Showcase and Final Round are one. */
+export const roundLabel = (stage: Stage): string =>
+  stage === 'group_showcase' || stage === 'final_round' ? 'Showcase & Final Round' : STAGE_LABELS[stage]
 
 /**
  * Whether a stage reveals candidate identity. The application round is

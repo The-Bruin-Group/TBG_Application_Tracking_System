@@ -2,6 +2,7 @@ import type { Bindings, CycleCreatePayload, CycleUpdatePayload } from '../types'
 import type { Actor } from '../authz/actor'
 import { conflict, notFound } from '../authz/errors'
 import { requireAdmin } from '../authz/policies'
+import { cohortStage } from '../lib/stages'
 import { serviceClient } from './client'
 import { refusal } from './refusal'
 import { chunks } from './shape'
@@ -110,7 +111,8 @@ export async function deleteCycle(
  * writable here — the old cycles_admin_write policy let an admin's browser
  * update any column, including is_active, which has its own routes. A stage
  * change resets the phase to 'setup' in the database
- * (reset_phase_on_stage_change).
+ * (reset_phase_on_stage_change). A tab from before Showcase and Final Round
+ * became one round may still ask for final_round, which means that round.
  */
 export async function updateCycleRound(
   env: Bindings,
@@ -120,7 +122,7 @@ export async function updateCycleRound(
 ) {
   requireAdmin(actor)
   const fields: Record<string, string> = {}
-  if (input.current_stage !== undefined) fields.current_stage = input.current_stage
+  if (input.current_stage !== undefined) fields.current_stage = cohortStage(input.current_stage)
   if (input.current_phase !== undefined) fields.current_phase = input.current_phase
 
   const { data, error } = await serviceClient(env)

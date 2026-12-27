@@ -126,11 +126,10 @@ create trigger users_keep_an_active_admin
 -- Cycles
 -- ---------------------------------------------------------------------------
 
--- `current_stage` is the round the club as a whole is running, and it visits
--- every phase: application, coffee_chat, group_showcase, final_round, decision.
--- An applicant's own `stage` (on the application row) tracks the *cohort* they
--- are in, which collapses Group Showcase and Final Round into one gate -- see
--- the note on `applications.stage` and db/migrations/010.
+-- `current_stage` is the round the club as a whole is running. Group Showcase
+-- and Final Round run as one round, `group_showcase`, exactly as they are one
+-- cohort on `applications.stage`; `final_round` survives only to tell the
+-- interviews' reviews, rubric and sign-ups apart from the showcase's.
 create table cycles (
   id                    uuid primary key default gen_random_uuid(),
   name                  text not null,
@@ -154,6 +153,7 @@ create table cycles (
   interviewers_max      smallint not null default 5,
   constraint cycles_interviewers_check
     check (interviewers_min >= 1 and interviewers_min <= interviewers_max and interviewers_max <= 5),
+  constraint cycles_round_ck check (current_stage <> 'final_round'),
   unique (season, year)
 );
 
@@ -2041,7 +2041,7 @@ begin
     raise exception 'Application not found.' using errcode = 'P0001';
   end if;
   select * into v_cycle from cycles where id = v_app.cycle_id;
-  if v_cycle.current_stage <> 'final_round' then
+  if v_cycle.current_stage <> 'group_showcase' then
     raise exception 'Interviews can only be booked during the final round.' using errcode = 'P0001';
   end if;
   if p_self and not v_cycle.interviews_open then
@@ -2139,7 +2139,7 @@ begin
   end if;
   select * into v_slot from interview_slots where id = p_slot;
   select * into v_cycle from cycles where id = v_slot.cycle_id;
-  if v_cycle.current_stage <> 'final_round' then
+  if v_cycle.current_stage <> 'group_showcase' then
     raise exception 'Interviewers can only be changed during the final round.' using errcode = 'P0001';
   end if;
   if p_self and v_slot.starts_at <= now() then

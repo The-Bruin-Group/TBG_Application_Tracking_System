@@ -309,7 +309,7 @@ export default function ApplicantProgress() {
       </Card>
 
       {/* Showcase and final round are one cohort, so candidates sit at either. */}
-      {cycle?.current_stage === 'final_round' &&
+      {cycle?.current_stage === 'group_showcase' &&
         app.status === 'in_progress' &&
         (app.stage === 'group_showcase' || app.stage === 'final_round') && (
           <MyInterviewCard cycleId={cycle.id} userId={user.id} />

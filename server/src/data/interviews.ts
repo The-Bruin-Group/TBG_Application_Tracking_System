@@ -14,7 +14,8 @@ import { refusal } from './refusal'
  * can't go to two people.
  */
 
-/** Showcase and final round are one cohort, so candidates sit at either. */
+/** Showcase and final round are one round, for the cycle and its candidates alike. */
+const inFinalRound = (cycle: { current_stage: string }) => cycle.current_stage === 'group_showcase'
 const FINAL_COHORT = ['group_showcase', 'final_round']
 const GONE = ['withdrawn', 'rejected']
 
@@ -42,7 +43,7 @@ const interviewerNames = (rows: InterviewerRow[]) =>
     .sort((a, b) => a.full_name.localeCompare(b.full_name))
 
 function requireFinalRound(cycle: { current_stage: string }) {
-  if (cycle.current_stage !== 'final_round') throw conflict('Interviews are set up during the final round.')
+  if (!inFinalRound(cycle)) throw conflict('Interviews are set up during the final round.')
 }
 
 /** Every time, who booked it, and who has yet to book (admin). */
@@ -178,7 +179,7 @@ export async function bookedInterviews(env: Bindings, actor: Actor, cycleId: str
     min: cycle.interviewers_min,
     max: cycle.interviewers_max,
     interviews:
-      cycle.current_stage !== 'final_round'
+      !inFinalRound(cycle)
         ? []
         : rows.flatMap((s) =>
             s.interview_bookings.map((b) => ({
@@ -239,7 +240,7 @@ export async function myInterview(env: Bindings, actor: Actor, cycleId: string) 
   requireSignedIn(actor)
   const none = { open: false, booking: null, slots: [] }
   const [cycle, app] = await Promise.all([findCycle(env, cycleId), findOwn(env, actor, cycleId)])
-  if (!app || GONE.includes(app.status) || !FINAL_COHORT.includes(app.stage) || cycle.current_stage !== 'final_round') {
+  if (!app || GONE.includes(app.status) || !FINAL_COHORT.includes(app.stage) || !inFinalRound(cycle)) {
     return none
   }
 

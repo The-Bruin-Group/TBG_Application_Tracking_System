@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import type { Cycle } from '../types'
-import { STAGE_LABELS, STAGE_ORDER, stageState } from '../types'
+import { COHORT_STAGES, roundLabel, stageState } from '../types'
 import { formatDate } from './ui'
 import RoundPhaseIndicator from './RoundPhaseIndicator'
 import StepRow, { type Step } from './StepRow'
@@ -23,13 +23,13 @@ export default function RoundTimeline({
   showPhase?: boolean
 }) {
   // `stageState` calls a future stage 'draft'; the step row calls it 'upcoming'.
-  const stageSteps: Step[] = STAGE_ORDER.map((stage) => {
+  const stageSteps: Step[] = COHORT_STAGES.map((stage) => {
     const state = stageState(stage, cycle.current_stage)
     return state === 'complete'
-      ? { key: stage, label: STAGE_LABELS[stage], state, note: 'Closed' }
+      ? { key: stage, label: roundLabel(stage), state, note: 'Closed' }
       : state === 'active'
-      ? { key: stage, label: STAGE_LABELS[stage], state, note: 'Active' }
-      : { key: stage, label: STAGE_LABELS[stage], state: 'upcoming', note: 'Upcoming' }
+      ? { key: stage, label: roundLabel(stage), state, note: 'Active' }
+      : { key: stage, label: roundLabel(stage), state: 'upcoming', note: 'Upcoming' }
   })
 
   return (
@@ -37,7 +37,7 @@ export default function RoundTimeline({
       <div className="flex flex-col gap-5">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
           <div className="text-sm font-semibold text-slate-900">
-            {STAGE_LABELS[cycle.current_stage]}
+            {roundLabel(cycle.current_stage)}
             {cycle.round_ends_at && (
               <span className="ml-2 font-normal text-slate-500">
                 Ends {formatDate(cycle.round_ends_at)}

@@ -22,12 +22,17 @@ export interface RoundSignup {
  * Members may change their own sign-up until the round starts: any round still
  * ahead, or the current one while it is in setup. From then on people may hold
  * assigned work, so a change has to go through an admin, who can hand it over.
+ * Interviews share the showcase's round and come later in it, so that sign-up
+ * stays open until the round's grading ends.
  */
 export function signupOpen(
   cycle: { current_stage: string; current_phase: RoundPhase },
   stage: SignupStage,
 ): boolean {
   const order: readonly string[] = [...SIGNUP_STAGES, 'decision']
+  if (stage === 'final_round' && cycle.current_stage === 'group_showcase') {
+    return cycle.current_phase === 'setup' || cycle.current_phase === 'grading'
+  }
   const ahead = order.indexOf(stage) - order.indexOf(cycle.current_stage)
   return ahead > 0 || (ahead === 0 && cycle.current_phase === 'setup')
 }

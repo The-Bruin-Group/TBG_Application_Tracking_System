@@ -24,7 +24,7 @@ import {
   leftOut,
   sendSummary,
 } from '../lib/emailRecipients'
-import { ROUND_PHASE_LABELS, STAGE_LABELS } from '../types'
+import { ROUND_PHASE_LABELS, roundLabel } from '../types'
 import { Send, AlertTriangle, Search } from 'lucide-react'
 
 const TEMPLATE_TYPES = [
@@ -327,7 +327,7 @@ export default function EmailManagement() {
             title="Email"
             subtitle={
               cycle
-                ? `${cycle.name} · ${STAGE_LABELS[cycle.current_stage]} · ${
+                ? `${cycle.name} · ${roundLabel(cycle.current_stage)} · ${
                     ROUND_PHASE_LABELS[cycle.current_phase]
                   }`
                 : undefined
@@ -532,7 +532,7 @@ export default function EmailManagement() {
                     Candidate Decisions ({candidates.length})
                   </h3>
                   <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-slate-600">
-                    Round: {STAGE_LABELS[currentStage]}
+                    Round: {roundLabel(currentStage)}
                   </span>
                 </div>
                 <p className="text-xs text-slate-500 mt-0.5">

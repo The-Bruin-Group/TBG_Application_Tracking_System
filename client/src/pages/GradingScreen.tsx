@@ -13,7 +13,7 @@ import { failedLoads } from '../lib/failedLoads'
 import { failedDrafts, subscribeHeldDrafts } from '../lib/heldDrafts'
 import { useAuthedSession } from '../context/SessionContext'
 import { useCycle } from '../context/CycleContext'
-import type { GradeCategory, Review, RubricBand } from '../types'
+import type { GradeCategory, Review, RubricBand, Stage } from '../types'
 import { ROUND_CONFIG, STAGE_LABELS, isComplete } from '../types'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
@@ -38,6 +38,44 @@ import {
   type QueueGroup,
 } from '../components/grading'
 
+/** The two parts of Showcase & Final Round, each with its own rubric and reviews. */
+const PARTS: { stage: Stage; label: string; param: string | null }[] = [
+  { stage: 'group_showcase', label: 'Showcase', param: null },
+  { stage: 'final_round', label: 'Interviews', param: 'interviews' },
+]
+
+/**
+ * Round Grading. Showcase & Final Round is graded in two parts, chosen in
+ * `?part=`; every other round is just itself.
+ */
+export default function GradingScreen() {
+  const { cycle } = useCycle()
+  const [searchParams] = useSearchParams()
+  if (cycle?.current_stage !== 'group_showcase') return <RoundGrading stage={cycle?.current_stage ?? null} />
+
+  const part = PARTS.find((p) => p.param === searchParams.get('part')) ?? PARTS[0]
+  return (
+    <>
+      <nav aria-label="Part of the round" className="mb-4 inline-flex rounded-lg border border-slate-200 bg-white p-1 shadow-sm">
+        {PARTS.map((p) => (
+          <Link
+            key={p.stage}
+            to={p.param ? `/grade?part=${p.param}` : '/grade'}
+            aria-current={p === part ? 'page' : undefined}
+            className={`inline-flex min-h-9 items-center rounded-md px-4 text-sm font-semibold transition ${
+              p === part ? 'bg-bruin-800 text-white' : 'text-slate-600 hover:bg-slate-50'
+            }`}
+          >
+            {p.label}
+          </Link>
+        ))}
+      </nav>
+      {/* Keyed, so nothing chosen in one part carries into the other. */}
+      <RoundGrading key={part.stage} stage={part.stage} />
+    </>
+  )
+}
+
 /**
  * The grading surface, used by both members and admins.
  *
@@ -45,13 +83,12 @@ import {
  * Group Showcase are graded one group at a time: the group lives in `?group=`,
  * is switched from the top-bar picker, and choosing one claims it.
  */
-export default function GradingScreen() {
+function RoundGrading({ stage }: { stage: Stage | null }) {
   const { user, role } = useAuthedSession()
   const { cycle } = useCycle()
   const queryClient = useQueryClient()
   const [searchParams, setSearchParams] = useSearchParams()
 
-  const stage = cycle?.current_stage ?? null
   const isGroupStage = stage === 'coffee_chat' || stage === 'group_showcase'
   const selectedGroupId = searchParams.get('group')
 
@@ -332,9 +369,16 @@ export default function GradingScreen() {
   const lostSaves = useSyncExternalStore(subscribeHeldDrafts, failedDrafts).filter(
     ({ owner }) =>
       owner.reviewerId === user.id &&
-      owner.stage === stage &&
-      (isGroupStage ? !queue.some((q) => q.app.id === owner.appId) : owner.appId !== selectedId),
+      // The round's other part counts too: nothing on screen shows it.
+      (owner.stage === stage
+        ? isGroupStage
+          ? !queue.some((q) => q.app.id === owner.appId)
+          : owner.appId !== selectedId
+        : PARTS.some((p) => p.stage === stage) && PARTS.some((p) => p.stage === owner.stage)),
   )
+
+  const lostSaveName = ({ name, owner }: (typeof lostSaves)[number]) =>
+    owner.stage === stage ? name : `${name} (${PARTS.find((p) => p.stage === owner.stage)?.label})`
 
   if (loading || reviewsLoading || interviewsLoading || !cycle || !stage) {
     return (
@@ -467,7 +511,7 @@ export default function GradingScreen() {
     <>
       {lostSaves.length > 0 && (
         <p role="alert" className="mb-4 rounded-xl border border-danger/30 bg-danger-bg px-5 py-3 text-sm font-medium text-danger-fg shadow-sm">
-          Changes to {lostSaves.map((d) => d.name).join(', ')} haven&apos;t saved. Open{' '}
+          Changes to {lostSaves.map(lostSaveName).join(', ')} haven&apos;t saved. Open{' '}
           {lostSaves.length === 1 ? 'that candidate' : 'each candidate'} again to retry, before closing this tab.
         </p>
       )}

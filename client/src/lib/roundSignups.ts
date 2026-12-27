@@ -9,10 +9,14 @@ export const SIGNUP_STAGES: SignupStage[] = ['application', 'coffee_chat', 'grou
 
 /**
  * Whether members can still change their own sign-up: any round still ahead, or
- * the current one while it is in setup. The Worker enforces the same rule
+ * the current one while it is in setup. Interviews share the showcase's round
+ * and come later in it, so that one stays open until grading ends. The Worker enforces the same rule
  * (data/roundSignups.signupOpen); this only decides what to show.
  */
 export function signupOpen(cycle: Pick<Cycle, 'current_stage' | 'current_phase'>, stage: SignupStage): boolean {
+  if (stage === 'final_round' && cycle.current_stage === 'group_showcase') {
+    return cycle.current_phase === 'setup' || cycle.current_phase === 'grading'
+  }
   const ahead = STAGE_ORDER.indexOf(stage) - STAGE_ORDER.indexOf(cycle.current_stage)
   return ahead > 0 || (ahead === 0 && cycle.current_phase === 'setup')
 }

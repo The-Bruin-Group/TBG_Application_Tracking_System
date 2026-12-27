@@ -54,7 +54,7 @@ export const NAV_BY_ROLE: Record<Role, NavGroup[]> = {
           to: '/grade',
           label: 'Round Grading',
           icon: DocIcon,
-          stages: ['coffee_chat', 'group_showcase', 'final_round']
+          stages: ['coffee_chat', 'group_showcase']
         },
       ],
     },
@@ -95,7 +95,7 @@ export const NAV_BY_ROLE: Record<Role, NavGroup[]> = {
           icon: ClipboardIcon,
           stages: ['coffee_chat', 'group_showcase'],
         },
-        { to: '/interviews', label: 'Interviews', icon: ClockIcon, stages: ['final_round'] },
+        { to: '/interviews', label: 'Interviews', icon: ClockIcon, stages: ['group_showcase'] },
       ],
     },
     {
@@ -125,12 +125,12 @@ export const NAV_BY_ROLE: Record<Role, NavGroup[]> = {
           icon: CompareIcon,
           stages: ['application'],
         },
-        { to: '/interviews', label: 'Interviews', icon: ClockIcon, stages: ['final_round'] },
+        { to: '/interviews', label: 'Interviews', icon: ClockIcon, stages: ['group_showcase'] },
         {
           to: '/grade',
           label: 'Round Grading',
           icon: DocIcon,
-          stages: ['coffee_chat', 'group_showcase', 'final_round'],
+          stages: ['coffee_chat', 'group_showcase'],
         },
       ],
     },

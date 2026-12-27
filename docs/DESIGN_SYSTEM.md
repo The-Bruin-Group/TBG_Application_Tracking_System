@@ -268,7 +268,8 @@ third vocabulary.
 
 ### Stage — the cycle's phase (`Stage`, `STAGE_LABELS`)
 
-`application → coffee_chat → group_showcase → final_round → decision`. Rendered by
+`application → coffee_chat → group_showcase → decision`; `group_showcase` stands for Showcase &
+Final Round, and `final_round` only marks interview reviews. Rendered by
 `StageBadge`. The rule the club chose: **gold marks *only* the stage the cycle is
 currently on** (`cycle.current_stage`), so gold is in exactly one place at a time.
 
@@ -277,7 +278,7 @@ currently on** (`cycle.current_stage`), so gold is in exactly one place at a tim
 | `application` | Application | gold `bg-gold-100 text-gold-700 border-gold-300` | neutral `bg-slate-100 text-slate-600 border-slate-200` |
 | `coffee_chat` | Coffee Chat | gold (as above) | blue `bg-bruin-50 text-bruin-700 border-bruin-200` |
 | `group_showcase` | Group Showcase | gold | blue |
-| `final_round` | Final Round | gold | blue |
+| `final_round` | Final Round | never | blue |
 | `decision` | Decision | gold | blue |
 
 The `application` stage reads neutral (not blue) when not active, because it's the

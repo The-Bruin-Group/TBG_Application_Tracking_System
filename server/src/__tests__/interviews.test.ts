@@ -44,7 +44,7 @@ const SLOTS = { cycle_id: CYCLE, starts_at: [at(24), at(25)], minutes: 30, locat
 describe('interviews', () => {
   beforeEach(() => {
     clearActorCache()
-    cycle = { current_stage: 'final_round', interviews_open: true, interviewers_min: 1, interviewers_max: 5 }
+    cycle = { current_stage: 'group_showcase', interviews_open: true, interviewers_min: 1, interviewers_max: 5 }
     app = { id: MY_APP, stage: 'group_showcase', status: 'in_progress' }
     booked = MY_APP
     writeError = null
@@ -117,9 +117,9 @@ describe('interviews', () => {
 
   it('shows nothing before the final round, or to someone out of it', async () => {
     const nothing = { open: false, booking: null, slots: [] }
-    cycle.current_stage = 'group_showcase'
+    cycle.current_stage = 'coffee_chat'
     assert.deepEqual(await (await mine()).json(), nothing)
-    cycle.current_stage = 'final_round'
+    cycle.current_stage = 'group_showcase'
     for (const change of [{ stage: 'coffee_chat' }, { status: 'rejected' }, { status: 'withdrawn' }]) {
       app = { id: MY_APP, stage: 'group_showcase', status: 'in_progress', ...change }
       assert.deepEqual(await (await mine()).json(), nothing, JSON.stringify(change))
@@ -160,10 +160,10 @@ describe('interviews', () => {
     assert.equal((await add({ starts_at: [at(24), at(-1)] })).status, 422)
     assert.equal((await add({ starts_at: [] })).status, 422)
     assert.equal((await add({ capacity: 0 })).status, 422)
-    cycle.current_stage = 'group_showcase'
+    cycle.current_stage = 'coffee_chat'
     assert.equal((await add()).status, 409)
     assert.equal(writes.length, 1)
-    cycle.current_stage = 'final_round'
+    cycle.current_stage = 'group_showcase'
     writeError = { code: '23505', message: 'duplicate key' }
     assert.equal((await add()).status, 409)
   })

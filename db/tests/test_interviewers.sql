@@ -13,7 +13,7 @@
 begin;
 
 insert into cycles (id, name, season, year, current_stage, current_phase, applications_open_at, applications_close_at, interviewers_max)
-values ('6b000000-0000-4000-8000-0000000000c1', 'Pickup', 'fall', 2047, 'final_round', 'setup', now() - interval '9 days', now(), 2);
+values ('6b000000-0000-4000-8000-0000000000c1', 'Pickup', 'fall', 2047, 'group_showcase', 'setup', now() - interval '9 days', now(), 2);
 insert into auth.users (id, email, raw_user_meta_data)
 select ('6b000000-0000-4000-8000-00000000000' || n)::uuid, 'pick' || n || '@bruingroup.test',
        jsonb_build_object('first_name', 'Pick', 'last_name', 'N' || n)
