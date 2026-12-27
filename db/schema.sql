@@ -3529,6 +3529,26 @@ alter table deliberation_flags enable row level security;
 comment on table deliberation_flags is
   'Admin flags on candidates during one round''s deliberation (#165). Row = flagged. Written only by the Worker.';
 
+-- Which rounds' decisions each candidate has been emailed about, so an email for
+-- one round doesn't count as the next one's. The Final Round's decision moves
+-- people on to 'decision', so all three last stages share the group_showcase row.
+-- Written only by the Worker (server/src/data/deliberation.ts recordNotified).
+create table if not exists application_notifications (
+  application_id uuid not null references applications(id) on delete cascade,
+  stage          stage not null check (stage in ('application', 'coffee_chat', 'group_showcase')),
+  sent_at        timestamptz not null default now(),
+  sent_by        uuid references users(id) on delete set null,
+  primary key (application_id, stage)
+);
+
+create index if not exists application_notifications_sent_by_idx on application_notifications (sent_by);
+
+revoke all on table application_notifications from public, anon, authenticated;
+alter table application_notifications enable row level security;
+
+comment on table application_notifications is
+  'One row per candidate and round whose decision email has gone out; sent_at is the latest. Written only by the Worker.';
+
 -- Likely duplicates are worked out on read; only an admin's "not a duplicate" is kept.
 create table if not exists duplicate_dismissals (
   application_a_id uuid not null references applications(id) on delete cascade,
@@ -3881,12 +3901,18 @@ grant execute on function get_candidate_deliberation_detail(uuid) to service_rol
 -- group_showcase moves to 'decision', everyone else stays put. A non-null target
 -- is applied to every row, mapped through cohort_stage() so that 'final_round'
 -- lands on the 'group_showcase' cohort.
+--
+-- Two kinds of row are left alone, and so left out of the returned count:
+-- one no longer in `p_from_stage`, when that is given, because someone else
+-- has already moved it; and a withdrawn one, unless `p_restore_withdrawn`.
 create or replace function apply_candidate_transition(
-  p_app_ids      uuid[],
-  p_target_stage stage,
-  p_status       application_status,
-  p_note         text,
-  p_actor        uuid
+  p_app_ids           uuid[],
+  p_target_stage      stage,
+  p_status            application_status,
+  p_note              text,
+  p_actor             uuid,
+  p_from_stage        stage,
+  p_restore_withdrawn boolean
 )
 returns integer
 -- INVOKER: reached through the definer entry points it runs as the table owner;
@@ -3895,6 +3921,7 @@ language plpgsql security invoker set search_path = public as $$
 declare
   v_actor   uuid    := p_actor;
   v_target  stage   := cohort_stage(p_target_stage);
+  v_from    stage   := cohort_stage(p_from_stage);
   v_decided boolean := p_status in ('accepted', 'rejected');
   v_count   integer;
 begin
@@ -3902,10 +3929,21 @@ begin
     return 0;
   end if;
 
-  -- The self-join reads `prev` from the statement snapshot, so it carries the
-  -- pre-update stage/status into application_events while `a.*` in RETURNING
-  -- carries the post-update values.
-  with moved as (
+  -- `prev` locks each row before reading it, so when two admins act at once the
+  -- second waits, then sees what the first one did. Read from the statement's
+  -- snapshot instead, it would check, and record, the round from before that.
+  -- It carries the old stage/status into application_events, while `a.*` in
+  -- RETURNING carries the new. The order stops overlapping batches deadlocking.
+  with prev as (
+    select id, stage, status
+    from applications
+    where id = any(p_app_ids)
+      and (v_from is null or stage = v_from)
+      and (status <> 'withdrawn' or p_status = 'withdrawn' or p_restore_withdrawn)
+    order by id
+    for update
+  ),
+  moved as (
     update applications a
     set stage = case
                   when v_target is not null                        then v_target
@@ -3914,9 +3952,8 @@ begin
                 end,
         status     = p_status,
         updated_at = now()
-    from applications prev
+    from prev
     where prev.id = a.id
-      and a.id = any(p_app_ids)
     returning a.id        as application_id,
               prev.stage  as from_stage,
               prev.status as from_status,
@@ -3934,17 +3971,20 @@ begin
 end;
 $$;
 
-revoke all on function apply_candidate_transition(uuid[], stage, application_status, text, uuid)
+revoke all on function apply_candidate_transition(uuid[], stage, application_status, text, uuid, stage, boolean)
   from public, anon, authenticated, service_role;
 
-comment on function apply_candidate_transition(uuid[], stage, application_status, text, uuid) is
+comment on function apply_candidate_transition(uuid[], stage, application_status, text, uuid, stage, boolean) is
   'Internal core shared by the candidate-transition entry points; records p_actor in application_events. Not granted to any client role.';
 
 
+-- Moves only the candidates still in p_from_stage, the round the admin was
+-- looking at, and returns how many that was. Null moves them from any round.
 create or replace function batch_advance_candidates_for_actor(
   p_app_ids      uuid[],
   p_target_stage stage,
-  p_actor        uuid
+  p_actor        uuid,
+  p_from_stage   stage default null
 )
 returns integer
 language plpgsql security definer set search_path = public as $$
@@ -3958,13 +3998,15 @@ begin
     p_target_stage,
     'in_progress',
     'Deliberation RPC: batch advanced to ' || cohort_stage(p_target_stage)::text,
-    p_actor
+    p_actor,
+    p_from_stage,
+    false
   );
 end;
 $$;
 
-revoke all on function batch_advance_candidates_for_actor(uuid[], stage, uuid) from public, anon, authenticated;
-grant execute on function batch_advance_candidates_for_actor(uuid[], stage, uuid) to service_role;
+revoke all on function batch_advance_candidates_for_actor(uuid[], stage, uuid, stage) from public, anon, authenticated;
+grant execute on function batch_advance_candidates_for_actor(uuid[], stage, uuid, stage) to service_role;
 
 
 create or replace function batch_set_candidate_status_for_actor(
@@ -3985,7 +4027,9 @@ begin
     null,
     p_status,
     coalesce(p_note, 'Deliberation RPC: status set to ' || p_status::text),
-    p_actor
+    p_actor,
+    null,
+    false
   );
 end;
 $$;
@@ -3994,10 +4038,13 @@ revoke all on function batch_set_candidate_status_for_actor(uuid[], application_
 grant execute on function batch_set_candidate_status_for_actor(uuid[], application_status, text, uuid) to service_role;
 
 
+-- The one way back for a withdrawn candidate, and only once the admin has
+-- confirmed it: without p_restore_withdrawn it is refused as PT409.
 create or replace function reset_candidate_stage_status_for_actor(
-  p_app_id uuid,
-  p_stage  stage,
-  p_actor  uuid
+  p_app_id            uuid,
+  p_stage             stage,
+  p_actor             uuid,
+  p_restore_withdrawn boolean default false
 )
 returns boolean
 language plpgsql security definer set search_path = public as $$
@@ -4006,19 +4053,29 @@ begin
     raise exception 'reset_candidate_stage_status_for_actor is callable only by the service role' using errcode = '42501';
   end if;
 
-  -- False when the id matched no application.
-  return apply_candidate_transition(
+  if apply_candidate_transition(
     array[p_app_id],
     p_stage,
     'in_progress',
     'Deliberation RPC: reset to ' || cohort_stage(p_stage)::text || ' in_progress',
-    p_actor
-  ) > 0;
+    p_actor,
+    null,
+    p_restore_withdrawn
+  ) > 0 then
+    return true;
+  end if;
+
+  if exists (select 1 from applications where id = p_app_id and status = 'withdrawn') then
+    raise exception 'This candidate has withdrawn.' using errcode = 'PT409';
+  end if;
+
+  -- The id matched no application.
+  return false;
 end;
 $$;
 
-revoke all on function reset_candidate_stage_status_for_actor(uuid, stage, uuid) from public, anon, authenticated;
-grant execute on function reset_candidate_stage_status_for_actor(uuid, stage, uuid) to service_role;
+revoke all on function reset_candidate_stage_status_for_actor(uuid, stage, uuid, boolean) from public, anon, authenticated;
+grant execute on function reset_candidate_stage_status_for_actor(uuid, stage, uuid, boolean) to service_role;
 
 -- Foreign Key B-Tree Indexes (Performance & Integrity)
 create index if not exists idx_pnm_group_hosts_member on pnm_group_hosts(member_id);

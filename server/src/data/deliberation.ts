@@ -6,10 +6,10 @@ import type {
   Stage,
 } from '../types'
 import type { Actor } from '../authz/actor'
-import { HttpError, notFound } from '../authz/errors'
+import { conflict, HttpError, notFound } from '../authz/errors'
 import { requirePhase, type RoundPhase } from '../authz/phase'
 import { isAdmin, requireAdmin, requireStaff, storagePathBelongsTo } from '../authz/policies'
-import { COHORT_STAGES, cohortStage } from '../lib/stages'
+import { COHORT_STAGES, STAGE_LABELS, cohortStage, decisionRound } from '../lib/stages'
 import { serviceClient } from './client'
 import { signObjects } from './documents'
 import { refusal } from './refusal'
@@ -18,7 +18,7 @@ import { chunks } from './shape'
 /**
  * Advance candidates to a stage (admin only). The actor is recorded against
  * every application in application_events (migration 20260911180000). Returns
- * how many applications moved.
+ * how many moved: anyone no longer in `from_stage`, or withdrawn, is skipped.
  */
 export async function advanceCandidates(env: Bindings, actor: Actor, input: DeliberationAdvancePayload): Promise<number> {
   requireAdmin(actor)
@@ -26,32 +26,42 @@ export async function advanceCandidates(env: Bindings, actor: Actor, input: Deli
     p_app_ids: input.app_ids,
     p_target_stage: input.target_stage,
     p_actor: actor.id,
+    p_from_stage: input.from_stage,
   })
   if (error) throw refusal('advance', error)
   return data as number
 }
 
-/** Set candidates' status — a decision (admin only). The actor is recorded. */
-export async function setCandidateStatus(env: Bindings, actor: Actor, input: DeliberationStatusPayload) {
+/**
+ * Set candidates' status — a decision (admin only). The actor is recorded.
+ * Returns how many changed: a withdrawn candidate is skipped.
+ */
+export async function setCandidateStatus(env: Bindings, actor: Actor, input: DeliberationStatusPayload): Promise<number> {
   requireAdmin(actor)
-  const { error } = await serviceClient(env).rpc('batch_set_candidate_status_for_actor', {
+  const { data, error } = await serviceClient(env).rpc('batch_set_candidate_status_for_actor', {
     p_app_ids: input.app_ids,
     p_status: input.status,
     p_note: input.note,
     p_actor: actor.id,
   })
   if (error) throw refusal('status change', error)
+  return data as number
 }
 
-/** Put one candidate back to in_progress at a stage (admin only). The actor is recorded. */
+/**
+ * Put one candidate back to in_progress at a stage (admin only). The actor is
+ * recorded. A 409 if they have withdrawn and restore_withdrawn is false.
+ */
 export async function resetCandidate(env: Bindings, actor: Actor, input: DeliberationResetPayload) {
   requireAdmin(actor)
-  const { error } = await serviceClient(env).rpc('reset_candidate_stage_status_for_actor', {
+  const { data: found, error } = await serviceClient(env).rpc('reset_candidate_stage_status_for_actor', {
     p_app_id: input.app_id,
     p_stage: input.stage,
     p_actor: actor.id,
+    p_restore_withdrawn: input.restore_withdrawn,
   })
   if (error) throw refusal('reset', error)
+  if (!found) throw notFound('application not found')
 }
 
 export interface NotifyTarget {
@@ -63,18 +73,42 @@ export interface NotifyTarget {
   full_name: string | null
   status: string
   stage: string
-  decision_notified_at: string | null
+  /** Whether they have been emailed this round's decision. */
+  notified: boolean
 }
 
-/** The applications a decision email batch is about (admin only). */
-export async function loadNotifyTargets(env: Bindings, actor: Actor, appIds: string[]): Promise<NotifyTarget[]> {
+/** The applications a round's decision emails are about (admin only). */
+export async function loadNotifyTargets(env: Bindings, actor: Actor, appIds: string[], round: Stage): Promise<NotifyTarget[]> {
   requireAdmin(actor)
-  const { data, error } = await serviceClient(env)
-    .from('applications')
-    .select('id, cycle_id, email, first_name, last_name, full_name, status, stage, decision_notified_at')
-    .in('id', appIds)
-  if (error || !data) throw new HttpError(422, 'Failed to load applications for notification.')
-  return data as NotifyTarget[]
+  const db = serviceClient(env)
+  const [batches, notified] = await Promise.all([
+    Promise.all(
+      chunks(appIds).map((ids) =>
+        db.from('applications').select('id, cycle_id, email, first_name, last_name, full_name, status, stage').in('id', ids),
+      ),
+    ),
+    notifiedAt(env, appIds, round),
+  ])
+  return batches.flatMap(({ data, error }) => {
+    if (error || !data) throw new HttpError(422, 'Failed to load applications for notification.')
+    return data.map((app) => ({ ...app, notified: notified.has(app.id as string) }) as NotifyTarget)
+  })
+}
+
+/** When each of these candidates was last emailed `round`'s decision; absent if never. */
+async function notifiedAt(env: Bindings, appIds: string[], round: Stage): Promise<Map<string, string>> {
+  const db = serviceClient(env)
+  const batches = await Promise.all(
+    chunks(appIds).map((ids) =>
+      db.from('application_notifications').select('application_id, sent_at').eq('stage', round).in('application_id', ids),
+    ),
+  )
+  return new Map(
+    batches.flatMap(({ data, error }) => {
+      if (error) throw new Error(`notification read failed: ${error.message}`)
+      return (data ?? []).map((n) => [n.application_id as string, n.sent_at as string] as const)
+    }),
+  )
 }
 
 /** A cycle's display name for email copy, with the old fallback. Admin only. */
@@ -85,23 +119,31 @@ export async function cycleName(env: Bindings, actor: Actor, cycleId: string): P
 }
 
 /**
- * Record that decision emails went out: stamp decision_notified_at and write
- * one application_events row per application, attributed to the admin who
- * sent them. Best-effort, as before — the emails are already sent, so a failed
- * write is logged rather than failing the request.
+ * Record that a round's decision emails went out, with one application_events
+ * row per application, attributed to the admin who sent them. The emails are
+ * already sent, so a failed write is logged rather than failing the request;
+ * false if the round's record is missing, since a second send would repeat them.
  */
 export async function recordNotified(
   env: Bindings,
   actor: Actor,
+  round: Stage,
   sent: { appId: string; note: string }[],
-): Promise<void> {
+): Promise<boolean> {
   requireAdmin(actor)
-  if (sent.length === 0) return
+  if (sent.length === 0) return true
   const db = serviceClient(env)
+  const now = new Date().toISOString()
+
+  const { error: recordErr } = await db.from('application_notifications').upsert(
+    sent.map((s) => ({ application_id: s.appId, stage: round, sent_at: now, sent_by: actor.id })),
+    { onConflict: 'application_id,stage' },
+  )
+  if (recordErr) console.error('Failed to record notifications:', recordErr.message)
 
   const { error: updateErr } = await db
     .from('applications')
-    .update({ decision_notified_at: new Date().toISOString() })
+    .update({ decision_notified_at: now })
     .in('id', sent.map((s) => s.appId))
   if (updateErr) console.error('Failed to update decision_notified_at:', updateErr.message)
 
@@ -109,6 +151,7 @@ export async function recordNotified(
     sent.map((s) => ({ application_id: s.appId, actor_id: actor.id, note: s.note })),
   )
   if (eventErr) console.error('Failed to insert audit events:', eventErr.message)
+  return !recordErr
 }
 
 // ---------------------------------------------------------------------------
@@ -127,7 +170,7 @@ export async function stageDeliberation(env: Bindings, actor: Actor, cycleId: st
   const { data, error } = await db.rpc('get_stage_deliberation_data', { p_cycle: cycleId, p_stage: cohortStage(stage) })
   if (error) throw new Error(`stage deliberation read failed: ${error.message}`)
   const roster = data as {
-    candidates?: { application: { id: string; headshot_url?: string }; flagged?: boolean }[]
+    candidates?: { application: { id: string; headshot_url?: string }; flagged?: boolean; notified_at?: string | null }[]
   } | null
   const candidates = roster?.candidates ?? []
   if (candidates.length === 0) return roster
@@ -142,6 +185,10 @@ export async function stageDeliberation(env: Bindings, actor: Actor, cycleId: st
   if (flagErr) throw new Error(`flag read failed: ${flagErr.message}`)
   const flagged = new Set((flagRows ?? []).map((f) => f.application_id as string))
   for (const c of candidates) c.flagged = flagged.has(c.application.id)
+
+  // Who has been emailed this round's decision, rather than any earlier one's.
+  const notified = await notifiedAt(env, candidates.map((c) => c.application.id), decisionRound(stage))
+  for (const c of candidates) c.notified_at = notified.get(c.application.id) ?? null
 
   // Headshots, one batch. A row still importing has no object to sign and
   // falls through to initials, as before; a row outside its application's
@@ -204,21 +251,24 @@ export async function deliberationAdjustedScores(env: Bindings, actor: Actor, cy
 }
 
 /**
- * Move one candidate to the next cohort round (admin only), through the same
- * recorded transition as a batch advance. The browser used to read the stage
- * itself and then ask for the advance; now one request does both.
+ * Move one candidate from `fromStage` to the cohort round after it (admin
+ * only), through the same recorded transition as a batch advance. The round
+ * comes from the page the admin was looking at, not from the database: reading
+ * it here would let a second click move them on a second round.
  */
-export async function advanceToNextRound(env: Bindings, actor: Actor, appId: string): Promise<Stage | null> {
+export async function advanceToNextRound(env: Bindings, actor: Actor, appId: string, fromStage: Stage): Promise<Stage | null> {
   requireAdmin(actor)
-  const { data: app, error } = await serviceClient(env).from('applications').select('stage').eq('id', appId).maybeSingle()
+  const next = COHORT_STAGES[COHORT_STAGES.indexOf(cohortStage(fromStage)) + 1]
+  if (!next) return null
+  const moved = await advanceCandidates(env, actor, { app_ids: [appId], target_stage: next, from_stage: fromStage })
+  if (moved > 0) return next
+
+  // Nothing moved. Look up why, only to say so.
+  const { data: app, error } = await serviceClient(env).from('applications').select('stage, status').eq('id', appId).maybeSingle()
   if (error) throw new Error(`application lookup failed: ${error.message}`)
   if (!app) throw notFound('application not found')
-  const next = COHORT_STAGES[COHORT_STAGES.indexOf(cohortStage(app.stage as Stage)) + 1]
-  if (!next) return null
-  const moved = await advanceCandidates(env, actor, { app_ids: [appId], target_stage: next } as DeliberationAdvancePayload)
-  // Deleted between the lookup and the move.
-  if (moved === 0) throw notFound('application not found')
-  return next
+  if (app.status === 'withdrawn') throw conflict('They have withdrawn.')
+  throw conflict(`They are now in the ${STAGE_LABELS[app.stage as Stage]} round.`)
 }
 
 // ---------------------------------------------------------------------------

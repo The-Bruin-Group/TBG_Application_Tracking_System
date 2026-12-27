@@ -507,6 +507,9 @@ export const DeliberationAdvanceSchema = z.object({
   app_ids: z.array(z.string().uuid()).optional(),
   targetStage: StageEnum.optional(),
   target_stage: StageEnum.optional(),
+  // The round the admin was looking at. Required, so that a page loaded before
+  // it was asked for is refused rather than allowed to skip someone past a round.
+  from_stage: StageEnum,
 }).transform((data) => {
   const appIds = data.appIds || data.app_ids
   const targetStage = data.targetStage || data.target_stage
@@ -514,9 +517,13 @@ export const DeliberationAdvanceSchema = z.object({
   return {
     app_ids: appIds,
     target_stage: targetStage,
+    from_stage: data.from_stage,
   }
 })
 export type DeliberationAdvancePayload = z.infer<typeof DeliberationAdvanceSchema>
+
+/** One candidate's advance: the round it is from decides the round it is to. */
+export const CandidateAdvanceSchema = z.object({ from_stage: StageEnum })
 
 export const DeliberationStatusSchema = z.object({
   appIds: z.array(z.string().uuid()).optional(),
@@ -538,12 +545,14 @@ export const DeliberationResetSchema = z.object({
   appId: z.string().uuid().optional(),
   app_id: z.string().uuid().optional(),
   stage: StageEnum,
+  restore_withdrawn: z.boolean().optional(),
 }).transform((data) => {
   const appId = data.appId || data.app_id
   if (!appId) throw new Error('Missing appId')
   return {
     app_id: appId,
     stage: data.stage,
+    restore_withdrawn: data.restore_withdrawn ?? false,
   }
 })
 export type DeliberationResetPayload = z.infer<typeof DeliberationResetSchema>
@@ -690,21 +699,10 @@ export type CreateMakeupGroupPayload = z.infer<typeof CreateMakeupGroupSchema>
 export const UpdateMakeupGroupSchema = z.object(MakeupDetails)
 export type UpdateMakeupGroupPayload = z.infer<typeof UpdateMakeupGroupSchema>
 
-export const NotifyCandidatesSchema = z.object({
-  appIds: z.array(z.string().uuid()).max(2000).optional(),
-  app_ids: z.array(z.string().uuid()).max(2000).optional(),
-}).transform((data) => {
-  const appIds = data.appIds || data.app_ids
-  if (!appIds) throw new Error('Missing appIds')
-  return {
-    app_ids: appIds,
-  }
-})
-
 const TemplateOverrideSchema = z.object({
   subject: z.string().min(1).max(500),
   html_body: z.string().min(1).max(100000),
-  text_body: z.string().max(100000).optional(),
+  text_body: z.string().max(100000).nullish(),
 })
 
 export const NotifyRoundCandidatesSchema = z.object({
@@ -736,6 +734,7 @@ export const NotifyRoundCandidatesSchema = z.object({
   rejected_template_override: data.rejected_template_override || data.rejectedTemplateOverride,
   skip_already_notified: data.skipAlreadyNotified !== undefined ? data.skipAlreadyNotified : data.skip_already_notified,
 }))
+export type NotifyRoundCandidatesPayload = z.infer<typeof NotifyRoundCandidatesSchema>
 
 export const EmailTemplateSchema = z.object({
   id: z.string().uuid().optional(),

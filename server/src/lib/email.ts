@@ -66,18 +66,19 @@ export function interpolate(
   })
 }
 
+/** The whole HTML body as it is sent: the message, then the TBG signature. */
+export const emailHtml = (payload: EmailPayload): string => `
+  <div style="font-family: Arial, sans-serif; font-size: 14px; color: #333;">
+    ${payload.html}
+    ${TBG_SIGNATURE_HTML}
+  </div>
+`
+
 export async function sendEmail(
   apiKey: string,
   payload: EmailPayload
 ): Promise<{ success: boolean; error?: string }> {
   try {
-    const finalHtml = `
-      <div style="font-family: Arial, sans-serif; font-size: 14px; color: #333;">
-        ${payload.html}
-        ${TBG_SIGNATURE_HTML}
-      </div>
-    `
-
     const response = await fetch('https://api.resend.com/emails', {
       method: 'POST',
       headers: {
@@ -89,7 +90,7 @@ export async function sendEmail(
         reply_to: REPLY_TO_EMAIL,
         to: payload.to,
         subject: payload.subject,
-        html: finalHtml,
+        html: emailHtml(payload),
         text: payload.text // Resend can handle fallback from HTML automatically if not provided
       })
     })
@@ -123,12 +124,7 @@ export async function sendEmailBatch(
         reply_to: REPLY_TO_EMAIL,
         to: payload.to,
         subject: payload.subject,
-        html: `
-          <div style="font-family: Arial, sans-serif; font-size: 14px; color: #333;">
-            ${payload.html}
-            ${TBG_SIGNATURE_HTML}
-          </div>
-        `,
+        html: emailHtml(payload),
         text: payload.text,
       }))
 

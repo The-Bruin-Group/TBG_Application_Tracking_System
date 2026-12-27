@@ -187,9 +187,13 @@ describe('/api/applications/duplicates', () => {
     apps[1].status = 'accepted'
     assert.equal((await call('POST', '/keep', ADMIN.id, { keep_id: A, withdraw_id: B })).status, 409)
     apps[1].status = 'rejected'
-    apps[1].decision_notified_at = new Date().toISOString()
     assert.equal((await call('POST', '/keep', ADMIN.id, { keep_id: A, withdraw_id: B })).status, 409)
     assert.deepEqual(writes, [])
+  })
+
+  it('an earlier round\'s email does not stop it: they were advanced, not decided', async () => {
+    apps[1].decision_notified_at = new Date().toISOString()
+    assert.equal((await call('POST', '/keep', ADMIN.id, { keep_id: A, withdraw_id: B })).status, 204)
   })
 
   it('refuses the same application twice, a missing one, and two cycles', async () => {
