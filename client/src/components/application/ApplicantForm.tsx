@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { answerIsValid, answersProblem, filesProblem, profileProblem, selectedOptions, type FormProblem } from '../../lib/applicationForm'
+import { answersProblem, combineProblems, filesProblem, profileProblem, selectedOptions, type FormProblem } from '../../lib/applicationForm'
 import { isFieldName, questionKey, type FieldName } from '../../lib/formLayout'
 import { countWords } from '../../lib/wordCount'
 import { HEAR_ABOUT_LABELS, STANDING_LABELS, type FormStep } from '../../types'
@@ -9,15 +9,11 @@ import { FormField, fieldLabel, fieldSpan, type FormHandlers, type FormValues } 
 
 /** What stops this step being finished, or null. */
 export function stepProblem(step: FormStep, values: FormValues, savedGradYear?: number): FormProblem | null {
-  const profile = profileProblem(values.form, step.fields, values.cycle.year, savedGradYear)
-  if (profile) return profile
-  const asked = values.questions.filter((q) => step.fields.includes(`q:${q.key}`))
-  const message = answersProblem(asked, values.responses)
-  if (message) {
-    const bad = asked.filter((q) => !answerIsValid(q, values.responses[q.id] ?? ''))
-    return { message, fields: bad.map((q) => `q:${q.key}`) }
-  }
-  return filesProblem(values.form, step.fields)
+  return combineProblems(
+    profileProblem(values.form, step.fields, values.cycle.year, savedGradYear),
+    answersProblem(values.questions.filter((q) => step.fields.includes(`q:${q.key}`)), values.responses),
+    filesProblem(values.form, step.fields),
+  )
 }
 
 /**
@@ -31,7 +27,7 @@ export function ApplicantForm({
   canOpen,
   done,
   values,
-  problem,
+  problems,
   notice,
   confirm,
   footer,
@@ -45,8 +41,8 @@ export function ApplicantForm({
   canOpen: (step: number) => boolean
   done: (step: number) => boolean
   values: FormValues
-  /** Fields to mark, and the id of the message about them. */
-  problem?: { id: string; fields: string[] }
+  /** What to say is wrong, by field. */
+  problems?: Record<string, string>
   /** Shown under the row of steps: why the step they asked for didn't open. */
   notice?: ReactNode
   /** Shown under the review, such as the box to tick before submitting. */
@@ -106,7 +102,7 @@ export function ApplicantForm({
                 <FormField
                   name={name}
                   values={values}
-                  problemId={problem?.fields.includes(name) ? problem.id : undefined}
+                  problem={problems?.[name]}
                   {...on}
                 />
               </div>

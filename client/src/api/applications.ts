@@ -151,7 +151,7 @@ export async function updateApplication(
  * Showcase and Final Round are one step: nobody is cut between them.
  */
 export function buildTimeline(
-  app: Pick<Application, 'stage' | 'submitted_at'>,
+  app: Pick<Application, 'stage' | 'status' | 'submitted_at'>,
   decisionsReleaseAt?: string | null,
 ): TimelineEvent[] {
   const currentIndex = COHORT_STAGES.indexOf(app.stage === 'final_round' ? 'group_showcase' : app.stage)
@@ -165,7 +165,7 @@ export function buildTimeline(
     if (stage === 'application') {
       occurred_at = app.submitted_at
       detail = 'Application received'
-    } else if (stage === 'decision' && state === 'current') {
+    } else if (stage === 'decision' && state === 'current' && app.status === 'in_progress') {
       detail = decisionsReleaseAt
         ? `Decisions release ${new Date(decisionsReleaseAt).toLocaleDateString(undefined, { month: 'long', day: 'numeric' })}`
         : 'Decisions release soon'

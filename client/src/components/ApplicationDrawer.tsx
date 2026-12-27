@@ -123,14 +123,14 @@ export default function ApplicationDrawer({
     staleTime: MATERIALS_STALE_MS,
     gcTime: MATERIALS_STALE_MS,
   })
-  async function openResume(): Promise<string | null> {
+  async function openResume(kind: 'resumeUrl' | 'nameBlockedResumeUrl'): Promise<string | null> {
     // Re-checked at the click: the drawer can stay open past the link's hour.
     const detail = await queryClient.fetchQuery({
       ...deliberationDetailQuery(app.id),
       staleTime: MATERIALS_STALE_MS,
       gcTime: MATERIALS_STALE_MS,
     })
-    return detail.resumeUrl
+    return detail[kind]
   }
   const referralsLoad = useQuery({
     ...referralsQuery(cycle?.id),
@@ -290,7 +290,7 @@ export default function ApplicationDrawer({
                     `GPA ${app.gpa.toFixed(2)}`
                   )}
                 </p>
-                <p className="text-sm text-slate-500">{app.email}</p>
+                <p className="text-sm text-slate-500">{[app.email, isAdmin && app.phone].filter(Boolean).join(' · ')}</p>
               </div>
             </div>
             <button
@@ -574,11 +574,19 @@ export default function ApplicationDrawer({
                     {materials.resumeUrl ? (
                       <DeliberationResumePanel
                         candidateName={app.full_name}
-                        onOpen={openResume}
+                        onOpen={() => openResume('resumeUrl')}
                         caption="The resume as submitted, name included."
                       />
                     ) : (
                       <p className="mt-2 text-sm text-slate-500">No resume on file.</p>
+                    )}
+                    {materials.nameBlockedResumeUrl && (
+                      <DeliberationResumePanel
+                        candidateName={app.full_name}
+                        onOpen={() => openResume('nameBlockedResumeUrl')}
+                        title="Name-blocked resume"
+                        caption="The copy submitted without a name."
+                      />
                     )}
                     {materials.responses.length > 0 ? (
                       <dl className="mt-4 space-y-4">

@@ -8,6 +8,7 @@ import { ErrorBoundary } from './ErrorBoundary'
 import { Avatar, Drawer, LoadError, Spinner } from './ui'
 import { FloatingMenuButton, useHideOnScroll } from './FloatingMenuButton'
 import { pageTitle } from '../lib/pageTitles'
+import { hasUnsentApplication } from '../lib/applicationForm'
 import { getSignedAvatarUrl } from '../lib/avatars'
 import { MOBILE_QUERY, useMediaQuery } from '../lib/useMediaQuery'
 import {
@@ -186,6 +187,14 @@ function AccountBlock() {
       </div>
       <button
         onClick={async () => {
+          if (
+            hasUnsentApplication(user.id) &&
+            !window.confirm(
+              'You have application answers you haven’t submitted. They are saved only in this browser, and signing out erases them. Sign out anyway?',
+            )
+          ) {
+            return
+          }
           await signOut()
           // Whoever signs in next starts at their own home page, not on this one.
           navigate('/')

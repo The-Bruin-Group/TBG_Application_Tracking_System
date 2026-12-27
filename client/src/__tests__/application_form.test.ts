@@ -4,6 +4,7 @@ import {
   answerIsValid,
   answersProblem,
   applicationWindow,
+  combineProblems,
   fieldEnabled,
   filesProblem,
   fromApplication,
@@ -71,12 +72,16 @@ describe('profileProblem', () => {
   const problem = (change: Partial<typeof form>, asked = ALL, saved?: number) =>
     profileProblem({ ...form, ...change }, asked, 2026, saved)?.message ?? null
 
-  it('names the fields to mark, whether empty or wrong', () => {
-    const fields = (change: Partial<typeof form>) => profileProblem({ ...form, ...change }, ALL, 2026)?.fields
-    assert.deepEqual(fields({ first_name: ' ', primary_major: '' }), ['first_name', 'major'])
-    assert.deepEqual(fields({ email: 'nope' }), ['email'])
-    assert.deepEqual(fields({ grad_year: 1999 }), ['grad_year'])
-    assert.equal(fields({}), undefined)
+  it('says what is wrong with every field at once, whether empty or wrong', () => {
+    const found = profileProblem({ ...form, first_name: ' ', email: 'nope', gpa: 5 }, ALL, 2026)!
+    assert.deepEqual(found.fields, {
+      first_name: 'Please fill in your first name.',
+      email: 'Enter a valid email address.',
+      gpa: 'Enter your unweighted GPA, which can be at most 4.00.',
+    })
+    assert.equal(found.message, '3 answers on this step need fixing.')
+    // An empty field is empty, not badly formed.
+    assert.deepEqual(profileProblem({ ...form, email: '' }, ALL, 2026)?.fields, { email: 'Please fill in your email address.' })
   })
 
   it('is null when step 1 is ready, including at the limits', () => {
@@ -148,20 +153,38 @@ describe('checkbox answers', () => {
 })
 
 describe('answersProblem', () => {
-  const q = { id: 'a', prompt: 'Why us?', type: 'text' as const, options: [], is_required: true, word_limit: 3 }
-  const long = { ...q, id: 'b', prompt: 'x'.repeat(200) }
-  it('names the first question with a problem, and says what it is', () => {
+  const q = { id: 'a', key: 'a_key', prompt: 'Why us?', type: 'text' as const, options: [], is_required: true, word_limit: 3 }
+  const long = { ...q, id: 'b', key: 'b_key', prompt: 'x'.repeat(200) }
+  it('names the question when one has a problem', () => {
     assert.equal(answersProblem([q, long], { a: 'one two', b: 'fine' }), null)
-    assert.equal(answersProblem([q, long], { b: 'fine' }), 'Please answer \u201cWhy us?\u201d')
-    assert.equal(
-      answersProblem([q], { a: 'one two three four' }),
-      'Your answer is 4 words, over the 3-word limit, for \u201cWhy us?\u201d',
-    )
-    assert.equal(answersProblem([q, long], { a: 'one' }), `Please answer \u201c${'x'.repeat(80)}\u2026\u201d`)
+    assert.deepEqual(answersProblem([q, long], { b: 'fine' }), {
+      message: '\u201cWhy us?\u201d: Please answer this question.',
+      fields: { 'q:a_key': 'Please answer this question.' },
+    })
+    assert.equal(answersProblem([q, long], { a: 'one' })?.message, `\u201c${'x'.repeat(80)}\u2026\u201d: Please answer this question.`)
+  })
+  it('gives each question its own message when several do', () => {
+    assert.deepEqual(answersProblem([q, long], { a: 'one two three four' }), {
+      message: '2 answers on this step need fixing.',
+      fields: { 'q:a_key': 'Your answer is 4 words, over the 3-word limit.', 'q:b_key': 'Please answer this question.' },
+    })
   })
   it('asks again when the chosen option is gone', () => {
     const choice = { ...q, type: 'dropdown' as const, options: ['A'] }
-    assert.match(answersProblem([choice], { a: 'B' })!, /options have changed.*Why us/)
+    assert.match(answersProblem([choice], { a: 'B' })!.message, /Why us.*options have changed/)
+  })
+})
+
+describe('combineProblems', () => {
+  it('keeps one kind of problem as it is, and counts across kinds', () => {
+    const one = { message: 'Please upload: resume.', fields: { resume: 'Please upload your resume.' } }
+    const two = { message: 'x', fields: { gpa: 'y' } }
+    assert.equal(combineProblems(null, null), null)
+    assert.equal(combineProblems(null, one), one)
+    assert.deepEqual(combineProblems(two, one), {
+      message: '2 answers on this step need fixing.',
+      fields: { gpa: 'y', resume: 'Please upload your resume.' },
+    })
   })
 })
 
@@ -171,7 +194,10 @@ describe('filesProblem', () => {
     const all = ['resume', 'name_blocked_resume', 'headshot']
     assert.deepEqual(filesProblem(form, all), {
       message: 'Please upload: name-blocked resume, headshot photo.',
-      fields: ['name_blocked_resume', 'headshot'],
+      fields: {
+        name_blocked_resume: 'Please upload your name-blocked resume.',
+        headshot: 'Please upload your headshot photo.',
+      },
     })
     assert.equal(filesProblem(form, ['resume']), null)
     assert.equal(filesProblem({ ...form, name_blocked_resume_filename: 'b', headshot_filename: 'h' }, all), null)
@@ -200,6 +226,9 @@ describe('answerIsValid', () => {
     assert.equal(ask('link', 'javascript:alert(1)'), false)
     assert.equal(ask('date', '2027-01-15'), true)
     assert.equal(ask('date', 'soon'), false)
+    assert.equal(ask('date', '0206-01-15'), false)
+    assert.equal(ask('date', '2999-12-31'), false)
+    assert.equal(ask('link', 'http://example.com'), true)
     assert.equal(ask('short_text', 'a'.repeat(300)), true)
     assert.equal(ask('short_text', 'a'.repeat(301)), false)
   })
@@ -234,7 +263,7 @@ describe('fromApplication', () => {
     for (const status of ['pending', 'failed']) {
       const { form } = fromApplication(app(status))
       assert.equal(form.resume_storage_path, '')
-      assert.deepEqual(filesProblem(form, files)?.fields, ['resume'], status)
+      assert.deepEqual(Object.keys(filesProblem(form, files)?.fields ?? {}), ['resume'], status)
     }
   })
 })

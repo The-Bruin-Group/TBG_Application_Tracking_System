@@ -12,6 +12,7 @@ import { IMAGE_ACCEPT } from '../../lib/imageUploads'
 import { UCLA_MINORS } from '../../lib/uclaData'
 import { HEAR_ABOUT_LABELS, STANDING_LABELS, type Cycle, type DocumentKind, type FormLayout, type HearAbout, type Standing } from '../../types'
 import { AnswerField } from '../AnswerField'
+import { FieldProblem, markInvalid } from './FieldProblem'
 
 /** Everything a field on the form needs, whichever field it is. */
 export interface FormValues {
@@ -29,6 +30,8 @@ export interface FormHandlers {
   onAnswer: (questionId: string, answer: string) => void
   onFile: (kind: DocumentKind, file: File) => void
   uploadingKind?: DocumentKind | null
+  /** Why the last file chosen was not taken. */
+  fileErrors?: Partial<Record<DocumentKind, string>>
 }
 
 /** Columns out of six; everything is full width when the form itself is narrow. */
@@ -48,14 +51,14 @@ const controlClass =
 export function FormField({
   name,
   values,
-  problemId,
+  problem,
   compact = false,
   ...on
 }: {
   name: string
   values: FormValues
-  /** The id of the message saying this field needs attention, when it does. */
-  problemId?: string
+  /** What is wrong with what is in this field. */
+  problem?: string
   /** Shorter answer boxes, for the builder. */
   compact?: boolean
 } & FormHandlers) {
@@ -68,25 +71,27 @@ export function FormField({
         question={q}
         answer={values.responses[q.id] ?? ''}
         onChange={(answer) => on.onAnswer(q.id, answer)}
-        problemId={problemId}
+        problem={problem}
         rows={compact ? 2 : 6}
       />
     )
   }
-  return isFieldName(name) ? <StandardField name={name} values={values} problemId={problemId} {...on} /> : null
+  return isFieldName(name) ? <StandardField name={name} values={values} problem={problem} {...on} /> : null
 }
 
 function StandardField({
   name,
   values,
-  problemId,
+  problem,
   onChange,
   onFile,
   uploadingKind,
-}: { name: FieldName; values: FormValues; problemId?: string } & Omit<FormHandlers, 'onAnswer'>) {
+  fileErrors,
+}: { name: FieldName; values: FormValues; problem?: string } & Omit<FormHandlers, 'onAnswer'>) {
   const { cycle, form, editing } = values
   const spec = fieldSpec(name)
-  const mark = problemId ? { 'aria-invalid': true, 'aria-describedby': problemId } : undefined
+  const uploadError = fileErrors?.[name as DocumentKind]
+  const mark = markInvalid(name, uploadError ?? problem)
   const label = (
     <>
       {fieldLabel(name, values)}
@@ -131,6 +136,8 @@ function StandardField({
               }}
             />
           </label>
+          {/* An upload fails with no press of Continue, so it announces itself. */}
+          <FieldProblem name={name} message={uploadError ?? problem} alert={!!uploadError} />
         </div>
       </div>
     )
@@ -251,10 +258,13 @@ function StandardField({
   }
 
   return (
-    <label className="block space-y-1 text-sm font-medium text-slate-700">
-      <span className="block">{label}</span>
-      {control}
-      {help && <span className="block text-xs font-normal text-slate-500">{help}</span>}
-    </label>
+    <div className="space-y-1">
+      <label className="block space-y-1 text-sm font-medium text-slate-700">
+        <span className="block">{label}</span>
+        {control}
+        {help && <span className="block text-xs font-normal text-slate-500">{help}</span>}
+      </label>
+      <FieldProblem name={name} message={problem} />
+    </div>
   )
 }

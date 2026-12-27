@@ -183,16 +183,29 @@ export function setMajors(primary: string, secondary: string): Partial<Applicati
   return { primary_major: primary, secondary_major: second, majors: [primary, second].filter(Boolean).join(', ') }
 }
 
-/** A message for the applicant, and the fields on the form it is about. */
+/** What stops a step being finished. */
 export interface FormProblem {
+  /** One message for the whole step. */
   message: string
-  fields: string[]
+  /** What is wrong with each field, shown next to it. */
+  fields: Record<string, string>
+}
+
+const allOf = (fields: Record<string, string>): FormProblem | null => {
+  const messages = Object.values(fields)
+  if (messages.length === 0) return null
+  return { message: messages.length === 1 ? messages[0] : `${messages.length} answers on this step need fixing.`, fields }
+}
+
+/** Several checks of one step as one problem, or null when none found any. */
+export function combineProblems(...problems: (FormProblem | null)[]): FormProblem | null {
+  const found = problems.filter((p) => p !== null)
+  return found.length === 1 ? found[0] : allOf(Object.assign({}, ...found.map((p) => p.fields)))
 }
 
 /**
- * What is wrong with the profile fields on a step, in words that name the field, or
- * null when they are ready. Empty ones are listed together; a bad value is
- * explained on its own. `fields` is what the step asks for.
+ * What is wrong with the profile fields on a step, or null when they are ready.
+ * `fields` is what the step asks for.
  *
  * `savedGradYear` is the year already on a submitted application, which is
  * accepted even outside the range so it cannot block an unrelated edit.
@@ -217,38 +230,49 @@ export function profileProblem(
     ['gpa', 'GPA', !form.gpa],
   ]
   const missing = required.filter(([field, , empty]) => empty && asked(field))
-  if (missing.length > 0) {
-    return {
-      message: `Please fill in: ${missing.map(([, label]) => label).join(', ')}.`,
-      fields: missing.map(([field]) => field),
-    }
-  }
+  const wrong: Record<string, string> = {}
 
+  if (asked('email') && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim())) {
+    wrong.email = 'Enter a valid email address.'
+  }
+  const { min, max } = gradYearRange(cycleYear)
+  if (asked('grad_year') && form.grad_year !== savedGradYear && (form.grad_year < min || form.grad_year > max)) {
+    wrong.grad_year = `Enter a graduation year between ${min} and ${max}.`
+  }
+  if (asked('gpa') && (form.gpa < 0 || form.gpa > 4)) {
+    wrong.gpa = 'Enter your unweighted GPA, which can be at most 4.00.'
+  }
   // The Worker's limits (ApplicationSubmissionSchema), said before the last step.
-  for (const [field, label, max] of [
+  for (const [field, label, limit] of [
     ['first_name', 'first name', 100],
     ['middle_name', 'middle name', 100],
     ['last_name', 'last name', 100],
     ['email', 'email address', 254],
     ['phone', 'phone number', 40],
   ] as const) {
-    if (asked(field) && form[field].length > max) {
-      return { message: `Your ${label} is too long. Use ${max} characters or fewer.`, fields: [field] }
+    if (asked(field) && form[field].length > limit) {
+      wrong[field] = `Your ${label} is too long. Use ${limit} characters or fewer.`
     }
   }
+  for (const [field, label] of missing) wrong[field] = `Please fill in your ${label}.`
 
-  if (asked('email') && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim())) {
-    return { message: 'Enter a valid email address.', fields: ['email'] }
-  }
+  const problem = allOf(wrong)
+  // Only empty fields: one line can name them all.
+  return problem && missing.length === Object.keys(wrong).length
+    ? { ...problem, message: `Please fill in: ${missing.map(([, label]) => label).join(', ')}.` }
+    : problem
+}
 
-  const { min, max } = gradYearRange(cycleYear)
-  if (asked('grad_year') && form.grad_year !== savedGradYear && (form.grad_year < min || form.grad_year > max)) {
-    return { message: `Enter a graduation year between ${min} and ${max}.`, fields: ['grad_year'] }
+/** Where a person's unsent answers for a cycle are kept in this browser. */
+export const applicationDraftKey = (userId: string, cycleId: string) => `tbg_app_draft_${userId}_${cycleId}`
+
+/** Whether signing out would erase answers this person has not submitted. */
+export function hasUnsentApplication(userId: string): boolean {
+  try {
+    return Object.keys(localStorage).some((key) => key.startsWith(applicationDraftKey(userId, '')))
+  } catch {
+    return false // storage is blocked, so there is no draft either
   }
-  if (asked('gpa') && (form.gpa < 0 || form.gpa > 4)) {
-    return { message: 'Enter your unweighted GPA, which can be at most 4.00.', fields: ['gpa'] }
-  }
-  return null
 }
 
 export interface ApplicationDraft<Form> {
@@ -283,6 +307,10 @@ type AnswerRules = Pick<Question, 'type' | 'options' | 'is_required' | 'word_lim
 /** The Worker's limit for a one-line answer (server/src/lib/answers.ts). */
 export const SHORT_TEXT_MAX = 300
 
+/** The dates a date question takes, the same as the Worker's: a typo such as 0206 is not an answer. */
+export const DATE_MIN = '1900-01-01'
+export const DATE_MAX = '2100-12-31'
+
 /**
  * What is wrong with an answer, or null when it may be submitted. A choice must be
  * one of the options as they stand now, so an answer restored from an old draft is
@@ -290,40 +318,47 @@ export const SHORT_TEXT_MAX = 300
  */
 function answerProblem(q: AnswerRules, answer: string): string | null {
   const text = answer.trim()
-  if (!text) return q.is_required ? 'Please answer' : null
+  if (!text) return q.is_required ? 'Please answer this question.' : null
   switch (q.type) {
     case 'text': {
       const words = countWords(answer)
       if (q.word_limit && words > q.word_limit) {
-        return `Your answer is ${words} words, over the ${q.word_limit}-word limit, for`
+        return `Your answer is ${words} words, over the ${q.word_limit}-word limit.`
       }
-      return words === 0 && q.is_required ? 'Please answer' : null
+      return words === 0 && q.is_required ? 'Please answer this question.' : null
     }
     case 'short_text':
-      return text.length > SHORT_TEXT_MAX ? `Use ${SHORT_TEXT_MAX} characters or fewer for` : null
+      return text.length > SHORT_TEXT_MAX ? `Use ${SHORT_TEXT_MAX} characters or fewer.` : null
     case 'link':
-      return /^https?:\/\/\S+\.\S+$/i.test(text) ? null : 'Enter a full link, starting with https://, for'
+      return /^https?:\/\/\S+\.\S+$/i.test(text) ? null : 'Enter a full link, starting with https:// or http://.'
     case 'date':
-      return /^\d{4}-\d{2}-\d{2}$/.test(text) ? null : 'Enter a date for'
+      return /^\d{4}-\d{2}-\d{2}$/.test(text) && text >= DATE_MIN && text <= DATE_MAX
+        ? null
+        : 'Enter a date between 1900 and 2100.'
     default: {
       const chosen = q.type === 'checkbox' ? selectedOptions(answer) : [answer]
-      return chosen.every((c) => q.options.includes(c)) ? null : 'The options have changed, so please answer again:'
+      return chosen.every((c) => q.options.includes(c)) ? null : 'The options have changed, so please answer again.'
     }
   }
 }
 
 export const answerIsValid = (q: AnswerRules, answer: string): boolean => answerProblem(q, answer) === null
 
-/** The first problem among these answers, naming its question, or null when they are ready. */
+/** What is wrong with these answers, by the field each is on the form, or null when they are ready. */
 export function answersProblem(
-  questions: (AnswerRules & Pick<Question, 'id' | 'prompt'>)[],
+  questions: (AnswerRules & Pick<Question, 'id' | 'key' | 'prompt'>)[],
   responses: Record<string, string>,
-): string | null {
-  for (const q of questions) {
-    const problem = answerProblem(q, responses[q.id] ?? '')
-    if (problem) return `${problem} \u201c${q.prompt.length > 80 ? `${q.prompt.slice(0, 80).trimEnd()}\u2026` : q.prompt}\u201d`
-  }
-  return null
+): FormProblem | null {
+  const wrong = questions.flatMap((q) => {
+    const message = answerProblem(q, responses[q.id] ?? '')
+    return message ? [{ q, message }] : []
+  })
+  const problem = allOf(Object.fromEntries(wrong.map(({ q, message }) => [`q:${q.key}`, message])))
+  if (!problem || wrong.length > 1) return problem
+  // Away from its question, the message has to say which one it means.
+  const { prompt } = wrong[0].q
+  const name = prompt.length > 80 ? `${prompt.slice(0, 80).trimEnd()}\u2026` : prompt
+  return { ...problem, message: `\u201c${name}\u201d: ${problem.message}` }
 }
 
 /** Which of a step's files are still needed, or null when it has them all. */
@@ -337,5 +372,8 @@ export function filesProblem(
     ['headshot', 'headshot photo'],
   ] as const).filter(([kind]) => fields.includes(kind) && !form[`${kind}_filename`])
   if (missing.length === 0) return null
-  return { message: `Please upload: ${missing.map(([, label]) => label).join(', ')}.`, fields: missing.map(([kind]) => kind) }
+  return {
+    message: `Please upload: ${missing.map(([, label]) => label).join(', ')}.`,
+    fields: Object.fromEntries(missing.map(([kind, label]) => [kind, `Please upload your ${label}.`])),
+  }
 }

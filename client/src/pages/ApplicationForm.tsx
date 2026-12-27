@@ -10,6 +10,7 @@ import {
   type ApplicationSubmissionPayload,
   type Question,
 } from '../api/applications'
+import { ApiError } from '../lib/api'
 import { uploadApplicationDocument } from '../lib/documents'
 import { useAsync } from '../components/useAsync'
 import { Button, Card, EmptyState, LoadError, SectionHeading, Skeleton, formatDeadline } from '../components/ui'
@@ -23,6 +24,7 @@ import {
 import { analytics } from '../lib/analytics'
 import { ApplicantForm, stepProblem } from '../components/application/ApplicantForm'
 import {
+  applicationDraftKey,
   applicationWindow,
   blankApplication,
   fromApplication,
@@ -66,6 +68,7 @@ export default function ApplicationForm() {
     loading: questionsLoading,
     error: questionsError,
     refetch: refetchQuestions,
+    setData: setQuestions,
   } = useAsync<Question[]>(
     () => (cycle?.id ? getQuestions(cycle.id) : Promise.resolve([])),
     [cycle?.id],
@@ -96,15 +99,27 @@ export default function ApplicationForm() {
   const [responses, setResponses] = useState<Record<string, string>>({})
   const [submitting, setSubmitting] = useState(false)
   const [uploadingKind, setUploadingKind] = useState<DocumentKind | null>(null)
+  const [fileErrors, setFileErrors] = useState<Partial<Record<DocumentKind, string>>>({})
   const [error, setError] = useState<string | null>(null)
   // Continue was refused on this step, so mark the fields still in the way.
   const [refused, setRefused] = useState(false)
   // They asked for a later step and were brought to the one in the way.
   const [sentBack, setSentBack] = useState(false)
+  // Each refusal moves focus to the first of those fields, which may be off screen.
+  const [focusProblem, setFocusProblem] = useState(0)
+  const formRef = useRef<HTMLFormElement>(null)
+  useEffect(() => {
+    if (focusProblem === 0) return
+    const field = formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]')
+    // A set of options is marked as a whole; its first option takes the focus.
+    const control = field?.matches('[role]') ? field.querySelector<HTMLElement>('input') : field
+    control?.focus()
+  }, [focusProblem])
   // The page scrolls inside <main>, and the steps differ in height: without
   // this, Continue lands partway down the next step.
   const goToStep = (step: number) => {
     setError(null)
+    setFileErrors({})
     setRefused(false)
     setSentBack(false)
     setCurrentStep(step)
@@ -114,9 +129,7 @@ export default function ApplicationForm() {
   const [restoredDraft, setRestoredDraft] = useState(false)
   const [reviewConfirmed, setReviewConfirmed] = useState(false)
 
-  const draftKey = useMemo(() => {
-    return cycle?.id ? `tbg_app_draft_${user.id}_${cycle.id}` : null
-  }, [user.id, cycle?.id])
+  const draftKey = cycle?.id ? applicationDraftKey(user.id, cycle.id) : null
 
   const status = applicationWindow(cycle)
   const deadline = cycle ? formatDeadline(cycle.applications_close_at) : 'the deadline'
@@ -204,6 +217,7 @@ export default function ApplicationForm() {
     setReviewConfirmed(false)
     setRefused(false)
     setError(null)
+    setFileErrors({})
   }
 
   const gpaAsked = gpaQuestion(cycle, form.standing, form.grad_year)
@@ -213,7 +227,7 @@ export default function ApplicationForm() {
   }
 
   async function handleFileUpload(kind: DocumentKind, file: File) {
-    setError(null)
+    setFileErrors((prev) => ({ ...prev, [kind]: undefined }))
     setUploadingKind(kind)
     try {
       // No application yet: the Worker puts the file in the applicant's own folder.
@@ -226,7 +240,7 @@ export default function ApplicationForm() {
         [`${kind}_byte_size`]: res.byte_size,
       }))
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'File upload failed.')
+      setFileErrors((prev) => ({ ...prev, [kind]: err instanceof Error ? err.message : 'File upload failed.' }))
     } finally {
       setUploadingKind(null)
     }
@@ -241,8 +255,7 @@ export default function ApplicationForm() {
     editing,
   }
   const problems = steps.map((step) => stepProblem(step, values, existingApp?.grad_year))
-  const firstProblem = problems.find((p) => p !== null)
-  const firstProblemMessage = firstProblem && `Step ${problems.indexOf(firstProblem) + 1}: ${firstProblem.message}`
+  const firstBadStep = problems.findIndex((p) => p !== null)
   const problem = problems[currentStep - 1]
   const onReview = currentStep > steps.length
 
@@ -250,9 +263,21 @@ export default function ApplicationForm() {
   /** Open a step, or the first unfinished one before it, marked, with the reason. */
   const openStep = (i: number) => {
     if (canOpen(i)) return goToStep(i + 1)
-    goToStep(problems.findIndex((p) => p !== null) + 1)
+    goToStep(firstBadStep + 1)
     setRefused(true)
     setSentBack(true)
+  }
+
+  /** Bring the form up to date. True when its questions are not the ones on screen. */
+  async function loadChangedForm(cycleId: string): Promise<boolean> {
+    try {
+      const [latest] = await Promise.all([getQuestions(cycleId), refetchCycles()])
+      if (JSON.stringify(latest) === JSON.stringify(questions)) return false
+      setQuestions(latest)
+      return true
+    } catch {
+      return false // the refusal itself is still shown
+    }
   }
 
   async function handleSubmit(event: React.FormEvent) {
@@ -264,10 +289,7 @@ export default function ApplicationForm() {
       return
     }
 
-    if (firstProblemMessage) {
-      setError(firstProblemMessage)
-      return
-    }
+    if (firstBadStep !== -1) return // the review step already says what is missing
 
     setSubmitting(true)
     try {
@@ -317,6 +339,12 @@ export default function ApplicationForm() {
       analytics.submitApplication({ grad_year: form.grad_year })
       navigate('/progress')
     } catch (err) {
+      // Refused, perhaps because the form changed after this page loaded it.
+      if (err instanceof ApiError && err.status === 422 && (await loadChangedForm(cycle.id))) {
+        setReviewConfirmed(false)
+        setError('The application form changed while you were filling it in. Your answers are kept. Please check each step again before you submit.')
+        return
+      }
       setError(
         err instanceof Error && err.message
           ? `Could not save your application: ${err.message}`
@@ -515,7 +543,7 @@ export default function ApplicationForm() {
           <span className="text-xs font-medium text-slate-600 bg-slate-100 px-3 py-1.5 rounded-full">
             {editing
               ? 'Changes not submitted yet'
-              : `Draft saved ${lastSaved.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`}
+              : `Draft saved in this browser ${lastSaved.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`}
           </span>
         )}
       </div>
@@ -538,6 +566,7 @@ export default function ApplicationForm() {
       )}
 
       <form
+        ref={formRef}
         onSubmit={handleSubmit}
         // Clicking away saves now, not in 800ms, so a quick click on the
         // sidebar loses nothing. Not on unmount: signing out clears drafts
@@ -558,11 +587,10 @@ export default function ApplicationForm() {
           canOpen={canOpen}
           done={(i) => problems[i] === null}
           values={values}
-          problem={refused && problem ? { id: 'form-problem', fields: problem.fields } : undefined}
+          problems={refused ? problem?.fields : undefined}
           notice={
             sentBack && problem && (
               <p
-                id="form-problem"
                 role="alert"
                 className="rounded-xl border border-warning/30 bg-warning-bg px-4 py-3 text-sm font-medium text-warning-fg"
               >
@@ -574,6 +602,7 @@ export default function ApplicationForm() {
           onAnswer={updateResponse}
           onFile={handleFileUpload}
           uploadingKind={uploadingKind}
+          fileErrors={fileErrors}
           confirm={
             <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-bruin-200 bg-bruin-50/70 p-4 select-none">
               <input
@@ -593,10 +622,16 @@ export default function ApplicationForm() {
             <>
               {/* A restored draft can open on the review with an earlier step
                   unfinished, where the submit button is disabled and would not say why. */}
-              {(error || (onReview && firstProblem)) && (
-                <p id="form-problem" className="text-sm font-medium text-danger" role="alert">
-                  {error || firstProblemMessage}
-                </p>
+              {(error || (refused && !sentBack && problem) || (onReview && firstBadStep !== -1)) && (
+                <div className="space-y-1 text-sm font-medium text-danger" role="alert">
+                  {error && <p>{error}</p>}
+                  {refused && !sentBack && problem && <p>{problem.message}</p>}
+                  {onReview && firstBadStep !== -1 && (
+                    <p>
+                      Step {firstBadStep + 1}: {problems[firstBadStep]?.message}
+                    </p>
+                  )}
+                </div>
               )}
               <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-4">
                 <div>
@@ -614,7 +649,7 @@ export default function ApplicationForm() {
                     <button
                       key="submit"
                       type="submit"
-                      disabled={submitting || !!firstProblem || !reviewConfirmed}
+                      disabled={submitting || firstBadStep !== -1 || !reviewConfirmed}
                       className="rounded-lg bg-success px-6 py-2.5 text-xs font-bold text-white shadow-xs transition hover:bg-success-fg disabled:cursor-not-allowed disabled:opacity-40"
                     >
                       {submitting ? 'Submitting Application…' : editing ? 'Save Changes' : 'Submit Application'}
@@ -625,9 +660,9 @@ export default function ApplicationForm() {
                       type="button"
                       onClick={() => {
                         if (problem) {
-                          setError(problem.message)
                           setRefused(true)
                           setSentBack(false)
+                          setFocusProblem((n) => n + 1)
                           return
                         }
                         goToStep(currentStep + 1)

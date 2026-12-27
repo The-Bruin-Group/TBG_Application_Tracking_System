@@ -227,6 +227,7 @@ describe('applications: submit', () => {
       [{ type: 'link' }, 'javascript:alert(1)', 422],
       [{ type: 'link' }, 'https://linkedin.com/in/jo', 201],
       [{ type: 'date' }, 'tomorrow', 422],
+      [{ type: 'date' }, '0206-01-15', 422],
       [{ type: 'date', is_required: false }, '', 201],
     ]
     for (const [rules, answer, status] of cases) {
