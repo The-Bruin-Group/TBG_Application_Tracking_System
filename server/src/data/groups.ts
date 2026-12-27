@@ -23,7 +23,7 @@ const parse = (data: unknown) => (typeof data === 'string' ? JSON.parse(data) : 
 /** Draw groups for everyone in the round who has none yet (admin only). */
 export async function generateGroups(env: Bindings, actor: Actor, input: GenerateGroupsPayload) {
   requireAdmin(actor)
-  const { data, error } = await serviceClient(env).rpc('generate_pnm_groups', {
+  const { data, error } = await serviceClient(env).rpc('draw_pnm_groups', {
     p_cycle: input.cycle_id,
     p_stage: input.stage,
     p_groups: input.groups ?? null,

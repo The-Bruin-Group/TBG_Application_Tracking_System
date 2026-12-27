@@ -678,8 +678,8 @@ begin
   v_tests := v_tests + 1; v_state := null;
   update cycles set current_phase = 'setup' where id = v_cycle;
   perform ats_test._test_as('service_role');
-  v_result := public.generate_pnm_groups(v_cycle, 'group_showcase', 2);
-  begin perform public.generate_pnm_groups(v_cycle, 'group_showcase', 2);
+  v_result := public.draw_pnm_groups(v_cycle, 'group_showcase', 2);
+  begin perform public.draw_pnm_groups(v_cycle, 'group_showcase', 2);
   exception when others then v_state := sqlerrm; end;
   perform ats_test._test_reset();
   if v_result = '{"groups_created": 2, "applicants_assigned": 3}'
@@ -700,7 +700,7 @@ begin
   foreach v_n in array array[4, 1, 99, null] loop
     perform ats_test._test_as('service_role');
     perform public.reset_pnm_groups(v_cycle, 'group_showcase');
-    perform public.generate_pnm_groups(v_cycle, 'group_showcase', v_n);
+    perform public.draw_pnm_groups(v_cycle, 'group_showcase', v_n);
     perform ats_test._test_reset();
     v_states := v_states || (
       select string_agg(left(pool::text, 1) || n, ' ' order by pool::text, n desc)

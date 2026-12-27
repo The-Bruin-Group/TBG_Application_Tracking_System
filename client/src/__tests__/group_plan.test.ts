@@ -12,7 +12,7 @@ const split = (fresh: number, soph: number, wanted: number | null) => {
   return [of('freshman'), of('sophomore_plus')]
 }
 
-describe('planGroups — mirrors generate_pnm_groups', () => {
+describe('planGroups — mirrors draw_pnm_groups', () => {
   it('shares the count between the pools by headcount', () => {
     assert.deepEqual(split(12, 11, 6), [3, 3])
     assert.deepEqual(split(30, 10, 8), [6, 2])
