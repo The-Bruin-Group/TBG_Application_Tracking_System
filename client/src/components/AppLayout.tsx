@@ -83,6 +83,7 @@ export const NAV_BY_ROLE: Record<Role, NavGroup[]> = {
     {
       heading: 'Rounds',
       items: [
+        { to: '/sessions', label: 'Sessions', icon: ClockIcon, stages: ['coffee_chat', 'group_showcase'] },
         {
           to: '/groups',
           label: 'Groups',

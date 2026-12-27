@@ -1,0 +1,191 @@
+import { describe, it, beforeEach, afterEach } from 'node:test'
+import assert from 'node:assert/strict'
+import crypto from 'node:crypto'
+import { clearActorCache } from '../authz/actor'
+import { answerUsers, call, eqFilter, pgrst, pgrstError, user } from './support/worker'
+
+const ADMIN = user('admin')
+const MEMBER = user('member')
+const APPLICANT = user('applicant')
+const CYCLE = crypto.randomUUID()
+const MY_APP = crypto.randomUUID()
+const OTHER_APP = crypto.randomUUID()
+const [FREE, FULL, PAST, MAKEUP, SOON] = Array.from({ length: 5 }, () => crypto.randomUUID())
+const at = (hours: number) => new Date(Date.now() + hours * 3_600_000).toISOString()
+
+let cycle: Record<string, unknown>
+let app: { id: string; stage: string; status: string } | null
+let mineIs: string | null
+let checkedIn: boolean
+let noSessions: boolean
+let signedUp: number
+let writeError: { code: string; message: string } | null
+let writes: { method: string; url: string; body: any }[]
+const realFetch = globalThis.fetch
+
+const sessions = () => {
+  const session = (id: string, hours: number, capacity: number, apps: string[], is_makeup = false) => ({
+    id, is_makeup, starts_at: at(hours), minutes: 60, location: 'Room A', capacity,
+    session_signups: [...apps, ...(mineIs === id ? [MY_APP] : [])].map((a) => ({
+      application_id: a, applications: { full_name: `Name ${a.slice(0, 4)}` },
+    })),
+  })
+  return [
+    session(PAST, -3, 9, []),
+    session(SOON, 5, 9, []),
+    session(FREE, 48, 9, [OTHER_APP]),
+    session(FULL, 49, 1, [crypto.randomUUID()]),
+    session(MAKEUP, 72, 9, [], true),
+  ]
+}
+const mine = async (who: { id: string } = APPLICANT): Promise<any> =>
+  (await call('GET', `/api/sessions/mine?cycle_id=${CYCLE}`, who.id)).json()
+const ids = (rows: { id: string }[]) => rows.map((r) => r.id)
+const KIND = { cycle_id: CYCLE, stage: 'coffee_chat', is_makeup: false }
+const SESSION = { ...KIND, starts_at: at(24), minutes: 60, location: ' Room A ', capacity: 20 }
+
+describe('sessions', () => {
+  beforeEach(() => {
+    clearActorCache()
+    cycle = { current_stage: 'coffee_chat', coffee_chats_open: true, makeups_open: true, showcases_open: false }
+    app = { id: MY_APP, stage: 'coffee_chat', status: 'in_progress' }
+    mineIs = null
+    checkedIn = false
+    noSessions = false
+    signedUp = 3
+    writeError = null
+    writes = []
+    globalThis.fetch = (async (input: any, init?: RequestInit): Promise<Response> => {
+      const url = typeof input === 'string' ? input : input.url
+      const method = (init?.method ?? 'GET').toUpperCase()
+      if (url.includes('/rest/v1/users')) return answerUsers(url, init, [ADMIN, MEMBER, APPLICANT])
+      if (method === 'HEAD') return new Response(null, { status: 200, headers: { 'content-range': `*/${signedUp}` } })
+      if (method !== 'GET') {
+        writes.push({ method, url, body: init?.body ? JSON.parse(init.body as string) : null })
+        if (writeError) return pgrstError(400, writeError)
+        return url.includes('select=id') ? pgrst(init, [{ id: FREE }]) : new Response(null, { status: 204 })
+      }
+      if (url.includes('/rest/v1/cycles')) return pgrst(init, cycle)
+      if (url.includes('/rest/v1/round_sessions')) return pgrst(init, noSessions ? [] : sessions())
+      if (url.includes('/rest/v1/round_attendance')) return pgrst(init, checkedIn ? { id: 'x' } : null)
+      if (url.includes('/rest/v1/applications')) {
+        if (eqFilter(url, 'applicant_id')) return pgrst(init, eqFilter(url, 'applicant_id') === APPLICANT.id ? app : null)
+        return pgrst(init, [
+          { id: OTHER_APP, full_name: 'Signed up', status: 'in_progress' },
+          { id: crypto.randomUUID(), full_name: 'Not yet', status: 'in_progress' },
+          { id: crypto.randomUUID(), full_name: 'Gone', status: 'rejected' },
+        ])
+      }
+      return pgrst(init, null)
+    }) as typeof fetch
+  })
+  afterEach(() => {
+    globalThis.fetch = realFetch
+  })
+
+  it('setting up sessions and placing others is admin only', async () => {
+    for (const who of [MEMBER, APPLICANT]) {
+      for (const [method, path, body] of [
+        ['GET', `?cycle_id=${CYCLE}&stage=coffee_chat`, undefined],
+        ['POST', '', SESSION],
+        ['PATCH', `/${FREE}`, { location: '', capacity: 5 }],
+        ['DELETE', `/${FREE}`, undefined],
+        ['PUT', '/open', { ...KIND, open: true }],
+        ['PUT', '/signup', { application_id: OTHER_APP, session_id: FREE }],
+      ] as const) {
+        assert.equal((await call(method, `/api/sessions${path}`, who.id, body)).status, 403, `${method} ${path}`)
+      }
+    }
+    assert.equal(writes.length, 0)
+  })
+
+  it('an admin sees who picked each session and who has yet to', async () => {
+    const got: any = await (await call('GET', `/api/sessions?cycle_id=${CYCLE}&stage=coffee_chat`, ADMIN.id)).json()
+    assert.deepEqual([got.open, got.makeups_open], [true, true])
+    assert.deepEqual(ids(got.sessions.find((s: any) => s.id === FREE).applicants.map((a: any) => ({ id: a.application_id }))), [OTHER_APP])
+    assert.deepEqual(got.unsigned.map((a: any) => a.full_name), ['Not yet'])
+  })
+
+  it('an applicant is offered both kinds, and learns nothing about anyone else', async () => {
+    const got = await mine()
+    assert.deepEqual([got.open, got.signup, ids(got.sessions)], [true, null, [SOON, FREE, MAKEUP]])
+    assert.deepEqual(Object.keys(got.sessions[0]).sort(), ['id', 'is_makeup', 'location', 'minutes', 'starts_at'])
+    assert.ok(!JSON.stringify(got).includes(OTHER_APP))
+  })
+
+  it('each kind shows only while it is open', async () => {
+    cycle.coffee_chats_open = false
+    assert.deepEqual(ids((await mine()).sessions), [MAKEUP])
+    cycle.makeups_open = false
+    const got = await mine()
+    assert.deepEqual([got.open, got.sessions], [false, []])
+  })
+
+  it('what they can change depends on the session they have', async () => {
+    const state = async (id: string) => {
+      mineIs = id
+      const got = await mine()
+      return [got.signup.id, got.can_change, got.missed, ids(got.sessions)]
+    }
+    assert.deepEqual(await state(FREE), [FREE, true, false, [SOON, MAKEUP]])
+    assert.deepEqual(await state(SOON), [SOON, false, false, []])
+    assert.deepEqual(await state(PAST), [PAST, false, true, [MAKEUP]])
+    checkedIn = true
+    assert.deepEqual(await state(PAST), [PAST, false, false, []])
+  })
+
+  it('shows nothing out of the round, or in a round without sessions', async () => {
+    for (const change of [{ stage: 'group_showcase' }, { status: 'rejected' }, { status: 'withdrawn' }]) {
+      app = { id: MY_APP, stage: 'coffee_chat', status: 'in_progress', ...change }
+      assert.equal(await mine(), null, JSON.stringify(change))
+    }
+    assert.equal(await mine(MEMBER), null)
+    app = { id: MY_APP, stage: 'coffee_chat', status: 'in_progress' }
+    noSessions = true
+    assert.equal(await mine(), null)
+  })
+
+  it("an applicant signs up only themselves, under the applicant's rules; an admin, anyone", async () => {
+    const own = { cycle_id: CYCLE, session_id: FREE, application_id: OTHER_APP, p_self: false }
+    assert.equal((await call('PUT', '/api/sessions/mine', APPLICANT.id, own)).status, 204)
+    assert.match(writes[0].url, /rpc\/set_session_signup_for_actor/)
+    assert.deepEqual(writes[0].body, { p_application: MY_APP, p_session: FREE, p_actor: APPLICANT.id, p_self: true })
+    await call('PUT', '/api/sessions/signup', ADMIN.id, { application_id: OTHER_APP, session_id: null })
+    assert.deepEqual(writes[1].body, { p_application: OTHER_APP, p_session: null, p_actor: ADMIN.id, p_self: false })
+
+    writeError = { code: 'P0001', message: 'That session just filled up. Pick another.' }
+    const refused = await call('PUT', '/api/sessions/mine', APPLICANT.id, own)
+    assert.deepEqual([refused.status, await refused.json()], [422, { detail: writeError.message }])
+  })
+
+  it('sessions are added in their own round, in the future, and only coffee chats have make-ups', async () => {
+    const add = async (over = {}) => (await call('POST', '/api/sessions', ADMIN.id, { ...SESSION, ...over })).status
+    assert.equal(await add(), 204)
+    assert.deepEqual(writes[0].body, { ...SESSION, location: 'Room A' })
+    assert.equal(await add({ starts_at: at(-1) }), 422)
+    assert.equal(await add({ stage: 'group_showcase' }), 409)
+    assert.equal(await add({ stage: 'group_showcase', is_makeup: true }), 422)
+    assert.equal(writes.length, 1)
+  })
+
+  it('each kind opens with its own switch', async () => {
+    const open = (over = {}) => call('PUT', '/api/sessions/open', ADMIN.id, { ...KIND, open: true, ...over })
+    await open()
+    await open({ is_makeup: true })
+    cycle.current_stage = 'group_showcase'
+    await open({ stage: 'group_showcase' })
+    assert.deepEqual(writes.map((w) => w.body), [{ coffee_chats_open: true }, { makeups_open: true }, { showcases_open: true }])
+    // A past round's can still be closed, not opened.
+    assert.equal((await open()).status, 409)
+    assert.equal((await open({ open: false })).status, 204)
+  })
+
+  it('a session keeps room for everyone in it, and is not deleted under them', async () => {
+    const edit = async (capacity: number) => (await call('PATCH', `/api/sessions/${FREE}`, ADMIN.id, { location: 'B', capacity })).status
+    assert.equal(await edit(2), 409)
+    assert.equal(writes.length, 0)
+    assert.equal(await edit(3), 204)
+    writeError = { code: '23503', message: 'violates foreign key' }
+    assert.equal((await call('DELETE', `/api/sessions/${FREE}`, ADMIN.id)).status, 409)
+  })
+})

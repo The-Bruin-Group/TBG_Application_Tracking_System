@@ -11,6 +11,7 @@ import deliberationRouter from './routes/deliberation'
 import documentsRouter from './routes/documents'
 import groupsRouter from './routes/groups'
 import interviewsRouter from './routes/interviews'
+import sessionsRouter from './routes/sessions'
 import meRouter from './routes/me'
 import pairwiseRouter from './routes/pairwise'
 import referralsRouter from './routes/referrals'
@@ -105,6 +106,7 @@ app.route('/api/deliberation', deliberationRouter)
 app.route('/api/documents', documentsRouter)
 app.route('/api/groups', groupsRouter)
 app.route('/api/interviews', interviewsRouter)
+app.route('/api/sessions', sessionsRouter)
 app.route('/api/me', meRouter)
 app.route('/api/pairwise', pairwiseRouter)
 app.route('/api/referrals', referralsRouter)

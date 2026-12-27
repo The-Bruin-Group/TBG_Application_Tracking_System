@@ -20,7 +20,7 @@ describe('getNavGroups: roles', () => {
   })
 
   it('keeps admin screens out of the member and applicant menus', () => {
-    const adminOnly = ['/rankings', '/deliberation', '/templates', '/team', '/cycles', '/check-in', '/application']
+    const adminOnly = ['/rankings', '/deliberation', '/templates', '/team', '/cycles', '/check-in', '/sessions', '/application']
     for (const stage of ['application', ...LATER] as Stage[]) {
       for (const role of ['member', 'applicant'] as const) {
         const leaked = routes(getNavGroups(role, stage)).filter((r) => adminOnly.includes(r))

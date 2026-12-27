@@ -21,6 +21,7 @@ const GradingScreen = lazy(() => import('./pages/GradingScreen'))
 const Groups = lazy(() => import('./pages/Groups'))
 const InterviewPickup = lazy(() => import('./pages/InterviewPickup'))
 const Interviews = lazy(() => import('./pages/Interviews'))
+const Sessions = lazy(() => import('./pages/Sessions'))
 const MemberHome = lazy(() => import('./pages/MemberHome'))
 const Scoreboard = lazy(() => import('./pages/Scoreboard'))
 const Team = lazy(() => import('./pages/Team'))
@@ -136,6 +137,14 @@ export default function App() {
             element={
               <RequireRole allow={['admin', 'member']}>
                 <Groups />
+              </RequireRole>
+            }
+          />
+          <Route
+            path="/sessions"
+            element={
+              <RequireRole allow={['admin']}>
+                <Sessions />
               </RequireRole>
             }
           />

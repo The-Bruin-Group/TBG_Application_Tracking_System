@@ -13,6 +13,8 @@ import {
 import type { Application, TimelineEvent } from '../types'
 import { STAGE_LABELS } from '../types'
 import { MyInterviewCard } from '../components/interviews/MyInterviewCard'
+import { MySessionCard } from '../components/sessions/MySessionCard'
+import { isSessionStage } from '../api/sessions'
 import { useAsync } from '../components/useAsync'
 import {
   Button,
@@ -307,6 +309,10 @@ export default function ApplicantProgress() {
 
         <Timeline app={app} decisionsReleaseAt={cycle?.decisions_release_at} />
       </Card>
+
+      {cycle && app.status === 'in_progress' && app.stage === cycle.current_stage && isSessionStage(app.stage) && (
+        <MySessionCard cycleId={cycle.id} userId={user.id} />
+      )}
 
       {/* Showcase and final round are one cohort, so candidates sit at either. */}
       {cycle?.current_stage === 'group_showcase' &&

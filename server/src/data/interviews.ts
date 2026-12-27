@@ -17,7 +17,7 @@ import { refusal } from './refusal'
 /** Showcase and final round are one round, for the cycle and its candidates alike. */
 const inFinalRound = (cycle: { current_stage: string }) => cycle.current_stage === 'group_showcase'
 const FINAL_COHORT = ['group_showcase', 'final_round']
-const GONE = ['withdrawn', 'rejected']
+export const GONE = ['withdrawn', 'rejected']
 
 async function findCycle(env: Bindings, cycleId: string) {
   const { data, error } = await serviceClient(env)
@@ -221,7 +221,8 @@ export async function setInterviewerLimits(env: Bindings, actor: Actor, input: z
   if (error) throw new Error(`interviewer limits change failed: ${error.message}`)
 }
 
-async function findOwn(env: Bindings, actor: Actor, cycleId: string) {
+/** The caller's own application in a cycle, if they have one. */
+export async function findOwn(env: Bindings, actor: Actor, cycleId: string) {
   const { data, error } = await serviceClient(env)
     .from('applications')
     .select('id, stage, status')
