@@ -239,6 +239,10 @@ integers do. Every duplicate number here, and the `048` gap, came from parallel 
 each taking "the next number". Digits sort before `2`, so the existing `0NN_` files keep
 their place ahead of timestamped ones.
 
+Write each file as one transaction, `begin;` first and `commit;` last, or with neither
+(the runner then wraps it). It is recorded as applied in that same transaction, so a
+failure leaves nothing half-done. `db/migrate.sh check` tests this, and CI runs it.
+
 **Never renumber a migration that has been applied.** `version` is the filename stem and
 the primary key of `schema_migrations`, so renaming an applied migration orphans its row
 and makes the file look pending.

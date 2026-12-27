@@ -27,7 +27,11 @@ concurrency:
 jobs:
   migrate:
     name: ${{ github.event.inputs.mode }} migrations
+    # Every branch shares production's secrets, so a manual run elsewhere would
+    # put unreviewed code or migrations live.
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    timeout-minutes: 15
 
     steps:
       - name: Checkout repository

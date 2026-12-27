@@ -61,6 +61,9 @@ apply() { # db file label
   fi
 }
 
+# Refuse here what the real run would refuse after the merge.
+bash db/migrate.sh check || exit 2
+
 echo "== Building $DB_SCHEMA from db/schema.sql"
 fresh_db "$DB_SCHEMA"
 apply "$DB_SCHEMA" db/tests/ci/00_auth_shim.sql "00_auth_shim.sql"

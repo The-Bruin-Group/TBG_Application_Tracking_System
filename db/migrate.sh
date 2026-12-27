@@ -11,6 +11,8 @@
 #   DATABASE_URL=... ./db/migrate.sh apply      # apply pending migrations
 #   DATABASE_URL=... ./db/migrate.sh baseline    # record all files as applied,
 #                                                #   WITHOUT running them
+#   ./db/migrate.sh check                       # check every file's transaction,
+#                                                #   no database needed (CI)
 #
 # Baseline exists for the one-time cutover: migrations 001..NNN were applied by
 # hand in the Supabase SQL editor before this runner existed, so they must be
@@ -18,11 +20,15 @@
 #
 # Safety model:
 #   * ON_ERROR_STOP everywhere — the first error aborts the run non-zero.
-#   * A file that carries its own begin/commit owns its transaction; the
-#     tracking insert commits immediately after it. A file without transaction
-#     control is wrapped in begin/commit together with its tracking insert, so
-#     it is all-or-nothing. (No migration uses CREATE INDEX CONCURRENTLY, which
-#     would be the one thing that cannot run inside a transaction.)
+#   * A migration and its tracking row commit together or not at all, even if the
+#     run is killed halfway. A file is either one begin; ... commit; or has no
+#     transaction control and gets wrapped; anything else is refused. (So no
+#     CREATE INDEX CONCURRENTLY, which cannot run inside a transaction.)
+#   * The tracking row goes in first, so a second run at the same moment waits for
+#     the first to finish, instead of applying the same migration twice.
+#   * This repository is public, and so are its Actions logs. Errors are terse and
+#     query results dropped, because Postgres's error detail quotes the failing
+#     row: an applicant's name, email and answers.
 #   * Drift detection: if an already-applied migration's file contents no longer
 #     match the checksum recorded when it was applied, the run aborts. Edit-in-
 #     place of an applied migration is a mistake; write a new migration instead.
@@ -31,8 +37,6 @@
 #     'plan' reports it; 'baseline' allows it, since recording such files is
 #     what baseline is for. Override a refusal with ALLOW_OUT_OF_ORDER=1 only
 #     when the migration is genuinely independent of everything that followed.
-#   * The workflow serializes runs with a concurrency group; nothing here holds
-#     a cross-session lock.
 #
 # Reading the output: 'position' is the state you want, not 'applied'. The count
 # is a cardinal and reads like an ordinal -- filenames carry duplicate numbers
@@ -62,12 +66,41 @@ THROUGH="${2:-${BASELINE_THROUGH:-}}"
 MIG_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/migrations" && pwd)"
 ACTOR="${MIGRATION_ACTOR:-${GITHUB_ACTOR:-$(whoami)}}"
 
+# Statements that open or close a transaction, one per line.
+TXN_LINE='^[[:space:]]*(begin|start[[:space:]]+transaction|commit|rollback)[[:space:]]*;'
+has_txn_control() { grep -iqE "$TXN_LINE" "$1"; }
+
+# True when a file is exactly one transaction: 'begin;' first, 'commit;' last,
+# nothing outside them and no other in between.
+is_one_transaction() {
+  local code edge='[[:space:]]*;[[:space:]]*(--.*)?$'
+  code="$(grep -vE '^[[:space:]]*(--.*)?$' "$1" || true)"
+  [ "$(grep -icE "$TXN_LINE" <<<"$code")" = 2 ] &&
+    grep -iqE "^[[:space:]]*begin$edge" <<<"${code%%$'\n'*}" &&
+    grep -iqE "^[[:space:]]*commit$edge" <<<"${code##*$'\n'}"
+}
+
+# Whether 'apply' can record this file in the same transaction as its changes.
+can_apply() { ! has_txn_control "$1" || is_one_transaction "$1"; }
+
+if [ "$MODE" = "check" ]; then
+  bad=0
+  # The 0NN_ files were applied long ago, and two of them predate this rule.
+  for f in "$MIG_DIR"/[1-9]*.sql; do
+    can_apply "$f" && continue
+    echo "::error::$(basename "$f") must be one transaction: 'begin;' first and 'commit;' last, or neither."
+    bad=1
+  done
+  [ "$bad" -eq 0 ] && echo "Every migration is a single transaction."
+  exit "$bad"
+fi
+
 if [ -z "${DATABASE_URL:-}" ]; then
   echo "ERROR: DATABASE_URL is not set." >&2
   exit 2
 fi
 case "$MODE" in plan|apply|baseline) ;; *)
-  echo "ERROR: unknown mode '$MODE' (expected plan | apply | baseline)." >&2
+  echo "ERROR: unknown mode '$MODE' (expected plan | apply | baseline | check)." >&2
   exit 2 ;;
 esac
 
@@ -90,7 +123,8 @@ flush_summary() {
 trap flush_summary EXIT
 sm "### DB migrations — \`$MODE\`"
 
-psql_do() { psql "$DATABASE_URL" -v ON_ERROR_STOP=1 "$@"; }
+# -X: a local ~/.psqlrc must not change this. Terse: see "Safety model".
+psql_do() { psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -v VERBOSITY=terse "$@"; }
 
 # True when $1 sorts strictly before $2, using the same `sort` that orders the
 # migration list — so "below the high-water mark" means the same thing here as it
@@ -351,7 +385,15 @@ fi
 # ---------------------------------------------------------------------------
 echo "== applying ${#PENDING[@]} migration(s) =="
 sm "- **Applying ${#PENDING[@]} migration(s):**"
-has_txn_control() { grep -iqE '^[[:space:]]*(begin|start[[:space:]]+transaction|commit|rollback)[[:space:]]*;' "$1"; }
+
+# Before touching anything: a file refused halfway through would strand the rest.
+for f in "${PENDING[@]}"; do
+  can_apply "$f" && continue
+  base="$(basename "$f")"
+  echo "ERROR: $base must be one transaction: 'begin;' first and 'commit;' last, or neither." >&2
+  sm "  - ❌ \`$base\` — refused: not a single transaction. Nothing was applied."
+  exit 1
+done
 
 for f in "${PENDING[@]}"; do
   base="$(basename "$f")"; ver="${base%.sql}"; sum="$(checksum "$f")"
@@ -359,17 +401,17 @@ for f in "${PENDING[@]}"; do
   bundle="$(mktemp)"
   track="insert into public.schema_migrations(version, filename, checksum, applied_by) values ('$ver', '$base', '$sum', '$ACTOR');"
   if has_txn_control "$f"; then
-    # File manages its own transaction; commit tracking right after it.
-    { cat "$f"; printf '\n%s\n' "$track"; } > "$bundle"
+    # The file's own transaction: record it straight after its 'begin;'.
+    awk -v track="$track" '{ print } !done && tolower($0) ~ /^[[:space:]]*begin[[:space:]]*;/ { print track; done = 1 }' "$f" > "$bundle"
   else
     # Wrap file + tracking in one transaction so it is all-or-nothing.
-    { printf 'begin;\n'; cat "$f"; printf '\n%s\ncommit;\n' "$track"; } > "$bundle"
+    { printf 'begin;\n%s\n' "$track"; cat "$f"; printf '\ncommit;\n'; } > "$bundle"
   fi
   # If a migration fails, ON_ERROR_STOP aborts the run; record which one in the
   # summary before the EXIT trap flushes it.
-  if ! psql_do -q -f "$bundle"; then
+  if ! psql_do -q -o /dev/null -f "$bundle"; then
     rm -f "$bundle"
-    sm "  - ❌ \`$base\` — failed (aborted here; earlier migrations in this run are committed)"
+    sm "  - ❌ \`$base\` — failed and rolled back (aborted here; earlier migrations in this run are committed)"
     exit 1
   fi
   rm -f "$bundle"
