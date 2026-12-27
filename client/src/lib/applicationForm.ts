@@ -1,5 +1,6 @@
 import type { Question } from '../api/applications'
 import type { Cycle } from '../types'
+import { UCLA_MAJORS } from './uclaData'
 import { countWords } from './wordCount'
 
 /**
@@ -21,6 +22,37 @@ export function applicationWindow(
   if (now < new Date(cycle.applications_open_at)) return 'upcoming'
   return now <= new Date(cycle.applications_close_at) ? 'open' : 'closed'
 }
+
+/**
+ * The graduation years this cycle accepts; +6 covers transfers and 5th years.
+ * Measured from the cycle rather than today, so it does not shift under someone
+ * editing across New Year. The Worker enforces the same range
+ * (requireGradYear in server/src/data/applications.ts).
+ */
+export function gradYearRange(cycleYear: number): { min: number; max: number } {
+  return { min: cycleYear, max: cycleYear + 6 }
+}
+
+/**
+ * Take a stored majors string ("Economics, Mathematics") apart again.
+ *
+ * Not a plain split: some majors contain commas ("Ecology, Behavior, and
+ * Evolution"), so the longest major the text starts with is the first one, and
+ * whatever follows is the second. Text naming no known major, as in an old
+ * import, comes back whole rather than cut up.
+ */
+export function splitMajors(stored: string): { primary: string; secondary: string } {
+  const text = stored.trim()
+  const primary = UCLA_MAJORS
+    .filter((m) => text === m || text.startsWith(`${m}, `))
+    .sort((a, b) => b.length - a.length)[0]
+  if (!primary) return { primary: text, secondary: '' }
+  return { primary, secondary: text.slice(primary.length + 2).trim() }
+}
+
+/** The major options, plus the stored value if the list no longer has it, so the select can show it. */
+export const majorOptions = (current: string): string[] =>
+  !current || UCLA_MAJORS.includes(current) ? UCLA_MAJORS : [current, ...UCLA_MAJORS]
 
 /** The profile fields an admin can switch off in the Application Designer. */
 export type OptionalField =

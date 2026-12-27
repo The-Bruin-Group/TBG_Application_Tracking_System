@@ -63,6 +63,7 @@ export async function findApplicationContext(
 
 const CLOSED = 'applications are closed for this cycle.'
 const NOT_OPEN = 'applications are not open yet for this cycle.'
+export const WITHDRAWN = 'a withdrawn application cannot be changed'
 
 /**
  * The form fields an applicant (or an admin on their behalf) may write. stage,
@@ -162,6 +163,54 @@ async function markReplacedFilesReady(env: Bindings, appId: string, payload: Doc
   if (error) throw new Error(`document status update failed: ${error.message}`)
 }
 
+/** How far past the cycle's year a graduation year may be: transfers and 5th years included. */
+const GRAD_YEAR_SPAN = 6
+
+/**
+ * Refuse a graduation year no applicant to this cycle could have. It decides
+ * the cohort (a first-year with a near date is a junior transfer), so a typo
+ * would file the person under the wrong one. The form applies the same range
+ * (client/src/lib/applicationForm.ts gradYearRange).
+ */
+function requireGradYear(gradYear: number, cycleYear: number) {
+  if (gradYear < cycleYear || gradYear > cycleYear + GRAD_YEAR_SPAN) {
+    throw new HttpError(422, `Graduation year must be between ${cycleYear} and ${cycleYear + GRAD_YEAR_SPAN}.`)
+  }
+}
+
+type AnswerIn = { prompt_id?: string | null; answer?: string | null }
+
+/**
+ * Refuse when a required question has no answer. `sentOnly` looks only at the
+ * questions in the request, for an edit: leaving one out keeps the stored
+ * answer, while sending a blank would erase it.
+ */
+async function requireAnswers(env: Bindings, cycleId: string, answers: AnswerIn[], sentOnly = false) {
+  const { data, error } = await serviceClient(env)
+    .from('questions')
+    .select('id')
+    .eq('cycle_id', cycleId)
+    .eq('is_required', true)
+  if (error) throw new Error(`questions lookup failed: ${error.message}`)
+
+  const sent = new Map(answers.map((a) => [a.prompt_id, a.answer?.trim() ?? '']))
+  const missing = (data ?? []).some(({ id }) => (sentOnly ? sent.get(id) === '' : !sent.get(id)))
+  if (missing) throw new HttpError(422, 'Please answer every required question.')
+}
+
+/** Refuse a new application missing a file this cycle asks for (on unless the designer switched it off). */
+function requireFiles(payload: DocumentFields, config: Record<string, { enabled?: boolean } | undefined> | null) {
+  const files = [
+    ['resume', 'resume', payload.resume_filename, payload.resume_url],
+    ['name_blocked_resume', 'name-blocked resume', payload.name_blocked_resume_filename, payload.name_blocked_resume_url],
+    ['headshot', 'headshot', payload.headshot_filename, payload.headshot_url],
+  ] as const
+  const missing = files
+    .filter(([kind, , filename, path]) => config?.[kind]?.enabled !== false && !(filename?.trim() && path?.trim()))
+    .map(([, label]) => label)
+  if (missing.length > 0) throw new HttpError(422, `Please upload every required file. Missing: ${missing.join(', ')}.`)
+}
+
 function responseRows(appId: string, responses: { prompt_id?: string | null; answer?: string | null }[]) {
   return responses
     .filter((r) => r.prompt_id)
@@ -226,13 +275,17 @@ export async function submitApplication(env: Bindings, actor: Actor, payload: Ap
   const db = serviceClient(env)
   const { data: cycle, error: cycleErr } = await db
     .from('cycles')
-    .select('current_stage, is_active, applications_open_at, applications_close_at')
+    .select('year, field_config, current_stage, is_active, applications_open_at, applications_close_at')
     .eq('id', payload.cycle_id)
     .maybeSingle()
   if (cycleErr) throw new Error(`cycle lookup failed: ${cycleErr.message}`)
   if (!cycle) throw notFound('cycle not found')
   if (!cycle.is_active || !applicantCanEdit(actor, { applicant_id: actor.id }, cycle)) throw forbidden(CLOSED)
   if (cycle.applications_open_at && new Date() < new Date(cycle.applications_open_at)) throw forbidden(NOT_OPEN)
+
+  requireGradYear(payload.grad_year, cycle.year)
+  requireFiles(payload, cycle.field_config)
+  await requireAnswers(env, payload.cycle_id, payload.responses)
 
   const appId = crypto.randomUUID()
   const docs = documentRows(payload, { id: appId, applicant_id: actor.id })
@@ -290,6 +343,9 @@ export async function submitApplication(env: Bindings, actor: Actor, payload: Ap
  * Who: the applicant until the deadline, or an admin at any time (the old
  * applications_update / *_write_own policies). A member can see the
  * application but not change it, so they get 403; anyone else gets 404.
+ *
+ * An applicant's own edit is also held to the submit rules, and refused once
+ * they have withdrawn. An admin correcting a record is not.
  */
 export async function updateApplication(
   env: Bindings,
@@ -300,14 +356,17 @@ export async function updateApplication(
   const db = serviceClient(env)
   const { data, error: fetchError } = await db
     .from('applications')
-    .select('id, applicant_id, standing, cycle:cycles(current_stage, applications_close_at)')
+    .select('id, applicant_id, cycle_id, status, standing, grad_year, cycle:cycles(year, current_stage, applications_close_at)')
     .eq('id', appId)
     .maybeSingle()
   if (fetchError) throw new Error(`application lookup failed: ${fetchError.message}`)
 
   const app = data as unknown as (StoragePathOwner & {
+    cycle_id: string
+    status: string
     standing: string
-    cycle: { current_stage: Stage; applications_close_at: string | null }
+    grad_year: number
+    cycle: { year: number; current_stage: Stage; applications_close_at: string | null }
   }) | null
   if (!app || !(ownsApplication(actor, app) || isStaff(actor))) throw notFound('Application not found')
   if (!canEditApplication(actor, app, app.cycle)) {
@@ -318,6 +377,15 @@ export async function updateApplication(
     throw new HttpError(422, "standing can't be changed after submission; contact an admin.")
   }
 
+  if (!isAdmin(actor)) {
+    if (app.status === 'withdrawn') throw conflict(WITHDRAWN)
+    // Unchanged is fine: an application from before this rule stays editable.
+    if (payload.grad_year != null && payload.grad_year !== app.grad_year) {
+      requireGradYear(payload.grad_year, app.cycle.year)
+    }
+    if (payload.responses) await requireAnswers(env, app.cycle_id, payload.responses, true)
+  }
+
   // Checked before anything is written, so a refused path changes nothing.
   const docs = documentRows(payload, app)
 
@@ -325,7 +393,10 @@ export async function updateApplication(
     .from('applications')
     .update({ ...pick(payload, PROFILE_COLUMNS), updated_at: new Date().toISOString() })
     .eq('id', appId)
-  if (updateError) throw formRefusal('application update', updateError)
+  if (updateError) {
+    if (updateError.code === '23505') throw duplicateRefusal(updateError.message)
+    throw formRefusal('application update', updateError)
+  }
 
   if (payload.responses !== undefined) {
     const responses = responseRows(appId, payload.responses).map((r) => ({
@@ -507,11 +578,14 @@ export async function updateContactInfo(
   if (error) throw new Error(`application lookup failed: ${error.message}`)
   if (!app || !(ownsApplication(actor, app) || isStaff(actor))) throw notFound('application not found')
   if (!ownsApplication(actor, app) && !isAdmin(actor)) throw forbidden('admin only')
-  if (app.status === 'withdrawn') throw conflict('a withdrawn application cannot be changed')
+  if (app.status === 'withdrawn') throw conflict(WITHDRAWN)
 
   const { error: updateError } = await db
     .from('applications')
     .update({ email: input.email, phone: input.phone || null, updated_at: new Date().toISOString() })
     .eq('id', appId)
-  if (updateError) throw formRefusal('contact update', updateError)
+  if (updateError) {
+    if (updateError.code === '23505') throw duplicateRefusal(updateError.message)
+    throw formRefusal('contact update', updateError)
+  }
 }
