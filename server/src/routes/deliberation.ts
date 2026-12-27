@@ -21,7 +21,7 @@ import {
   advanceToNextRound,
   candidateDeliberationDetail,
   castVote,
-  deliberationAdjustedScores,
+  deliberationVoteTally,
   myVotes,
   stageDeliberation,
   resetCandidate,
@@ -49,11 +49,11 @@ router.get('/candidates/:id', async (c) => {
   return c.json(await candidateDeliberationDetail(c.env, c.get('actor'), c.req.param('id')))
 })
 
-/** GET /api/deliberation/adjusted?cycle_id&stage — bias-adjusted deliberation scores (staff). */
-router.get('/adjusted', async (c) => {
+/** GET /api/deliberation/votes/tally?cycle_id&stage — Yes and No votes per candidate (staff). */
+router.get('/votes/tally', async (c) => {
   const [q, err] = readQuery(c, CycleStageQuerySchema)
   if (err) return err
-  return c.json(await deliberationAdjustedScores(c.env, c.get('actor'), q.cycle_id, q.stage))
+  return c.json(await deliberationVoteTally(c.env, c.get('actor'), q.cycle_id, q.stage))
 })
 
 /** POST /api/deliberation/candidates/:id/advance — one candidate to the next round (admin). */
@@ -70,7 +70,7 @@ router.put('/candidates/:id/flag', async (c) => {
   return c.json(await setFlag(c.env, c.get('actor'), c.req.param('id'), payload))
 })
 
-/** PUT /api/deliberation/votes — cast or change the caller's own vote (staff). */
+/** PUT /api/deliberation/votes — cast, change or remove the caller's own vote (staff). */
 router.put('/votes', async (c) => {
   const [payload, err] = await readBody(c, DeliberationVoteSchema)
   if (err) return err

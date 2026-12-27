@@ -3608,18 +3608,25 @@ create unique index if not exists rubric_bands_unique_idx
 
 -- Member deliberation votes are kept separate from interview rubric reviews so a
 -- reviewer who both graded a round and votes in deliberation never overwrites
--- their own rubric review. One 1–5 vote per candidate, voter, and stage.
+-- their own rubric review. One Yes/No vote per candidate, voter, and stage;
+-- `score` holds votes from the 1–5 scale used before #198.
 create table if not exists deliberation_votes (
   id             uuid primary key default gen_random_uuid(),
   cycle_id       uuid not null references cycles(id) on delete cascade,
   application_id uuid not null references applications(id) on delete cascade,
   user_id        uuid not null references users(id) on delete restrict,
   stage          stage not null,
-  score          integer not null check (score between 1 and 5),
+  score          integer check (score between 1 and 5),
   created_at     timestamptz not null default now(),
   updated_at     timestamptz not null default now(),
+  vote           text constraint deliberation_votes_vote_check check (vote in ('yes', 'no')),
   unique (application_id, user_id, stage)
 );
+
+comment on column deliberation_votes.vote is
+  'yes or no; null when the voter removed their vote, or only voted on the old 1-5 scale (#198).';
+comment on column deliberation_votes.score is
+  'History: votes on the 1-5 scale used before #198. No longer written or counted.';
 
 create index if not exists deliberation_votes_app_stage_idx on deliberation_votes (application_id, stage);
 create index if not exists deliberation_votes_cycle_stage_idx on deliberation_votes (cycle_id, stage);
@@ -3693,6 +3700,23 @@ alter table duplicate_dismissals enable row level security;
 comment on table duplicate_dismissals is
   'Pairs of applications an admin marked as different people (#178). Row = hidden from the duplicate warnings. Written only by the Worker.';
 
+-- Yes and No votes per candidate for one round (#198). Candidates with no
+-- votes have no row.
+create or replace function deliberation_vote_tally(p_cycle uuid, p_stage stage)
+returns table (application_id uuid, yes_votes integer, no_votes integer)
+language sql stable security definer set search_path = public as $$
+  select dv.application_id,
+         (count(*) filter (where dv.vote = 'yes'))::integer,
+         (count(*) filter (where dv.vote = 'no'))::integer
+    from deliberation_votes dv
+   where dv.cycle_id = p_cycle and dv.stage = p_stage and dv.vote is not null
+   group by dv.application_id;
+$$;
+
+revoke all on function deliberation_vote_tally(uuid, stage) from public, anon, authenticated;
+grant execute on function deliberation_vote_tally(uuid, stage) to service_role;
+
+-- Unused since #198; drop it once no live Worker calls it.
 -- Bias-adjusted deliberation votes: the same model as the rubric rounds,
 -- fit_candidate_scores(), with voters as the scorers.
 create or replace function deliberation_scores_adjusted(p_cycle uuid, p_stage stage)

@@ -444,13 +444,10 @@ export interface RoundConfig {
   noteFields: NoteField[]
 }
 
-export const VOTE_LEVELS: { score: number; label: string }[] = [
-  { score: 1, label: 'Low' },
-  { score: 2, label: 'Low Maybe' },
-  { score: 3, label: 'Maybe' },
-  { score: 4, label: 'High Maybe' },
-  { score: 5, label: 'High' },
-]
+/** A deliberation vote (#198). Not voting is how someone abstains. */
+export type VoteChoice = 'yes' | 'no'
+
+export const VOTE_LABELS: Record<VoteChoice, string> = { yes: 'Yes', no: 'No' }
 
 /** Generic 1–5 guidance shown on live interview rounds. */
 export const INTERVIEW_RUBRIC: RubricBand[] = [
