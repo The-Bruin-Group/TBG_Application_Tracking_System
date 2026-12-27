@@ -21,6 +21,43 @@ alter table questions drop constraint questions_type_check;
 alter table questions add constraint questions_type_check
   check (type in ('text', 'short_text', 'multiple_choice', 'checkbox', 'dropdown', 'link', 'date'));
 
+-- The old designer saved options as they were typed: with stray spaces, repeated, or
+-- left over from before a question became a written one. The builder tidies them, and
+-- on an answered question that would be refused below as changing its options. So tidy
+-- them once here, along with the answers that picked them.
+create function pg_temp.tidy(p_text text) returns text language sql immutable as $$
+  select regexp_replace(p_text, '^[\s\u00a0\ufeff]+|[\s\u00a0\ufeff]+$', '', 'g');
+$$;
+
+update application_responses r
+set answer = to_jsonb(t.answer)
+from (
+  -- A checkbox answer is its options, one per line.
+  select a.application_id, a.question_id, string_agg(pg_temp.tidy(l.line), e'\n' order by l.n) as answer
+  from application_responses a
+  join questions q on q.id = a.question_id and q.type <> 'text'
+  cross join lateral string_to_table(a.answer #>> '{}', e'\n') with ordinality as l(line, n)
+  where jsonb_typeof(a.answer) = 'string'
+  group by a.application_id, a.question_id
+) t
+where t.application_id = r.application_id and t.question_id = r.question_id
+  and t.answer <> r.answer #>> '{}';
+
+update questions q
+set options = t.options
+from (
+  select x.id, coalesce(jsonb_agg(o.option order by o.n) filter (where o.option <> ''), '[]'::jsonb) as options
+  from questions x
+  left join lateral (
+    select pg_temp.tidy(value) as option, min(ordinality) as n
+    from jsonb_array_elements_text(x.options) with ordinality
+    where x.type <> 'text'
+    group by 1
+  ) o on true
+  group by x.id
+) t
+where t.id = q.id and t.options <> q.options;
+
 -- Whether anyone has given a question a non-blank answer.
 create or replace function question_is_answered(p_question uuid) returns boolean
 language sql stable security definer set search_path = public as $$
@@ -142,9 +179,10 @@ begin
     return;
   end if;
 
-  insert into questions (cycle_id, key, position, prompt, is_scored, is_required, type, options)
+  -- Hidden from blind review, as the standard field was.
+  insert into questions (cycle_id, key, position, prompt, is_scored, is_required, blind_visible, type, options)
   select p_cycle, 'hear_about', coalesce(max(position), -1) + 1,
-         'How did you hear about The Bruin Group?', false, false, 'checkbox',
+         'How did you hear about The Bruin Group?', false, false, false, 'checkbox',
          '["Friend or current member", "TBG Professional Event", "Enormous Activity Fair", "Social media", "Other"]'::jsonb
   from questions where cycle_id = p_cycle
   on conflict (cycle_id, key) do nothing;

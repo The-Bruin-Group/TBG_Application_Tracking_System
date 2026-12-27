@@ -2890,9 +2890,10 @@ begin
     return;
   end if;
 
-  insert into questions (cycle_id, key, position, prompt, is_scored, is_required, type, options)
+  -- Hidden from blind review, as the standard field was.
+  insert into questions (cycle_id, key, position, prompt, is_scored, is_required, blind_visible, type, options)
   select p_cycle, 'hear_about', coalesce(max(position), -1) + 1,
-         'How did you hear about The Bruin Group?', false, false, 'checkbox',
+         'How did you hear about The Bruin Group?', false, false, false, 'checkbox',
          '["Friend or current member", "TBG Professional Event", "Enormous Activity Fair", "Social media", "Other"]'::jsonb
   from questions where cycle_id = p_cycle
   on conflict (cycle_id, key) do nothing;

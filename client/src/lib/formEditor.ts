@@ -186,9 +186,14 @@ export function addStep(form: EditorForm, index = form.steps.length): [EditorFor
 
 const isPlaced = (form: EditorForm, ref: string) => locate(form, ref) !== null
 
-/** Standard fields an admin could add. hear_about is only ever on forms from before it was a question. */
-export const missingFields = (form: EditorForm): FieldName[] =>
-  FIELD_NAMES.filter((n) => n !== 'hear_about' && !isPlaced(form, n))
+/**
+ * Standard fields an admin could add. "How did you hear about us?" is one only where
+ * people applied before it was a question, so it can be put back where they answered it.
+ */
+export const missingFields = (form: EditorForm, applications: number): FieldName[] =>
+  FIELD_NAMES.filter(
+    (n) => !isPlaced(form, n) && (n !== 'hear_about' || (applications > 0 && !form.questions.hear_about)),
+  )
 
 /** Answered questions that are not on the form, which can be put back. */
 export const hiddenQuestions = (form: EditorForm, answered: ReadonlySet<string>): EditorQuestion[] =>

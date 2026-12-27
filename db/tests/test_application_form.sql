@@ -11,7 +11,8 @@
 --   A7. A new cycle copies the layout, the switched-off fields and the questions
 --       on the form, but not the archived ones.
 --   A8. "How did you hear about us?" is a question on a new cycle, and stays a
---       standard field on a cycle that already has applications.
+--       standard field on a cycle that already has applications. Blind review never
+--       shows it.
 -- ===========================================================================
 
 begin;
@@ -90,6 +91,7 @@ begin
   c2 := (create_cycle('Next', 'winter'::season, 2092::smallint, now(), now() + interval '1 day',
                       p_copy_questions_from => c1) ->> 'id')::uuid;
   assert pg_temp.form(c2) = 'team,hear_about', 'A7: ' || pg_temp.form(c2);
+  assert not (select blind_visible from questions where cycle_id = c2 and key = 'hear_about'), 'A8: shown in blind review';
   select form_layout #>> '{steps,0,fields,0}' into v from cycles where id = c2;
   assert v = 'q:hear_about', 'A8 layout: ' || coalesce(v, 'null');
   assert (select field_config = '{"phone": {"enabled": false}, "hear_about": {"enabled": false}}' from cycles where id = c2), 'A7 fields';

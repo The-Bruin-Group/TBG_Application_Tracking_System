@@ -253,7 +253,7 @@ function Canvas({
   const total = form.steps.length + 1
   const spot = selected ? locate(form, selected) : null
   const hidden = hiddenQuestions(form, answered)
-  const missing = missingFields(form)
+  const missing = missingFields(form, applications)
   const labelOf = (name: string) =>
     isFieldName(name) ? fieldSpec(name).label : form.questions[questionKey(name) ?? '']?.prompt || 'question'
 

@@ -206,6 +206,7 @@ describe('applications: submit', () => {
       [{ type: 'date', is_required: false }, '', 201],
     ]
     for (const [rules, answer, status] of cases) {
+      installStub()
       state.questions = [question(id, rules)]
       const res = await call('POST', '/api/applications', APPLICANT.id, { ...SUBMISSION, responses: [{ prompt_id: id, answer }] })
       assert.equal(res.status, status, `${JSON.stringify(rules)} ${answer}`)

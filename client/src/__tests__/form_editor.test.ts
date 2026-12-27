@@ -67,7 +67,12 @@ describe('editing the form', () => {
     assert.deepEqual(formPayload(without).questions.map((q) => q.key), ['fun'])
     assert.deepEqual(hiddenQuestions(without, new Set()), [])
     assert.deepEqual(hiddenQuestions(without, new Set(['why'])).map((q) => q.key), ['why'])
-    assert.deepEqual(missingFields(removeField(form, 'phone')), ['phone'])
+    assert.deepEqual(missingFields(removeField(form, 'phone'), 0), ['phone'])
+    // On a form people have already used, "How did you hear about us?" can come back too.
+    const old = removeField(form, 'hear_about')
+    assert.deepEqual(missingFields(old, 5), ['hear_about'])
+    assert.deepEqual(missingFields(old, 0), [])
+    assert.deepEqual(missingFields({ ...old, questions: { hear_about: form.questions.why } }, 5), [])
   })
 
   it('opens an archived question as hidden, not on the form', () => {
