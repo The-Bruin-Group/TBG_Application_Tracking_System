@@ -100,7 +100,6 @@ export interface PromotableUser {
   first_name: string | null
   last_name: string | null
   email: string
-  ucla_uid: string | null
   /** True when they have an application in the active cycle — a conflict-of-interest
    * signal the UI warns on (members are normally from past cycles). */
   active_application: boolean
@@ -125,7 +124,7 @@ export async function searchPromotableUsers(env: Bindings, actor: Actor, q: stri
 
   const { data: users, error } = await db
     .from('users')
-    .select('id, full_name, first_name, last_name, email, ucla_uid')
+    .select('id, full_name, first_name, last_name, email')
     .eq('role', 'applicant')
     .or(`email.ilike.${pattern},full_name.ilike.${pattern}`)
     .order('full_name')
