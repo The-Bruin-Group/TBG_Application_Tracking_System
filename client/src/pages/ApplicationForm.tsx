@@ -93,18 +93,16 @@ const STEPS = [
 /**
  * What to tell an applicant about a document on their submitted application.
  *
- * An application an admin imported from a spreadsheet has its files copied out
- * of Drive in the background, so between the two the
- * row exists with no bytes behind it. Reporting the filename there would claim
- * more than is true; reporting nothing would look like it went missing.
+ * An application from an old spreadsheet import can have a row whose file was
+ * never copied across. Reporting the filename there would claim more than is
+ * true; reporting nothing would look like it went missing.
  */
 function documentStatusLabel(
   status: DocumentSyncStatus | undefined,
   filename: string | undefined,
   path: string | undefined,
 ): string {
-  if (status === 'pending') return 'Still being imported…'
-  if (status === 'failed') return 'Could not be imported — please contact us'
+  if (status === 'pending' || status === 'failed') return 'Could not be imported — please contact us'
   // A cycle can switch a file off, so having none is normal, not an upload.
   return filename || (path ? 'Uploaded' : 'Not provided')
 }

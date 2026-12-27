@@ -247,9 +247,9 @@ export interface Application {
    *  image is never streamed. */
   headshot_url?: string
   /**
-   * Import state of each document. Spreadsheet imports are copied out of Drive
-   * asynchronously, so 'pending' means the row exists and the bytes are still
-   * on their way — distinct from the document never having been provided.
+   * Whether each document's file is in the bucket. Only an old spreadsheet
+   * import can be anything but 'ready': its file was never copied across, which
+   * is distinct from the document never having been provided.
    */
   resume_sync_status?: DocumentSyncStatus
   name_blocked_resume_sync_status?: DocumentSyncStatus

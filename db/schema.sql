@@ -31,11 +31,9 @@ create type season            as enum ('fall', 'winter', 'spring');
 -- document a name-blind reviewer is ever allowed to fetch.
 create type document_kind     as enum ('resume', 'name_blocked_resume', 'headshot');
 
--- Import state for a document whose bytes are fetched asynchronously (Google
--- Form uploads, pulled out of Drive by the doc-sync queue consumer). A row is
--- 'pending' from the moment the webhook records it until the bytes are in the
--- bucket. Anything written directly through the applicant portal is 'ready'
--- immediately.
+-- Whether a document's file is in the bucket. Everything uploaded through the
+-- applicant portal is 'ready' immediately; 'pending' and 'failed' survive only on
+-- rows from the retired spreadsheet import, whose files came from Google Drive.
 create type document_sync_status as enum ('pending', 'ready', 'failed');
 
 create type pairwise_reason   as enum ('resume', 'why_tbg', 'why_consulting', 'overall');
@@ -372,7 +370,7 @@ create table documents (
   byte_size      integer check (byte_size > 0),
   uploaded_at    timestamptz not null default now(),
   sync_status    document_sync_status not null default 'ready',
-  -- Drive file id for a Google Form upload; null for a direct portal upload.
+  -- Drive file id, from the retired import; null for a direct portal upload.
   source_file_id text,
   sync_attempts  smallint not null default 0,
   sync_error     text,
@@ -385,8 +383,7 @@ create table documents (
 create index documents_application_idx on documents (application_id);
 create index if not exists documents_app_kind_idx on documents (application_id, kind);
 
--- Partial: the reconcile sweep only ever looks for rows that are not 'ready',
--- which is nearly none of them once a cycle settles.
+-- Partial: rows the retired import never finished. Nothing in the app scans it now.
 create index documents_sync_pending_idx on documents (sync_status, uploaded_at)
   where sync_status <> 'ready';
 

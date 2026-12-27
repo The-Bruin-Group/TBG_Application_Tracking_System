@@ -373,6 +373,31 @@ describe('applications: edit', () => {
     const [docs] = writesTo('documents', 'POST')
     assert.equal(docs.body[0].storage_path, `${APP_ID}/name_blocked_resume.pdf`)
   })
+
+  it('a replaced file is marked ready, and a file merely sent back is not', async () => {
+    const res = await call('PATCH', `/api/applications/${APP_ID}`, APPLICANT.id, {
+      resume_filename: 'new.pdf',
+      resume_url: `${APP_ID}/resume.pdf`,
+      resume_byte_size: 1234,
+      name_blocked_resume_filename: 'name_blocked_resume.pdf',
+      name_blocked_resume_url: `${APP_ID}/name_blocked_resume.pdf`,
+    })
+    assert.equal(res.status, 200)
+    const [update, ...others] = writesTo('documents', 'PATCH')
+    assert.equal(others.length, 0)
+    assert.deepEqual(update.body, { sync_status: 'ready', sync_error: null, source_file_id: null })
+    assert.equal(new URL(update.url).searchParams.get('application_id'), `eq.${APP_ID}`)
+    assert.equal(new URL(update.url).searchParams.get('kind'), 'in.(resume)')
+  })
+
+  it('an edit with no new file leaves every document status alone', async () => {
+    const res = await call('PATCH', `/api/applications/${APP_ID}`, APPLICANT.id, {
+      resume_filename: 'resume.pdf',
+      resume_url: `${APP_ID}/resume.pdf`,
+    })
+    assert.equal(res.status, 200)
+    assert.deepEqual(writesTo('documents', 'PATCH'), [])
+  })
 })
 
 describe('applications: the applicant\'s own', () => {

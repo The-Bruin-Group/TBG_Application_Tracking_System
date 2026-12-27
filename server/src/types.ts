@@ -20,29 +20,6 @@ export interface Bindings {
   ALLOWED_ORIGINS?: string
   RESEND_API_KEY?: string
   ASSETS?: Fetcher
-  // Producer binding for the doc-sync queue. Optional so the import degrades
-  // to "row written, nothing enqueued" rather than throwing when the binding is
-  // absent (local dev, tests) — the reconcile sweep re-enqueues those rows.
-  DOC_SYNC?: Queue<DocSyncMessage>
-  // Google OAuth for reading Form file uploads out of the owner's Drive. All
-  // three are Worker secrets (`wrangler secret put`), never plain vars. The
-  // refresh token belongs to the shared org Drive account, not an individual.
-  GOOGLE_CLIENT_ID?: string
-  GOOGLE_CLIENT_SECRET?: string
-  GOOGLE_REFRESH_TOKEN?: string
-}
-
-/**
- * One document to import, addressed by row rather than by value.
- *
- * The message deliberately carries no Drive id and no URL: the consumer re-reads
- * `documents` for the row, so a retry always acts on current state, and a queue
- * message can never go stale against the table. It also keeps messages far
- * inside the 128 KB limit no matter what the applicant uploaded.
- */
-export interface DocSyncMessage {
-  application_id: string
-  kind: DocumentKind
 }
 
 export interface User {
@@ -306,93 +283,6 @@ export const ApplicationUpdateSchema = z.object({
   headshot_byte_size: z.number().int().positive().nullable().optional(),
 })
 export type ApplicationUpdatePayload = z.infer<typeof ApplicationUpdateSchema>
-
-export const ApplicationImportRowSchema = z.object({
-  // Optional, for a historical import off a form that never asked for one. A
-  // blank normalises to null rather than '': the column is nullable, its CHECK
-  // passes on null, and its unique index is (cycle_id, ucla_uid) with NULLS
-  // DISTINCT, so any number of rows may carry none. A UID that IS present must
-  // still be a real one — an invented value is indistinguishable from a real
-  // one and would link the row to whichever account happens to hold it.
-  ucla_uid: z.preprocess(
-    (v) => (typeof v === 'string' && v.trim() === '' ? null : v),
-    z.string().trim().regex(/^[0-9]{9}$/, 'Must be a 9-digit UCLA UID').nullish(),
-  ).transform((v) => v ?? null),
-  first_name: z.string().trim().min(1, 'First name is required'),
-  middle_name: z.string().trim().nullable().optional(),
-  last_name: z.string().trim().min(1, 'Last name is required'),
-  email: z.string().trim().toLowerCase().email('Invalid email address'),
-  phone: z.string().trim().nullable().optional(),
-  grad_year: z.number().int().min(2000).max(2100),
-  standing: StandingEnum.nullable().optional(),
-  majors: z.string().trim().min(1, 'Major is required'),
-  minor: z.string().trim().nullable().optional(),
-  gpa: z.number().min(0).max(4.0).optional().default(4.0),
-  gpa_type: GpaTypeEnum.nullable().optional(),
-  responses: z.record(z.string(), z.string()).optional(),
-  // Strictly required (non-nullable) documents
-  resume_url: z.string().trim().min(1, 'Resume link is required'),
-  name_blocked_resume_url: z.string().trim().min(1, 'Name-blocked resume link is required'),
-  // Optional document
-  headshot_url: z.string().trim().nullable().optional(),
-  // The spreadsheet row this came from (header = 1), so every outcome the
-  // import reports points at a row the admin can find in their sheet.
-  source_row: z.number().int().positive().optional(),
-})
-export type ApplicationImportRow = z.infer<typeof ApplicationImportRowSchema>
-
-export const ApplicationImportRequestSchema = z.object({
-  cycle_id: z.string().uuid(),
-  overwrite: z.boolean().default(false),
-  // Checked row by row in importApplications, not here: one bad row must be
-  // reported against that row, not refuse the other 299 with a 422.
-  rows: z.array(z.unknown()).min(1, 'At least one row is required'),
-})
-export type ApplicationImportRequest = z.infer<typeof ApplicationImportRequestSchema>
-
-/** Why a row did not import as sent. Kept in step with client/src/types ImportIssueCode. */
-export type ImportIssueCode =
-  | 'missing_field'
-  | 'bad_uid'
-  | 'bad_email'
-  | 'bad_grad_year'
-  | 'bad_gpa'
-  | 'bad_drive_link'
-  | 'duplicate_in_file'
-  | 'already_in_cycle'
-  | 'invalid_value'
-
-export interface ImportIssue {
-  code: ImportIssueCode
-  message: string
-  field?: string
-}
-
-/** What happened to one row, keyed by its spreadsheet row. */
-export interface ImportRowOutcome {
-  row: number
-  status: 'created' | 'updated' | 'skipped' | 'rejected'
-  ucla_uid?: string | null
-  email?: string
-  issues: ImportIssue[]
-}
-
-export interface ApplicationImportResult {
-  ok: boolean
-  total: number
-  created: number
-  updated: number
-  skipped: number
-  rejected: number
-  /** New junior/senior applications rejected at intake (#171), unlike `rejected` (rows the file got wrong). */
-  auto_rejected: number
-  enqueued_documents: number
-  /** One entry per row sent, in order. */
-  rows: ImportRowOutcome[]
-  /** Every issue on a skipped or rejected row, flattened. */
-  errors: { row: number; ucla_uid?: string; email?: string; message: string }[]
-}
-
 
 /** The most one note field may hold. The grading screen's notes box enforces the same. */
 export const NOTE_MAX_LENGTH = 20000

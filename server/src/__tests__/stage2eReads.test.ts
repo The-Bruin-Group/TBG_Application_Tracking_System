@@ -69,7 +69,6 @@ const STAFF: Route[] = [
 const ADMIN_ONLY: Route[] = [
   ['PUT', `/api/cycles/${CYCLE_ID}/questions`, { questions: [{ prompt: 'Why?' }] }],
   ['PUT', `/api/cycles/${CYCLE_ID}/field-config`, { config: { phone: { required: true } } }],
-  ['GET', `/api/applications/existing?cycle_id=${CYCLE_ID}`],
   ['GET', '/api/team/users/search?q=ab'],
   ['PATCH', `/api/team/users/${crypto.randomUUID()}/name`, { first_name: 'Jo', last_name: 'Bruin' }],
 ]
@@ -119,12 +118,6 @@ describe('stage 2e reads and admin functions', () => {
       assert.equal(res.status, 410, path)
       assert.match(((await res.json()) as any).error, /retired/)
     }
-  })
-
-  it('the Drive status probe is admin only', async () => {
-    assert.equal((await call('GET', '/api/documents/drive-status', null)).status, 401)
-    assert.equal((await call('GET', '/api/documents/drive-status', MEMBER.id)).status, 403)
-    assert.equal((await call('GET', '/api/documents/drive-status', ADMIN.id)).status, 200)
   })
 
   it('reads are scoped by the query, and every call uses the service key', async () => {

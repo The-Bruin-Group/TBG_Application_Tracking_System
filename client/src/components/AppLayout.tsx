@@ -103,7 +103,6 @@ export const NAV_BY_ROLE: Record<Role, NavGroup[]> = {
         { to: '/team', label: 'Team & Access', icon: PersonIcon },
         { to: '/cycles', label: 'Cycles', icon: ClockIcon },
         { to: '/application', label: 'Application Form', icon: DocIcon, stages: ['application'] },
-        { to: '/import', label: 'Import Applications', icon: ClipboardIcon, stages: ['application'] },
       ],
     },
   ],
