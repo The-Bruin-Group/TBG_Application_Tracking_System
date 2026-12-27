@@ -17,13 +17,14 @@ export interface Interviewer {
 export interface InterviewSlot extends InterviewTime {
   /** How many interviews run at once. */
   capacity: number
-  applicants: { application_id: string; full_name: string; interviewers: Interviewer[] }[]
+  /** `rejected`: decided, but not told, so they still hold the time. */
+  applicants: { application_id: string; full_name: string; rejected: boolean; interviewers: Interviewer[] }[]
 }
 
 export interface InterviewSchedule {
   open: boolean
   slots: InterviewSlot[]
-  unbooked: { application_id: string; full_name: string }[]
+  unbooked: { application_id: string; full_name: string; email: string }[]
 }
 
 /** One applicant's booked interview, for staff to pick up. */

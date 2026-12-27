@@ -9,6 +9,7 @@ import type {
 import type { Actor } from '../authz/actor'
 import { HttpError, conflict, notFound } from '../authz/errors'
 import { requireAdmin, requireSignedIn } from '../authz/policies'
+import { applicantFacingStage } from './autoReject'
 import { serviceClient } from './client'
 import { GONE, findOwn } from './interviews'
 import { refusal } from './refusal'
@@ -54,12 +55,12 @@ export async function sessionSchedule(env: Bindings, actor: Actor, cycleId: stri
     findSessionCycle(env, cycleId),
     db
       .from('round_sessions')
-      .select('id, is_makeup, starts_at, minutes, location, capacity, session_signups ( application_id, applications ( full_name ) )')
+      .select('id, is_makeup, starts_at, minutes, location, capacity, session_signups ( application_id, applications ( full_name, status ) )')
       .eq('cycle_id', cycleId)
       .eq('stage', stage)
       .order('starts_at')
       .order('location'),
-    db.from('applications').select('id, full_name, status').eq('cycle_id', cycleId).eq('stage', stage).order('full_name'),
+    db.from('applications').select('id, full_name, email, status').eq('cycle_id', cycleId).eq('stage', stage).order('full_name'),
   ])
   if (sessions.error) throw new Error(`sessions read failed: ${sessions.error.message}`)
   if (people.error) throw new Error(`round applicants read failed: ${people.error.message}`)
@@ -71,7 +72,7 @@ export async function sessionSchedule(env: Bindings, actor: Actor, cycleId: stri
     minutes: number
     location: string
     capacity: number
-    session_signups: { application_id: string; applications: { full_name: string } }[]
+    session_signups: { application_id: string; applications: { full_name: string; status: string } }[]
   }[]
   const signedUp = new Set(rows.flatMap((s) => s.session_signups.map((g) => g.application_id)))
   return {
@@ -80,12 +81,16 @@ export async function sessionSchedule(env: Bindings, actor: Actor, cycleId: stri
     sessions: rows.map(({ session_signups, ...session }) => ({
       ...session,
       applicants: session_signups
-        .map((g) => ({ application_id: g.application_id, full_name: g.applications.full_name }))
+        .map((g) => ({
+          application_id: g.application_id,
+          full_name: g.applications.full_name,
+          rejected: g.applications.status === 'rejected',
+        }))
         .sort((a, b) => a.full_name.localeCompare(b.full_name)),
     })),
     unsigned: (people.data ?? [])
       .filter((a) => !GONE.includes(a.status) && !signedUp.has(a.id))
-      .map((a) => ({ application_id: a.id as string, full_name: a.full_name as string })),
+      .map((a) => ({ application_id: a.id as string, full_name: a.full_name as string, email: a.email as string })),
   }
 }
 
@@ -162,15 +167,15 @@ export async function setSessionSignup(env: Bindings, actor: Actor, applicationI
 /**
  * The caller's own session this round and the ones they could pick instead. Null
  * when their round has no sessions. Says nothing about who or how many others
- * have picked.
+ * have picked, nor that they have been decided on: until the cycle moves on,
+ * they get what anyone undecided does.
  */
 export async function mySession(env: Bindings, actor: Actor, cycleId: string) {
   requireSignedIn(actor)
   const [cycle, app] = await Promise.all([findSessionCycle(env, cycleId), findOwn(env, actor, cycleId)])
-  if (!app || app.status === 'withdrawn' || app.stage !== cycle.current_stage) return null
-  // Not announced until the Decision round, so they still see their session, as
-  // anyone undecided does, but have nothing to pick (see myInterview).
-  const rejected = app.status === 'rejected'
+  if (!app || app.status === 'withdrawn') return null
+  const stage = applicantFacingStage(app.stage, cycle.current_stage)
+  if (stage !== cycle.current_stage) return null
 
   const db = serviceClient(env)
   const [sessions, attendance] = await Promise.all([
@@ -178,10 +183,10 @@ export async function mySession(env: Bindings, actor: Actor, cycleId: string) {
       .from('round_sessions')
       .select('id, is_makeup, starts_at, minutes, location, capacity, session_signups ( application_id ), pnm_groups ( id )')
       .eq('cycle_id', cycleId)
-      .eq('stage', app.stage)
+      .eq('stage', stage)
       .order('starts_at')
       .order('location'),
-    db.from('round_attendance').select('id').eq('application_id', app.id).eq('stage', app.stage).maybeSingle(),
+    db.from('round_attendance').select('id').eq('application_id', app.id).eq('stage', stage).maybeSingle(),
   ])
   if (sessions.error) throw new Error(`sessions read failed: ${sessions.error.message}`)
   if (attendance.error) throw new Error(`check-in lookup failed: ${attendance.error.message}`)
@@ -200,7 +205,7 @@ export async function mySession(env: Bindings, actor: Actor, cycleId: string) {
 
   const now = Date.now()
   // Once its groups are drawn, a session takes nobody new and lets nobody go.
-  const isOpen = (s: (typeof rows)[number]) => s.pnm_groups.length === 0 && cycle[openColumn(app.stage, s.is_makeup)]
+  const isOpen = (s: (typeof rows)[number]) => s.pnm_groups.length === 0 && cycle[openColumn(stage, s.is_makeup)]
   const shown = ({ id, is_makeup, starts_at, minutes, location }: (typeof rows)[number]) =>
     ({ id, is_makeup, starts_at, minutes, location })
   const mine = rows.find((s) => s.session_signups.some((g) => g.application_id === app.id))
@@ -208,11 +213,11 @@ export async function mySession(env: Bindings, actor: Actor, cycleId: string) {
   const over = !!mine && Date.parse(mine.starts_at) + mine.minutes * 60_000 <= now
   // A make-up is the one way back after missing a regular session.
   const missed = !checkedIn && over && !mine.is_makeup
-  const canChange = !rejected && !checkedIn && !!mine && isOpen(mine) && Date.parse(mine.starts_at) - now >= CHANGE_NOTICE_MS
-  const canPick = !rejected && !checkedIn && (!mine || missed || canChange)
+  const canChange = !checkedIn && !!mine && isOpen(mine) && Date.parse(mine.starts_at) - now >= CHANGE_NOTICE_MS
+  const canPick = !checkedIn && (!mine || missed || canChange)
   return {
-    stage: app.stage as SessionStage,
-    open: cycle[openColumn(app.stage, false)] || (app.stage === 'coffee_chat' && cycle.makeups_open),
+    stage: stage as SessionStage,
+    open: cycle[openColumn(stage, false)] || (stage === 'coffee_chat' && cycle.makeups_open),
     signup: mine ? shown(mine) : null,
     checked_in: checkedIn,
     missed,
@@ -236,6 +241,5 @@ export async function setMySession(env: Bindings, actor: Actor, cycleId: string,
   requireSignedIn(actor)
   const app = await findOwn(env, actor, cycleId)
   if (!app) throw notFound('application not found for this cycle')
-  if (sessionId && app.status === 'rejected') throw conflict('That session is no longer available. Pick another.')
   await signUp(env, actor, app.id, sessionId, true)
 }

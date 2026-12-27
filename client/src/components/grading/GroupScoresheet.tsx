@@ -272,7 +272,9 @@ export function GroupScoresheet({
       ? `Submit all ${group.toSubmit.length}${skippedAbsent > 0 ? ` · ${skippedAbsent} not present` : ''}`
       : group.unscored > 0
         ? `Score ${group.unscored} more to submit`
-        : `Shorten ${group.tooLong === 1 ? 'a note' : `${group.tooLong} notes`} to submit`
+        : group.tooLong === 0
+          ? 'Nothing to submit yet'
+          : `Shorten ${group.tooLong === 1 ? 'a note' : `${group.tooLong} notes`} to submit`
 
   const rubric = <RubricReference title={rubricTitle} bands={bands} />
   const sheetSide = sheetFromSide ? 'right' : 'bottom'

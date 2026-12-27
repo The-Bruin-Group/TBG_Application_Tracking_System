@@ -1,4 +1,5 @@
-import type { Bindings } from '../types'
+import type { Bindings, Stage } from '../types'
+import { COHORT_STAGES, cohortStage } from '../lib/stages'
 import { serviceClient } from './client'
 import { chunks } from './shape'
 
@@ -89,4 +90,17 @@ export async function autoRejectByCohort(env: Bindings, newAppIds: string[]): Pr
 export function applicantFacingStatus(status: string, cycleStage: string | null | undefined): string {
   if ((status === 'rejected' || status === 'accepted') && cycleStage !== 'decision') return 'in_progress'
   return status
+}
+
+/**
+ * The round an applicant is shown for their own application: never past the
+ * cycle's own.
+ *
+ * Deciding someone moves them on at once: to the next round when they advance,
+ * and to Decision when the final round accepts or rejects them. Shown before the
+ * cycle moves too, that says they have been decided on.
+ */
+export function applicantFacingStage(stage: string, cycleStage: string | null | undefined): string {
+  const position = (s: string) => COHORT_STAGES.indexOf(cohortStage(s as Stage))
+  return cycleStage && position(stage) > position(cycleStage) ? cycleStage : stage
 }

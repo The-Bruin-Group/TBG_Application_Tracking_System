@@ -186,7 +186,10 @@ export default function Sessions() {
           <ul className="mt-2 divide-y divide-slate-100">
             {unsigned.map((person) => (
               <li key={person.application_id} className="flex flex-wrap items-center justify-between gap-2 py-2">
-                <span className="text-sm text-slate-800">{person.full_name}</span>
+                <span className="min-w-0 text-sm text-slate-800">
+                  {person.full_name}
+                  <span className="block truncate text-xs text-slate-500">{person.email}</span>
+                </span>
                 <SlotPicker
                   label={`Place ${person.full_name}`}
                   prompt="Place in…"

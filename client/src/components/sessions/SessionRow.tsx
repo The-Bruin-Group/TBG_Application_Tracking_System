@@ -3,6 +3,7 @@ import type { RoundSession } from '../../api/sessions'
 import { interviewTimeRange } from '../../lib/interviews'
 import { inputClass, labelClass } from '../formClasses'
 import { SlotPicker } from '../interviews/SlotPicker'
+import { RejectedTag } from '../RejectedTag'
 import { Button, NumberField } from '../ui'
 
 /** One session on the admin page: its place and spots, and who picked it. */
@@ -103,7 +104,10 @@ export function SessionRow({
           <ul className="mt-2 divide-y divide-slate-100">
             {session.applicants.map((person) => (
               <li key={person.application_id} className="flex flex-wrap items-center justify-between gap-2 py-2">
-                <span className="text-sm text-slate-800">{person.full_name}</span>
+                <span className="text-sm text-slate-800">
+                  {person.full_name}
+                  {person.rejected && <RejectedTag />}
+                </span>
                 <span className="flex min-w-0 max-w-full items-center gap-2">
                   <SlotPicker
                     label={`Move ${person.full_name}`}

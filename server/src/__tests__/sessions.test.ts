@@ -125,23 +125,24 @@ describe('sessions', () => {
     assert.deepEqual([got.open, got.sessions], [false, []])
   })
 
-  it('a rejection not announced yet looks the same as no decision', async () => {
+  it('a decision not announced yet looks the same as none, and signs up the same', async () => {
     for (const [id, checked] of [[PAST, true], [PAST, false], [null, false]] as const) {
       mineIs = id
       checkedIn = checked
-      cycle.makeups_open = cycle.coffee_chats_open = false
-      app = { id: MY_APP, stage: 'coffee_chat', status: 'in_progress' }
-      const undecided = await mine()
-      app.status = 'rejected'
-      assert.deepEqual(await mine(), undecided, `${id} ${checked}`)
+      for (const open of [false, true]) {
+        cycle.makeups_open = cycle.coffee_chats_open = open
+        app = { id: MY_APP, stage: 'coffee_chat', status: 'in_progress' }
+        const undecided = await mine()
+        // Rejected, and advanced to the next round before the cycle is there.
+        for (const decided of [{ status: 'rejected' }, { stage: 'group_showcase' }]) {
+          app = { id: MY_APP, stage: 'coffee_chat', status: 'in_progress', ...decided }
+          assert.deepEqual(await mine(), undecided, `${id} ${checked} ${open} ${JSON.stringify(decided)}`)
+        }
+      }
     }
-    // Sign-up still open: nothing is offered, and a stale page is refused without saying why.
-    cycle.coffee_chats_open = cycle.makeups_open = true
-    const got = await mine()
-    assert.deepEqual([got.open, got.can_change, got.sessions], [true, false, []])
-    const refused = await call('PUT', '/api/sessions/mine', APPLICANT.id, { cycle_id: CYCLE, session_id: FREE })
-    assert.deepEqual([refused.status, await refused.json()], [409, { detail: 'That session is no longer available. Pick another.' }])
-    assert.equal(writes.length, 0)
+    app = { id: MY_APP, stage: 'coffee_chat', status: 'rejected' }
+    assert.equal((await call('PUT', '/api/sessions/mine', APPLICANT.id, { cycle_id: CYCLE, session_id: FREE })).status, 204)
+    assert.equal(writes.length, 1)
   })
 
   it('what they can change depends on the session they have', async () => {
@@ -170,7 +171,7 @@ describe('sessions', () => {
   })
 
   it('shows nothing out of the round, or in a round without sessions', async () => {
-    for (const change of [{ stage: 'group_showcase' }, { status: 'withdrawn' }]) {
+    for (const change of [{ stage: 'application' }, { status: 'withdrawn' }]) {
       app = { id: MY_APP, stage: 'coffee_chat', status: 'in_progress', ...change }
       assert.equal(await mine(), null, JSON.stringify(change))
     }

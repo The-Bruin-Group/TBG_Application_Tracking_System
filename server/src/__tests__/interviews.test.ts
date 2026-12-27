@@ -127,21 +127,22 @@ describe('interviews', () => {
     assert.deepEqual(await (await mine(MEMBER)).json(), nothing)
   })
 
-  it('a rejection not announced yet looks the same as no decision', async () => {
-    cycle.interviews_open = false
+  it('a decision not announced yet looks the same as none, and books the same', async () => {
     for (const who of [MY_APP, null]) {
       booked = who
-      app = { id: MY_APP, stage: 'group_showcase', status: 'in_progress' }
-      const undecided = await (await mine()).json()
-      app.status = 'rejected'
-      assert.deepEqual(await (await mine()).json(), undecided)
+      for (const open of [false, true]) {
+        cycle.interviews_open = open
+        app = { id: MY_APP, stage: 'group_showcase', status: 'in_progress' }
+        const undecided = await (await mine()).json()
+        // The final round's decisions move them to 'decision' too.
+        for (const status of ['rejected', 'accepted']) {
+          app = { id: MY_APP, stage: 'decision', status }
+          assert.deepEqual(await (await mine()).json(), undecided, `${who} ${open} ${status}`)
+        }
+      }
     }
-    // Sign-up still open: nothing is offered, and a stale page is refused without saying why.
-    cycle.interviews_open = true
-    assert.deepEqual(await (await mine()).json(), { open: true, booking: null, slots: [] })
-    const refused = await call('PUT', '/api/interviews/mine', APPLICANT.id, { cycle_id: CYCLE, slot_id: FREE })
-    assert.deepEqual([refused.status, await refused.json()], [409, { detail: 'That time is no longer available. Pick another.' }])
-    assert.equal(writes.length, 0)
+    assert.equal((await call('PUT', '/api/interviews/mine', APPLICANT.id, { cycle_id: CYCLE, slot_id: FREE })).status, 204)
+    assert.equal(writes.length, 1)
   })
 
   it("an applicant books only their own application, under the applicant's rules", async () => {

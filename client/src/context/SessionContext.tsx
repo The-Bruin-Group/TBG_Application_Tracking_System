@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { Session } from '@supabase/supabase-js'
+import { useQueryClient } from '@tanstack/react-query'
 import { isAuthRetryableFetchError, supabase } from '../lib/supabase'
 import { loadProfile } from '../lib/profile'
 import type { Role, User } from '../types'
@@ -42,6 +43,7 @@ const GIVE_UP_AFTER_MS = 10_000
 const SessionContext = createContext<SessionValue | null>(null)
 
 export function SessionProvider({ children }: { children: ReactNode }) {
+  const queryClient = useQueryClient()
   const [user, setUser] = useState<User | null>(null)
   const [loading, setLoading] = useState(true)
   const [unreachable, setUnreachable] = useState(false)
@@ -61,7 +63,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     setUser(null)
     setUnreachable(because === 'unreachable')
     setLoading(false)
-  }, [])
+    // What they loaded is not the next person's to see, nor still true by then.
+    if (because === 'signed-out') queryClient.clear()
+  }, [queryClient])
 
   /** Bring the screen in line with a session. `reload` re-reads a profile already loaded. */
   const follow = useCallback(
@@ -80,6 +84,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         if (shown.current !== id) showNobody('unreachable')
         return
       }
+      // Someone else signed in from another tab, with no sign-out between.
+      if (shown.current && shown.current !== id) queryClient.clear()
       shown.current = id
       setUser(result.user)
       setUnreachable(false)

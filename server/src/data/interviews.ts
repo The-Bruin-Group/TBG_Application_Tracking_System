@@ -3,6 +3,7 @@ import type { Bindings, InterviewSlotsSchema, InterviewerSchema } from '../types
 import type { Actor } from '../authz/actor'
 import { HttpError, conflict, forbidden, notFound } from '../authz/errors'
 import { isAdmin, requireAdmin, requireSignedIn, requireStaff } from '../authz/policies'
+import { applicantFacingStage } from './autoReject'
 import { serviceClient } from './client'
 import { refusal } from './refusal'
 
@@ -49,13 +50,13 @@ export async function interviewSchedule(env: Bindings, actor: Actor, cycleId: st
     findCycle(env, cycleId),
     db
       .from('interview_slots')
-      .select('id, starts_at, minutes, location, capacity, interview_bookings ( application_id, applications ( full_name ), ' + INTERVIEWERS + ' )')
+      .select('id, starts_at, minutes, location, capacity, interview_bookings ( application_id, applications ( full_name, status ), ' + INTERVIEWERS + ' )')
       .eq('cycle_id', cycleId)
       .order('starts_at')
       .order('location'),
     db
       .from('applications')
-      .select('id, full_name, status')
+      .select('id, full_name, email, status')
       .eq('cycle_id', cycleId)
       .in('stage', FINAL_COHORT)
       .order('full_name'),
@@ -71,7 +72,7 @@ export async function interviewSchedule(env: Bindings, actor: Actor, cycleId: st
     capacity: number
     interview_bookings: {
       application_id: string
-      applications: { full_name: string }
+      applications: { full_name: string; status: string }
       interview_interviewers: InterviewerRow[]
     }[]
   }[]
@@ -83,12 +84,13 @@ export async function interviewSchedule(env: Bindings, actor: Actor, cycleId: st
       applicants: interview_bookings.map((b) => ({
         application_id: b.application_id,
         full_name: b.applications.full_name,
+        rejected: b.applications.status === 'rejected',
         interviewers: interviewerNames(b.interview_interviewers),
       })),
     })),
     unbooked: (people.data ?? [])
       .filter((a) => !GONE.includes(a.status) && !booked.has(a.id))
-      .map((a) => ({ application_id: a.id as string, full_name: a.full_name as string })),
+      .map((a) => ({ application_id: a.id as string, full_name: a.full_name as string, email: a.email as string })),
   }
 }
 
@@ -217,17 +219,15 @@ export async function findOwn(env: Bindings, actor: Actor, cycleId: string) {
  * The caller's own interview and, while sign-up is open, the times they could
  * take. Says nothing about who or how many others are booked.
  *
- * A rejection is not announced until the Decision round (applicantFacingStatus),
- * so a rejected applicant still gets this, with no times to take: a card that
- * vanished would tell them.
+ * A decision is not announced until the Decision round (applicantFacingStatus),
+ * so until then someone decided on gets, and can do, what anyone else can.
  */
 export async function myInterview(env: Bindings, actor: Actor, cycleId: string) {
   requireSignedIn(actor)
   const none = { open: false, booking: null, slots: [] }
   const [cycle, app] = await Promise.all([findCycle(env, cycleId), findOwn(env, actor, cycleId)])
-  if (!app || app.status === 'withdrawn' || !FINAL_COHORT.includes(app.stage) || !inFinalRound(cycle)) {
-    return none
-  }
+  if (!app || app.status === 'withdrawn' || !inFinalRound(cycle)) return none
+  if (!FINAL_COHORT.includes(applicantFacingStage(app.stage, cycle.current_stage))) return none
 
   const { data, error } = await serviceClient(env)
     .from('interview_slots')
@@ -250,7 +250,7 @@ export async function myInterview(env: Bindings, actor: Actor, cycleId: string) 
   return {
     open: cycle.interviews_open,
     booking: mine ? shown(mine) : null,
-    slots: cycle.interviews_open && app.status !== 'rejected'
+    slots: cycle.interviews_open
       ? rows
           .filter((s) => s !== mine && s.interview_bookings.length < s.capacity && Date.parse(s.starts_at) > Date.now())
           .map(shown)
@@ -263,7 +263,5 @@ export async function setMyInterview(env: Bindings, actor: Actor, cycleId: strin
   requireSignedIn(actor)
   const app = await findOwn(env, actor, cycleId)
   if (!app) throw notFound('application not found for this cycle')
-  // The database's refusal would say they are out before that is announced.
-  if (slotId && app.status === 'rejected') throw conflict('That time is no longer available. Pick another.')
   await book(env, actor, app.id, slotId, true)
 }

@@ -7,8 +7,9 @@
 --   I4. An admin is held to none of those, but still to the room's capacity.
 --   I5. Only someone still in the final round can be booked, and only into their
 --       own cycle's times.
---   I6. Withdrawing or being rejected gives up an interview to come, not a past one.
+--   I6. Withdrawing gives up an interview to come, not a past one.
 --   I7. A booked time can't be deleted; deleting the cycle takes everything.
+--   I8. A decision, not announced yet, changes nothing about booking.
 -- ===========================================================================
 
 begin;
@@ -91,11 +92,26 @@ begin
   raise notice '  [PASS] I5: only final round applicants, in their own cycle';
 
   update applications set status = 'withdrawn' where id = '6a000000-0000-4000-8000-0000000000a2';
-  update applications set status = 'rejected' where id = '6a000000-0000-4000-8000-0000000000a3';
+  update applications set status = 'withdrawn' where id = '6a000000-0000-4000-8000-0000000000a3';
   if pg_temp.slot(2) is not null or pg_temp.slot(3) is distinct from '4' then
     raise exception '  [FAIL] I6: % %', pg_temp.slot(2), pg_temp.slot(3);
   end if;
   raise notice '  [PASS] I6: leaving gives up only an interview to come';
+
+  -- Through the function Deliberation calls, which moves them to 'decision' too.
+  update cycles set current_stage = 'group_showcase' where id = '6a000000-0000-4000-8000-0000000000c1';
+  update cycles set interviews_open = true where id = '6a000000-0000-4000-8000-0000000000c1';
+  v := array[pg_temp.book(1, 2, true)];
+  for i in 1..2 loop
+    perform public.batch_set_candidate_status_for_actor(
+      array['6a000000-0000-4000-8000-0000000000a1']::uuid[], (array['rejected', 'accepted'])[i]::application_status, null, null);
+    v := v || array[(select stage::text from applications where id = '6a000000-0000-4000-8000-0000000000a1'), pg_temp.slot(1),
+                    pg_temp.book(1, 1, true), pg_temp.book(1, 0, true), pg_temp.book(1, 2, true)];
+  end loop;
+  if v <> array['ok', 'decision', '2', 'ok', 'ok', 'ok', 'decision', '2', 'ok', 'ok', 'ok'] then
+    raise exception '  [FAIL] I8: %', v;
+  end if;
+  raise notice '  [PASS] I8: a decision leaves the booking and the choice alone';
 
   v := '{}';
   begin

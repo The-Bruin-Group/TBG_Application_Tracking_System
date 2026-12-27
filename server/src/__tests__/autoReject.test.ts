@@ -2,6 +2,7 @@ import { describe, it, afterEach } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   AUTO_REJECT_NOTE_PREFIX,
+  applicantFacingStage,
   applicantFacingStatus,
   autoRejectByCohort,
 } from '../data/autoReject'
@@ -116,5 +117,19 @@ describe('applicantFacingStatus', () => {
   it('always shows in progress and the applicant\'s own withdrawal', () => {
     assert.equal(applicantFacingStatus('in_progress', 'application'), 'in_progress')
     assert.equal(applicantFacingStatus('withdrawn', 'application'), 'withdrawn')
+  })
+})
+
+describe('applicantFacingStage', () => {
+  it('never runs ahead of the cycle, whatever a decision did to the row', () => {
+    // Accepted or rejected in the final round, and advanced out of a coffee chat.
+    assert.equal(applicantFacingStage('decision', 'group_showcase'), 'group_showcase')
+    assert.equal(applicantFacingStage('group_showcase', 'coffee_chat'), 'coffee_chat')
+    assert.equal(applicantFacingStage('coffee_chat', 'application'), 'application')
+  })
+  it('shows the real one once the cycle is there, and never moves anyone on', () => {
+    assert.equal(applicantFacingStage('decision', 'decision'), 'decision')
+    assert.equal(applicantFacingStage('coffee_chat', 'group_showcase'), 'coffee_chat')
+    assert.equal(applicantFacingStage('group_showcase', null), 'group_showcase')
   })
 })
