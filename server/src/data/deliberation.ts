@@ -245,7 +245,7 @@ export async function candidateDeliberationDetail(env: Bindings, actor: Actor, a
 /** Yes and No votes per candidate for one round (staff). Candidates with none are left out. */
 export async function deliberationVoteTally(env: Bindings, actor: Actor, cycleId: string, stage: Stage) {
   requireStaff(actor)
-  const { data, error } = await serviceClient(env).rpc('deliberation_vote_tally', { p_cycle: cycleId, p_stage: stage })
+  const { data, error } = await serviceClient(env).rpc('deliberation_vote_tally', { p_cycle: cycleId, p_stage: cohortStage(stage) })
   if (error) throw new Error(`deliberation votes read failed: ${error.message}`)
   return data ?? []
 }
@@ -284,6 +284,7 @@ export async function advanceToNextRound(env: Bindings, actor: Actor, appId: str
  * checks are the ones that hold:
  *   - the voter is always the caller (the browser used to send user_id);
  *   - the cycle is the application's own, never taken from the request;
+ *   - Group Showcase and Final Round are one round, so they share one vote;
  *   - members vote only during the deliberation phase; admins any time.
  */
 export async function castVote(
@@ -310,7 +311,7 @@ export async function castVote(
         cycle_id: app.cycle_id,
         application_id: input.application_id,
         user_id: actor.id,
-        stage: input.stage,
+        stage: cohortStage(input.stage),
         vote: input.vote,
         updated_at: new Date().toISOString(),
       },

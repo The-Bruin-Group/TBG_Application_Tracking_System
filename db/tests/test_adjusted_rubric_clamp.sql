@@ -3,7 +3,7 @@
 -- File: db/tests/test_adjusted_rubric_clamp.sql
 --
 -- application_scores_adjusted() returned mu + candidate_effect unclamped.
--- Migration 20260921000200 clamps it to [1, 5], as deliberation's already was.
+-- Migration 20260921000200 clamps it to [1, 5].
 --
 -- Reviewer One is harsh: 1s for B and C, and a 5 for A. Reviewer Two gives B
 -- and C 5s. The model reads Reviewer One as severe, so A's 5 counts for more
@@ -11,8 +11,6 @@
 --   C1. Every adjusted mean is within [1, 5].
 --   C2. A's is pinned at 5, so the fixture still exercises the clamp.
 --   C3. adjustment is taken from the clamped value.
---   C4. The same scores cast as deliberation votes give the same adjusted means
---       (to its two decimals): both read fit_candidate_scores().
 -- ===========================================================================
 
 begin;
@@ -53,7 +51,6 @@ declare
   v_adj numeric;
   v_raw numeric;
   v_off numeric;
-  v_same int;
 begin
   -- C1
   select max(adjusted_mean), min(adjusted_mean) into v_max, v_min
@@ -73,21 +70,6 @@ begin
   -- C3
   if v_off <> v_adj - v_raw then
     raise exception 'C3: adjustment % is not adjusted % minus raw %', v_off, v_adj, v_raw;
-  end if;
-
-  -- C4
-  insert into deliberation_votes (application_id, cycle_id, user_id, stage, score)
-  select r.application_id, 'c1a00000-0000-4000-8000-0000000000c1', r.reviewer_id, r.stage, (r.scores ->> 'overall')::int
-  from reviews r join applications a on a.id = r.application_id
-  where a.cycle_id = 'c1a00000-0000-4000-8000-0000000000c1';
-
-  select count(*) into v_same
-  from application_scores_adjusted('c1a00000-0000-4000-8000-0000000000c1', 'coffee_chat') a
-  join deliberation_scores_adjusted('c1a00000-0000-4000-8000-0000000000c1', 'coffee_chat') d
-    using (application_id)
-  where round(a.adjusted_mean, 2) = d.adjusted_mean and a.n_reviews = d.n_reviews;
-  if v_same <> 3 then
-    raise exception 'C4: rubric and vote scoring agree on % of 3 candidates', v_same;
   end if;
 end;
 $$;

@@ -274,8 +274,7 @@ export function deliberationRosterQuery(cycleId: string | undefined, stage: Stag
 }
 
 /**
- * Yes and No votes per candidate for a round. Group Showcase reads its own
- * round and the final round together, as the deliberation screen shows them.
+ * Yes and No votes per candidate for a round.
  *
  * Votes are cast from the applicant drawer, which invalidates this key by its
  * ['deliberation-vote-tally', cycleId] prefix.
@@ -283,13 +282,7 @@ export function deliberationRosterQuery(cycleId: string | undefined, stage: Stag
 export function deliberationVoteTallyQuery(cycleId: string | undefined, stage: Stage) {
   return {
     queryKey: ['deliberation-vote-tally', cycleId, stage] as const,
-    queryFn: (): Promise<DeliberationVoteTally[]> =>
-      stage === 'group_showcase'
-        ? Promise.all([
-            getDeliberationVoteTally(cycleId!, 'group_showcase'),
-            getDeliberationVoteTally(cycleId!, 'final_round'),
-          ]).then(([a, b]) => [...a, ...b])
-        : getDeliberationVoteTally(cycleId!, stage),
+    queryFn: (): Promise<DeliberationVoteTally[]> => getDeliberationVoteTally(cycleId!, stage),
   }
 }
 
