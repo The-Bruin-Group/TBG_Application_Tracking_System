@@ -10,10 +10,9 @@ import { chunks } from './shape'
  * transfers are left for review: a first-year transfer is the kind of applicant
  * the room still wants to see.
  *
- * Only NEW applications, from both ways one arrives — the portal and the
- * admin CSV import. A resubmission or an overwrite
- * never rejects, so an admin who resets an auto-rejected applicant (a form
- * answered with the wrong year) is not overruled by the next submission.
+ * Only NEW applications. A resubmission never rejects, so an admin who resets an
+ * auto-rejected applicant (a form answered with the wrong year) is not overruled
+ * by the next submission.
  *
  * No email: the decision goes out with everyone else's through Notify, and the
  * applicant portal holds every decision back until the cycle reaches the

@@ -50,8 +50,8 @@ describe('architecture', () => {
   })
 
   it('nothing outside data/ sends the service key as a credential', () => {
-    // The raw Storage upload in data/documentSync.ts is the one place the key
-    // travels without the client; it has to stay behind the same boundary.
+    // Nothing sends the key without the client today; if something has to, it
+    // stays behind the same boundary.
     const offenders = files
       .filter((f) => !f.path.startsWith('data/'))
       .filter((f) => /(Bearer|apikey)[^\n]*SUPABASE_SERVICE_ROLE_KEY/.test(f.code))

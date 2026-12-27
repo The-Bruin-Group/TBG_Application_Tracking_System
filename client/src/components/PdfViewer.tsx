@@ -14,10 +14,10 @@ export interface PdfViewerProps {
   maxHeight?: string
   onLoadSuccess?: (numPages: number) => void
   /**
-   * Import state of the underlying document row. Files from a spreadsheet import are fetched
-   * out of Drive asynchronously, so a document can legitimately exist with no
-   * bytes behind it yet — without this the viewer reports "not uploaded", which
-   * is wrong and sends reviewers chasing applicants who did nothing wrong.
+   * Whether the document's file is in the bucket. Only an old spreadsheet import
+   * can be anything but 'ready': its file was never copied across. Without this
+   * the viewer reports "not uploaded", which is wrong and sends reviewers
+   * chasing applicants who did nothing wrong.
    */
   syncStatus?: 'pending' | 'ready' | 'failed' | null
 }
@@ -43,8 +43,8 @@ export default function PdfViewer({
   const renderTaskRef = useRef<RenderTask | null>(null)
 
   const resolvedUrl = resolveDocumentUrl(url)
-  // Bytes are not there yet (or never will be); there is nothing for pdf.js to
-  // fetch and the states below explain why instead of guessing.
+  // The file never reached the bucket; there is nothing for pdf.js to fetch, and
+  // the state below explains why instead of guessing.
   const unavailable = syncStatus === 'pending' || syncStatus === 'failed'
 
   // 1. Load the PDF Document
@@ -175,40 +175,25 @@ export default function PdfViewer({
   }
 
   if (unavailable) {
-    const failed = syncStatus === 'failed'
     return (
       <div
-        className={`flex flex-col items-center justify-center gap-3 rounded-lg border border-dashed ${
-          failed ? 'border-danger/30 bg-danger-bg/60' : 'border-slate-200 bg-slate-50'
-        } p-8 text-center text-sm ${minHeight} ${className}`}
-        aria-label={`${title} ${failed ? 'could not be imported' : 'still importing'}`}
+        className={`flex flex-col items-center justify-center gap-3 rounded-lg border border-dashed border-danger/30 bg-danger-bg/60 p-8 text-center text-sm ${minHeight} ${className}`}
+        aria-label={`${title} could not be imported`}
       >
-        <div
-          className={`flex h-12 w-12 items-center justify-center rounded-full ${
-            failed ? 'bg-danger-bg text-danger' : 'bg-bruin-50 text-bruin-600'
-          }`}
-        >
+        <div className="flex h-12 w-12 items-center justify-center rounded-full bg-danger-bg text-danger">
           <svg className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
             <path
               strokeLinecap="round"
               strokeLinejoin="round"
               strokeWidth={2}
-              d={
-                failed
-                  ? 'M12 9v2m0 4h.01M5 19h14a2 2 0 001.84-2.75L13.74 4a2 2 0 00-3.48 0L3.16 16.25A2 2 0 005 19z'
-                  : 'M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z'
-              }
+              d="M12 9v2m0 4h.01M5 19h14a2 2 0 001.84-2.75L13.74 4a2 2 0 00-3.48 0L3.16 16.25A2 2 0 005 19z"
             />
           </svg>
         </div>
         <div>
-          <p className="font-semibold text-slate-800">
-            {failed ? 'Could not import this document' : 'Still importing'}
-          </p>
+          <p className="font-semibold text-slate-800">Could not import this document</p>
           <p className="mt-0.5 text-xs text-slate-500">
-            {failed
-              ? 'An admin can see the reason on the Import Applications page.'
-              : 'The file is being copied across from Google Drive. Check back shortly.'}
+            This file was never copied across from the old spreadsheet import.
           </p>
         </div>
       </div>

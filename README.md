@@ -27,8 +27,7 @@ The browser has no access to the database at all.
   admins can view past cycles without disturbing the live one.
 - **Application designer** — an admin defines a cycle's written prompts on the Application
   screen (add, edit, reorder, remove, set required/scored/word-limit); applicants answer
-  them in-app at `/apply`. For applications collected elsewhere, an admin can import a
-  spreadsheet, which fetches the linked files from Drive in the background.
+  them in-app at `/apply`.
 
 ## Tech stack
 
@@ -107,8 +106,7 @@ server/            Cloudflare Worker backend (Hono; the only database client)
     authz/       Who may do what: pure functions over the actor and the rows
     data/        The only place the service-role client is held
     routes/      One router per resource
-    queue/       Drive document import and the sweep that re-enqueues stalls
-    lib/         HTTP helpers, Drive auth, outbound email
+    lib/         HTTP helpers, outbound email
     types.ts     Zod request/response schemas + shared types
 client/src/        React + Vite frontend
   api/           Typed fetch wrappers over the Worker's API — no database access

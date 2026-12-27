@@ -237,7 +237,7 @@ export default function Cycles() {
         <Card>
           <p className="text-sm text-slate-600">
             Start a cycle to begin. Creating one also sets up its written prompts, which the
-            spreadsheet import and the grading screens both read.
+            application form and the grading screens both read.
           </p>
         </Card>
       )}

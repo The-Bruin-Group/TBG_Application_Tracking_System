@@ -27,47 +27,14 @@
     // SPA for client routes via the ASSETS binding.
     "run_worker_first": ["/api/*", "/health"]
   },
-  // Asynchronous import of the Drive files a spreadsheet import links to. The
-  // import writes the documents rows and enqueues; a consumer pulls the bytes
-  // out of Drive into Supabase Storage, so a few hundred files never have to
-  // fit inside one request.
-  //
-  // Both queues must exist before `wrangler deploy` will accept this config:
-  //   npx wrangler queues create doc-sync
-  //   npx wrangler queues create doc-sync-dlq
-  "queues": {
-    "producers": [
-      { "queue": "doc-sync", "binding": "DOC_SYNC" }
-    ],
-    "consumers": [
-      {
-        "queue": "doc-sync",
-        "max_batch_size": 10,
-        "max_batch_timeout": 30,
-        // Five attempts with backoff, then the message lands in the DLQ rather
-        // than being dropped. A resume nobody can recover is worse than a
-        // message sitting somewhere visible.
-        "max_retries": 5,
-        "dead_letter_queue": "doc-sync-dlq",
-        // The throttle. Three concurrent consumers is roughly a file a second,
-        // which drains a full cycle in well under an hour while nobody is
-        // waiting on it — and keeps peak memory low enough that streaming a
-        // batch of 10 never approaches the Worker's 128 MB ceiling.
-        "max_concurrency": 3
-      }
-    ]
-  },
-
-  // Re-enqueues document rows whose import stalled — including any whose
-  // enqueue itself failed, which is the one case the queue cannot self-heal.
+  // No scheduled jobs. Stated as an empty list rather than left out, because
+  // wrangler leaves a deployed schedule running when the key is missing.
   "triggers": {
-    "crons": ["*/15 * * * *"]
+    "crons": []
   },
 
-  // Workers Logs, so the doc-sync consumer and the reconcile sweep are
-  // visible in the dashboard — their console.error lines are the only record
-  // of a message being retried, dropped, or skipped. invocation_logs adds one
-  // entry per invocation (fetch, queue batch, cron) alongside them.
+  // Workers Logs, so the Worker's console.error lines are visible in the
+  // dashboard. invocation_logs adds one entry per request alongside them.
   "observability": {
     "logs": {
       "enabled": true,

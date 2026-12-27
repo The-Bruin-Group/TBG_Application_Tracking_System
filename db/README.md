@@ -190,7 +190,9 @@ ordered prompt set in one transaction — updating prompts kept (by id), inserti
 with a generated `key`, deleting removed ones, and renumbering `position` to array order.
 
 The earlier ingestion paths — the `import_applications` spreadsheet importer and the Google
-Forms webhook sync (`sync_form_submission`) — were removed in migration 037.
+Forms webhook sync (`sync_form_submission`) — were removed in migration 037. The Worker's
+own spreadsheet importer and its Google Drive queue followed in December 2026: every
+application now comes through `/apply`.
 
 ## Applying it
 
@@ -289,7 +291,7 @@ testing instead of the old mock fixtures:
 | --- | --- |
 | Applicants | 300 generated resumes (`synthetic/output/pdf`) + LaTeX sources |
 | Written answers | `why_tbg` / `why_consulting` per applicant, each under the 250-word limit |
-| Import sheet | `synthetic/output/responses.csv`, columns aligned to the spreadsheet importer |
+| Import sheet | `synthetic/output/responses.csv`, one row per applicant; nothing in the app loads it |
 
 Regenerate with `python3 synthetic/generate_resumes.py --count 300` then
 `python3 synthetic/generate_responses.py`. `synthetic/output/` is gitignored, so the

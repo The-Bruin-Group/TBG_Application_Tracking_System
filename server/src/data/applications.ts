@@ -138,6 +138,30 @@ function documentRows(payload: DocumentFields, owner: StoragePathOwner) {
     })
 }
 
+/**
+ * A file replaced through the form is in the bucket, so its row is 'ready'
+ * even if an old spreadsheet import left it 'pending' or 'failed'.
+ *
+ * Only kinds sent with a size, which the form does for a new upload and never
+ * for a file it is merely sending back. Those keep their status: an import that
+ * never landed has no bytes, and 'ready' would show reviewers a broken file.
+ */
+async function markReplacedFilesReady(env: Bindings, appId: string, payload: DocumentFields) {
+  const replaced: DocumentKind[] = []
+  if (payload.resume_byte_size) replaced.push('resume')
+  if (payload.name_blocked_resume_byte_size) replaced.push('name_blocked_resume')
+  if (payload.headshot_byte_size) replaced.push('headshot')
+  if (replaced.length === 0) return
+
+  const { error } = await serviceClient(env)
+    .from('documents')
+    .update({ sync_status: 'ready', sync_error: null, source_file_id: null })
+    .eq('application_id', appId)
+    .in('kind', replaced)
+    .neq('sync_status', 'ready')
+  if (error) throw new Error(`document status update failed: ${error.message}`)
+}
+
 function responseRows(appId: string, responses: { prompt_id?: string | null; answer?: string | null }[]) {
   return responses
     .filter((r) => r.prompt_id)
@@ -168,7 +192,7 @@ function formRefusal(what: string, error: { code?: string; message: string }): E
 /**
  * An application is unique per cycle by account and by email. Only the first is
  * certainly the caller's own; the other can belong to a different account, or be
- * a row an admin imported, which the applicant cannot see, so "you already have
+ * a row imported from a past spreadsheet, which the applicant cannot see, so "you already have
  * one" would send them looking for something not there.
  */
 function duplicateRefusal(message: string): HttpError {
@@ -187,8 +211,8 @@ function duplicateRefusal(message: string): HttpError {
  * (live cycle, open date, deadline) is checked first and nothing is written.
  *
  * The UCLA UID comes from the account, never the request: it is what keeps one
- * person to one application per cycle, across this form and the spreadsheet
- * import, so an applicant must not be able to type someone else's.
+ * person to one application per cycle, so an applicant must not be able to
+ * type someone else's.
  *
  * The id is generated here so every document path can be checked before the
  * first write. The five writes are not one transaction; if a later one fails the
@@ -319,6 +343,7 @@ export async function updateApplication(
   if (docs.length > 0) {
     const { error } = await db.from('documents').upsert(docs, { onConflict: 'application_id,kind' })
     if (error) throw formRefusal('documents upsert', error)
+    await markReplacedFilesReady(env, appId, payload)
   }
 
   return loadApplicationView(env, appId, actor)

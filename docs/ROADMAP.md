@@ -14,7 +14,7 @@ The database is live and screens read live data.
 
 - [x] `/scoreboard` — reviewer progress
 - [x] `/rankings` — calibrated ranking and live pairwise assignment generator
-- [x] `/cycles`, `/import`, `/team`
+- [x] `/cycles`, `/team`
 - [x] `/grade` — grading queue, dynamic round rubrics, saving reviews to Postgres
 - [x] `/compare` — name-blind pairwise queue and submitting comparisons to Supabase
 - [x] `/home` — admin overview counts and the attention list
@@ -121,7 +121,6 @@ no assignment UI — `review_assignments` is populated only by seed data.
       in `20261002000000_retire_staff_allowlist.sql` — admins promote existing accounts)
 - [x] Name-blind resume round, per cycle (enforced in the database at the time; since
       the authorization move it is `namesVisible` in the Worker)
-- [x] Spreadsheet import with column mapping and all-or-nothing validation
 - [x] Cycle lifecycle: create, switch, advance, with prompts and rubric inherited
 - [x] All scoring moved to Postgres, verified numerically identical to the old
       TypeScript implementation
