@@ -1,5 +1,5 @@
 import type { Question } from '../api/applications'
-import type { Cycle } from '../types'
+import type { Cycle, GpaType } from '../types'
 import { UCLA_MAJORS } from './uclaData'
 import { countWords } from './wordCount'
 
@@ -54,6 +54,34 @@ export function splitMajors(stored: string): { primary: string; secondary: strin
 export const majorOptions = (current: string): string[] =>
   !current || UCLA_MAJORS.includes(current) ? UCLA_MAJORS : [current, ...UCLA_MAJORS]
 
+/**
+ * Which GPA to ask for. In the fall, first-years have no UCLA grades yet: a
+ * freshman reports high school, a transfer their community college. A transfer
+ * is a first-year graduating within two years of the cycle, which is how the
+ * database files them (derive_grade_cohort in db/schema.sql).
+ */
+export function gpaQuestion(
+  cycle: Pick<Cycle, 'season' | 'year'> | null | undefined,
+  standing: string,
+  gradYear: number,
+): { type: GpaType; label: string; hint: string } {
+  if (cycle?.season !== 'fall' || standing !== 'freshman') {
+    return { type: 'college', label: 'Cumulative college GPA', hint: 'Overall cumulative UCLA GPA, up to 4.00.' }
+  }
+  if (gradYear && gradYear <= cycle.year + 2) {
+    return {
+      type: 'college',
+      label: 'Community college GPA',
+      hint: 'Transfers applying in Fall report their community college GPA, up to 4.00.',
+    }
+  }
+  return {
+    type: 'high_school',
+    label: 'High school GPA',
+    hint: 'Unweighted, up to 4.00. Transfers: enter your graduation year above, and this will ask for your community college GPA.',
+  }
+}
+
 /** The profile fields an admin can switch off in the Application Designer. */
 export type OptionalField =
   | 'middle_name'
@@ -81,6 +109,82 @@ export function toggleOption(answer: string, option: string, options: string[]):
   const chosen = new Set(selectedOptions(answer))
   if (!chosen.delete(option)) chosen.add(option)
   return options.filter((o) => chosen.has(o)).join('\n')
+}
+
+/** What step 1 needs to know about the form; a slice of the page's form state. */
+export interface ProfileFields {
+  first_name: string
+  last_name: string
+  email: string
+  phone: string
+  standing: string
+  grad_year: number
+  majors: string
+  gpa: number
+}
+
+/**
+ * What is wrong with step 1, in words that name the field, or null when it is
+ * ready. Empty fields are listed together; a bad value is explained on its own.
+ *
+ * `savedGradYear` is the year already on a submitted application, which is
+ * accepted even outside the range so it cannot block an unrelated edit.
+ */
+export function profileProblem(
+  form: ProfileFields,
+  config: Cycle['field_config'],
+  cycleYear: number,
+  savedGradYear?: number,
+): string | null {
+  const missing = [
+    !form.first_name.trim() && 'first name',
+    !form.last_name.trim() && 'last name',
+    !form.email.trim() && 'email address',
+    fieldEnabled(config, 'phone') && !form.phone.trim() && 'phone number',
+    !form.standing && 'years at UCLA',
+    !form.grad_year && 'graduation year',
+    !form.majors.trim() && 'primary major',
+    fieldEnabled(config, 'gpa') && !form.gpa && 'GPA',
+  ].filter(Boolean)
+  if (missing.length > 0) return `Please fill in: ${missing.join(', ')}.`
+
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim())) return 'Enter a valid email address.'
+
+  const { min, max } = gradYearRange(cycleYear)
+  if (form.grad_year !== savedGradYear && (form.grad_year < min || form.grad_year > max)) {
+    return `Enter a graduation year between ${min} and ${max}.`
+  }
+  if (fieldEnabled(config, 'gpa') && (form.gpa < 0 || form.gpa > 4)) {
+    return 'Enter your unweighted GPA, which can be at most 4.00.'
+  }
+  return null
+}
+
+export interface ApplicationDraft<Form> {
+  form: Form
+  responses: Record<string, string>
+  currentStep: number
+  /**
+   * The submitted application these edits started from, serialized; absent for
+   * an application not submitted yet.
+   */
+  base?: string
+}
+
+/**
+ * Read a saved draft, or null if there is none that applies now. `base` must
+ * match: edits made against an older version of the application (it has since
+ * been saved from another tab, or corrected by an admin) would overwrite the
+ * newer one, and a pre-submission draft is not an edit at all.
+ */
+export function readDraft<Form>(raw: string | null, base?: string): ApplicationDraft<Form> | null {
+  if (!raw) return null
+  try {
+    const draft = JSON.parse(raw) as ApplicationDraft<Form>
+    return draft?.form && draft.base === base ? draft : null
+  } catch {
+    return null
+  }
 }
 
 export const wordLimit = (q: Pick<Question, 'word_limit'>): number => q.word_limit || 250
