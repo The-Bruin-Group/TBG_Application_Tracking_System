@@ -11,7 +11,7 @@ const realFetch = globalThis.fetch
 
 async function health(env: Record<string, string>) {
   const res = await app.request('/health', {}, env)
-  return { status: res.status, body: (await res.json()) as { status: string; config: Record<string, boolean> } }
+  return { status: res.status, body: (await res.json()) as { status: string; version: string | null; config: Record<string, boolean> } }
 }
 
 describe('/health', () => {
@@ -31,6 +31,11 @@ describe('/health', () => {
     assert.equal(status, 200)
     assert.equal(body.status, 'ok')
     assert.equal(body.config.supabase_service_role_key, true)
+  })
+
+  it('names the commit it was deployed from, which the smoke test waits for', async () => {
+    assert.equal((await health({ ...ENV, DEPLOY_VERSION: 'abc123' })).body.version, 'abc123')
+    assert.equal((await health(ENV)).body.version, null)
   })
 
   it('is not ready without the service key, and says which setting is missing', async () => {
