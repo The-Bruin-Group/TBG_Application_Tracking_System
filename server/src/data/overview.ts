@@ -3,6 +3,7 @@ import type { Actor } from '../authz/actor'
 import { requireAdmin } from '../authz/policies'
 import { cohortStage, roundLabel } from '../lib/stages'
 import { serviceClient } from './client'
+import { chunks } from './shape'
 
 /** The database client, typed from the one data/client.ts builds. */
 type Db = ReturnType<typeof serviceClient>
@@ -95,38 +96,28 @@ export async function adminOverview(env: Bindings, actor: Actor, cycleId: string
   return computeAdminOverview(cycleId, serviceClient(env))
 }
 
-/** Comparisons per page, and the most pages one overview reads (subrequest budget). */
-const COMPARISON_PAGE = 1000
-const COMPARISON_PAGES = 25
+/** Rows per page, and the most pages one read takes (subrequest budget). */
+const PAGE = 1000
+const MAX_PAGES = 25
 
 /**
- * Every pairwise comparison in the cycle, a page at a time in a fixed order.
- * The browser read them in one unpaged select, which PostgREST cut at 1,000
- * rows — so on a large cycle the resume-round coverage numbers were computed
- * from a partial, arbitrary slice.
+ * Every row of a read, a page at a time. PostgREST silently stops an unpaged
+ * select at 1,000 rows, which turns a count into a wrong number. `read` must
+ * order by something unique, or pages can repeat and skip rows.
  */
-async function allComparisons(db: Db, cycleId: string) {
-  const rows: {
-    id: string
-    application_a_id: string
-    application_b_id: string
-    winner_application_id: string | null
-    submitted_at: string | null
-    reviewer_id: string
-  }[] = []
-  for (let page = 0; page < COMPARISON_PAGES; page++) {
-    const from = page * COMPARISON_PAGE
-    const { data, error } = await db
-      .from('pairwise_comparisons')
-      .select('id, application_a_id, application_b_id, winner_application_id, submitted_at, reviewer_id')
-      .eq('cycle_id', cycleId)
-      .order('id')
-      .range(from, from + COMPARISON_PAGE - 1)
-    if (error) throw new Error(`Failed to load comparisons for overview: ${error.message}`)
+async function everyRow<T>(
+  what: string,
+  read: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: { message: string } | null }>,
+): Promise<T[]> {
+  const rows: T[] = []
+  for (let page = 0; page < MAX_PAGES; page++) {
+    const from = page * PAGE
+    const { data, error } = await read(from, from + PAGE - 1)
+    if (error) throw new Error(`Failed to load ${what} for overview: ${error.message}`)
     rows.push(...(data ?? []))
-    if (!data || data.length < COMPARISON_PAGE) return rows
+    if (!data || data.length < PAGE) return rows
   }
-  console.warn(`overview: stopped after ${COMPARISON_PAGES * COMPARISON_PAGE} comparisons in cycle ${cycleId}`)
+  console.warn(`overview: stopped after ${MAX_PAGES * PAGE} ${what}`)
   return rows
 }
 
@@ -161,16 +152,14 @@ export async function computeAdminOverview(cycleId: string, db: Db): Promise<Adm
   const currentCohort = cohortStage(currentStage)
 
   // 2. Query all applications in this cycle
-  const { data: appRows, error: appErr } = await db
-    .from('applications')
-    .select('id, stage, status, pool, applicant_id')
-    .eq('cycle_id', cycleId)
-
-  if (appErr) {
-    throw new Error(`Failed to load applications for overview: ${appErr.message}`)
-  }
-
-  const allApps = appRows ?? []
+  const allApps = await everyRow('applications', (from, to) =>
+    db
+      .from('applications')
+      .select('id, stage, status, pool, applicant_id')
+      .eq('cycle_id', cycleId)
+      .order('id')
+      .range(from, to),
+  )
   const activeApps = allApps.filter((a) => a.status !== 'withdrawn')
   const applicants = activeApps.length
 
@@ -233,29 +222,23 @@ export async function computeAdminOverview(cycleId: string, db: Db): Promise<Adm
     // -------------------------------------------------------------------------
     // Round 1 Resume Screen: Pairwise Comparison Queue
     // -------------------------------------------------------------------------
-    try {
-      const { data, error: pwErr } = await db.rpc(
-        'pairwise_reviewer_progress',
-        { p_cycle: cycleId },
-      )
-      if (!pwErr && data) {
-        pwProg = data
-        graders_total = pwProg.length
-        graders_active = pwProg.filter((p: any) => (p.submitted || 0) > 0).length
-        graders_not_started = pwProg.filter(
-          (p: any) => (p.assigned || 0) > 0 && (p.submitted || 0) === 0,
-        ).length
-        graders_behind = pwProg.filter((p: any) => (p.open || 0) > 0).length
-        total_reviews = pwProg.reduce(
-          (acc: number, p: any) => acc + (p.submitted || 0),
-          0,
-        )
-      }
-    } catch {
-      // Graceful RPC fallback
-    }
+    const { data, error: pwErr } = await db.rpc('pairwise_reviewer_progress', { p_cycle: cycleId })
+    if (pwErr) throw new Error(`Failed to load grader progress for overview: ${pwErr.message}`)
+    pwProg = data ?? []
+    graders_total = pwProg.length
+    graders_active = pwProg.filter((p: any) => (p.submitted || 0) > 0).length
+    graders_not_started = pwProg.filter((p: any) => (p.assigned || 0) > 0 && (p.submitted || 0) === 0).length
+    graders_behind = pwProg.filter((p: any) => (p.open || 0) > 0).length
+    total_reviews = pwProg.reduce((acc: number, p: any) => acc + (p.submitted || 0), 0)
 
-    const comparisons = await allComparisons(db, cycleId)
+    const comparisons = await everyRow('comparisons', (from, to) =>
+      db
+        .from('pairwise_comparisons')
+        .select('id, application_a_id, application_b_id, winner_application_id, submitted_at, reviewer_id')
+        .eq('cycle_id', cycleId)
+        .order('id')
+        .range(from, to),
+    )
     drafts = comparisons.filter((c) => c.submitted_at === null).length
 
     const evaluatedAppIds = new Set<string>()
@@ -280,18 +263,31 @@ export async function computeAdminOverview(cycleId: string, db: Db): Promise<Adm
     // Showcase and Final Round are one round graded in two parts; a candidate is
     // reviewed once both are.
     const parts: Stage[] = currentCohort === 'group_showcase' ? ['group_showcase', 'final_round'] : [currentStage]
-    const stageRows = async (table: string, columns: string, stage: Stage): Promise<any[]> => {
-      if (inRoundIds.length === 0) return []
-      const { data } = await db.from(table).select(columns).eq('stage', stage).in('application_id', inRoundIds)
-      return data ?? []
+    // `key` is unique within an application, so with it the order is too.
+    const stageRows = async (table: string, columns: string, key: string, stage: Stage): Promise<any[]> => {
+      const batches = await Promise.all(
+        chunks(inRoundIds).map((ids) =>
+          everyRow<any>(table, (from, to) =>
+            db
+              .from(table)
+              .select(columns)
+              .eq('stage', stage)
+              .in('application_id', ids)
+              .order('application_id')
+              .order(key)
+              .range(from, to),
+          ),
+        ),
+      )
+      return batches.flat()
     }
 
     const [graded, assignments] = await Promise.all([
       Promise.all(
         parts.map(async (part) => {
           const [reviews, scores] = await Promise.all([
-            stageRows('reviews', 'id, application_id, submitted_at', part),
-            stageRows('review_scores', 'application_id, is_complete, submitted_at', part),
+            stageRows('reviews', 'id, application_id, submitted_at', 'reviewer_id', part),
+            stageRows('review_scores', 'application_id, is_complete, submitted_at', 'reviewer_id', part),
           ])
           const complete = scores.filter((s) => s.is_complete && s.submitted_at !== null)
           return {
@@ -305,7 +301,7 @@ export async function computeAdminOverview(cycleId: string, db: Db): Promise<Adm
         }),
       ),
       // Interviews are picked up, never assigned, so only the first part counts.
-      stageRows('review_assignments', 'application_id', parts[0]),
+      stageRows('review_assignments', 'application_id', 'reviewer_id', parts[0]),
     ])
 
     drafts = graded.reduce((n, g) => n + g.drafts, 0)

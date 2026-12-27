@@ -259,9 +259,9 @@ export function PairwiseOperationsPanel({
 
         <p className="ml-auto text-xs text-slate-500">
           <span className="tabular font-semibold text-slate-700">
-            {poolComparisonCount ?? 0}
+            {poolComparisonCount ?? '–'}
           </span>{' '}
-          comparison{(poolComparisonCount ?? 0) === 1 ? '' : 's'} generated across all cohorts
+          comparison{poolComparisonCount === 1 ? '' : 's'} generated across all cohorts
         </p>
       </div>
 
@@ -318,8 +318,10 @@ export function PairwiseOperationsPanel({
 
       {/* 3. Where coverage stands. */}
       <div className="mt-5">
-        {summaryLoading || !assignmentSummary ? (
+        {summaryLoading ? (
           <Spinner label="Loading coverage" />
+        ) : !assignmentSummary ? (
+          <p className="text-sm text-slate-500">Coverage isn’t available right now.</p>
         ) : (
           <PairwiseCoverageSummary
             summary={assignmentSummary}

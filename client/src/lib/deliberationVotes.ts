@@ -1,4 +1,5 @@
 import type { DeliberationVoteTally } from '../api/deliberation'
+import { COHORT_STAGES, type Stage } from '../types'
 
 export interface VoteTally {
   yes: number
@@ -14,4 +15,16 @@ export function talliesByApp(rows: DeliberationVoteTally[]): Map<string, VoteTal
 export function yesPercent({ yes, no }: VoteTally): string {
   const total = yes + no
   return total === 0 ? 'N/A' : `${Math.round((yes / total) * 100)}%`
+}
+
+/**
+ * The round a vote on this candidate is about: the one being deliberated. Someone
+ * already advanced sits in a later round, and a vote saved there would be missing
+ * from this round's count and turn up in the next. Someone cut earlier keeps their
+ * own. Deciding the showcase moves people to Decision, so that is still the showcase.
+ */
+export function voteRound(candidateStage: Stage, cycleStage: Stage): Stage {
+  const place = (s: Stage) => COHORT_STAGES.indexOf(s === 'final_round' ? 'group_showcase' : s)
+  const round = COHORT_STAGES[Math.min(place(candidateStage), place(cycleStage))]
+  return round === 'decision' ? 'group_showcase' : round
 }

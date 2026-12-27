@@ -15,6 +15,8 @@ interface MockDbState {
   review_assignments: any[]
   round_categories: any[]
   rpc_pairwise_reviewer_progress?: any[] | Error
+  /** A table whose reads fail. */
+  failing?: string
 }
 
 function createMockSupabase(db: MockDbState) {
@@ -55,10 +57,11 @@ function createMockSupabase(db: MockDbState) {
           return { data: filtered.length > 0 ? filtered[0] : null, error: null }
         },
         then(resolve: any, _reject: any) {
+          if (db.failing === tableName) return resolve({ data: null, error: { message: 'timed out' } })
           const rows = db[tableName as keyof MockDbState] as any[]
           if (!rows) return resolve({ data: [], error: null })
           const filtered = rows.filter((r) => builder._filters.every((f: any) => f(r)))
-          const page = builder._range ? filtered.slice(builder._range[0], builder._range[1] + 1) : filtered
+          const page = builder._range ? filtered.slice(builder._range[0], builder._range[1] + 1) : filtered.slice(0, 1000) // PostgREST's own cap
           return resolve({ data: page, error: null })
         },
       }
@@ -68,7 +71,7 @@ function createMockSupabase(db: MockDbState) {
     async rpc(fnName: string, _params: any) {
       if (fnName === 'pairwise_reviewer_progress') {
         if (db.rpc_pairwise_reviewer_progress instanceof Error) {
-          throw db.rpc_pairwise_reviewer_progress
+          return { data: null, error: db.rpc_pairwise_reviewer_progress }
         }
         return { data: db.rpc_pairwise_reviewer_progress ?? [], error: null }
       }
@@ -346,7 +349,7 @@ describe('computeAdminOverview', () => {
       assert.strictEqual(draftAttention?.to, '/scoreboard')
     })
 
-    it('falls back gracefully when pairwise_reviewer_progress RPC throws', async () => {
+    it('fails, rather than counting no graders, when their progress can’t be read', async () => {
       const mockSupa = createMockSupabase({
         cycles: [
           {
@@ -380,14 +383,38 @@ describe('computeAdminOverview', () => {
         rpc_pairwise_reviewer_progress: new Error('RPC permission denied or function missing'),
       })
 
-      // Should not throw, should handle fallback smoothly
-      const res = await computeAdminOverview('c1', mockSupa as any)
-      assert.strictEqual(res.applicants, 2)
-      assert.strictEqual(res.in_round, 2)
-      assert.strictEqual(res.reviewed, 2)
-      assert.strictEqual(res.awaiting_review, 0)
-      assert.strictEqual(res.graders_total, 0) // RPC failed
-      assert.strictEqual(res.total_reviews, 0)
+      await assert.rejects(computeAdminOverview('c1', mockSupa as any), /grader progress/)
+    })
+
+    describe('a large interview round', () => {
+      const round = (failing?: string) => {
+        const applications = Array.from({ length: 1200 }, (_, i) => ({
+          id: `app${i}`, stage: 'coffee_chat', status: 'in_progress', cycle_id: 'c1',
+        }))
+        const rows = applications.map((a, i) => ({
+          id: `r${i}`, application_id: a.id, reviewer_id: 'rev1', stage: 'coffee_chat',
+          is_complete: true, submitted_at: '2026-10-20T10:00:00Z',
+        }))
+        return createMockSupabase({
+          cycles: [{ id: 'c1', name: 'Fall 2026', season: 'fall', year: 2026, is_active: true, current_stage: 'coffee_chat' }],
+          applications, reviews: rows, review_scores: rows, review_assignments: rows,
+          pairwise_comparisons: [], round_categories: [], failing,
+        })
+      }
+
+      it('counts past 1,000 rows', async () => {
+        const res = await computeAdminOverview('c1', round() as any)
+        assert.equal(res.applicants, 1200)
+        assert.equal(res.reviewed, 1200)
+        assert.equal(res.total_reviews, 1200)
+        assert.equal(res.awaiting_review, 0)
+      })
+
+      for (const table of ['applications', 'reviews', 'review_scores', 'review_assignments']) {
+        it(`fails when ${table} can’t be read`, async () => {
+          await assert.rejects(computeAdminOverview('c1', round(table) as any), /timed out/)
+        })
+      }
     })
 
     it('computes interview stages rubric coverage, unassigned candidates, and delinquent graders', async () => {

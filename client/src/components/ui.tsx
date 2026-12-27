@@ -332,14 +332,37 @@ export function EmptyState({
 }
 
 /** A load that failed. Shown instead of an empty state, which would say there is nothing there. */
-export function LoadError({ title, onRetry }: { title: string; onRetry: () => void }) {
+export function LoadError({
+  title,
+  hint = 'Check your connection and try again.',
+  action = 'Retry',
+  onRetry,
+}: {
+  title: string
+  hint?: string
+  action?: string
+  onRetry: () => void
+}) {
   return (
     <div role="alert">
       <EmptyState
         title={title}
-        hint="Check your connection and try again."
-        cta={<Button variant="secondary" onClick={onRetry}>Retry</Button>}
+        hint={hint}
+        cta={<Button variant="secondary" onClick={onRetry}>{action}</Button>}
       />
+    </div>
+  )
+}
+
+/** Part of the screen didn't load, and the rest still works. */
+export function LoadWarning({ children, onRetry }: { children: React.ReactNode; onRetry: () => void }) {
+  return (
+    <div
+      role="alert"
+      className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-warning/30 bg-warning-bg px-4 py-3 text-sm text-warning-fg"
+    >
+      <span>{children}</span>
+      <Button variant="secondary" size="sm" onClick={onRetry}>Retry</Button>
     </div>
   )
 }

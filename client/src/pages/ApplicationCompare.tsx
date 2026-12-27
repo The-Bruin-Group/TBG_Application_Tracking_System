@@ -6,6 +6,7 @@ import { submitPairwiseComparison } from '../api/pairwise'
 import { useAuthedSession } from '../context/SessionContext'
 import { useCycle } from '../context/CycleContext'
 import { resolveDocumentUrl } from '../lib/documents'
+import { failedLoads } from '../lib/failedLoads'
 import { COHORT_ORDER } from '../lib/rosterFilters'
 import type {
   ApplicantPool,
@@ -16,7 +17,7 @@ import type {
   User,
 } from '../types'
 import { GRADE_COHORT_LABELS, type Cycle } from '../types'
-import { Button, Card, Drawer, EmptyState, SectionHeading, Spinner, formatDate } from '../components/ui'
+import { Button, Card, Drawer, EmptyState, LoadError, SectionHeading, Spinner, formatDate } from '../components/ui'
 import { GroupHeading, GuidanceDrawer, GuidanceList } from '../components/GuidancePanel'
 import { ArrowRightIcon, CheckIcon, ExternalLinkIcon } from '../components/icons'
 import PdfViewer from '../components/PdfViewer'
@@ -99,10 +100,11 @@ export default function ApplicationCompare() {
   const queryClient = useQueryClient()
   // Disabled without a cycle rather than resolving [], now that the member
   // home reads this key too (lib/queries.ts).
-  const { data, isLoading, dataUpdatedAt } = useQuery({
+  const queueLoad = useQuery({
     ...pairwiseQueueQuery(cycle?.id, user.id, role, targetReviewerId),
     enabled: !!cycle,
   })
+  const { data, isLoading, dataUpdatedAt } = queueLoad
 
   /**
    * Submitted choices waiting on the server, keyed by comparison id.
@@ -289,6 +291,14 @@ export default function ApplicationCompare() {
     return (
       <Card className="p-6">
         <EmptyState title="No active recruitment cycle found." />
+      </Card>
+    )
+  }
+
+  if (failedLoads([queueLoad]).length > 0) {
+    return (
+      <Card>
+        <LoadError title="Couldn't load your comparisons" onRetry={() => void queueLoad.refetch()} />
       </Card>
     )
   }

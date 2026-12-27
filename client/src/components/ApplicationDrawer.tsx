@@ -15,7 +15,9 @@ import { useSession } from '../context/SessionContext'
 import { useCycle } from '../context/CycleContext'
 import { listReviews } from '../api/applications'
 import { DeliberationResumePanel } from './deliberation/DeliberationResumePanel'
-import { Spinner } from './ui'
+import { LoadWarning, Spinner } from './ui'
+import { failedLoads } from '../lib/failedLoads'
+import { voteRound } from '../lib/deliberationVotes'
 import { getRoundReviewNotes } from '../api/scoring'
 import { castDeliberationVote, getMyDeliberationVotes, type DeliberationVote } from '../api/deliberation'
 import { WordCloud } from './WordCloud'
@@ -98,10 +100,11 @@ export default function ApplicationDrawer({
    * once between them. Referrals share the roster's own key — and the drawer
    * opens from the roster, so that one is usually already in hand.
    */
-  const { data: reviews } = useQuery({
+  const reviewsLoad = useQuery({
     queryKey: ['reviews', app.id],
     queryFn: () => listReviews(app.id),
   })
+  const reviews = reviewsLoad.data
   /**
    * Resume and written responses, for admins, in every round (#167).
    *
@@ -129,16 +132,17 @@ export default function ApplicationDrawer({
     })
     return detail.resumeUrl
   }
-  const { data: referrals } = useQuery({
+  const referralsLoad = useQuery({
     ...referralsQuery(cycle?.id),
     enabled: isApplicationRound && !!cycle,
   })
+  const referrals = referralsLoad.data
   // Aggregate note text across the round powers the word cloud (target = this
   // candidate, corpus = everyone else). Staff-only security-definer RPC.
   // The whole round's note text, for the word cloud's corpus. The most
   // expensive read here and the least applicant-specific, so caching it per
   // round is where most of the saving is.
-  const { data: roundNotes } = useQuery({
+  const roundNotesLoad = useQuery({
     queryKey: ['round-review-notes', cycle?.id, scorecardStage],
     queryFn: () =>
       // Group showcase and final round are graded as one cohort, so its corpus
@@ -151,14 +155,17 @@ export default function ApplicationDrawer({
         : getRoundReviewNotes(cycle!.id, scorecardStage),
     enabled: isReviewRound && !!cycle,
   })
-  const { data: adjusted } = useQuery({
+  const roundNotes = roundNotesLoad.data
+  const adjustedLoad = useQuery({
     ...adjustedScoresQuery(cycle?.id, scorecardStage),
     enabled: isReviewRound && !!cycle,
   })
-  const { data: adjustedFinalRound } = useQuery({
+  const adjustedFinalRoundLoad = useQuery({
     ...adjustedScoresQuery(cycle?.id, 'final_round'),
     enabled: scorecardStage === 'group_showcase' && !!cycle,
   })
+  const adjusted = adjustedLoad.data
+  const adjustedFinalRound = adjustedFinalRoundLoad.data
 
   const [selectedTerm, setSelectedTerm] = useState<WordFrequency | null>(null)
 
@@ -167,7 +174,8 @@ export default function ApplicationDrawer({
 
   // Only the signed-in reviewer's own notes, never colleagues'.
   const myReviews = useMemo(() => ownReviews(reviews ?? [], user?.id), [reviews, user?.id])
-  const { data: groupNotes } = useQuery(groupNotesQuery(app.id, user?.id))
+  const groupNotesLoad = useQuery(groupNotesQuery(app.id, user?.id))
+  const groupNotes = groupNotesLoad.data
   const myGroupNote = groupNotes?.notes.find((n) => n.mine)?.text
   const appReferrals = useMemo(
     () => (referrals ?? []).filter((r) => r.application_id === app.id),
@@ -199,18 +207,30 @@ export default function ApplicationDrawer({
 
   // This reviewer's votes for the whole cycle, filtered to one candidate below
   // — so it is per (cycle, reviewer), not per applicant.
-  const { data: myVotes, refetch: refetchVotes } = useQuery<DeliberationVote[]>({
+  const votesLoad = useQuery<DeliberationVote[]>({
     queryKey: ['my-deliberation-votes', cycle?.id, user?.id],
     queryFn: () => getMyDeliberationVotes(cycle!.id, user!.id),
     enabled: !!cycle && !!user,
   })
+  const { data: myVotes, refetch: refetchVotes } = votesLoad
+  const voteStage = voteRound(app.stage, cycle?.current_stage ?? app.stage)
+
+  const missing = failedLoads<{ data: unknown; isError: boolean; refetch: () => unknown }>([
+    reviewsLoad,
+    referralsLoad,
+    roundNotesLoad,
+    adjustedLoad,
+    adjustedFinalRoundLoad,
+    groupNotesLoad,
+    votesLoad,
+  ])
 
   const existingVote = useMemo(() => {
     const v = (myVotes ?? []).find(
-      (vote) => vote.application_id === app.id && vote.stage === scorecardStage,
+      (vote) => vote.application_id === app.id && vote.stage === voteStage,
     )
     return v?.vote ?? null
-  }, [myVotes, app.id, scorecardStage])
+  }, [myVotes, app.id, voteStage])
 
   /** Clicking the vote already cast removes it. */
   async function handleVote(choice: VoteChoice) {
@@ -221,7 +241,7 @@ export default function ApplicationDrawer({
     try {
       await castDeliberationVote({
         applicationId: app.id,
-        stage: scorecardStage,
+        stage: voteStage,
         vote,
       })
       await refetchVotes()
@@ -307,6 +327,11 @@ export default function ApplicationDrawer({
         </div>
 
         <div className="flex-1 space-y-7 px-6 py-6">
+          {missing.length > 0 && (
+            <LoadWarning onRetry={() => missing.forEach((load) => void load.refetch())}>
+              Some of this candidate’s details didn’t load.
+            </LoadWarning>
+          )}
           {/* Deliberation phase voting for members and admins */}
           {cycle?.current_phase === 'deliberation' && (
             <section className="rounded-2xl border border-bruin-200 bg-bruin-50/60 p-4 shadow-xs">
@@ -315,7 +340,7 @@ export default function ApplicationDrawer({
                   <h3 className="text-xs font-bold uppercase tracking-wider text-bruin-900">
                     Deliberation vote
                   </h3>
-                  <p className="text-xs text-slate-500">{roundLabel(scorecardStage)}</p>
+                  <p className="text-xs text-slate-500">{roundLabel(voteStage)}</p>
                 </div>
                 {existingVote ? (
                   <span className="rounded-full bg-bruin-800 px-2.5 py-0.5 text-xs font-semibold text-white">
@@ -323,7 +348,7 @@ export default function ApplicationDrawer({
                   </span>
                 ) : (
                   <span className="rounded-full bg-slate-100 border border-slate-200 px-2.5 py-0.5 text-xs font-medium text-slate-400">
-                    Vote: N/A
+                    {myVotes ? 'Vote: N/A' : 'Vote: –'}
                   </span>
                 )}
               </div>
@@ -333,10 +358,10 @@ export default function ApplicationDrawer({
                   <button
                     key={choice}
                     type="button"
-                    disabled={savingVote}
+                    disabled={savingVote || !myVotes}
                     aria-pressed={existingVote === choice}
                     onClick={() => handleVote(choice)}
-                    className={`cursor-pointer rounded-xl border p-3 text-center text-base font-bold transition-all ${getVoteButtonClasses(choice, existingVote === choice)}`}
+                    className={`cursor-pointer disabled:cursor-default disabled:opacity-50 rounded-xl border p-3 text-center text-base font-bold transition-all ${getVoteButtonClasses(choice, existingVote === choice)}`}
                   >
                     {VOTE_LABELS[choice]}
                   </button>
@@ -396,7 +421,7 @@ export default function ApplicationDrawer({
                     ))}
                   </ul>
                 ) : (
-                  <p className="mt-2 text-sm text-slate-500">No referrals for this candidate.</p>
+                  <p className="mt-2 text-sm text-slate-500">{referrals ? 'No referrals for this candidate.' : '–'}</p>
                 )}
               </section>
             </>
@@ -417,7 +442,7 @@ export default function ApplicationDrawer({
                   hint={
                     myScore?.n_reviews
                       ? `${myScore.n_reviews} review${myScore.n_reviews === 1 ? '' : 's'}`
-                      : 'No complete reviews'
+                      : adjusted ? 'No complete reviews' : '–'
                   }
                 />
                 <ScoreTile
@@ -439,7 +464,7 @@ export default function ApplicationDrawer({
                       hint={
                         myScoreFinalRound?.n_reviews
                           ? `${myScoreFinalRound.n_reviews} review${myScoreFinalRound.n_reviews === 1 ? '' : 's'}`
-                          : 'No complete reviews'
+                          : adjustedFinalRound ? 'No complete reviews' : '–'
                       }
                     />
                     <ScoreTile
@@ -515,7 +540,7 @@ export default function ApplicationDrawer({
                 </div>
               ) : (
                 <p className="mt-2 text-sm text-slate-500">
-                  You haven&rsquo;t recorded any notes on this candidate yet.
+                  {reviews && groupNotes ? 'You haven’t recorded any notes on this candidate yet.' : '–'}
                 </p>
               )}
             </section>
