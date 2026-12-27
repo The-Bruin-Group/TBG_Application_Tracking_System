@@ -12,7 +12,7 @@ import {
 } from '../api/applications'
 import { uploadApplicationDocument } from '../lib/documents'
 import { IMAGE_ACCEPT } from '../lib/imageUploads'
-import { UCLA_MAJORS, UCLA_MINORS } from '../lib/uclaData'
+import { UCLA_MINORS } from '../lib/uclaData'
 import { useAsync } from '../components/useAsync'
 import { Card, EmptyState, SectionHeading, Skeleton, formatDateTime } from '../components/ui'
 import { CheckIcon } from '../components/icons'
@@ -27,7 +27,16 @@ import {
 } from '../types'
 import { analytics } from '../lib/analytics'
 import { AnswerField } from '../components/AnswerField'
-import { answerIsValid, applicationWindow, fieldEnabled, wordLimit, type OptionalField } from '../lib/applicationForm'
+import {
+  answerIsValid,
+  applicationWindow,
+  fieldEnabled,
+  gradYearRange,
+  majorOptions,
+  splitMajors,
+  wordLimit,
+  type OptionalField,
+} from '../lib/applicationForm'
 import { countWords } from '../lib/wordCount'
 
 const HEAR_ABOUT_OPTIONS = (Object.keys(HEAR_ABOUT_LABELS) as HearAbout[]).map((value) => ({
@@ -35,23 +44,8 @@ const HEAR_ABOUT_OPTIONS = (Object.keys(HEAR_ABOUT_LABELS) as HearAbout[]).map((
   label: HEAR_ABOUT_LABELS[value],
 }))
 
-/*
- * Graduation-year window, anchored to the current year rather than written down.
- *
- * These bounds used to be `min={2024} max={2032}` — literal years chosen when
- * the form was built. By 2026 the floor was offering a graduation year two
- * years in the past, and the ceiling was set to start rejecting real transfer
- * and 5th-year applicants. A relative window cannot rot the same way.
- *
- * +6 covers transfers and 5th years; the default of +4 is the common case.
- * Deliberately wider than the app needs — the server is the real constraint
- * (`grad_year` is validated 2000–2100 in server/src/types.ts) and the form has
- * no business being stricter than it without a reason.
- */
-const CURRENT_YEAR = new Date().getFullYear()
-const MIN_GRAD_YEAR = CURRENT_YEAR
-const MAX_GRAD_YEAR = CURRENT_YEAR + 6
-const DEFAULT_GRAD_YEAR = CURRENT_YEAR + 4
+// The common case; the accepted range comes from the cycle (gradYearRange).
+const DEFAULT_GRAD_YEAR = new Date().getFullYear() + 4
 
 const initialFormState = {
   first_name: '',
@@ -168,9 +162,7 @@ export default function ApplicationForm() {
   useEffect(() => {
     if (existingApp) {
       const rawMajors = existingApp.majors ?? existingApp.major ?? ''
-      const parts = rawMajors.split(',').map((s) => s.trim()).filter(Boolean)
-      const primary = parts[0] || ''
-      const secondary = parts[1] || ''
+      const { primary, secondary } = splitMajors(rawMajors)
 
       setForm({
         first_name: existingApp.first_name ?? '',
@@ -340,13 +332,18 @@ export default function ApplicationForm() {
   }
 
   // Step validation rules
+  const gradYears = gradYearRange(cycle?.year ?? new Date().getFullYear())
+  const gradYearValid =
+    (form.grad_year >= gradYears.min && form.grad_year <= gradYears.max) ||
+    // Already on file: don't block an unrelated edit over it.
+    form.grad_year === existingApp?.grad_year
   const hasMajor = Boolean(form.primary_major.trim()) || Boolean(form.majors.trim())
   const step1Valid =
     Boolean(form.first_name.trim()) &&
     Boolean(form.last_name.trim()) &&
     Boolean(form.email.trim()) &&
     (!asks('phone') || Boolean(form.phone.trim())) &&
-    Boolean(form.grad_year) &&
+    gradYearValid &&
     Boolean(form.standing) &&
     hasMajor &&
     (!asks('gpa') || (form.gpa > 0 && form.gpa <= 4.0))
@@ -491,6 +488,18 @@ export default function ApplicationForm() {
               ? `The deadline to apply was ${new Date(cycle.applications_close_at).toLocaleDateString()}.`
               : 'The deadline to apply has passed.'
           }
+        />
+      </Card>
+    )
+  }
+
+  // The status page hides the way here, but the sidebar and the address bar don't.
+  if (existingApp?.status === 'withdrawn') {
+    return (
+      <Card>
+        <EmptyState
+          title="This application has been withdrawn"
+          hint="It can no longer be edited. If this was a mistake, please contact us."
         />
       </Card>
     )
@@ -773,9 +782,9 @@ export default function ApplicationForm() {
                   <input
                     required
                     type="number"
-                    min={MIN_GRAD_YEAR}
-                    max={MAX_GRAD_YEAR}
-                    value={form.grad_year}
+                    min={gradYears.min}
+                    max={gradYears.max}
+                    value={form.grad_year || ''}
                     onChange={(e) => updateField('grad_year', Number(e.target.value))}
                     className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:ring-1 focus:ring-bruin-500"
                   />
@@ -795,7 +804,7 @@ export default function ApplicationForm() {
                     <option value="" disabled>
                       Select UCLA Major…
                     </option>
-                    {UCLA_MAJORS.map((m) => (
+                    {majorOptions(form.primary_major).map((m) => (
                       <option key={m} value={m}>
                         {m}
                       </option>
@@ -811,7 +820,7 @@ export default function ApplicationForm() {
                     className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:ring-1 focus:ring-bruin-500"
                   >
                     <option value="None">None (Single Major)</option>
-                    {UCLA_MAJORS.map((m) => (
+                    {majorOptions(form.secondary_major).map((m) => (
                       <option key={`double-${m}`} value={m}>
                         {m}
                       </option>
@@ -1256,6 +1265,10 @@ export default function ApplicationForm() {
                   key={`btn-continue-${currentStep}`}
                   type="button"
                   onClick={() => {
+                    if (currentStep === 1 && !gradYearValid) {
+                      setError(`Enter a graduation year between ${gradYears.min} and ${gradYears.max}.`)
+                      return
+                    }
                     if (currentStep === 1 && !step1Valid) {
                       setError(
                         'Please fill out all required academic and personal details, including your primary major.',
