@@ -13,7 +13,7 @@ The browser has no access to the database at all.
 ## What it does
 
 - **Name-blind resume review** — during the first round, members read applications with
-  name, email, and phone nulled out at the database. Identity is revealed automatically
+  name, email, and phone withheld by the Worker. Identity is revealed automatically
   once the cycle advances to the coffee chat.
 - **Pairwise ranking** — the resume round is decided by picking the stronger of two
   applications; a Bradley-Terry fit turns those comparisons into a ranking with a
@@ -25,9 +25,13 @@ The browser has no access to the database at all.
   visible to the whole team during the application round.
 - **Cycles** — one live recruiting season at a time, with its own prompts and rubric;
   admins can view past cycles without disturbing the live one.
-- **Application designer** — an admin defines a cycle's written prompts on the Application
-  screen (add, edit, reorder, remove, set required/scored/word-limit); applicants answer
-  them in-app at `/apply`.
+- **Sessions, groups and interviews** — candidates sign up for session and interview times;
+  admins draw groups, check people in, and add make-ups.
+- **Deliberation** — one screen per candidate with scores, notes and a Yes/No vote, from
+  which admins decide, then preview and send the decision emails.
+- **Form builder** — an admin edits a cycle's application form in place on the Application
+  Form screen (steps, standard fields, and questions of several types); applicants fill it
+  in at `/apply`.
 
 ## Tech stack
 
@@ -52,15 +56,15 @@ Three roles, enforced by the Worker:
 | Applicant roster | | ✓ | ✓ |
 | Applicant names during resume round | | roster only¹ | ✓ |
 | Grading queue | | own assignments | all |
-| Cycles, import, team | | | ✓ |
+| Cycles, application form, team | | | ✓ |
 
 ¹ Members see applicant names on the Applicants roster, but the **pairwise
 comparison that decides the resume-round ranking is name-blind** — candidates
 appear there as stable pseudonyms (`Candidate 4F2A`); the Worker withholds names for
 that round (`namesVisible` in `server/src/authz/policies.ts`).
 
-Anyone may sign up; an account with no staff-allowlist entry is an applicant and can reach
-exactly one record — their own application. Staff roles are granted on the Team screen.
+Anyone may sign up. Every new account is an applicant and can reach exactly one record:
+their own application. An admin grants staff roles on the Team screen.
 
 ## Recruitment funnel
 
@@ -77,8 +81,12 @@ on both; `final_round` only marks the interviews' own reviews, rubric and staff 
 
 ```bash
 npm install
-npm run dev        # http://localhost:5173
+npm run dev:api    # the Worker, on http://localhost:8787
+npm run dev        # in a second terminal: http://localhost:5173
 ```
+
+The dev server passes `/api` calls to the Worker, which needs its own secrets: see
+[Local Worker Development](docs/MAINTAINER_RUNBOOK.md#local-worker-development).
 
 Create `client/.env.local` from `client/.env.example` with your Supabase project
 credentials (Settings → API):
@@ -97,13 +105,13 @@ data are covered in [`db/README.md`](db/README.md).
 ```
 db/                The database as source of truth
   schema.sql     Full current schema — a fresh database needs only this
-  seed.sql       Development applicants
+  seed.sql       Intentionally empty (see db/README.md)
   migrations/    Ordered deltas for already-deployed databases
   tests/         SQL grant, role and lifecycle suites
 server/            Cloudflare Worker backend (Hono; the only database client)
   src/
     index.ts     Worker entry: CORS, routing, static-asset fallback
-    middleware/  JWT verification — ES256 via the project JWKS, or HS256
+    middleware/  JWT verification (ES256 via the project JWKS, or HS256), rate limits
     authz/       Who may do what: pure functions over the actor and the rows
     data/        The only place the service-role client is held
     routes/      One router per resource
@@ -117,7 +125,7 @@ client/src/        React + Vite frontend
   components/    Layout, drawers, shared UI primitives
   pages/         One file per screen
   __tests__/     Node test suites, including the architecture boundaries
-docs/            Design system, roadmap, test infra
+docs/            Architecture, maintainer runbook, design system, roadmap, test infra
 ```
 
 ## Testing
@@ -125,7 +133,8 @@ docs/            Design system, roadmap, test infra
 ```bash
 npm test               # client and Worker suites
 npm run test:client    # Node test runner (client/src/__tests__)
-npm run build          # tsc + vite — the type-check and bundle gate
+npm run build          # bundles the Worker, then type-checks and builds the client
+npx tsc --noEmit -p server/tsconfig.json   # type-checks the Worker
 npm run db:test        # checks browser roles reach nothing, against $DATABASE_URL
 ```
 

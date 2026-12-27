@@ -19,7 +19,7 @@ venv/
 !.env.example
 
 # Wrangler's local secret file. server/.env.example tells you to copy it to
-# server/.dev.vars and fill in the Worker's secrets — the Supabase JWT secret,
+# .dev.vars and fill in the Worker's secrets — the Supabase JWT secret,
 # the Resend key, the Google OAuth credentials. Following those instructions
 # must not stage a credential, so the filename is ignored at any depth.
 .dev.vars

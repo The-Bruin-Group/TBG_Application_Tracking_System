@@ -1,8 +1,8 @@
 # Backend & Database
 
-`schema.sql` is the full Postgres/Supabase schema — 22 tables, enums, constraints,
-triggers, and row-level security policies. It has been run against a live Postgres and
-its constraints tested; see [Verification](#verification).
+`schema.sql` is the full Postgres/Supabase schema: tables, enums, constraints, triggers
+and functions, with row-level security on and no policies. It has been run against a live
+Postgres and its constraints tested; see [Verification](#verification).
 
 Apply it with:
 
@@ -42,14 +42,7 @@ frontend already does deliberately: scores key off `prompt_id`, never the prompt
 
 **All four questions are rows, and `is_scored` sorts them out.** Why TBG and Why
 Consulting are scored; the fun question and additional comments are not. That flag is what
-lets them share a table without implying reviewers have to grade them. Two consequences
-for the frontend:
-
-- `additional_comments` is currently a column on `Application` and would become a
-  response row like the others.
-- There is no fun question in `ApplicationForm.tsx` yet, and no `fun` category in
-  `ROUND_CONFIG` — adding the question means deciding whether it's scored (currently
-  modelled as not).
+lets them share a table without implying reviewers have to grade them.
 
 **Scores and notes are `jsonb`, not columns.** Each round grades different things.
 Keeping `scores` and `note_fields` as documents keyed by the ids in `ROUND_CONFIG` is what
@@ -61,9 +54,9 @@ bad client.
 year's applicants collide with this year's. A partial unique index enforces that exactly
 one cycle is active at a time.
 
-**`pool` is stored, not derived.** The frontend computes freshman vs sophomore+ from
-graduation year in a helper. The coffee chat grouping rules depend on it and the
-derivation differs between a fall and a winter cycle, so it's a column.
+**`pool` is stored, not worked out on read.** The coffee chat grouping rules depend on it,
+and how it follows from graduation year differs between a fall and a winter cycle. A
+trigger sets the column.
 
 **There is no demographics table.** The optional self-reported demographics and their
 admin breakdown screen were removed in `20260918000000_drop_demographics.sql`; the app
@@ -100,7 +93,7 @@ after decisions go out.
 **Only the Worker reaches the database.** The anon key is public by design, so the browser
 roles (`anon`, `authenticated`) have no privileges in schema `public` and no `USAGE` on it;
 default privileges keep new objects closed to them. The Worker uses the service key, which
-bypasses RLS. **RLS stays on for all 22 tables, with no policies** — the backstop: were a
+bypasses RLS. **RLS stays on for every table, with no policies** — the backstop: were a
 browser role ever granted a table by mistake, it would still read no row and change none.
 `db/tests/test_table_grants.sql` and `test_function_grants.sql` fail if a migration opens
 anything to a browser role.
@@ -202,13 +195,7 @@ application now comes through `/apply`.
 
 **A fresh database needs `schema.sql` alone.** Every migration in `migrations/` is folded
 into it, so applying both would fail on duplicate objects. The migrations exist only for
-databases that are already deployed and need a specific delta:
-
-| | |
-| --- | --- |
-| `001_stage_aware_name_visibility.sql` | Name-blind resume round for members |
-| `002_staff_allowlist_and_import.sql` | Allowlist, nullable applicant, spreadsheet import |
-| `003_admin_write_policies.sql` | Admin delete/insert on applications, demographics edits |
+databases that are already deployed, and merging to `main` applies them.
 
 ### Knowing where the database stands
 
@@ -256,8 +243,6 @@ with the connection string from Connect → Direct connection string:
 psql "postgresql://postgres:[PASSWORD]@db.[PROJECT_REF].supabase.co:5432/postgres" \
   -v ON_ERROR_STOP=1 -f db/schema.sql
 ```
-
-Afterwards, Database → Tables should show 17, and Enumerated Types should show 15.
 
 Development and test data no longer live in `seed.sql` — it is intentionally cleared (see
 [seed.sql](#seedsql) below). The project now uses the synthetic dataset under `synthetic/`.
@@ -311,10 +296,12 @@ The old mock data generator was in `scripts/gen-seed.mjs`.
 
 `db/cleanup.sql` removes previously-seeded data from a deployed database: the
 `Fall 2026 Recruitment` cycle, the in-app `Winter 2027 Recruitment` test cycle, the two
-`@bruingroup.org` test members, and the 26 mock `@ucla.edu` applicant accounts. It targets
-entities by cycle name and exact email — never a `@ucla.edu` wildcard — so imported
-synthetic applicants (which share the domain) are left untouched, and it runs in a
-transaction. Use an admin / service-role connection:
+`@bruingroup.org` test members, and the 26 mock `@ucla.edu` applicant accounts. It matches
+accounts by exact email.
+
+**A real cycle can have one of those names**: the app calls a new one "Fall 2026
+Recruitment" unless you type something else. The script stops without changing anything
+if either cycle has an application. Use an admin / service-role connection:
 
 ```bash
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f db/cleanup.sql
@@ -333,12 +320,3 @@ all of which produce confusing errors rather than obvious ones:
   though the account exists and the password is right.
 - **`auth.identities.email` is a generated column**, so it must be left out of the insert
   and derived from `identity_data` instead.
-
-## Not in here yet
-
-- Seed/fixture data. Synthetic applicant generators produce realistic applicants.
-- Migrations are managed incrementally via `db/migrate.sh` applying versioned scripts
-  in `db/migrations/` against the Supabase database.
-- ~~Storage bucket policies.~~ Not needed: both buckets are private and the Worker only
-  signs a URL after `documentVisibleTo` / the avatar rules allow it. (The bucket policies
-  that existed for direct browser access were dropped in stage 4c.)
