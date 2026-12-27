@@ -40,7 +40,7 @@ function installStub() {
   }) as typeof fetch
 }
 
-const ADVANCE = { app_ids: [APP_1, APP_2], target_stage: 'coffee_chat' }
+const ADVANCE = { app_ids: [APP_1, APP_2], target_stage: 'coffee_chat', from_stage: 'application' }
 const STATUS = { app_ids: [APP_1], status: 'rejected', note: 'Did not advance' }
 const RESET = { app_id: APP_1, stage: 'coffee_chat' }
 
@@ -72,10 +72,10 @@ describe('deliberation transitions', () => {
 
   it('advance records the admin as the actor', async () => {
     const res = await call('POST', '/api/deliberation/advance', ADMIN.id, ADVANCE)
-    assert.deepEqual(await res.json(), { success: true })
+    assert.deepEqual(await res.json(), { success: true, changed: 2 })
     assert.deepEqual(captured.rpcs, [{
       name: 'batch_advance_candidates_for_actor',
-      body: { p_app_ids: [APP_1, APP_2], p_target_stage: 'coffee_chat', p_actor: ADMIN.id },
+      body: { p_app_ids: [APP_1, APP_2], p_target_stage: 'coffee_chat', p_actor: ADMIN.id, p_from_stage: 'application' },
     }])
   })
 
@@ -91,8 +91,25 @@ describe('deliberation transitions', () => {
     await call('POST', '/api/deliberation/reset', ADMIN.id, RESET)
     assert.deepEqual(captured.rpcs, [{
       name: 'reset_candidate_stage_status_for_actor',
-      body: { p_app_id: APP_1, p_stage: 'coffee_chat', p_actor: ADMIN.id },
+      body: { p_app_id: APP_1, p_stage: 'coffee_chat', p_actor: ADMIN.id, p_restore_withdrawn: false },
     }])
+  })
+
+  it('an advance that does not say which round it is from is refused, and calls nothing', async () => {
+    const { from_stage: _, ...unscoped } = ADVANCE
+    assert.equal((await call('POST', '/api/deliberation/advance', ADMIN.id, unscoped)).status, 422)
+    assert.deepEqual(captured.rpcs, [])
+  })
+
+  it('resetting a withdrawn candidate is a 409 until restore_withdrawn is sent', async () => {
+    rpcError = { code: 'PT409', message: 'This candidate has withdrawn.' }
+    const refused = await call('POST', '/api/deliberation/reset', ADMIN.id, RESET)
+    assert.equal(refused.status, 409)
+    assert.deepEqual(await refused.json(), { detail: 'This candidate has withdrawn.' })
+
+    rpcError = null
+    assert.equal((await call('POST', '/api/deliberation/reset', ADMIN.id, { ...RESET, restore_withdrawn: true })).status, 200)
+    assert.equal(captured.rpcs.at(-1)!.body.p_restore_withdrawn, true)
   })
 
   it('a P0001 refusal reaches the admin as 422; anything else is a generic 500', async () => {

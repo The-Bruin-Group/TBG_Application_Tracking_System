@@ -488,6 +488,9 @@ export const DeliberationAdvanceSchema = z.object({
   app_ids: z.array(z.string().uuid()).optional(),
   targetStage: StageEnum.optional(),
   target_stage: StageEnum.optional(),
+  // The round the admin was looking at. Required, so that a page loaded before
+  // it was asked for is refused rather than allowed to skip someone past a round.
+  from_stage: StageEnum,
 }).transform((data) => {
   const appIds = data.appIds || data.app_ids
   const targetStage = data.targetStage || data.target_stage
@@ -495,9 +498,13 @@ export const DeliberationAdvanceSchema = z.object({
   return {
     app_ids: appIds,
     target_stage: targetStage,
+    from_stage: data.from_stage,
   }
 })
 export type DeliberationAdvancePayload = z.infer<typeof DeliberationAdvanceSchema>
+
+/** One candidate's advance: the round it is from decides the round it is to. */
+export const CandidateAdvanceSchema = z.object({ from_stage: StageEnum })
 
 export const DeliberationStatusSchema = z.object({
   appIds: z.array(z.string().uuid()).optional(),
@@ -519,12 +526,14 @@ export const DeliberationResetSchema = z.object({
   appId: z.string().uuid().optional(),
   app_id: z.string().uuid().optional(),
   stage: StageEnum,
+  restore_withdrawn: z.boolean().optional(),
 }).transform((data) => {
   const appId = data.appId || data.app_id
   if (!appId) throw new Error('Missing appId')
   return {
     app_id: appId,
     stage: data.stage,
+    restore_withdrawn: data.restore_withdrawn ?? false,
   }
 })
 export type DeliberationResetPayload = z.infer<typeof DeliberationResetSchema>

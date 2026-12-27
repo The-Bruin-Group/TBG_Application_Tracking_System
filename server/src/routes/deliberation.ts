@@ -3,6 +3,7 @@ import type { AppContext, Bindings, Stage } from '../types'
 import {
   CycleQuerySchema,
   CycleStageQuerySchema,
+  CandidateAdvanceSchema,
   DeliberationAdvanceSchema,
   DeliberationFlagSchema,
   DeliberationResetSchema,
@@ -103,7 +104,9 @@ router.get('/adjusted', async (c) => {
 
 /** POST /api/deliberation/candidates/:id/advance — one candidate to the next round (admin). */
 router.post('/candidates/:id/advance', async (c) => {
-  return c.json({ stage: await advanceToNextRound(c.env, c.get('actor'), c.req.param('id')) })
+  const [payload, err] = await readBody(c, CandidateAdvanceSchema)
+  if (err) return err
+  return c.json({ stage: await advanceToNextRound(c.env, c.get('actor'), c.req.param('id'), payload.from_stage) })
 })
 
 /** PUT /api/deliberation/candidates/:id/flag — set or clear this round's flag (admin, #165). */
@@ -130,8 +133,7 @@ router.get('/votes/mine', async (c) => {
 router.post('/advance', async (c) => {
   const [payload, err] = await readBody(c, DeliberationAdvanceSchema)
   if (err) return err
-  await advanceCandidates(c.env, c.get('actor'), payload)
-  return c.json({ success: true })
+  return c.json({ success: true, changed: await advanceCandidates(c.env, c.get('actor'), payload) })
 })
 
 /**
@@ -140,8 +142,7 @@ router.post('/advance', async (c) => {
 router.post('/status', async (c) => {
   const [payload, err] = await readBody(c, DeliberationStatusSchema)
   if (err) return err
-  await setCandidateStatus(c.env, c.get('actor'), payload)
-  return c.json({ success: true })
+  return c.json({ success: true, changed: await setCandidateStatus(c.env, c.get('actor'), payload) })
 })
 
 /**
