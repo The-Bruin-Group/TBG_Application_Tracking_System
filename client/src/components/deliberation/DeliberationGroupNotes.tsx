@@ -1,4 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
+import { useAuthedSession } from '../../context/SessionContext'
 import { groupNotesQuery } from '../../lib/queries'
 import { Spinner } from '../ui'
 
@@ -7,7 +8,8 @@ import { Spinner } from '../ui'
  * like the member notes beside it.
  */
 export function DeliberationGroupNotes({ applicationId }: { applicationId: string }) {
-  const { data, isError } = useQuery(groupNotesQuery(applicationId))
+  const { user } = useAuthedSession()
+  const { data, isError } = useQuery(groupNotesQuery(applicationId, user.id))
 
   return (
     <div className="space-y-3">

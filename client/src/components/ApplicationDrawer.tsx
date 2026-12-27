@@ -167,7 +167,7 @@ export default function ApplicationDrawer({
 
   // Only the signed-in reviewer's own notes, never colleagues'.
   const myReviews = useMemo(() => ownReviews(reviews ?? [], user?.id), [reviews, user?.id])
-  const { data: groupNotes } = useQuery(groupNotesQuery(app.id))
+  const { data: groupNotes } = useQuery(groupNotesQuery(app.id, user?.id))
   const myGroupNote = groupNotes?.notes.find((n) => n.mine)?.text
   const appReferrals = useMemo(
     () => (referrals ?? []).filter((r) => r.application_id === app.id),

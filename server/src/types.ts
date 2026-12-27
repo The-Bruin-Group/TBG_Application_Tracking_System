@@ -672,12 +672,14 @@ export const ResetGroupsSchema = z.object({
   cycleId: z.string().uuid().optional(),
   cycle_id: z.string().uuid().optional(),
   stage: AttendanceStageEnum,
+  delete_notes: z.boolean().default(false),
 }).transform((data) => {
   const cycleId = data.cycleId || data.cycle_id
   if (!cycleId) throw new Error('Missing cycleId')
   return {
     cycle_id: cycleId,
     stage: data.stage,
+    delete_notes: data.delete_notes,
   }
 })
 export type ResetGroupsPayload = z.infer<typeof ResetGroupsSchema>

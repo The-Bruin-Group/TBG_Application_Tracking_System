@@ -292,9 +292,9 @@ export function deliberationAdjustedScoresQuery(cycleId: string | undefined, sta
 }
 
 /** Notes on the showcase group a candidate is in. The server decides whose. */
-export function groupNotesQuery(applicationId: string | null) {
+export function groupNotesQuery(applicationId: string | null, userId: string | undefined) {
   return {
-    queryKey: ['group-notes', applicationId] as const,
+    queryKey: ['group-notes', applicationId, userId] as const,
     queryFn: () => listGroupNotes(applicationId!),
   }
 }

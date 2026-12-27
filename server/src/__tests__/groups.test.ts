@@ -158,6 +158,17 @@ describe('groups', () => {
     assert.deepEqual(captured.rpcs[0].body, { p_cycle: CYCLE_ID, p_stage: 'coffee_chat', p_groups: 4 })
   })
 
+  it('reset keeps group notes unless told otherwise, and says so with a 409', async () => {
+    await call('POST', '/api/groups/reset', ADMIN.id, RESET)
+    await call('POST', '/api/groups/reset', ADMIN.id, { ...RESET, delete_notes: true })
+    assert.deepEqual(captured.rpcs.map((r) => r.body.p_delete_notes), [false, true])
+
+    rpcError = { code: 'PT409', message: 'These groups have 2 group notes.' }
+    const refused = await call('POST', '/api/groups/reset', ADMIN.id, RESET)
+    assert.equal(refused.status, 409)
+    assert.deepEqual(await refused.json(), { detail: rpcError.message })
+  })
+
   it('generate needs a whole, positive count, or none at all', async () => {
     for (const groups of [0, -1, 2.5, '4']) {
       assert.equal((await call('POST', '/api/groups/generate', ADMIN.id, { ...GENERATE, groups })).status, 422)
@@ -323,8 +334,11 @@ describe('groups', () => {
     const path = `/api/groups/${GROUP_ID}`
     assert.equal((await call('DELETE', path, ADMIN.id)).status, 204)
     assert.deepEqual(captured.rpcs, [{
-      name: 'delete_pnm_group_for_actor', body: { p_group: GROUP_ID, p_actor: ADMIN.id },
+      name: 'delete_pnm_group_for_actor', body: { p_group: GROUP_ID, p_actor: ADMIN.id, p_delete_notes: false },
     }])
+
+    await call('DELETE', `${path}?delete_notes=true`, ADMIN.id)
+    assert.equal(captured.rpcs[1].body.p_delete_notes, true)
 
     deleteResult = false
     assert.equal((await call('DELETE', path, ADMIN.id)).status, 404)

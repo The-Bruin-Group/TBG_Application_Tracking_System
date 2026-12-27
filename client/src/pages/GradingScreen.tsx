@@ -457,7 +457,7 @@ export default function GradingScreen() {
           noteFields={noteFields}
           groupNote={
             stage === 'group_showcase' && selectedGroupId ? (
-              <GroupNoteCard groupId={selectedGroupId} disabled={cycle.current_phase !== 'grading'} />
+              <GroupNoteCard userId={user.id} groupId={selectedGroupId} disabled={cycle.current_phase !== 'grading'} />
             ) : null
           }
           disabled={cycle.current_phase !== 'grading'}

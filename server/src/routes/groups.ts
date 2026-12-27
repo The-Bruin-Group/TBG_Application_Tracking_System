@@ -64,7 +64,7 @@ router.post('/', async (c) => {
 
 /** DELETE /api/groups/:id: remove an empty group, make-up or not (admin only). */
 router.delete('/:id{[0-9a-fA-F-]{36}}', async (c) => {
-  await deleteGroup(c.env, c.get('actor'), c.req.param('id'))
+  await deleteGroup(c.env, c.get('actor'), c.req.param('id'), c.req.query('delete_notes') === 'true')
   return c.body(null, 204)
 })
 

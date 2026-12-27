@@ -726,16 +726,20 @@ begin
   exception when others then v_states := v_states || sqlerrm; end;
   perform ats_test._test_reset();
   v_n := (select count(*) from pnm_group_notes where group_id = v_hand);
-  delete from pnm_group_notes where group_id = v_hand;
   perform ats_test._test_as('service_role');
-  perform public.reset_pnm_groups(v_cycle, 'group_showcase');
+  perform public.delete_pnm_group_for_actor(v_hand, v_admin, true);
+  perform ats_test._test_reset();
+  insert into pnm_group_notes (group_id, author_id, notes)
+    select id, v_admin, 'Quiet' from pnm_groups where cycle_id = v_cycle and stage = 'group_showcase' limit 1;
+  perform ats_test._test_as('service_role');
+  perform public.reset_pnm_groups(v_cycle, 'group_showcase', true);
   perform ats_test._test_reset();
   if v_states = array[
-       'these groups have group notes, which would be deleted with them',
-       'this group has group notes, which would be deleted with it']
+       'These groups have 1 group note, which would be deleted with them.',
+       'This group has 1 group note, which would be deleted with it.']
      and v_n = 1
      and not exists (select 1 from pnm_groups where cycle_id = v_cycle and stage = 'group_showcase') then
-    v_passed := v_passed + 1; raise notice '  [PASS] H6: groups with notes are kept';
+    v_passed := v_passed + 1; raise notice '  [PASS] H6: groups with notes go only when the admin says so';
   else
     raise exception '  [FAIL] H6: %', v_states;
   end if;

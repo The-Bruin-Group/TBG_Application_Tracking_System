@@ -7,19 +7,30 @@ import { Card } from '../ui'
 import { NoteCounter } from './GradingPane'
 import { AUTOSAVE_MS } from './useReviewDrafts'
 
+// Both by grader and group, and both outliving the editor: text whose save
+// failed as the grader left, shown again when they come back, and that save
+// while it runs, so coming straight back doesn't load the text from before it.
+const unsavedNotes = new Map<string, string>()
+const leavingSaves = new Map<string, Promise<void>>()
+
 /** The grader's own note on the whole group. Optional, and never part of submitting. */
-export function GroupNoteCard({ groupId, disabled }: { groupId: string; disabled: boolean }) {
+export function GroupNoteCard({ userId, groupId, disabled }: { userId: string; groupId: string; disabled: boolean }) {
   const { data, isError, refetch } = useQuery({
-    queryKey: ['my-group-note', groupId],
-    queryFn: () => getMyGroupNote(groupId),
-    // The editor below owns the text once it has loaded; a refetch can't.
+    queryKey: ['my-group-note', userId, groupId],
+    queryFn: async () => {
+      await leavingSaves.get(`${userId}:${groupId}`)
+      return getMyGroupNote(groupId)
+    },
+    // The editor below owns the text once it has loaded; a refetch can't. Not
+    // kept after it closes, since the note may be edited on another device.
     staleTime: Infinity,
+    gcTime: 0,
   })
 
   return (
     <Card className="px-4 py-3">
       {data !== undefined ? (
-        <GroupNoteEditor key={groupId} groupId={groupId} initial={data} disabled={disabled} />
+        <GroupNoteEditor key={`${userId}:${groupId}`} noteKey={`${userId}:${groupId}`} groupId={groupId} initial={data} disabled={disabled} />
       ) : (
         <p className="text-sm text-slate-500">
           {isError ? 'Could not load your group notes. ' : 'Loading group notes…'}
@@ -34,45 +45,54 @@ export function GroupNoteCard({ groupId, disabled }: { groupId: string; disabled
   )
 }
 
-function GroupNoteEditor({ groupId, initial, disabled }: { groupId: string; initial: string; disabled: boolean }) {
+function GroupNoteEditor({
+  noteKey,
+  groupId,
+  initial,
+  disabled,
+}: {
+  noteKey: string
+  groupId: string
+  initial: string
+  disabled: boolean
+}) {
   const queryClient = useQueryClient()
-  const [text, setText] = useState(initial)
-  const [status, setStatus] = useState<AutosaveStatus>('idle')
+  const [text, setText] = useState(() => unsavedNotes.get(noteKey) ?? initial)
+  const [status, setStatus] = useState<AutosaveStatus>(() => (unsavedNotes.has(noteKey) ? 'error' : 'idle'))
   const tooLong = text.length > NOTE_MAX_LENGTH
 
   const [autosave] = useState(() =>
     createAutosave({
       delay: AUTOSAVE_MS,
       onStatus: setStatus,
+      unsaved: unsavedNotes.get(noteKey),
       save: async (next) => {
         // Refused by the server anyway; the counter already says why.
         if (next.length > NOTE_MAX_LENGTH) throw new Error('too long')
-        // Before the request, so coming straight back to this group shows it.
-        queryClient.setQueryData(['my-group-note', groupId], next)
         await saveMyGroupNote(groupId, next)
+        unsavedNotes.delete(noteKey)
         void queryClient.invalidateQueries({ queryKey: ['group-notes'] })
       },
     }),
   )
 
-  // Leaving mid-sentence still saves the sentence. If that fails, forget the
-  // text, so coming back shows what the server really has.
+  // Leaving mid-sentence still saves the sentence. If that fails, keep the text
+  // for when they come back.
   const mounted = useRef(false)
   useEffect(() => {
     mounted.current = true
     return () => {
       mounted.current = false
-      void autosave.flush().then(() => {
-        if (!mounted.current && autosave.unsaved()) {
-          queryClient.removeQueries({ queryKey: ['my-group-note', groupId] })
-        }
+      const leaving = autosave.flush().then(() => {
+        if (!mounted.current && autosave.unsaved()) unsavedNotes.set(noteKey, autosave.text())
       })
+      leavingSaves.set(noteKey, leaving)
     }
-  }, [autosave, groupId, queryClient])
+  }, [autosave, noteKey])
 
   useEffect(() => {
     function onBeforeUnload(event: BeforeUnloadEvent) {
-      if (autosave.unsaved()) event.preventDefault()
+      if (autosave.unsaved() || unsavedNotes.size > 0) event.preventDefault()
     }
     window.addEventListener('beforeunload', onBeforeUnload)
     return () => window.removeEventListener('beforeunload', onBeforeUnload)

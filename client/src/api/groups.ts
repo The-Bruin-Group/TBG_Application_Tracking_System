@@ -81,15 +81,17 @@ export interface ResetGroupsResult {
  * Clear a round's groups so they can be regenerated from scratch. generate
  * leaves existing groups alone, so this is the only way to reshuffle everyone.
  * Wipes the groups, their host claims, and this stage's grading assignments;
- * submitted grades are kept.
+ * submitted grades are kept. A 409 if there are group notes and deleteNotes is false.
  */
 export async function resetPnmGroups(
   cycleId: string,
   stage: Stage,
+  deleteNotes: boolean,
 ): Promise<ResetGroupsResult> {
   return await apiPost<ResetGroupsResult>('/api/groups/reset', {
     cycleId,
     stage,
+    delete_notes: deleteNotes,
   })
 }
 
@@ -192,9 +194,9 @@ export function createPnmGroup(
   })
 }
 
-/** Refused while anyone is still in the group. */
-export function deletePnmGroup(groupId: string): Promise<void> {
-  return apiDelete<void>(`/api/groups/${groupId}`)
+/** Refused while anyone is still in the group; a 409 if it has notes and deleteNotes is false. */
+export function deletePnmGroup(groupId: string, deleteNotes: boolean): Promise<void> {
+  return apiDelete<void>(`/api/groups/${groupId}${deleteNotes ? '?delete_notes=true' : ''}`)
 }
 
 /** Add a make-up group to a drawn round and seat these applicants (admin only). */

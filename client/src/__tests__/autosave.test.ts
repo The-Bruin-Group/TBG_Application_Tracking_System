@@ -54,4 +54,13 @@ describe('createAutosave', () => {
     assert.equal(auto.unsaved(), false)
     assert.deepEqual(statuses, ['saving', 'error', 'saving', 'saved'])
   })
+
+  it('starts with text left over from an earlier editor still to save', async () => {
+    const sent: string[] = []
+    const auto = createAutosave({ save: async (t) => sent.push(t), delay: 1000, onStatus: () => {}, unsaved: 'left over' })
+    assert.equal(auto.unsaved(), true)
+    await auto.flush()
+    assert.deepEqual(sent, ['left over'])
+    assert.equal(auto.unsaved(), false)
+  })
 })
