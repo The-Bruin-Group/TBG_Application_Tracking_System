@@ -425,7 +425,7 @@ export default function Groups() {
             {!isAdmin
               ? 'Choose a group to host it and grade its applicants.'
               : bySession
-                ? 'Draw each session’s groups, or make some by hand first.'
+                ? 'Draw each session’s groups. A group made by hand meets in the session its people picked.'
                 : 'Drawn groups keep Freshman and Sophomore+ apart, unless there are only one or two of either. You can also make groups by hand, then draw the rest.'}
           </p>
           {/* Only where identity is revealed: anywhere else the gates below hide

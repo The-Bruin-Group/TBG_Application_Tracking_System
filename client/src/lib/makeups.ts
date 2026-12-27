@@ -32,7 +32,8 @@ export interface MeetingGroup {
  * once it has started and someone in any of them has checked in. A make-up with
  * no session has met once someone in it checks in around its time: attendance is
  * per round, so having come to the regular one doesn't count. With no time set
- * there is no telling, so it stays upcoming.
+ * there is no telling, so it stays upcoming. A regular group with no session, in
+ * a round where others have one, has met once anyone in it checks in.
  */
 export function isUpcomingGroup(group: MeetingGroup, checkIns: CheckInTimes, groups: MeetingGroup[]): boolean {
   if (group.session_id) {
@@ -41,7 +42,10 @@ export function isUpcomingGroup(group: MeetingGroup, checkIns: CheckInTimes, gro
     )
     return !met || Date.parse(group.scheduled_at!) > Date.now()
   }
-  if (!group.is_makeup) return false
+  if (!group.is_makeup) {
+    const inSessions = groups.some((g) => g.session_id && !g.is_makeup)
+    return inSessions && !group.members.some((m) => checkIns.has(m.application_id))
+  }
   if (!group.scheduled_at) return true
   const opens = Date.parse(group.scheduled_at) - EARLY_ARRIVAL_MS
   return !group.members.some((m) => {

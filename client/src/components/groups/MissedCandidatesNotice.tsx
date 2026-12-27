@@ -1,7 +1,8 @@
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import { MAKEUP_STAGES, missedCandidates } from '../../lib/makeups'
-import { attendanceQuery, groupableQuery, makeupQuery } from '../../lib/queries'
+import { isSessionStage } from '../../api/sessions'
+import { attendanceQuery, groupableQuery, makeupQuery, sessionScheduleQuery } from '../../lib/queries'
 import type { Stage } from '../../types'
 
 /**
@@ -17,6 +18,12 @@ export function MissedCandidatesNotice({ cycleId, stage }: { cycleId: string; st
   const eligible = useQuery({ ...groupableQuery(cycleId, stage), ...fresh })
   const attendance = useQuery({ ...attendanceQuery(cycleId, stage), ...fresh })
   const makeups = useQuery({ ...makeupQuery(cycleId, stage), ...fresh })
+  // A round in sessions sets its make-ups up there too.
+  const sessionStage = isSessionStage(stage) ? stage : null
+  const { data: schedule } = useQuery({
+    ...sessionScheduleQuery(cycleId, sessionStage),
+    enabled: enabled && sessionStage !== null,
+  })
   if (!enabled) return null
 
   if (eligible.isError || attendance.isError || makeups.isError) {
@@ -45,7 +52,7 @@ export function MissedCandidatesNotice({ cycleId, stage }: { cycleId: string; st
       </div>
       <p className="mt-1">
         Groups lock in deliberation.{' '}
-        <Link to="/groups" className="font-medium text-bruin-700 underline">
+        <Link to={schedule?.sessions.length ? '/sessions' : '/groups'} className="font-medium text-bruin-700 underline">
           Set up make-ups
         </Link>{' '}
         first, or move on and decide on them there.
