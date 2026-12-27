@@ -7,6 +7,7 @@ import {
   setSessionsOpen,
   updateSession,
 } from '../api/sessions'
+import { ActionMessage } from '../components/ActionMessage'
 import { SlotPicker } from '../components/interviews/SlotPicker'
 import { SessionForm } from '../components/sessions/SessionForm'
 import { SessionRow } from '../components/sessions/SessionRow'
@@ -64,8 +65,9 @@ export default function Sessions() {
     ])
 
   async function run(action: () => Promise<void>, done: string): Promise<boolean> {
+    // The last message stays until this one replaces it, so the list doesn't
+    // jump under someone's thumb.
     setBusy(true)
-    setMessage(null)
     try {
       await action()
       setMessage({ text: done, failed: false })
@@ -141,14 +143,7 @@ export default function Sessions() {
         </ul>
       </Card>
 
-      {message && (
-        <p
-          role={message.failed ? 'alert' : 'status'}
-          className={`rounded-xl border px-5 py-3 text-sm ${message.failed ? 'border-danger/30 bg-danger-bg text-danger-fg' : 'border-slate-200 bg-white text-slate-700'}`}
-        >
-          {message.text}
-        </p>
-      )}
+      {message && <ActionMessage {...message} />}
 
       <SessionForm
         key={stage}

@@ -9,6 +9,8 @@ import { usePersistedToggle } from '../components/usePersistedToggle'
 import { isSessionStage, sessionAtDoor } from '../api/sessions'
 import { interviewShortTime } from '../lib/interviews'
 import { applicationsQuery, attendanceQuery, groupsQuery, sessionScheduleQuery } from '../lib/queries'
+import { presentNow, withCheckIn } from '../lib/attendance'
+import { failedLoads } from '../lib/failedLoads'
 import { ROSTER_HEADSHOTS_KEY } from '../lib/headshots'
 import { pageTitle } from '../lib/pageTitles'
 import { matchesPerson } from '../lib/personSearch'
@@ -17,6 +19,7 @@ import {
   Button,
   Card,
   EmptyState,
+  LoadError,
   SectionHeading,
   formatDateTime,
   ShowPhotosToggle,
@@ -53,22 +56,34 @@ export default function CheckIn() {
   // fetching every application and re-signing every headshot. Disabled outside
   // an in-person round rather than resolving an empty list, which under a
   // shared key would blank the roster for the screens that do want it.
-  const { data: apps, isPending: appsLoading } = useQuery({
+  const appsLoad = useQuery({
     ...applicationsQuery(cycle?.id),
     // Not merely an optimisation: resolving [] outside an in-person round would
     // write an empty roster into the key Applicants and the ranked tables read.
     enabled: !!cycle && active,
   })
   const roundOpen = !!cycle && active && !!stage
-  const { data: groups } = useQuery({ ...groupsQuery(cycle?.id, stage), enabled: roundOpen })
+  const { data: apps } = appsLoad
+  // Groups can be drawn or moved from another device while this one is open.
+  const groupsLoad = useQuery({ ...groupsQuery(cycle?.id, stage), enabled: roundOpen, refetchOnWindowFocus: true })
+  const { data: groups } = groupsLoad
   const attendanceKey = attendanceQuery(cycle?.id, stage).queryKey
-  const { data: attendance } = useQuery({ ...attendanceQuery(cycle?.id, stage), enabled: roundOpen })
+  const attendanceLoad = useQuery({
+    ...attendanceQuery(cycle?.id, stage),
+    enabled: roundOpen,
+    // Several admins check people in at once, each on their own device.
+    refetchInterval: 15_000,
+    refetchOnWindowFocus: true,
+  })
+  const { data: attendance } = attendanceLoad
 
   // Where the round runs in sessions, the door list is one session's at a time.
-  const { data: schedule } = useQuery({
+  const scheduleLoad = useQuery({
     ...sessionScheduleQuery(cycle?.id, isSessionStage(stage) ? stage : null),
     enabled: roundOpen && role === 'admin',
+    refetchOnWindowFocus: true,
   })
+  const { data: schedule } = scheduleLoad
   const sessions = useMemo(() => schedule?.sessions ?? [], [schedule])
   // Null until the admin picks: the session on now, or the next one.
   const [pickedSession, setPickedSession] = useState<string | null>(null)
@@ -79,24 +94,12 @@ export default function CheckIn() {
   )
 
   const [query, setQuery] = useState('')
-  const [busyId, setBusyId] = useState<string | null>(null)
-  const [error, setError] = useState<string | null>(null)
+  // Taps not saved yet: when they were checked in, or null for an undo.
+  const [saving, setSaving] = useState<ReadonlyMap<string, string | null>>(new Map())
+  // Why someone's last tap didn't save, shown on their own row.
+  const [failures, setFailures] = useState<ReadonlyMap<string, string>>(new Map())
 
-  /**
-   * Presence, derived from the cached attendance rather than mirrored into
-   * local state.
-   *
-   * A tap still updates the row instantly — the optimism now lives in the query
-   * cache (see `toggle` below) instead of a second copy seeded by an effect.
-   * That matters here specifically: this screen is used at a door, often on
-   * event wifi, and React Query refetches on reconnect. A local mirror reseeded
-   * from every fetch would let a dropped-and-restored connection revert a
-   * check-in whose write was still in flight.
-   */
-  const present = useMemo(
-    () => new Map((attendance ?? []).map((a) => [a.application_id, a.checked_in_at])),
-    [attendance],
-  )
+  const present = useMemo(() => presentNow(attendance ?? [], saving), [attendance, saving])
 
   // application_id → assigned group, so the roster can name it in one lookup.
   const groupByApp = useMemo(() => {
@@ -160,46 +163,30 @@ export default function CheckIn() {
 
   async function toggle(app: Application) {
     if (!cycle || !stage) return
-    const wasPresent = present.has(app.id)
-    setError(null)
-    setBusyId(app.id)
-
-    // Write the tap into the cache first, so the row flips before the round
-    // trip. cancelQueries is the part that makes this safe on bad wifi: an
-    // in-flight refetch would otherwise land afterwards and overwrite the tap
-    // with a response that predates it.
-    await queryClient.cancelQueries({ queryKey: attendanceKey })
-    const confirmed = queryClient.getQueryData<AttendanceRecord[]>(attendanceKey)
-    queryClient.setQueryData<AttendanceRecord[]>(attendanceKey, (rows = []) =>
-      wasPresent
-        ? rows.filter((a) => a.application_id !== app.id)
-        : [...rows, { application_id: app.id, stage, checked_in_at: new Date().toISOString() }],
-    )
+    const checkedInAt = present.has(app.id) ? null : new Date().toISOString()
+    setFailures((curr) => without(curr, app.id))
+    setSaving((curr) => new Map(curr).set(app.id, checkedInAt))
 
     try {
-      if (wasPresent) {
+      if (checkedInAt === null) {
         await undoCheckIn({ applicationId: app.id, stage })
       } else {
         await checkIn({ cycleId: cycle.id, applicationId: app.id, stage })
       }
-      // The server now owns the truth, including who recorded it and when.
-      queryClient.invalidateQueries({ queryKey: attendanceKey })
+      // A refresh that started before the save would put the old answer back.
+      await queryClient.cancelQueries({ queryKey: attendanceKey })
+      queryClient.setQueryData<AttendanceRecord[]>(
+        attendanceKey,
+        (rows) => rows && withCheckIn(rows, { application_id: app.id, stage, checked_in_at: checkedInAt }),
+      )
     } catch (err) {
-      // Back to exactly what the server last confirmed — unless there is no
-      // confirmed copy, which happens when the tap beat the first fetch and
-      // cancelQueries above aborted it. setQueryData(key, undefined) is a no-op
-      // in React Query, so restoring that would silently leave the optimistic
-      // row standing as the whole round's attendance, with nothing scheduled to
-      // correct it: the write refreshed dataUpdatedAt, so the entry counts as
-      // fresh for staleTime, and this app turns refetchOnWindowFocus off.
-      if (confirmed) {
-        queryClient.setQueryData(attendanceKey, confirmed)
-      } else {
-        queryClient.invalidateQueries({ queryKey: attendanceKey })
-      }
-      setError(err instanceof Error ? err.message : 'Could not update check-in. Try again.')
+      setFailures((curr) =>
+        new Map(curr).set(app.id, err instanceof Error ? err.message : 'Could not update check-in. Try again.'),
+      )
     } finally {
-      setBusyId(null)
+      setSaving((curr) => without(curr, app.id))
+      // After a failure too: a lost reply can hide a save that went through.
+      queryClient.invalidateQueries({ queryKey: attendanceKey })
     }
   }
 
@@ -228,21 +215,51 @@ export default function CheckIn() {
     )
   }
 
+  // Without these there is no door list. Without the other two there still is,
+  // so it stays usable and says what it is missing.
+  const failed = failedLoads([appsLoad, attendanceLoad])
+  if (failed.length > 0) {
+    return (
+      <div className="space-y-6">
+        <SectionHeading title={pageTitle('/check-in', stage)!} />
+        <Card>
+          <LoadError title="Couldn't load the check-in list" onRetry={() => failed.forEach((load) => void load.refetch())} />
+        </Card>
+      </div>
+    )
+  }
+  const missing = failedLoads([groupsLoad, scheduleLoad])
+  const notice =
+    missing.length > 0
+      ? `Couldn’t load the ${missing.length === 2 ? 'groups and sessions' : missing[0] === groupsLoad ? 'groups' : 'sessions'}. You can still check people in.`
+      : attendanceLoad.isError
+        ? 'Can’t refresh right now. Check-ins from other devices may be missing.'
+        : null
+  const retry = () => (missing.length > 0 ? missing : [attendanceLoad]).forEach((load) => void load.refetch())
+  // The sessions pick which list opens, so wait for them too.
+  const loading = [appsLoad, attendanceLoad, scheduleLoad].some((load) => load.isPending)
+
   return (
     <div className="space-y-6">
       <SectionHeading
         title={pageTitle('/check-in', stage)!}
       />
 
-      {error && (
-        <div className="rounded-xl border border-danger/30 bg-danger-bg px-4 py-3 text-sm text-danger-fg">
-          {error}
+      {notice && (
+        <div
+          role="alert"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-warning/30 bg-warning-bg px-4 py-3 text-sm text-warning-fg"
+        >
+          <span>{notice}</span>
+          <Button variant="secondary" size="sm" onClick={retry}>
+            Retry
+          </Button>
         </div>
       )}
 
       <Card className="overflow-hidden">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 bg-white px-5 py-4">
-          <div className="flex flex-wrap items-center gap-3">
+          <div className="flex min-w-0 max-w-full flex-wrap items-center gap-3">
             <input
               type="search"
               value={query}
@@ -278,13 +295,15 @@ export default function CheckIn() {
                 count={visible.filter((app) => app.headshot_url).length}
               />
             )}
-            <span className="text-xs font-medium text-slate-500 tabular">
-              {checkedInCount} of {roster.length} checked in
-            </span>
+            {!loading && (
+              <span className="text-xs font-medium text-slate-500 tabular">
+                {checkedInCount} of {roster.length} checked in
+              </span>
+            )}
           </div>
         </div>
 
-        {appsLoading ? (
+        {loading ? (
           <Spinner label="Loading roster..." />
         ) : roster.length === 0 ? (
           <EmptyState
@@ -302,10 +321,10 @@ export default function CheckIn() {
             <table className="w-full text-left text-sm">
               <thead className="border-b border-slate-100 bg-slate-50/80 text-[11px] font-bold uppercase tracking-wider text-slate-500">
                 <tr>
-                  <th className="px-5 py-3.5">Candidate</th>
-                  <th className="px-5 py-3.5">Year / Major</th>
-                  <th className="px-5 py-3.5">Group</th>
-                  <th className="px-5 py-3.5 text-right">Check-in</th>
+                  <th className="px-4 py-3.5 sm:px-5">Candidate</th>
+                  <th className="hidden px-5 py-3.5 sm:table-cell">Year / Major</th>
+                  <th className="hidden px-5 py-3.5 sm:table-cell">Group</th>
+                  <th className="px-4 py-3.5 text-right sm:px-5">Check-in</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -314,11 +333,44 @@ export default function CheckIn() {
                   const session = sessionByApp.get(app.id)
                   const checkedInAt = present.get(app.id)
                   const isPresent = checkedInAt !== undefined
-                  const busy = busyId === app.id
+                  const busy = saving.has(app.id)
+                  const failure = failures.get(app.id)
+
+                  // Its own column, or under the name on a phone.
+                  const place = (
+                    <>
+                      {group ? (
+                        <div>
+                          <span className="inline-flex items-center rounded-full bg-bruin-50 px-2.5 py-1 text-[11px] font-semibold text-bruin-700 ring-1 ring-inset ring-bruin-100">
+                            {group.label}
+                          </span>
+                          {group.makeup && (
+                            <div className="mt-1 text-[11px] font-medium text-gold-700">
+                              {group.makeup}
+                            </div>
+                          )}
+                          {group.hosts.length > 0 && (
+                            <div className="mt-1 text-[11px] text-slate-400">
+                              with {group.hosts.join(', ')}
+                            </div>
+                          )}
+                        </div>
+                      ) : (
+                        <span className="text-xs text-slate-400">
+                          {groups ? 'Unassigned' : groupsLoad.isError ? 'Group not loaded' : 'Loading group…'}
+                        </span>
+                      )}
+                      {sessions.length > 0 && sessionId === 'all' && (
+                        <div className="mt-1 text-[11px] text-slate-500">
+                          {session ? interviewShortTime(session.starts_at) : 'No session picked'}
+                        </div>
+                      )}
+                    </>
+                  )
 
                   return (
                     <tr key={app.id} className="transition-colors hover:bg-slate-50/60">
-                      <td className="px-5 py-3.5">
+                      <td className="px-4 py-3.5 sm:px-5">
                         <div className="flex items-center gap-3">
                           <Avatar
                             name={app.full_name}
@@ -327,41 +379,19 @@ export default function CheckIn() {
                           />
                           <div>
                             <div className="text-xs font-semibold text-slate-900">{app.full_name}</div>
-                            <div className="text-[11px] text-slate-400">{app.email}</div>
+                            <div className="break-all text-[11px] text-slate-400">{app.email}</div>
+                            <div className="mt-1.5 sm:hidden">{place}</div>
                           </div>
                         </div>
                       </td>
-                      <td className="px-5 py-3.5 text-xs text-slate-600">
+                      <td className="hidden px-5 py-3.5 text-xs text-slate-600 sm:table-cell">
                         &rsquo;{String(app.grad_year).slice(2)} · {app.major}
                       </td>
-                      <td className="px-5 py-3.5">
-                        {group ? (
-                          <div>
-                            <span className="inline-flex items-center rounded-full bg-bruin-50 px-2.5 py-1 text-[11px] font-semibold text-bruin-700 ring-1 ring-inset ring-bruin-100">
-                              {group.label}
-                            </span>
-                            {group.makeup && (
-                              <div className="mt-1 text-[11px] font-medium text-gold-700">
-                                {group.makeup}
-                              </div>
-                            )}
-                            {group.hosts.length > 0 && (
-                              <div className="mt-1 text-[11px] text-slate-400">
-                                with {group.hosts.join(', ')}
-                              </div>
-                            )}
-                          </div>
-                        ) : (
-                          <span className="text-xs text-slate-400">Unassigned</span>
-                        )}
-                        {sessions.length > 0 && sessionId === 'all' && (
-                          <div className="mt-1 text-[11px] text-slate-500">
-                            {session ? interviewShortTime(session.starts_at) : 'No session picked'}
-                          </div>
-                        )}
+                      <td className="hidden px-5 py-3.5 sm:table-cell">
+                        {place}
                       </td>
-                      <td className="px-5 py-3.5">
-                        <div className="flex items-center justify-end gap-2">
+                      <td className="px-4 py-3.5 sm:px-5">
+                        <div className="flex flex-col items-end gap-1 whitespace-nowrap sm:flex-row sm:items-center sm:justify-end sm:gap-2">
                           {isPresent ? (
                             <>
                               <span className="inline-flex items-center gap-1.5 rounded-full bg-success-bg px-2.5 py-1 text-[11px] font-semibold text-success-fg ring-1 ring-inset ring-success">
@@ -389,6 +419,11 @@ export default function CheckIn() {
                             </Button>
                           )}
                         </div>
+                        {failure && (
+                          <p role="alert" className="mt-1 text-right text-[11px] font-medium text-danger-fg">
+                            Not saved. {failure}
+                          </p>
+                        )}
                       </td>
                     </tr>
                   )
@@ -407,4 +442,10 @@ export default function CheckIn() {
       )}
     </div>
   )
+}
+
+function without<V>(map: ReadonlyMap<string, V>, key: string): Map<string, V> {
+  const next = new Map(map)
+  next.delete(key)
+  return next
 }

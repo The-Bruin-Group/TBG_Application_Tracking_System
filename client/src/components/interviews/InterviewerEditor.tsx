@@ -16,7 +16,7 @@ export function InterviewerEditor({
   const { interviewers } = person
   const others = staff.filter((s) => !interviewers.some((i) => i.user_id === s.user_id))
   return (
-    <div className="flex flex-wrap items-center justify-end gap-2">
+    <div className="flex flex-wrap items-center gap-2 sm:justify-end">
       {interviewers.length === 0 && <span className="text-xs font-medium text-warning-fg">Nobody yet</span>}
       {interviewers.map((i) => (
         <span
@@ -43,7 +43,7 @@ export function InterviewerEditor({
           const chosen = others.find((s) => s.user_id === e.target.value)
           if (chosen) onChange(chosen, true)
         }}
-        className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-800 outline-none focus:border-bruin-800 focus:ring-1 focus:ring-bruin-800 disabled:text-slate-400"
+        className="max-w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-800 outline-none focus:border-bruin-800 focus:ring-1 focus:ring-bruin-800 disabled:text-slate-400"
       >
         <option value="" disabled>
           Add interviewer…

@@ -21,6 +21,7 @@ import {
   Button,
   Card,
   EmptyState,
+  LoadError,
   NumberField,
   ShowPhotosToggle,
   Spinner,
@@ -33,6 +34,7 @@ import { isSessionStage } from '../api/sessions'
 import { NewGroupForm } from '../components/groups/NewGroupForm'
 import { MoveApplicantMenu } from '../components/groups/MoveApplicantMenu'
 import { countSeatedNoShows, type MoveTargetGroup } from '../lib/groupMoves'
+import { failedLoads } from '../lib/failedLoads'
 import { confirmingNotes } from '../lib/confirmingNotes'
 import { interviewDay, interviewShortTime, interviewTimeRange } from '../lib/interviews'
 import { pageTitle } from '../lib/pageTitles'
@@ -89,20 +91,17 @@ export default function Groups() {
   // this screen cannot group, so it never writes an empty answer into a key the
   // others read.
   const groupsEnabled = !!cycle && !!stage && canGroup
-  const {
-    data: groups,
-    isPending: loading,
-    error: groupsError,
-    refetch,
-  } = useQuery({ ...groupsQuery(cycle?.id, stage), enabled: groupsEnabled })
+  const groupsLoad = useQuery({ ...groupsQuery(cycle?.id, stage), enabled: groupsEnabled })
+  const { data: groups, error: groupsError, refetch } = groupsLoad
   // The banner below renders this as text; useQuery hands back an Error where
   // useAsync handed back a message.
   const error = groupsError instanceof Error ? groupsError.message : null
 
-  const { data: attendance } = useQuery({
+  const attendanceLoad = useQuery({
     ...attendanceQuery(cycle?.id, stage),
     enabled: groupsEnabled,
   })
+  const { data: attendance } = attendanceLoad
 
   // Null until loaded, so an empty set never reads as "nobody came".
   const checkedInAppIds = useMemo(
@@ -119,16 +118,21 @@ export default function Groups() {
   // check-in and grading doesn't refetch the round's whole eligible cohort on
   // every visit. Disabled for members rather than resolving [], so the key only
   // ever holds an admin's answer.
-  const { data: groupable } = useQuery({
+  const groupableLoad = useQuery({
     ...groupableQuery(cycle?.id, stage),
     enabled: groupsEnabled && role === 'admin',
   })
+  const { data: groupable } = groupableLoad
 
   // A round with sessions is drawn one session at a time, from who signed up.
-  const { data: schedule, isPending: scheduleLoading } = useQuery({
+  const scheduleLoad = useQuery({
     ...sessionScheduleQuery(cycle?.id, isSessionStage(stage) ? stage : null),
     enabled: groupsEnabled && role === 'admin',
   })
+  const { data: schedule } = scheduleLoad
+  // What decides which controls are offered: without the groups a drawn round
+  // looks undrawn, and without the sessions it looks like it has none.
+  const roundLoads = role === 'admin' ? [groupsLoad, groupableLoad, scheduleLoad] : [groupsLoad]
   const sessions = schedule?.sessions ?? []
   const bySession = sessions.length > 0
 
@@ -390,7 +394,16 @@ export default function Groups() {
     )
   }
 
-  if (loading || (role === 'admin' && scheduleLoading)) {
+  const failed = failedLoads(roundLoads)
+  if (failed.length > 0) {
+    return (
+      <Card>
+        <LoadError title="Couldn't load the groups" onRetry={() => failed.forEach((load) => void load.refetch())} />
+      </Card>
+    )
+  }
+
+  if (roundLoads.some((load) => load.isPending)) {
     return (
       <Card className="p-8">
         <Spinner label="Loading groups" />
@@ -540,6 +553,13 @@ export default function Groups() {
       {(message || error) && (
         <Card className="px-4 py-3">
           <p className="text-sm text-slate-700">{message ?? error}</p>
+        </Card>
+      )}
+
+      {failedLoads([attendanceLoad]).length > 0 && (
+        <Card className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+          <p role="alert" className="text-sm text-slate-700">Couldn’t load who has checked in.</p>
+          <Button variant="secondary" size="sm" onClick={() => void attendanceLoad.refetch()}>Retry</Button>
         </Card>
       )}
 

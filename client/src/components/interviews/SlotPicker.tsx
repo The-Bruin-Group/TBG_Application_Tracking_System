@@ -28,7 +28,7 @@ export function SlotPicker({
       value=""
       disabled={disabled || slots.length === 0}
       onChange={(e) => onPick(e.target.value)}
-      className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-800 outline-none focus:border-bruin-800 focus:ring-1 focus:ring-bruin-800 disabled:text-slate-400"
+      className="min-w-0 max-w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-800 outline-none focus:border-bruin-800 focus:ring-1 focus:ring-bruin-800 disabled:text-slate-400"
     >
       <option value="" disabled>
         {slots.length === 0 ? 'No free times' : prompt}

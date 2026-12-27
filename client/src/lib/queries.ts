@@ -1,3 +1,4 @@
+import { apiGet } from './api'
 import { listApplications, listUsers } from '../api/applications'
 import { listAttendance, type AttendanceRecord } from '../api/attendance'
 import { listGroupableApplicants, listGroupNotes, listMakeupApplicationIds, listPnmGroups, type PnmGroup, type PnmGroupMember } from '../api/groups'
@@ -31,7 +32,7 @@ import {
   type DeliberationCandidateDetail,
   type DeliberationStageData,
 } from '../api/deliberation'
-import type { Application, PairwiseComparisonQueueItem, Referral, Review, Role, Stage, User } from '../types'
+import type { Application, Cycle, PairwiseComparisonQueueItem, Referral, Review, Role, Stage, User } from '../types'
 
 /**
  * Query keys and fetchers for the reads more than one screen makes.
@@ -76,6 +77,23 @@ import type { Application, PairwiseComparisonQueueItem, Referral, Review, Role, 
  * than after the window.
  */
 const SLOW_CHANGING = { staleTime: 15 * 60_000, gcTime: 30 * 60_000 } as const
+
+/**
+ * Every cycle, with the round and phase each is in. Keyed on who is signed in,
+ * so a profile refresh doesn't load them again.
+ *
+ * An admin moves the round while everyone else has the app open, and nothing
+ * else tells their tabs, so staff check once a minute (only while the tab is
+ * visible) and everyone checks on coming back to it.
+ */
+export function cyclesQuery(userId: string | undefined, role: Role | null | undefined) {
+  return {
+    queryKey: ['cycles', userId] as const,
+    queryFn: (): Promise<Cycle[]> => apiGet<Cycle[]>('/api/cycles'),
+    refetchOnWindowFocus: true,
+    refetchInterval: role === 'admin' || role === 'member' ? 60_000 : (false as const),
+  }
+}
 
 /**
  * Every application in a cycle, with signed headshot URLs (staff only).
