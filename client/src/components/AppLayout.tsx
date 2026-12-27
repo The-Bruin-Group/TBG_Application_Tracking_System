@@ -3,19 +3,25 @@ import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { useSession } from '../context/SessionContext'
 import { useCycle } from '../context/CycleContext'
 import type { Cycle, Role, Stage } from '../types'
-import { ROLE_LABELS } from '../types'
+import { ROLE_LABELS, roundLabel } from '../types'
 import { Avatar, Drawer, LoadError, Spinner } from './ui'
 import { FloatingMenuButton, useHideOnScroll } from './FloatingMenuButton'
+import { pageTitle } from '../lib/pageTitles'
 import { getSignedAvatarUrl } from '../lib/avatars'
 import { MOBILE_QUERY, useMediaQuery } from '../lib/useMediaQuery'
 import {
   BoardIcon,
+  CalendarIcon,
   ClipboardIcon,
   ClockIcon,
   CompareIcon,
   DeliberationIcon,
   DocIcon,
+  GradeIcon,
+  GroupIcon,
   HomeIcon,
+  InterviewIcon,
+  MailIcon,
   PersonIcon,
   RankingsIcon,
   UsersIcon,
@@ -23,14 +29,25 @@ import {
   HelpIcon,
 } from './icons'
 
-export type NavItem = { 
-  to: string 
-  label: string | ((stage?: Stage | null) => string)
+/** Fixed, or worded for the cycle's round. */
+type ByRound = string | ((stage?: Stage | null) => string)
+
+export type NavItem = {
+  to: string
+  label: ByRound
   icon: ComponentType<{ className?: string }>
   /** Optional array of stages where this route should be visible */
-  stages?: Stage[] 
+  stages?: Stage[]
 }
-export type NavGroup = { heading: string; items: NavItem[] }
+export type NavGroup = { heading: ByRound; items: NavItem[] }
+
+/** The resume round compares applications; the rounds after it go by name. */
+const roundHeading = (stage?: Stage | null) => (!stage || stage === 'application' ? 'Reviewing' : roundLabel(stage))
+
+const COMPARE: NavItem = { to: '/compare', label: 'Compare Applications', icon: CompareIcon, stages: ['application'] }
+const GROUPS: NavItem = { to: '/groups', label: 'Groups', icon: GroupIcon, stages: ['coffee_chat', 'group_showcase'] }
+const INTERVIEWS: NavItem = { to: '/interviews', label: 'Interviews', icon: InterviewIcon, stages: ['group_showcase'] }
+const GRADING: NavItem = { to: '/grade', label: 'Grading', icon: GradeIcon, stages: ['coffee_chat', 'group_showcase'] }
 
 export const NAV_BY_ROLE: Record<Role, NavGroup[]> = {
   admin: [
@@ -42,20 +59,20 @@ export const NAV_BY_ROLE: Record<Role, NavGroup[]> = {
       ],
     },
     {
-      heading: 'Reviewing',
+      // What the round needs, in the order it happens.
+      heading: roundHeading,
       items: [
+        COMPARE,
+        { to: '/sessions', label: 'Sessions', icon: CalendarIcon, stages: ['coffee_chat', 'group_showcase'] },
+        GROUPS,
         {
-          to: '/compare',
-          label: 'Compare Applications',
-          icon: CompareIcon,
-          stages: ['application']
+          to: '/check-in',
+          label: 'Check-In',
+          icon: ClipboardIcon,
+          stages: ['coffee_chat', 'group_showcase'],
         },
-        {
-          to: '/grade',
-          label: 'Round Grading',
-          icon: DocIcon,
-          stages: ['coffee_chat', 'group_showcase']
-        },
+        INTERVIEWS,
+        GRADING,
       ],
     },
     {
@@ -64,11 +81,11 @@ export const NAV_BY_ROLE: Record<Role, NavGroup[]> = {
         {
           to: '/rankings',
           label: (stage?: Stage | null) =>
-            !stage || stage === 'application' ? 'Pairwise Generator' : 'Applicant Rankings',
+            !stage || stage === 'application' ? 'Pairwise Generator' : 'Rankings',
           icon: RankingsIcon,
         },
         { to: '/deliberation', label: 'Deliberation', icon: DeliberationIcon },
-        { to: '/templates', label: 'Email Management', icon: DocIcon },
+        { to: '/templates', label: 'Emails', icon: MailIcon },
         {
           to: '/scoreboard',
           label: 'Grader Progress',
@@ -78,25 +95,6 @@ export const NAV_BY_ROLE: Record<Role, NavGroup[]> = {
           // assignment table no longer describes who owes what.
           stages: ['application'],
         },
-      ],
-    },
-    {
-      heading: 'Rounds',
-      items: [
-        { to: '/sessions', label: 'Sessions', icon: ClockIcon, stages: ['coffee_chat', 'group_showcase'] },
-        {
-          to: '/groups',
-          label: 'Groups',
-          icon: UsersIcon,
-          stages: ['coffee_chat', 'group_showcase'],
-        },
-        {
-          to: '/check-in',
-          label: 'Check-In',
-          icon: ClipboardIcon,
-          stages: ['coffee_chat', 'group_showcase'],
-        },
-        { to: '/interviews', label: 'Interviews', icon: ClockIcon, stages: ['group_showcase'] },
       ],
     },
     {
@@ -110,31 +108,13 @@ export const NAV_BY_ROLE: Record<Role, NavGroup[]> = {
   ],
   member: [
     {
-      heading: 'Menu',
+      heading: 'Overview',
       items: [
         { to: '/member', label: 'Home', icon: HomeIcon },
         { to: '/applicants', label: 'Applicants', icon: UsersIcon },
-        {
-          to: '/groups',
-          label: 'Groups',
-          icon: UsersIcon,
-          stages: ['coffee_chat', 'group_showcase'],
-        },
-        {
-          to: '/compare',
-          label: 'Compare Applications',
-          icon: CompareIcon,
-          stages: ['application'],
-        },
-        { to: '/interviews', label: 'Interviews', icon: ClockIcon, stages: ['group_showcase'] },
-        {
-          to: '/grade',
-          label: 'Round Grading',
-          icon: DocIcon,
-          stages: ['coffee_chat', 'group_showcase'],
-        },
       ],
     },
+    { heading: roundHeading, items: [COMPARE, GROUPS, INTERVIEWS, GRADING] },
   ],
   applicant: [
     {
@@ -149,9 +129,10 @@ export const NAV_BY_ROLE: Record<Role, NavGroup[]> = {
 
 /** Add a `stages` array to an item to show it only in those rounds. */
 export function getNavGroups(role: Role, currentStage?: Stage | null) {
+  const worded = (text: ByRound) => (typeof text === 'function' ? text(currentStage) : text)
   return NAV_BY_ROLE[role]
     .map((group) => ({
-      ...group,
+      heading: worded(group.heading),
       items: group.items
         .filter((item) => {
           // If stages aren't specified, display by default
@@ -160,7 +141,7 @@ export function getNavGroups(role: Role, currentStage?: Stage | null) {
         })
         .map((item) => ({
           ...item,
-          label: typeof item.label === 'function' ? item.label(currentStage) : item.label,
+          label: worded(item.label),
         })),
     }))
     // Hide navigation sections if all items inside are filtered out
@@ -338,6 +319,16 @@ export default function AppLayout() {
 
   // Phones: the floating menu button slides away while the page scrolls down.
   const menuButton = useHideOnScroll(isMobile, location.pathname)
+
+  // Several tabs open on a round day should be tellable apart.
+  const title = pageTitle(location.pathname, cycle?.current_stage)
+  useEffect(() => {
+    const before = document.title
+    if (title) document.title = `${title} | Bruin Group ATS`
+    return () => {
+      document.title = before
+    }
+  }, [title])
 
   if (!role) return null
 

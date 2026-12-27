@@ -13,6 +13,7 @@ import { SessionRow } from '../components/sessions/SessionRow'
 import { Button, Card, EmptyState, SectionHeading, Spinner } from '../components/ui'
 import { useCycle } from '../context/CycleContext'
 import { byInterviewDay, interviewDay, interviewTimeRange } from '../lib/interviews'
+import { pageTitle } from '../lib/pageTitles'
 import { groupsQuery, makeupQuery, sessionScheduleQuery } from '../lib/queries'
 
 /** When this round's coffee chats or showcases run: set them, open sign-up, and place anyone who needs it. */
@@ -101,7 +102,7 @@ export default function Sessions() {
   return (
     <div className="space-y-6">
       <SectionHeading
-        title={stage === 'coffee_chat' ? 'Coffee chat sessions' : 'Showcase sessions'}
+        title={pageTitle('/sessions', stage)!}
         subtitle={`${signedUp} signed up · ${unsigned.length} still to pick · ${spots} spot${spots === 1 ? '' : 's'} free`}
       />
 

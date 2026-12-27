@@ -324,7 +324,7 @@ export default function EmailManagement() {
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <SectionHeading
-            title="Email"
+            title="Emails"
             subtitle={
               cycle
                 ? `${cycle.name} · ${roundLabel(cycle.current_stage)} · ${

@@ -30,6 +30,7 @@ import {
   type PairwiseAssignmentSummary,
   type Stage,
 } from '../types'
+import { pageTitle } from '../lib/pageTitles'
 import { toCohortStage } from '../api/deliberation'
 import { COHORT_ORDER, type CohortFilter } from '../lib/rosterFilters'
 import { usePersistedToggle } from '../components/usePersistedToggle'
@@ -546,7 +547,7 @@ export default function ApplicationRankings() {
         <div>
           <div className="flex flex-wrap items-center gap-2.5">
             <h1 className="font-display text-2xl font-bold tracking-tight text-bruin-900">
-              {isApplicationReview ? 'Pairwise Generator' : 'Applicant Rankings'}
+              {pageTitle('/rankings', currentStage)}
             </h1>
           </div>
           <p className="mt-1 text-sm text-slate-500">

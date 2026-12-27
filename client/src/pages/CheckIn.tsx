@@ -4,12 +4,13 @@ import { checkIn, undoCheckIn, type AttendanceRecord } from '../api/attendance'
 import { useCycle } from '../context/CycleContext'
 import { useSession } from '../context/SessionContext'
 import type { Application, Stage } from '../types'
-import { STAGE_LABELS, stageRevealsIdentity } from '../types'
+import { roundLabel, stageRevealsIdentity } from '../types'
 import { usePersistedToggle } from '../components/usePersistedToggle'
 import { isSessionStage, sessionAtDoor } from '../api/sessions'
 import { interviewShortTime } from '../lib/interviews'
 import { applicationsQuery, attendanceQuery, groupsQuery, sessionScheduleQuery } from '../lib/queries'
 import { ROSTER_HEADSHOTS_KEY } from '../lib/headshots'
+import { pageTitle } from '../lib/pageTitles'
 import { matchesPerson } from '../lib/personSearch'
 import {
   Avatar,
@@ -214,12 +215,12 @@ export default function CheckIn() {
   if (!cycle || !stage || !active) {
     return (
       <div className="space-y-6">
-        <SectionHeading title="Check-in" />
+        <SectionHeading title="Check-In" />
         <EmptyState
-          title="Check-in runs during Coffee Chat and Group Showcase"
+          title="Check-in runs during Coffee Chat and Showcase & Final Round"
           hint={
             stage
-              ? `This cycle is in ${STAGE_LABELS[stage]}. Check-in opens once the cycle reaches an in-person round.`
+              ? `This cycle is in ${roundLabel(stage)}. Check-in opens once the cycle reaches an in-person round.`
               : 'Select a cycle in an in-person round to start checking candidates in.'
           }
         />
@@ -230,8 +231,7 @@ export default function CheckIn() {
   return (
     <div className="space-y-6">
       <SectionHeading
-        title="Check-In"
-        subtitle={STAGE_LABELS[stage]}
+        title={pageTitle('/check-in', stage)!}
       />
 
       {error && (

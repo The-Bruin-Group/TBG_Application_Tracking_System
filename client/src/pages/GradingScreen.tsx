@@ -46,7 +46,7 @@ const PARTS: { stage: Stage; label: string; param: string | null }[] = [
 ]
 
 /**
- * Round Grading. Showcase & Final Round is graded in two parts, chosen in
+ * Grading. Showcase & Final Round is graded in two parts, chosen in
  * `?part=`; every other round is just itself.
  */
 export default function GradingScreen() {
@@ -469,7 +469,7 @@ function RoundGrading({ stage }: { stage: Stage | null }) {
             title="No groups have been drawn yet"
             hint={
               role === 'admin'
-                ? `Draw the ${STAGE_LABELS[stage]} groups on the Groups screen first.`
+                ? `Draw the ${STAGE_LABELS[stage]} groups on the Groups page first.`
                 : `Groups appear here once an admin draws them for ${STAGE_LABELS[stage]}.`
             }
             cta={

@@ -14,6 +14,7 @@ import { Button, Card, EmptyState, SectionHeading, Spinner } from '../components
 import { SlotPicker } from '../components/interviews/SlotPicker'
 import { useCycle } from '../context/CycleContext'
 import { byInterviewDay, interviewDay, interviewTimeRange } from '../lib/interviews'
+import { pageTitle } from '../lib/pageTitles'
 import { bookedInterviewsQuery, interviewScheduleQuery, teamQuery } from '../lib/queries'
 
 /** Final Round interview times: set them, open sign-up, and book for anyone who needs it. */
@@ -56,7 +57,7 @@ export default function Interviews() {
     )
   }
 
-  // Round Grading and member home read the same interviews under their own key.
+  // Grading and member home read the same interviews under their own key.
   const reload = () =>
     Promise.all([
       queryClient.invalidateQueries({ queryKey: query.queryKey }),
@@ -109,7 +110,7 @@ export default function Interviews() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <SectionHeading
-          title="Interviews"
+          title={pageTitle('/interviews')!}
           subtitle={`${bookedCount} booked · ${unbooked.length} still to book · ${places} place${places === 1 ? '' : 's'} free · ${short} need${short === 1 ? 's' : ''} interviewers`}
         />
         <Button
