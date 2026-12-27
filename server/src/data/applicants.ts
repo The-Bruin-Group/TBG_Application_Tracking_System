@@ -6,6 +6,7 @@ import { serviceClient } from './client'
 import { signObjects } from './documents'
 import { chunks, numericOrNull } from './shape'
 import { AUTO_REJECT_NOTE_PREFIX } from './autoReject'
+import { WITHDRAWN_NOTE } from './applications'
 
 /**
  * The Applicants screen and the applicant drawer.
@@ -46,7 +47,7 @@ export async function listApplications(env: Bindings, actor: Actor, cycleId: str
         ),
       )
     : Promise.resolve([])
-  const [assignments, headshots, autoRejectedRows] = await Promise.all([
+  const [assignments, headshots, autoRejectedRows, reasons] = await Promise.all([
     Promise.all(batches.map((b) => db.from('review_assignments').select('application_id, reviewer_id').in('application_id', b))),
     Promise.all(
       batches.map((b) =>
@@ -54,6 +55,7 @@ export async function listApplications(env: Bindings, actor: Actor, cycleId: str
       ),
     ),
     autoRejectedReads,
+    isAdmin(actor) ? withdrawalReasons(db, apps) : new Map<string, string>(),
   ])
   const autoRejected = new Set<string>()
   for (const { data, error: e } of autoRejectedRows) {
@@ -97,7 +99,35 @@ export async function listApplications(env: Bindings, actor: Actor, cycleId: str
     // Still rejected, and by intake rather than by the room (#171). One an admin
     // has since reset is no longer auto-rejected, whatever its history says.
     ...(isAdmin(actor) ? { auto_rejected: r.status === 'rejected' && autoRejected.has(r.id as string) } : {}),
+    withdrawal_reason: reasons.get(r.id as string),
   }))
+}
+
+/** Why each withdrawn applicant said they left, by application id. Only what they wrote themselves. */
+async function withdrawalReasons(db: ReturnType<typeof serviceClient>, apps: { id: unknown; applicant_id: unknown; status: unknown }[]) {
+  const applicantOf = new Map(apps.filter((a) => a.status === 'withdrawn').map((a) => [a.id as string, a.applicant_id]))
+  const reads = await Promise.all(
+    chunks([...applicantOf.keys()]).map((b) =>
+      db
+        .from('application_events')
+        .select('application_id, actor_id, note')
+        .eq('to_status', 'withdrawn')
+        .in('application_id', b)
+        .order('occurred_at'),
+    ),
+  )
+  const reasons = new Map<string, string>()
+  for (const { data, error } of reads) {
+    if (error) throw new Error(`withdrawal reasons read failed: ${error.message}`)
+    // Oldest first, so someone who withdrew twice shows the latest.
+    for (const e of data ?? []) {
+      const id = e.application_id as string
+      if (!e.actor_id || e.actor_id !== applicantOf.get(id)) continue
+      if (e.note && e.note !== WITHDRAWN_NOTE) reasons.set(id, e.note as string)
+      else reasons.delete(id)
+    }
+  }
+  return reasons
 }
 
 /** Staff accounts, for resolving reviewer ids to names (staff). */

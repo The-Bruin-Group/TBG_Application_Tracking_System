@@ -42,6 +42,12 @@ export function MyInterviewCard({ cycleId, userId }: { cycleId: string; userId: 
   const picking = open && (!booking || (changing && canChange))
   const pick = slots.find((s) => s.id === chosen)
 
+  function startChanging() {
+    setChanging(true)
+    // The list may be from when the page opened, and places free up.
+    void refetch()
+  }
+
   async function save(slotId: string | null) {
     setSaving(true)
     setError(null)
@@ -115,7 +121,7 @@ export function MyInterviewCard({ cycleId, userId }: { cycleId: string; userId: 
             </>
           ) : (
             <>
-              <Button variant="secondary" size="sm" onClick={() => setChanging(true)} disabled={saving}>
+              <Button variant="secondary" size="sm" onClick={startChanging} disabled={saving}>
                 Change time
               </Button>
               <Button

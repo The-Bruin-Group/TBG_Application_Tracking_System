@@ -525,6 +525,9 @@ export async function findMyApplication(env: Bindings, actor: Actor, cycleId?: s
   return loadApplicationView(env, id, actor)
 }
 
+/** The history note for a withdrawal with no reason given. */
+export const WITHDRAWN_NOTE = 'Application withdrawn by candidate'
+
 /**
  * Withdraw the caller's own application in `cycleId` — the TypeScript
  * successor to withdraw_my_application, which read auth.uid() and so found
@@ -547,7 +550,7 @@ export async function withdrawMyApplication(env: Bindings, actor: Actor, cycleId
   const { data: changed, error: withdrawError } = await db.rpc('batch_set_candidate_status_for_actor', {
     p_app_ids: [app.id],
     p_status: 'withdrawn',
-    p_note: reason?.trim() || 'Application withdrawn by candidate',
+    p_note: reason?.trim() || WITHDRAWN_NOTE,
     p_actor: actor.id,
   })
   if (withdrawError) throw new Error(`withdraw failed: ${withdrawError.message}`)

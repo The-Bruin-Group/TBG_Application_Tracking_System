@@ -178,7 +178,7 @@ function AccountBlock() {
         <Avatar name={user.full_name} size="sm" headshotUrl={avatarUrl} />
         <div className="min-w-0">
           <p className="truncate text-sm font-medium text-slate-800">{user.full_name}</p>
-          <p className="truncate text-[11px] uppercase tracking-wide text-slate-400">
+          <p className="truncate text-[11px] uppercase tracking-wide text-slate-500">
             {ROLE_LABELS[role]}
           </p>
         </div>
@@ -228,7 +228,7 @@ function SidebarNav({ cycle }: { cycle: Cycle | null }) {
       <nav className="force-scrollbar flex-1 space-y-6 overflow-y-auto px-3 py-5">
         {navGroups.map((group) => (
           <div key={group.heading}>
-            <div className="px-2.5 pb-2 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+            <div className="px-2.5 pb-2 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
               {group.heading}
             </div>
             <ul className="space-y-0.5">

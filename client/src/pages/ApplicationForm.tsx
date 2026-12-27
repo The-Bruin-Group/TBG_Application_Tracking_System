@@ -14,7 +14,7 @@ import { uploadApplicationDocument } from '../lib/documents'
 import { IMAGE_ACCEPT } from '../lib/imageUploads'
 import { UCLA_MINORS } from '../lib/uclaData'
 import { useAsync } from '../components/useAsync'
-import { Card, EmptyState, LoadError, SectionHeading, Skeleton, formatDateTime, formatDeadline } from '../components/ui'
+import { Card, EmptyState, LoadError, SectionHeading, Skeleton, formatDeadline } from '../components/ui'
 import { CheckIcon } from '../components/icons'
 import {
   HEAR_ABOUT_LABELS,
@@ -28,6 +28,7 @@ import {
 import { analytics } from '../lib/analytics'
 import { AnswerField } from '../components/AnswerField'
 import {
+  answerIsValid,
   answersProblem,
   applicationWindow,
   fieldEnabled,
@@ -40,6 +41,7 @@ import {
   splitMajors,
   wordLimit,
   type OptionalField,
+  type ProfileFields,
 } from '../lib/applicationForm'
 import { countWords } from '../lib/wordCount'
 
@@ -186,10 +188,13 @@ export default function ApplicationForm() {
   const [submitting, setSubmitting] = useState(false)
   const [uploadingKind, setUploadingKind] = useState<DocumentKind | null>(null)
   const [error, setError] = useState<string | null>(null)
+  // Continue was refused on this step, so mark the fields still in the way.
+  const [refused, setRefused] = useState(false)
   // The page scrolls inside <main>, and the steps differ in height: without
   // this, Continue lands partway down the next step.
   const goToStep = (step: number) => {
     setError(null)
+    setRefused(false)
     setCurrentStep(step)
     document.querySelector('main')?.scrollTo({ top: 0 })
   }
@@ -280,6 +285,7 @@ export default function ApplicationForm() {
     setRestoredDraft(false)
     setLastSaved(null)
     setReviewConfirmed(false)
+    setRefused(false)
     setError(null)
   }
 
@@ -359,13 +365,17 @@ export default function ApplicationForm() {
 
   // Step validation rules
   const gradYears = gradYearRange(cycle?.year ?? new Date().getFullYear())
-  const step1Problem = profileProblem(
+  const profile = profileProblem(
     { ...form, majors: form.majors.trim() || form.primary_major },
     cycle?.field_config,
     cycle?.year ?? new Date().getFullYear(),
     existingApp?.grad_year,
   )
+  const step1Problem = profile?.message ?? null
   const step1Valid = step1Problem === null
+  const markInvalid = (bad: boolean | undefined) =>
+    refused && bad ? { 'aria-invalid': true, 'aria-describedby': 'form-problem' } : undefined
+  const mark = (field: keyof ProfileFields) => markInvalid(profile?.fields.includes(field))
 
   const step2Problem = answersProblem(questions, responses)
   const step2Valid = step2Problem === null
@@ -493,7 +503,7 @@ export default function ApplicationForm() {
           title="Applications aren't open yet"
           hint={
             status === 'upcoming' && cycle
-              ? `Applications for ${cycle.name} open ${formatDateTime(cycle.applications_open_at)}.`
+              ? `Applications for ${cycle.name} open ${formatDeadline(cycle.applications_open_at)}.`
               : 'Check back when the next recruitment cycle begins.'
           }
         />
@@ -508,7 +518,7 @@ export default function ApplicationForm() {
           title="Applications are closed"
           hint={
             cycle
-              ? `The deadline to apply was ${new Date(cycle.applications_close_at).toLocaleDateString()}.`
+              ? `The deadline to apply was ${formatDeadline(cycle.applications_close_at)}.`
               : 'The deadline to apply has passed.'
           }
         />
@@ -534,7 +544,11 @@ export default function ApplicationForm() {
       <div className="space-y-6">
         <SectionHeading
           title="Your application"
-          subtitle="The deadline has passed — your submission is now read-only."
+          subtitle={
+            status === 'upcoming' && cycle
+              ? `Applications open ${formatDeadline(cycle.applications_open_at)}. You can edit yours then.`
+              : 'The deadline has passed — your submission is now read-only.'
+          }
         />
 
         <Card className="space-y-6 px-6 py-6">
@@ -653,7 +667,7 @@ export default function ApplicationForm() {
       )}
 
       {/* Stepper Navigation */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-2">
         {STEPS.map((step) => {
           const isCompleted =
             step.id === 1 ? step1Valid : step.id === 2 ? step2Valid : step.id === 3 ? step3Valid : false
@@ -688,10 +702,10 @@ export default function ApplicationForm() {
                 {isCompleted && !isCurrent ? <CheckIcon className="h-4 w-4" /> : step.id}
               </div>
               <div className="min-w-0 flex-1">
-                <p className={`text-xs font-semibold sm:truncate ${isCurrent ? 'text-bruin-900' : 'text-slate-700'}`}>
+                <p className={`text-xs font-semibold ${isCurrent ? 'text-bruin-900' : 'text-slate-700'}`}>
                   {step.title}
                 </p>
-                <p className="hidden text-[11px] text-slate-400 truncate sm:block">{step.desc}</p>
+                <p className="hidden text-[11px] text-slate-500 xl:block">{step.desc}</p>
               </div>
             </button>
           )
@@ -721,11 +735,12 @@ export default function ApplicationForm() {
                 <p className="text-xs text-slate-500">Provide your personal contact information and UCLA academic details.</p>
               </div>
 
-              <div className="grid gap-4 sm:grid-cols-3">
+              <div className="grid items-end gap-4 sm:grid-cols-3">
                 <label className="space-y-1 text-sm font-medium text-slate-700">
                   First name *
                   <input
                     required
+                    {...mark('first_name')}
                     value={form.first_name}
                     onChange={(e) => updateField('first_name', e.target.value)}
                     className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:ring-1 focus:ring-bruin-500"
@@ -733,8 +748,9 @@ export default function ApplicationForm() {
                 </label>
                 {asks('middle_name') && (
                 <label className="space-y-1 text-sm font-medium text-slate-700">
-                  Middle name <span className="font-normal text-slate-400">(optional)</span>
+                  Middle name <span className="font-normal text-slate-500">(optional)</span>
                   <input
+                    {...mark('middle_name')}
                     value={form.middle_name}
                     onChange={(e) => updateField('middle_name', e.target.value)}
                     className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:ring-1 focus:ring-bruin-500"
@@ -745,6 +761,7 @@ export default function ApplicationForm() {
                   Last name *
                   <input
                     required
+                    {...mark('last_name')}
                     value={form.last_name}
                     onChange={(e) => updateField('last_name', e.target.value)}
                     className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:ring-1 focus:ring-bruin-500"
@@ -758,6 +775,7 @@ export default function ApplicationForm() {
                   <input
                     required
                     type="email"
+                    {...mark('email')}
                     value={form.email}
                     onChange={(e) => updateField('email', e.target.value)}
                     placeholder="you@ucla.edu"
@@ -769,6 +787,7 @@ export default function ApplicationForm() {
                   Phone number *
                   <input
                     required
+                    {...mark('phone')}
                     value={form.phone}
                     onChange={(e) => updateField('phone', e.target.value)}
                     placeholder="(310) 555-0100"
@@ -783,6 +802,7 @@ export default function ApplicationForm() {
                   How Many Years Have You Attended UCLA? *
                   <select
                     required
+                    {...mark('standing')}
                     value={form.standing}
                     onChange={(e) => updateField('standing', e.target.value as Standing)}
                     disabled={editing}
@@ -797,7 +817,7 @@ export default function ApplicationForm() {
                       </option>
                     ))}
                   </select>
-                  <p className="text-xs font-normal text-slate-400">
+                  <p className="text-xs font-normal text-slate-500">
                     {editing
                       ? 'Locked after submission — contact an admin if this needs to change.'
                       : 'Transfers: count only your years at UCLA, so choose 0 – 1 if this is your first. You can’t change this after you submit.'}
@@ -812,6 +832,7 @@ export default function ApplicationForm() {
                     min={gradYears.min}
                     max={gradYears.max}
                     placeholder="YYYY"
+                    {...mark('grad_year')}
                     value={form.grad_year || ''}
                     onChange={(e) => updateField('grad_year', Number(e.target.value))}
                     className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:ring-1 focus:ring-bruin-500"
@@ -820,11 +841,12 @@ export default function ApplicationForm() {
               </div>
 
               {/* Major(s) & Minor(s) UCLA Standard Dropdowns */}
-              <div className="grid gap-4 sm:grid-cols-3">
+              <div className="grid items-end gap-4 sm:grid-cols-3">
                 <label className="space-y-1 text-sm font-medium text-slate-700">
                   Primary Major / Pre-major *
                   <select
                     required
+                    {...mark('majors')}
                     value={form.primary_major}
                     onChange={(e) => updatePrimaryMajor(e.target.value)}
                     className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:ring-1 focus:ring-bruin-500"
@@ -841,7 +863,7 @@ export default function ApplicationForm() {
                 </label>
 
                 <label className="space-y-1 text-sm font-medium text-slate-700">
-                  Double Major <span className="font-normal text-slate-400">(optional)</span>
+                  Double Major <span className="font-normal text-slate-500">(optional)</span>
                   <select
                     value={form.secondary_major}
                     onChange={(e) => updateSecondaryMajor(e.target.value)}
@@ -858,7 +880,7 @@ export default function ApplicationForm() {
 
                 {asks('minor') && (
                 <label className="space-y-1 text-sm font-medium text-slate-700">
-                  Minor <span className="font-normal text-slate-400">(optional)</span>
+                  Minor <span className="font-normal text-slate-500">(optional)</span>
                   <select
                     value={form.minor}
                     onChange={(e) => updateField('minor', e.target.value === 'None' ? '' : e.target.value)}
@@ -885,11 +907,12 @@ export default function ApplicationForm() {
                     step="0.01"
                     min="0"
                     max="4.0"
+                    {...mark('gpa')}
                     value={form.gpa || ''}
                     onChange={(e) => updateField('gpa', Number(e.target.value))}
                     className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:ring-1 focus:ring-bruin-500"
                   />
-                  <p className="text-xs font-normal text-slate-400">
+                  <p className="text-xs font-normal text-slate-500">
                     {gpaAsked.hint}
                   </p>
                 </label>
@@ -943,6 +966,7 @@ export default function ApplicationForm() {
                   question={q}
                   answer={responses[q.id] ?? ''}
                   onChange={(answer) => updateResponse(q.id, answer)}
+                  problemId={refused && !answerIsValid(q, responses[q.id] ?? '') ? 'form-problem' : undefined}
                 />
               ))}
             </div>
@@ -964,7 +988,7 @@ export default function ApplicationForm() {
                 <div className="rounded-xl border border-slate-200 bg-slate-50/50 p-4 flex flex-col justify-between">
                   <div className="space-y-1">
                     <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">Resume (PDF) *</span>
-                    <p className="text-[11px] text-slate-400">Standard 1-page PDF resume with full details.</p>
+                    <p className="text-[11px] text-slate-500">Standard 1-page PDF resume with full details.</p>
                   </div>
                   <div className="mt-4 space-y-2">
                     {form.resume_filename ? (
@@ -973,12 +997,13 @@ export default function ApplicationForm() {
                         <span className="text-[10px] text-success font-bold uppercase">Ready</span>
                       </div>
                     ) : null}
-                    <label className="flex cursor-pointer items-center justify-center rounded-lg bg-bruin-800 px-3 py-2 text-xs font-semibold text-white shadow-xs hover:bg-bruin-900 transition">
+                    <label className="flex cursor-pointer items-center justify-center rounded-lg bg-bruin-800 px-3 py-2 text-xs font-semibold text-white shadow-xs hover:bg-bruin-900 transition has-focus-visible:ring-2 has-focus-visible:ring-bruin-400 has-focus-visible:ring-offset-2">
                       {uploadingKind === 'resume' ? 'Uploading…' : form.resume_filename ? 'Replace Resume' : 'Choose PDF'}
                       <input
                         type="file"
                         accept="application/pdf"
                         disabled={uploadingKind === 'resume'}
+                        {...markInvalid(!form.resume_filename)}
                         className="sr-only"
                         onChange={(e) => {
                           const file = e.target.files?.[0]
@@ -998,7 +1023,7 @@ export default function ApplicationForm() {
                     <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
                       Name-Blocked Resume *
                     </span>
-                    <p className="text-[11px] text-slate-400">
+                    <p className="text-[11px] text-slate-500">
                       PDF with name, email, and phone blacked out for blind Round 1 grading.
                     </p>
                   </div>
@@ -1011,7 +1036,7 @@ export default function ApplicationForm() {
                         <span className="text-[10px] text-success font-bold uppercase">Ready</span>
                       </div>
                     ) : null}
-                    <label className="flex cursor-pointer items-center justify-center rounded-lg bg-bruin-800 px-3 py-2 text-xs font-semibold text-white shadow-xs hover:bg-bruin-900 transition">
+                    <label className="flex cursor-pointer items-center justify-center rounded-lg bg-bruin-800 px-3 py-2 text-xs font-semibold text-white shadow-xs hover:bg-bruin-900 transition has-focus-visible:ring-2 has-focus-visible:ring-bruin-400 has-focus-visible:ring-offset-2">
                       {uploadingKind === 'name_blocked_resume'
                         ? 'Uploading…'
                         : form.name_blocked_resume_filename
@@ -1021,6 +1046,7 @@ export default function ApplicationForm() {
                         type="file"
                         accept="application/pdf"
                         disabled={uploadingKind === 'name_blocked_resume'}
+                        {...markInvalid(!form.name_blocked_resume_filename)}
                         className="sr-only"
                         onChange={(e) => {
                           const file = e.target.files?.[0]
@@ -1038,7 +1064,7 @@ export default function ApplicationForm() {
                 <div className="rounded-xl border border-slate-200 bg-slate-50/50 p-4 flex flex-col justify-between">
                   <div className="space-y-1">
                     <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">Headshot Photo *</span>
-                    <p className="text-[11px] text-slate-400">
+                    <p className="text-[11px] text-slate-500">
                       Professional portrait photo (JPG, PNG, WEBP). iPhone .HEIC photos are not supported.
                     </p>
                   </div>
@@ -1049,12 +1075,13 @@ export default function ApplicationForm() {
                         <span className="text-[10px] text-success font-bold uppercase">Ready</span>
                       </div>
                     ) : null}
-                    <label className="flex cursor-pointer items-center justify-center rounded-lg bg-bruin-800 px-3 py-2 text-xs font-semibold text-white shadow-xs hover:bg-bruin-900 transition">
+                    <label className="flex cursor-pointer items-center justify-center rounded-lg bg-bruin-800 px-3 py-2 text-xs font-semibold text-white shadow-xs hover:bg-bruin-900 transition has-focus-visible:ring-2 has-focus-visible:ring-bruin-400 has-focus-visible:ring-offset-2">
                       {uploadingKind === 'headshot' ? 'Uploading…' : form.headshot_filename ? 'Replace Photo' : 'Choose Photo'}
                       <input
                         type="file"
                         accept={IMAGE_ACCEPT}
                         disabled={uploadingKind === 'headshot'}
+                        {...markInvalid(!form.headshot_filename)}
                         className="sr-only"
                         onChange={(e) => {
                           const file = e.target.files?.[0]
@@ -1094,44 +1121,44 @@ export default function ApplicationForm() {
                 </div>
                 <div className="grid gap-3 text-xs sm:grid-cols-3 [&>div]:min-w-0 [&>div]:break-words">
                   <div>
-                    <span className="text-slate-400 block text-[11px]">Full Name</span>
+                    <span className="text-slate-500 block text-[11px]">Full Name</span>
                     <span className="font-semibold text-slate-800">
                       {form.first_name} {form.middle_name ? `${form.middle_name} ` : ''}
                       {form.last_name}
                     </span>
                   </div>
                   <div>
-                    <span className="text-slate-400 block text-[11px]">Email Address</span>
+                    <span className="text-slate-500 block text-[11px]">Email Address</span>
                     <span className="font-semibold text-slate-800">{form.email}</span>
                   </div>
                   <div>
-                    <span className="text-slate-400 block text-[11px]">Phone Number</span>
+                    <span className="text-slate-500 block text-[11px]">Phone Number</span>
                     <span className="font-semibold text-slate-800">{form.phone || '—'}</span>
                   </div>
                   <div>
-                    <span className="text-slate-400 block text-[11px]">Years at UCLA</span>
+                    <span className="text-slate-500 block text-[11px]">Years at UCLA</span>
                     <span className="font-semibold text-slate-800">
                       {form.standing ? STANDING_LABELS[form.standing] : '—'}
                     </span>
                   </div>
                   <div>
-                    <span className="text-slate-400 block text-[11px]">Graduation Year</span>
+                    <span className="text-slate-500 block text-[11px]">Graduation Year</span>
                     <span className="font-semibold text-slate-800">{form.grad_year}</span>
                   </div>
                   <div>
-                    <span className="text-slate-400 block text-[11px]">
+                    <span className="text-slate-500 block text-[11px]">
                       {gpaAsked.label}
                     </span>
                     <span className="font-semibold text-slate-800">{asks('gpa') ? form.gpa.toFixed(2) : 'Not asked'}</span>
                   </div>
                   <div>
-                    <span className="text-slate-400 block text-[11px]">Primary Major</span>
+                    <span className="text-slate-500 block text-[11px]">Primary Major</span>
                     <span className="font-semibold text-slate-800">
                       {form.primary_major || form.majors || '—'}
                     </span>
                   </div>
                   <div>
-                    <span className="text-slate-400 block text-[11px]">Double Major</span>
+                    <span className="text-slate-500 block text-[11px]">Double Major</span>
                     <span className="font-semibold text-slate-800">
                       {form.secondary_major && form.secondary_major !== 'None'
                         ? form.secondary_major
@@ -1139,7 +1166,7 @@ export default function ApplicationForm() {
                     </span>
                   </div>
                   <div>
-                    <span className="text-slate-400 block text-[11px]">Minor</span>
+                    <span className="text-slate-500 block text-[11px]">Minor</span>
                     <span className="font-semibold text-slate-800">
                       {form.minor && form.minor !== 'None' ? form.minor : 'None'}
                     </span>
@@ -1174,7 +1201,7 @@ export default function ApplicationForm() {
                           </span>
                         </div>
                         <p className="text-xs leading-relaxed text-slate-700 whitespace-pre-wrap">
-                          {answer || <span className="italic text-slate-400">No response provided</span>}
+                          {answer || <span className="italic text-slate-500">No response provided</span>}
                         </p>
                       </div>
                     )
@@ -1200,7 +1227,7 @@ export default function ApplicationForm() {
                   {asks('resume') && (
                   <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-3 flex flex-col justify-between">
                     <div>
-                      <span className="text-slate-400 block text-[10px] uppercase font-bold tracking-wider">
+                      <span className="text-slate-500 block text-[10px] uppercase font-bold tracking-wider">
                         Standard Resume (PDF)
                       </span>
                       <p className="font-semibold text-slate-800 truncate mt-0.5">
@@ -1216,7 +1243,7 @@ export default function ApplicationForm() {
                   {asks('name_blocked_resume') && (
                   <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-3 flex flex-col justify-between">
                     <div>
-                      <span className="text-slate-400 block text-[10px] uppercase font-bold tracking-wider">
+                      <span className="text-slate-500 block text-[10px] uppercase font-bold tracking-wider">
                         Name-Blocked Resume
                       </span>
                       <p className="font-semibold text-slate-800 truncate mt-0.5">
@@ -1232,7 +1259,7 @@ export default function ApplicationForm() {
                   {asks('headshot') && (
                   <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-3 flex flex-col justify-between">
                     <div>
-                      <span className="text-slate-400 block text-[10px] uppercase font-bold tracking-wider">
+                      <span className="text-slate-500 block text-[10px] uppercase font-bold tracking-wider">
                         Headshot Photo
                       </span>
                       <p className="font-semibold text-slate-800 truncate mt-0.5">
@@ -1268,7 +1295,7 @@ export default function ApplicationForm() {
           {/* A restored draft can open on step 4 with an earlier step unfinished,
               where the submit button is disabled and would not say why. */}
           {(error || (currentStep === 4 && !allStepsValid)) && (
-            <p className="text-sm font-medium text-danger" role="alert">
+            <p id="form-problem" className="text-sm font-medium text-danger" role="alert">
               {error || step1Problem || step2Problem || step3Problem}
             </p>
           )}
@@ -1305,6 +1332,7 @@ export default function ApplicationForm() {
                     const problem = [step1Problem, step2Problem, step3Problem][currentStep - 1]
                     if (problem) {
                       setError(problem)
+                      setRefused(true)
                       return
                     }
                     goToStep(currentStep + 1)

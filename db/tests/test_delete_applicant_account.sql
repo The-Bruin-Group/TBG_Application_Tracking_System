@@ -12,6 +12,9 @@
 --       every function to `authenticated`, so this checks the in-body refusal —
 --       the guard that still holds if a grant is ever wrong.
 --   A4. An unknown id raises rather than silently succeeding.
+--   A5. History stays append-only: its text can't change, with or without its
+--       actor being blanked. (A1's applicant has history of their own, which
+--       deleting them blanks.)
 -- ===========================================================================
 
 begin;
@@ -64,6 +67,10 @@ values ('de100000-0000-4000-8000-0000000000a1', 'de100000-0000-4000-8000-0000000
 insert into documents (application_id, kind, storage_path, filename, content_type, byte_size)
 values ('de100000-0000-4000-8000-0000000000a1', 'resume',
         'de100000-0000-4000-8000-0000000000a1/resume.pdf', 'resume.pdf', 'application/pdf', 1024);
+
+-- What submitting through the form records.
+insert into application_events (application_id, actor_id, note)
+values ('de100000-0000-4000-8000-0000000000a1', 'de100000-0000-4000-8000-000000000001', 'Application submitted');
 
 do $$
 declare
@@ -158,6 +165,29 @@ begin
   else
     raise exception '  [FAIL] A4: unknown account did not raise P0002 (sqlstate=%)', v_state;
   end if;
+
+  -- A5 history is still append-only.
+  v_tests := v_tests + 1;
+  v_state := null;
+  begin
+    update application_events set note = 'rewritten' where actor_id = v_applicant;
+  exception when others then
+    v_state := sqlerrm;
+  end;
+  if v_state is distinct from 'application_events is append-only' then
+    raise exception '  [FAIL] A5: a note was rewritten (%)', v_state;
+  end if;
+  v_state := null;
+  begin
+    update application_events set note = 'rewritten', actor_id = null where actor_id = v_applicant;
+  exception when others then
+    v_state := sqlerrm;
+  end;
+  if v_state is distinct from 'application_events is append-only' then
+    raise exception '  [FAIL] A5: a note was rewritten along with its actor (%)', v_state;
+  end if;
+  v_passed := v_passed + 1;
+  raise notice '  [PASS] A5: history text cannot be changed';
 
   -- A1 the service role deletes the applicant and returns their paths.
   v_tests := v_tests + 1;

@@ -66,7 +66,15 @@ describe('profileProblem', () => {
     grad_year: 2030, majors: 'Economics', gpa: 3.5,
   }
   const problem = (change: Partial<typeof form>, config = {}, saved?: number) =>
-    profileProblem({ ...form, ...change }, config, 2026, saved)
+    profileProblem({ ...form, ...change }, config, 2026, saved)?.message ?? null
+
+  it('names the fields to mark, whether empty or wrong', () => {
+    const fields = (change: Partial<typeof form>) => profileProblem({ ...form, ...change }, {}, 2026)?.fields
+    assert.deepEqual(fields({ first_name: ' ', majors: '' }), ['first_name', 'majors'])
+    assert.deepEqual(fields({ email: 'nope' }), ['email'])
+    assert.deepEqual(fields({ grad_year: 1999 }), ['grad_year'])
+    assert.equal(fields({}), undefined)
+  })
 
   it('is null when step 1 is ready, including at the limits', () => {
     assert.equal(problem({}), null)
