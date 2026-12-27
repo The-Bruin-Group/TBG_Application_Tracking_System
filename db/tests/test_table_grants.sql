@@ -67,7 +67,7 @@ declare
   v_msg    text;
   -- Tables server/src/data/ inserts into, updates or deletes from.
   v_worker text[] := array[
-    'application_events', 'application_responses', 'applications', 'cycles', 'deliberation_votes',
+    'application_events', 'application_notifications', 'application_responses', 'applications', 'cycles', 'deliberation_votes',
     'documents', 'pairwise_comparisons', 'pnm_group_hosts', 'pnm_group_members',
     'pnm_group_notes', 'pnm_groups', 'questions', 'referrals', 'review_assignments', 'reviews', 'round_attendance',
     'round_participants',

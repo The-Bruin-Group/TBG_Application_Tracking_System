@@ -6,6 +6,7 @@ import {
   defaultRecipientIds,
   exceedsDailyCap,
   filterRecipients,
+  sendSummary,
 } from '../lib/emailRecipients.ts'
 import type { DeliberationCandidate } from '../api/deliberation.ts'
 
@@ -13,7 +14,10 @@ import type { DeliberationCandidate } from '../api/deliberation.ts'
 // rejected / undecided is partitionByDecision, covered in decision_export.test.
 
 function candidate(
-  overrides: Partial<DeliberationCandidate['application']> & { full_name: string },
+  { notified_at = null, ...overrides }: Partial<DeliberationCandidate['application']> & {
+    full_name: string
+    notified_at?: string | null
+  },
 ): DeliberationCandidate {
   return {
     application: {
@@ -24,9 +28,9 @@ function candidate(
       major: 'Economics',
       status: 'in_progress',
       stage: 'application',
-      decision_notified_at: null,
       ...overrides,
     } as DeliberationCandidate['application'],
+    notified_at,
     meanScore: null,
     lowScore: null,
     highScore: null,
@@ -44,7 +48,7 @@ describe('defaultRecipientIds', () => {
     candidate({
       full_name: 'Nia Notified',
       status: 'rejected',
-      decision_notified_at: '2026-10-01T00:00:00Z',
+      notified_at: '2026-10-01T00:00:00Z',
     }),
   ]
 
@@ -76,7 +80,7 @@ describe('filterRecipients', () => {
     candidate({
       full_name: 'Dana Park',
       major: 'Statistics',
-      decision_notified_at: '2026-10-01T00:00:00Z',
+      notified_at: '2026-10-01T00:00:00Z',
     }),
   ]
   const names = (list: DeliberationCandidate[]) => list.map((c) => c.application.full_name)
@@ -112,5 +116,23 @@ describe('exceedsDailyCap', () => {
   it('warns above 100 recipients, not at 100', () => {
     assert.equal(exceedsDailyCap(100), false)
     assert.equal(exceedsDailyCap(101), true)
+  })
+})
+
+describe('sendSummary', () => {
+  const nothing = { sent: 0, errors: 0, unrecorded: 0, already_notified: 0, no_email: 0, changed: 0 }
+
+  it('says only what happened, each skip with its own reason', () => {
+    assert.deepEqual(sendSummary({ ...nothing, sent: 1 }), ['1 email sent.'])
+    assert.deepEqual(sendSummary({ ...nothing, sent: 2, errors: 1, already_notified: 3, changed: 1 }), [
+      '2 emails sent.',
+      '1 email failed to send. Those candidates are still ready to send to.',
+      '3 skipped: already emailed for this round.',
+      '1 skipped: they withdrew or their decision changed.',
+    ])
+  })
+
+  it('warns against sending again when the record failed', () => {
+    assert.match(sendSummary({ ...nothing, sent: 2, unrecorded: 2 })[1], /Don't send to those candidates again/)
   })
 })

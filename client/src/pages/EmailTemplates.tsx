@@ -1,12 +1,17 @@
-import React, { useEffect, useMemo, useState } from 'react'
-import { Button, Card, SectionHeading, Spinner } from '../components/ui'
+import React, { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react'
+import { Button, Card, LoadError, SectionHeading, Spinner } from '../components/ui'
 import { RichTextEditor } from '../components/RichTextEditor'
 import { getEmailTemplates, updateEmailTemplate, type EmailTemplate } from '../api/templates'
 import {
   getStageDeliberationData,
-  notifyRoundDecisions,
+  previewRoundEmails,
+  sendRoundEmails,
   toCohortStage,
   type DeliberationCandidate,
+  type EmailCopy,
+  type RoundEmailPreview,
+  type RoundEmailRequest,
+  type RoundEmailResult,
 } from '../api/deliberation'
 import { useCycle } from '../context/CycleContext'
 import { ExportDecisionsMenu, type DecisionExportGroup } from '../components/ExportDecisionsMenu'
@@ -16,9 +21,11 @@ import {
   defaultRecipientIds,
   exceedsDailyCap,
   filterRecipients,
+  leftOut,
+  sendSummary,
 } from '../lib/emailRecipients'
 import { ROUND_PHASE_LABELS, STAGE_LABELS } from '../types'
-import { Send, AlertTriangle, CheckCircle2, Search } from 'lucide-react'
+import { Send, AlertTriangle, Search } from 'lucide-react'
 
 const TEMPLATE_TYPES = [
   { id: 'coffee_chat', label: 'Coffee Chat Invite' },
@@ -36,15 +43,18 @@ const VARIABLES = [
   { tag: '{{cycle_name}}', desc: 'Current Recruitment Cycle' },
 ]
 
-const DEFAULT_HTML =
-  '<p>Dear {{first_name}},</p><p>We have an update regarding your application.</p><p>Best,</p>'
+/**
+ * Unsaved template edits, by cycle and type. Outside the component so that
+ * changing template, or leaving the page and coming back, loses nothing.
+ */
+const unsavedDrafts = new Map<string, EmailCopy>()
 
 export default function EmailManagement() {
   const { cycle } = useCycle()
   const [templates, setTemplates] = useState<EmailTemplate[]>([])
   const [selectedType, setSelectedType] = useState(TEMPLATE_TYPES[0].id)
-  const [subject, setSubject] = useState('')
-  const [htmlBody, setHtmlBody] = useState('')
+  const [templatesError, setTemplatesError] = useState(false)
+  const [, redraw] = useReducer((n: number) => n + 1, 0)
   const [saving, setSaving] = useState(false)
   const [notification, setNotification] = useState<{
     type: 'success' | 'error'
@@ -54,6 +64,7 @@ export default function EmailManagement() {
   // Candidates & deliberation data for the current active round
   const [candidates, setCandidates] = useState<DeliberationCandidate[]>([])
   const [candidatesLoading, setCandidatesLoading] = useState(false)
+  const [candidatesError, setCandidatesError] = useState(false)
   const [candidateFilter, setCandidateFilter] = useState<'advancing' | 'rejected' | 'undecided'>(
     'advancing',
   )
@@ -64,59 +75,84 @@ export default function EmailManagement() {
   // Send Emails confirmation modal state
   const [showConfirmModal, setShowConfirmModal] = useState(false)
   const [sending, setSending] = useState(false)
-  const [sendResult, setSendResult] = useState<{
-    sent: number
-    skipped: number
-    errors: number
-  } | null>(null)
+  const [sendResult, setSendResult] = useState<RoundEmailResult | null>(null)
+  const [sendError, setSendError] = useState<string | null>(null)
+  // The request the open dialog is showing. Sending uses this same object, so
+  // what goes out is what was previewed.
+  const [request, setRequest] = useState<RoundEmailRequest | null>(null)
+  const [preview, setPreview] = useState<RoundEmailPreview | null>(null)
 
-  // Load templates
-  useEffect(() => {
-    Promise.all([
-      cycle?.id ? getEmailTemplates(cycle.id) : Promise.resolve([]),
-      getEmailTemplates('global'),
-    ]).then(([cycleTpls, globalTpls]) => {
-      setTemplates([...cycleTpls, ...globalTpls])
-      setNotification(null)
-    })
-  }, [cycle?.id])
-
-  // When selectedType or templates change, update the editor state
-  useEffect(() => {
-    const tpl = templates.find((t) => t.template_type === selectedType)
-    if (tpl) {
-      setSubject(tpl.subject)
-      setHtmlBody(tpl.html_body)
-    } else {
-      setSubject('Update regarding your application')
-      setHtmlBody(DEFAULT_HTML)
+  // Load templates. Until they have loaded there is nothing to edit or send.
+  const cycleId = cycle?.id
+  const latestTemplates = useRef(0)
+  const loadTemplates = useCallback(async () => {
+    const load = ++latestTemplates.current
+    setTemplates([])
+    setTemplatesError(false)
+    setNotification(null)
+    if (!cycleId) return
+    try {
+      const loaded = await getEmailTemplates(cycleId)
+      if (load === latestTemplates.current) setTemplates(loaded)
+    } catch {
+      if (load === latestTemplates.current) setTemplatesError(true)
     }
-  }, [selectedType, templates])
+  }, [cycleId])
+  useEffect(() => {
+    void loadTemplates()
+  }, [loadTemplates])
 
-  // The save message is cleared here, not in the effect above: saving changes
-  // `templates` too, so the effect would wipe "Template saved." as it appeared.
+  const savedTemplate = (type: string) => templates.find((t) => t.template_type === type)
+  const draftKey = (type: string) => `${cycleId}:${type}`
+  /** A template as the editor has it: with any unsaved edits. */
+  const templateInUse = (type: string): EmailCopy | undefined => unsavedDrafts.get(draftKey(type)) ?? savedTemplate(type)
+  const isUnsaved = (type: string) => unsavedDrafts.has(draftKey(type))
+  const editing = templateInUse(selectedType)
+
+  function editTemplate(change: Partial<EmailCopy>) {
+    const saved = savedTemplate(selectedType)
+    if (!saved || !editing) return
+    const { subject, html_body } = { ...editing, ...change }
+    if (subject === saved.subject && html_body === saved.html_body) unsavedDrafts.delete(draftKey(selectedType))
+    else unsavedDrafts.set(draftKey(selectedType), { subject, html_body })
+    redraw()
+  }
+
+  useEffect(() => {
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      if (unsavedDrafts.size > 0) e.preventDefault()
+    }
+    window.addEventListener('beforeunload', onBeforeUnload)
+    return () => window.removeEventListener('beforeunload', onBeforeUnload)
+  }, [])
+
   function selectTemplate(type: typeof selectedType) {
     setSelectedType(type)
     setNotification(null)
   }
 
   // Load candidates for the active round
+  const latestCandidates = useRef(0)
   async function loadCandidates() {
+    const load = ++latestCandidates.current
     if (!cycle?.id) return
     setCandidatesLoading(true)
+    setCandidatesError(false)
     try {
-      const cohortStage = toCohortStage(cycle.current_stage)
-      const data = await getStageDeliberationData(cycle.id, cohortStage)
+      const data = await getStageDeliberationData(cycle.id, toCohortStage(cycle.current_stage))
+      if (load !== latestCandidates.current) return
       const list = data?.candidates || []
       setCandidates(list)
-
       setSelectedAppIds(
         defaultRecipientIds(partitionByDecision(list, cycle.current_stage), excludeAlreadyNotified),
       )
-    } catch (err: any) {
-      console.error('Failed to load deliberation candidates:', err)
+    } catch {
+      if (load !== latestCandidates.current) return
+      setCandidates([])
+      setSelectedAppIds(new Set())
+      setCandidatesError(true)
     } finally {
-      setCandidatesLoading(false)
+      if (load === latestCandidates.current) setCandidatesLoading(false)
     }
   }
 
@@ -167,14 +203,11 @@ export default function EmailManagement() {
     TEMPLATE_TYPES.find((t) => t.id === advancingTemplateType)?.label || 'Advancement'
 
   // Selected candidates partition for sending
-  const advancingToSend = useMemo(
-    () => advancingCandidates.filter((c) => selectedAppIds.has(c.application.id)),
-    [advancingCandidates, selectedAppIds],
-  )
-  const rejectedToSend = useMemo(
-    () => rejectedCandidates.filter((c) => selectedAppIds.has(c.application.id)),
-    [rejectedCandidates, selectedAppIds],
-  )
+  const [advancingToSend, rejectedToSend] = useMemo(() => {
+    const toSend = (group: DeliberationCandidate[]) =>
+      group.filter((c) => selectedAppIds.has(c.application.id) && !(excludeAlreadyNotified && c.notified_at))
+    return [toSend(advancingCandidates), toSend(rejectedCandidates)]
+  }, [advancingCandidates, rejectedCandidates, selectedAppIds, excludeAlreadyNotified])
   const totalToSend = advancingToSend.length + rejectedToSend.length
 
   // Quick select helpers
@@ -206,26 +239,22 @@ export default function EmailManagement() {
     e.preventDefault()
     setNotification(null)
 
-    if (!cycle?.id) return
+    if (!cycle?.id || !editing) return
 
+    const key = draftKey(selectedType)
+    const sentDraft = unsavedDrafts.get(key)
     setSaving(true)
     try {
       const updated = await updateEmailTemplate(cycle.id, selectedType, {
         cycle_id: cycle.id,
         template_type: selectedType,
-        subject,
-        html_body: htmlBody,
-      } as any)
-
-      setTemplates((prev) => {
-        const idx = prev.findIndex((t) => t.template_type === selectedType)
-        if (idx >= 0) {
-          const next = [...prev]
-          next[idx] = updated
-          return next
-        }
-        return [...prev, updated]
+        subject: editing.subject,
+        html_body: editing.html_body,
       })
+
+      // Keep anything typed while the save was on its way.
+      if (unsavedDrafts.get(key) === sentDraft) unsavedDrafts.delete(key)
+      setTemplates((prev) => prev.map((t) => (t.template_type === updated.template_type ? updated : t)))
       setNotification({ type: 'success', message: 'Template saved.' })
     } catch (err: any) {
       setNotification({ type: 'error', message: `Error saving template: ${err.message}` })
@@ -234,61 +263,56 @@ export default function EmailManagement() {
     }
   }
 
-  // Execute bulk send
-  async function handleConfirmSend() {
-    if (!cycle?.id || totalToSend === 0) return
+  async function openSendDialog() {
+    const advancingTemplate = templateInUse(advancingTemplateType)
+    const rejectedTemplate = templateInUse('rejected')
+    if (!cycle?.id || !advancingTemplate || !rejectedTemplate) return
+    const copy = ({ subject, html_body, text_body }: EmailCopy) => ({ subject, html_body, text_body })
+    await loadPreview({
+      cycleId: cycle.id,
+      stage: cycle.current_stage,
+      advancingAppIds: advancingToSend.map((c) => c.application.id),
+      rejectedAppIds: rejectedToSend.map((c) => c.application.id),
+      advancingTemplate: copy(advancingTemplate),
+      rejectedTemplate: copy(rejectedTemplate),
+      skipAlreadyNotified: excludeAlreadyNotified,
+    })
+  }
 
-    setSending(true)
+  const latestPreview = useRef<RoundEmailRequest | null>(null)
+  async function loadPreview(next: RoundEmailRequest) {
+    latestPreview.current = next
+    setRequest(next)
+    setPreview(null)
     setSendResult(null)
+    setSendError(null)
+    setShowConfirmModal(true)
     try {
-      const advIds = advancingToSend.map((c) => c.application.id)
-      const rejIds = rejectedToSend.map((c) => c.application.id)
-
-      // Include in-editor overrides if currently editing the respective template
-      let advOverride: { subject: string; html_body: string } | undefined
-      let rejOverride: { subject: string; html_body: string } | undefined
-
-      if (selectedType === advancingTemplateType) {
-        advOverride = { subject, html_body: htmlBody }
-      }
-      if (selectedType === 'rejected') {
-        rejOverride = { subject, html_body: htmlBody }
-      }
-
-      const res = await notifyRoundDecisions({
-        cycleId: cycle.id,
-        stage: cycle.current_stage,
-        advancingAppIds: advIds,
-        rejectedAppIds: rejIds,
-        advancingTemplateOverride: advOverride,
-        rejectedTemplateOverride: rejOverride,
-        skipAlreadyNotified: excludeAlreadyNotified,
-      })
-
-      setSendResult(res)
-      await loadCandidates()
-    } catch (err: any) {
-      alert(`Failed to send emails: ${err.message}`)
-    } finally {
-      setSending(false)
+      const loaded = await previewRoundEmails(next)
+      // Closed and reopened meanwhile: this is no longer what would be sent.
+      if (latestPreview.current === next) setPreview(loaded)
+    } catch (err) {
+      if (latestPreview.current !== next) return
+      setSendError(`Couldn't load the preview. ${err instanceof Error ? err.message : ''}`)
     }
   }
 
-  // Template summaries for confirmation modal
-  const currentAdvTemplate =
-    templates.find((t) => t.template_type === advancingTemplateType) || {
-      subject:
-        advancingTemplateType === 'coffee_chat'
-          ? 'Invitation to TBG Coffee Chats'
-          : advancingTemplateType === 'group_showcase'
-            ? 'Invitation to Group Showcase & Final Round'
-            : 'Welcome to The Bruin Group!',
-      html_body: '<p>Standard template...</p>',
+  async function handleConfirmSend() {
+    if (!request || !preview?.to_send) return
+    setSending(true)
+    setSendError(null)
+    try {
+      setSendResult(await sendRoundEmails(request))
+    } catch (err) {
+      setSendError(
+        `${err instanceof Error ? err.message : 'Something went wrong.'} Some emails may have gone out. Close this and check who is marked Notified before sending again.`,
+      )
+      // One send per preview: the list has to be looked at again first.
+      setPreview(null)
+    } finally {
+      setSending(false)
     }
-
-  const currentRejTemplate = templates.find((t) => t.template_type === 'rejected') || {
-    subject: 'Update regarding your application to The Bruin Group',
-    html_body: '<p>Standard rejection template...</p>',
+    await loadCandidates()
   }
 
   return (
@@ -323,11 +347,8 @@ export default function EmailManagement() {
           <Button
             variant="primary"
             size="md"
-            onClick={() => {
-              setSendResult(null)
-              setShowConfirmModal(true)
-            }}
-            disabled={totalToSend === 0 || candidatesLoading}
+            onClick={openSendDialog}
+            disabled={totalToSend === 0 || candidatesLoading || templates.length === 0}
             className="font-semibold shadow-sm inline-flex items-center gap-2"
           >
             <Send className="h-4 w-4" />
@@ -419,12 +440,18 @@ export default function EmailManagement() {
                         } ${isForCurrentRound ? 'ring-2 ring-gold-400' : ''}`}
                       >
                         {type.label}
+                        {isUnsaved(type.id) && ' •'}
                       </button>
                     )
                   })}
                 </div>
               </div>
 
+              {templatesError ? (
+                <LoadError title="Couldn't load the templates" onRetry={loadTemplates} />
+              ) : !editing ? (
+                <Spinner label="Loading templates…" />
+              ) : (
               <form onSubmit={handleSave} className="space-y-4">
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">
@@ -433,8 +460,8 @@ export default function EmailManagement() {
                   <input
                     type="text"
                     required
-                    value={subject}
-                    onChange={(e) => setSubject(e.target.value)}
+                    value={editing.subject}
+                    onChange={(e) => editTemplate({ subject: e.target.value })}
                     className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-xs focus:border-bruin-500 focus:outline-none focus:ring-1 focus:ring-bruin-500"
                     placeholder="e.g. Invitation to TBG Coffee Chats"
                   />
@@ -446,14 +473,16 @@ export default function EmailManagement() {
                   </label>
                   <RichTextEditor
                     key={selectedType}
-                    value={htmlBody}
-                    onChange={setHtmlBody}
+                    value={editing.html_body}
+                    onChange={(html_body) => editTemplate({ html_body })}
                   />
                 </div>
 
                 <div className="pt-3 border-t border-slate-100 flex items-center justify-between">
                   <p className="text-[11px] text-slate-400">
-                    Official TBG signature is automatically appended.
+                    {isUnsaved(selectedType)
+                      ? 'Unsaved changes. They are included if you send now.'
+                      : 'Official TBG signature is automatically appended.'}
                   </p>
                   <Button
                     type="submit"
@@ -465,6 +494,7 @@ export default function EmailManagement() {
                   </Button>
                 </div>
               </form>
+              )}
             </Card>
 
             {/* Variables Cheat Sheet (Underneath Template Editor) */}
@@ -608,6 +638,8 @@ export default function EmailManagement() {
                   <div className="py-12 text-center">
                     <Spinner label="Loading candidates…" />
                   </div>
+                ) : candidatesError ? (
+                  <LoadError title="Couldn't load the candidates" onRetry={loadCandidates} />
                 ) : displayedCandidates.length === 0 ? (
                   <div className="py-12 text-center text-xs text-slate-400">
                     No candidates found for this view.
@@ -615,7 +647,7 @@ export default function EmailManagement() {
                 ) : (
                   displayedCandidates.map((c) => {
                     const isSelected = selectedAppIds.has(c.application.id)
-                    const isNotified = Boolean(c.application.decision_notified_at)
+                    const isNotified = Boolean(c.notified_at)
 
                     return (
                       <div
@@ -699,27 +731,27 @@ export default function EmailManagement() {
               </button>
             </div>
 
-            {/* Results Alert if send finished */}
             {sendResult ? (
               <div className="space-y-4 py-4">
-                <div className="rounded-xl bg-success-bg border border-success/30 p-4 text-success-fg text-sm">
-                  <div className="flex items-center gap-2 font-bold mb-1">
-                    <CheckCircle2 className="h-5 w-5 text-success" />
-                    Emails Dispatched Successfully!
-                  </div>
-                  <ul className="text-xs space-y-1 ml-7">
-                    <li>Sent: <strong>{sendResult.sent}</strong> email(s)</li>
-                    <li>Skipped: <strong>{sendResult.skipped}</strong> (already notified)</li>
-                    <li>Errors: <strong>{sendResult.errors}</strong></li>
+                <div
+                  role="status"
+                  className={`rounded-xl border p-4 text-sm ${
+                    sendResult.sent > 0 && sendResult.errors + sendResult.unrecorded === 0
+                      ? 'bg-success-bg border-success/30 text-success-fg'
+                      : 'bg-warning-bg border-warning/30 text-warning-fg'
+                  }`}
+                >
+                  <ul className="space-y-1">
+                    {sendSummary(sendResult).map((line, i) => (
+                      <li key={line} className={i === 0 ? 'font-bold' : 'text-xs'}>
+                        {line}
+                      </li>
+                    ))}
                   </ul>
                 </div>
 
                 <div className="flex justify-end">
-                  <Button
-                    variant="primary"
-                    size="sm"
-                    onClick={() => setShowConfirmModal(false)}
-                  >
+                  <Button variant="primary" size="sm" onClick={() => setShowConfirmModal(false)}>
                     Done
                   </Button>
                 </div>
@@ -739,34 +771,47 @@ export default function EmailManagement() {
                     </div>
                   )}
 
-                  {/* Section 1: Templates Setup */}
-                  <div className="rounded-xl border border-slate-200 p-3.5 space-y-2 bg-slate-50/50">
-                    <h4 className="font-bold text-slate-800 text-xs uppercase tracking-wider">
-                      1. Current Email Templates Setup
-                    </h4>
-                    
-                    {advancingToSend.length > 0 && (
-                      <div className="bg-white rounded-lg p-2.5 border border-slate-200">
-                        <div className="flex items-center justify-between text-[11px] text-success-fg font-semibold mb-1">
-                          <span>Advancing Template ({advancingTemplateLabel})</span>
-                          <span>Recipient Count: {advancingToSend.length}</span>
-                        </div>
-                        <div className="text-slate-700 font-medium truncate">
-                          Subject: {currentAdvTemplate.subject}
-                        </div>
-                      </div>
-                    )}
+                  {sendError && (
+                    <div role="alert" className="rounded-lg border border-danger/30 bg-danger-bg p-3 text-danger-fg">
+                      {sendError}
+                    </div>
+                  )}
 
-                    {rejectedToSend.length > 0 && (
-                      <div className="bg-white rounded-lg p-2.5 border border-slate-200">
-                        <div className="flex items-center justify-between text-[11px] text-danger-fg font-semibold mb-1">
-                          <span>Rejection template</span>
-                          <span>Recipient Count: {rejectedToSend.length}</span>
-                        </div>
-                        <div className="text-slate-700 font-medium truncate">
-                          Subject: {currentRejTemplate.subject}
-                        </div>
-                      </div>
+                  {/* Section 1: the first email of each kind, rendered by the server that sends it */}
+                  <div className="rounded-xl border border-slate-200 p-3.5 space-y-3 bg-slate-50/50">
+                    <h4 className="font-bold text-slate-800 text-xs uppercase tracking-wider">
+                      1. Emails, as the first recipient will see them
+                    </h4>
+                    {preview ? (
+                      <>
+                        {(
+                          [
+                            [advancingTemplateLabel, preview.advancing, isUnsaved(advancingTemplateType)],
+                            ['Rejection', preview.rejected, isUnsaved('rejected')],
+                          ] as const
+                        ).map(
+                          ([label, email, unsaved]) =>
+                            email && (
+                              <div key={label} className="overflow-hidden rounded-lg border border-slate-200 bg-white">
+                                <div className="space-y-0.5 border-b border-slate-100 p-2.5">
+                                  <div className="text-[11px] font-semibold text-slate-500">
+                                    {label} · to {email.to}
+                                    {unsaved && ' · includes unsaved changes'}
+                                  </div>
+                                  <div className="font-medium text-slate-900">{email.subject}</div>
+                                </div>
+                                <iframe title={`${label} email`} sandbox="" srcDoc={email.html} className="h-52 w-full" />
+                              </div>
+                            ),
+                        )}
+                        {leftOut(preview).map((line) => (
+                          <p key={line} className="font-medium text-warning-fg">
+                            {line}
+                          </p>
+                        ))}
+                      </>
+                    ) : (
+                      !sendError && <Spinner label="Loading preview…" />
                     )}
                   </div>
 
@@ -832,18 +877,19 @@ export default function EmailManagement() {
                     variant="primary"
                     size="sm"
                     onClick={handleConfirmSend}
-                    disabled={sending || totalToSend === 0}
+                    disabled={sending || !preview?.to_send}
                     className="inline-flex items-center gap-2"
                   >
                     {sending ? (
                       <>
                         <Spinner label="Sending emails…" />
-                        <span>Sending ({totalToSend})…</span>
                       </>
                     ) : (
                       <>
                         <Send className="h-3.5 w-3.5" />
-                        <span>Confirm & Send {totalToSend} Emails</span>
+                        <span>
+                          Send {preview?.to_send ?? totalToSend} {preview?.to_send === 1 ? 'email' : 'emails'}
+                        </span>
                       </>
                     )}
                   </Button>

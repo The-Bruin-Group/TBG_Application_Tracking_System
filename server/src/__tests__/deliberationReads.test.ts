@@ -74,6 +74,7 @@ function installStub() {
     if (table === 'deliberation_votes') return Response.json([])
     // #165: the roster reads this round's flags; APP_ID is flagged.
     if (table === 'deliberation_flags') return Response.json([{ application_id: APP_ID }])
+    if (table === 'application_notifications') return Response.json([{ application_id: APP_ID, sent_at: '2026-10-01T00:00:00Z' }])
     throw new Error(`unexpected fetch in test: ${url}`)
   }) as typeof fetch
 }
@@ -180,6 +181,10 @@ describe('deliberation reads', () => {
     assert.equal(body.candidates[0].flagged, true, 'the roster carries the round\'s flag (#165)')
     const flagRead = reads.find((u) => u.pathname.endsWith('/deliberation_flags'))!
     assert.equal(flagRead.searchParams.get('stage'), 'eq.group_showcase', 'final round reads the showcase flags')
+
+    assert.equal(body.candidates[0].notified_at, '2026-10-01T00:00:00Z', 'and whether this round\'s email has gone out')
+    const sentRead = reads.find((u) => u.pathname.endsWith('/application_notifications'))!
+    assert.equal(sentRead.searchParams.get('stage'), 'eq.group_showcase')
 
     headshots[0].storage_path = `${crypto.randomUUID()}/headshot.jpg`
     signed = []

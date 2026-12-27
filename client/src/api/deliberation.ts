@@ -17,6 +17,8 @@ export interface DeliberationCandidate {
   reviewsCount: number
   /** Flagged by an admin in this round's deliberation (#165). Absent = not. */
   flagged?: boolean
+  /** When they were emailed this round's decision; null if they haven't been. */
+  notified_at?: string | null
 }
 
 export interface DeliberationStageData {
@@ -151,32 +153,62 @@ export async function resetCandidateStageStatus(
   })
 }
 
-export async function notifyCandidates(applicationIds: string[]): Promise<{ sent: number; skipped: number; errors: number }> {
-  if (applicationIds.length === 0) return { sent: 0, skipped: 0, errors: 0 }
-  
-  return await apiPost('/api/deliberation/notify', {
-    appIds: applicationIds,
-  }) as { sent: number; skipped: number; errors: number }
+export interface EmailCopy {
+  subject: string
+  html_body: string
+  text_body?: string | null
 }
 
-export async function notifyRoundDecisions(payload: {
-  cycleId?: string
+export interface RoundEmailRequest {
+  cycleId: string
   stage: Stage
   advancingAppIds: string[]
   rejectedAppIds: string[]
-  advancingTemplateOverride?: { subject: string; html_body: string }
-  rejectedTemplateOverride?: { subject: string; html_body: string }
-  skipAlreadyNotified?: boolean
-}): Promise<{ sent: number; skipped: number; errors: number }> {
-  return (await apiPost('/api/deliberation/notify-round', {
-    cycle_id: payload.cycleId,
-    stage: payload.stage,
-    advancing_app_ids: payload.advancingAppIds,
-    rejected_app_ids: payload.rejectedAppIds,
-    advancing_template_override: payload.advancingTemplateOverride,
-    rejected_template_override: payload.rejectedTemplateOverride,
-    skip_already_notified: payload.skipAlreadyNotified ?? true,
-  })) as { sent: number; skipped: number; errors: number }
+  /** Left out, the server uses the saved templates. */
+  advancingTemplate?: EmailCopy
+  rejectedTemplate?: EmailCopy
+  skipAlreadyNotified: boolean
+}
+
+/** Why someone on the list gets no email. */
+interface LeftOut {
+  already_notified: number
+  no_email: number
+  /** Deleted, withdrawn, or decided differently since the page loaded. */
+  changed: number
+}
+
+export interface RoundEmailResult extends LeftOut {
+  sent: number
+  errors: number
+  /** Sent, but the record of it failed, so they would be emailed again. */
+  unrecorded: number
+}
+
+export interface RoundEmailPreview extends LeftOut {
+  to_send: number
+  /** The first email of each kind exactly as it would go out; null if there is none. */
+  advancing: { to: string; subject: string; html: string } | null
+  rejected: { to: string; subject: string; html: string } | null
+}
+
+const roundEmailBody = (r: RoundEmailRequest) => ({
+  cycle_id: r.cycleId,
+  stage: r.stage,
+  advancing_app_ids: r.advancingAppIds,
+  rejected_app_ids: r.rejectedAppIds,
+  advancing_template_override: r.advancingTemplate,
+  rejected_template_override: r.rejectedTemplate,
+  skip_already_notified: r.skipAlreadyNotified,
+})
+
+export async function sendRoundEmails(request: RoundEmailRequest): Promise<RoundEmailResult> {
+  return (await apiPost('/api/deliberation/notify-round', roundEmailBody(request))) as RoundEmailResult
+}
+
+/** What sendRoundEmails would do with the same request. Sends nothing. */
+export async function previewRoundEmails(request: RoundEmailRequest): Promise<RoundEmailPreview> {
+  return (await apiPost('/api/deliberation/notify-round/preview', roundEmailBody(request))) as RoundEmailPreview
 }
 
 export interface DeliberationVote {

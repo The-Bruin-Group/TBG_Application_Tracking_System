@@ -39,6 +39,8 @@ const CYCLE_NAME = 'Fall 2026 Recruitment'
 interface Captured {
   applicationsUpdated: any[]
   events: any[]
+  notifications: any[]
+  notificationReads: URL[]
   resendBatchCalls: any[]
   resendSingleCalls: any[]
 }
@@ -59,10 +61,16 @@ function installStub(options: {
   templates?: any[]
   resendBatchFail?: boolean
   resendSingleFail?: boolean
+  /** Application ids already emailed the round's decision. */
+  notified?: string[]
+  notificationFail?: boolean
+  templatesFail?: boolean
 } = {}) {
   captured = {
     applicationsUpdated: [],
     events: [],
+    notifications: [],
+    notificationReads: [],
     resendBatchCalls: [],
     resendSingleCalls: [],
   }
@@ -72,6 +80,7 @@ function installStub(options: {
   const templates = options.templates ?? []
   const resendBatchFail = options.resendBatchFail ?? false
   const resendSingleFail = options.resendSingleFail ?? false
+  const { notified = [], notificationFail = false, templatesFail = false } = options
 
   globalThis.fetch = (async (input: any, init?: RequestInit): Promise<Response> => {
     const url = typeof input === 'string' ? input : input.url
@@ -115,12 +124,23 @@ function installStub(options: {
 
     // Email templates query
     if (url.includes('/rest/v1/email_templates?select=')) {
+      if (templatesFail) return json({ message: 'simulated' }, 500)
       return json(templates)
     }
 
     // Email templates update/insert
     if (url.includes('/rest/v1/email_templates')) {
       return json(body || {})
+    }
+
+    if (url.includes('/rest/v1/application_notifications')) {
+      if (method === 'POST') {
+        if (notificationFail) return json({ message: 'simulated' }, 500)
+        captured.notifications.push(...body)
+        return json([])
+      }
+      captured.notificationReads.push(new URL(url))
+      return json(notified.map((id) => ({ application_id: id, sent_at: '2026-10-01T00:00:00Z' })))
     }
 
     // Applications query
@@ -247,7 +267,7 @@ describe('POST /api/deliberation/notify-round', () => {
 
     assert.equal(res.status, 200)
     const data = (await res.json()) as any
-    assert.deepEqual(data, { success: true, sent: 0, skipped: 0, errors: 0 })
+    assert.deepEqual(data, { success: true, sent: 0, errors: 0, unrecorded: 0, already_notified: 0, no_email: 0, changed: 0, skipped: 0 })
   })
 
   it('sends emails with hardcoded default template fallback when no templates exist in DB', async () => {
@@ -262,9 +282,8 @@ describe('POST /api/deliberation/notify-round', () => {
         first_name: 'Alice',
         last_name: 'Bruin',
         full_name: 'Alice Bruin',
-        stage: 'application',
+        stage: 'coffee_chat',
         status: 'in_progress',
-        decision_notified_at: null,
       },
       {
         id: rejAppId,
@@ -274,8 +293,7 @@ describe('POST /api/deliberation/notify-round', () => {
         last_name: 'Bruin',
         full_name: 'Bob Bruin',
         stage: 'application',
-        status: 'in_progress',
-        decision_notified_at: null,
+        status: 'rejected',
       },
     ]
 
@@ -337,10 +355,9 @@ describe('POST /api/deliberation/notify-round', () => {
         first_name: 'Alice',
         last_name: 'Bruin',
         full_name: 'Alice Bruin',
-        stage: 'coffee_chat',
+        stage: 'group_showcase',
         // Advanced: at the next round with status reset, as advancing leaves it.
         status: 'in_progress',
-        decision_notified_at: null,
       },
       {
         id: rejAppId,
@@ -351,7 +368,6 @@ describe('POST /api/deliberation/notify-round', () => {
         full_name: 'Bob Bruin',
         stage: 'coffee_chat',
         status: 'rejected',
-        decision_notified_at: null,
       },
     ]
 
@@ -399,7 +415,7 @@ describe('POST /api/deliberation/notify-round', () => {
     assert.equal(batch[1].subject, 'Global Rejection Subject for Bob')
   })
 
-  it('respects skip_already_notified and skips candidates with non-null decision_notified_at', async () => {
+  it('respects skip_already_notified and skips candidates already emailed this round', async () => {
     const notifiedAppId = crypto.randomUUID()
     const freshAppId = crypto.randomUUID()
 
@@ -410,9 +426,8 @@ describe('POST /api/deliberation/notify-round', () => {
         email: 'already@ucla.edu',
         first_name: 'Already',
         last_name: 'Notified',
-        stage: 'application',
+        stage: 'coffee_chat',
         status: 'in_progress',
-        decision_notified_at: '2026-09-01T00:00:00Z',
       },
       {
         id: freshAppId,
@@ -420,13 +435,12 @@ describe('POST /api/deliberation/notify-round', () => {
         email: 'fresh@ucla.edu',
         first_name: 'Fresh',
         last_name: 'Candidate',
-        stage: 'application',
+        stage: 'coffee_chat',
         status: 'in_progress',
-        decision_notified_at: null,
       },
     ]
 
-    installStub({ apps: testApps, templates: [] })
+    installStub({ apps: testApps, templates: [], notified: [notifiedAppId] })
     const token = makeToken(ADMIN_USER)
 
     const res = await app.request('/api/deliberation/notify-round', {
@@ -461,9 +475,8 @@ describe('POST /api/deliberation/notify-round', () => {
         email: 'fallback@ucla.edu',
         first_name: 'Fallback',
         last_name: 'Candidate',
-        stage: 'application',
+        stage: 'coffee_chat',
         status: 'in_progress',
-        decision_notified_at: null,
       },
     ]
 
@@ -495,59 +508,12 @@ describe('POST /api/deliberation/notify-round', () => {
   })
 })
 
-describe('POST /api/deliberation/notify', () => {
+describe('a round\'s decision emails', () => {
   afterEach(() => {
     globalThis.fetch = realFetch
   })
 
-  it('sends decision email with fallback to default templates and writes application_events audit log', async () => {
-    const advAppId = crypto.randomUUID()
-    const testApps = [
-      {
-        id: advAppId,
-        cycle_id: CYCLE_ID,
-        email: 'adv@ucla.edu',
-        first_name: 'Adv',
-        last_name: 'User',
-        stage: 'coffee_chat',
-        // Advanced: at the next round with status reset, as advancing leaves it.
-        status: 'in_progress',
-        decision_notified_at: null,
-      },
-    ]
-
-    installStub({ apps: testApps, templates: [] })
-    const token = makeToken(ADMIN_USER)
-
-    const res = await app.request('/api/deliberation/notify', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${token}`,
-      },
-      body: JSON.stringify({
-        app_ids: [advAppId],
-      }),
-    }, ENV)
-
-    assert.equal(res.status, 200)
-    const data = (await res.json()) as any
-    assert.equal(data.sent, 1)
-    assert.equal(data.skipped, 0)
-    assert.equal(data.errors, 0)
-    assert.equal(captured.events.length, 1)
-    assert.equal(captured.events[0].application_id, advAppId)
-    // Attributed to the admin who sent it, from the actor — not left null.
-    assert.equal(captured.events[0].actor_id, ADMIN_USER.id)
-  })
-})
-
-describe('both notify routes send and record the same way', () => {
-  afterEach(() => {
-    globalThis.fetch = realFetch
-  })
-
-  const candidate = (over: Record<string, unknown>) => ({
+  const candidate = (over: Record<string, unknown> = {}) => ({
     id: crypto.randomUUID(),
     cycle_id: CYCLE_ID,
     email: 'pat@ucla.edu',
@@ -556,59 +522,98 @@ describe('both notify routes send and record the same way', () => {
     full_name: 'Pat <b>',
     stage: 'coffee_chat',
     status: 'in_progress',
-    decision_notified_at: null,
     ...over,
   })
-  const post = (path: string, body: unknown) =>
-    app.request(path, {
+  const post = async (body: Record<string, unknown>, path = '/api/deliberation/notify-round') => {
+    const res = await app.request(path, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${makeToken(ADMIN_USER)}` },
-      body: JSON.stringify(body),
+      body: JSON.stringify({ cycle_id: CYCLE_ID, stage: 'application', ...body }),
     }, ENV)
-  const template = {
-    cycle_id: null,
-    template_type: 'coffee_chat',
-    subject: '{{full_name}}: {{stage}}',
-    html_body: '<p>{{full_name}} {{status}}</p>',
-    text_body: null,
+    return (await res.json()) as any
   }
+  const NONE = { success: true, sent: 0, errors: 0, unrecorded: 0, already_notified: 0, no_email: 0, changed: 0, skipped: 0 }
 
-  it('escapes only the HTML body, and each route words its own status and audit note', async () => {
-    const one = candidate({})
-    installStub({ apps: [one], templates: [template] })
-    await post('/api/deliberation/notify', { app_ids: [one.id] })
+  it('escapes only the HTML body, and records the round for the admin who sent it', async () => {
+    const one = candidate()
+    installStub({
+      apps: [one],
+      templates: [{ cycle_id: null, template_type: 'coffee_chat', subject: '{{full_name}}: {{stage}}', html_body: '<p>{{full_name}} {{status}}</p>', text_body: null }],
+    })
+    assert.deepEqual(await post({ advancing_app_ids: [one.id] }), { ...NONE, sent: 1 })
     assert.equal(captured.resendBatchCalls[0][0].subject, 'Pat <b>: Coffee Chat')
-    assert.match(captured.resendBatchCalls[0][0].html, /Pat &lt;b&gt; In Progress/)
-    assert.equal(captured.events[0].note, 'Decision email sent for stage coffee_chat via Resend')
-
-    installStub({ apps: [one], templates: [template] })
-    await post('/api/deliberation/notify-round', { cycle_id: CYCLE_ID, stage: 'application', advancing_app_ids: [one.id] })
     assert.match(captured.resendBatchCalls[0][0].html, /Pat &lt;b&gt; Advanced/)
     assert.equal(captured.events[0].note, 'Decision email sent (advancing) for round application via Resend')
+    assert.equal(captured.events[0].actor_id, ADMIN_USER.id)
+    const { sent_at: _, ...row } = captured.notifications[0]
+    assert.deepEqual(row, { application_id: one.id, stage: 'application', sent_by: ADMIN_USER.id })
   })
 
-  it('a candidate whose email could not be sent is an error and is not recorded', async () => {
-    const one = candidate({})
-    for (const [path, body] of [
-      ['/api/deliberation/notify', { app_ids: [one.id] }],
-      ['/api/deliberation/notify-round', { cycle_id: CYCLE_ID, stage: 'application', advancing_app_ids: [one.id] }],
-    ] as const) {
-      installStub({ apps: [one], resendBatchFail: true, resendSingleFail: true })
-      const res = await post(path, body)
-      assert.deepEqual(await res.json(), { success: true, sent: 0, skipped: 0, errors: 1 }, path)
-      assert.deepEqual(captured.events, [], path)
-      assert.deepEqual(captured.applicationsUpdated, [], path)
+  it('final round and decision share the showcase\'s record, so nobody is accepted twice', async () => {
+    const one = candidate({ stage: 'decision', status: 'accepted' })
+    for (const stage of ['group_showcase', 'final_round', 'decision']) {
+      installStub({ apps: [one] })
+      await post({ stage, advancing_app_ids: [one.id] })
+      assert.equal(captured.notifications[0].stage, 'group_showcase', stage)
+      assert.equal(captured.notificationReads[0].searchParams.get('stage'), 'eq.group_showcase', stage)
     }
   })
 
-  it('a missing address is skipped by both, and also an error when closing a round', async () => {
+  it('emails nobody whose decision is not the one the page thought', async () => {
+    const undecided = candidate({ stage: 'application' })
+    const withdrawn = candidate({ status: 'withdrawn' })
+    const rejected = candidate({ status: 'rejected' })
+    const advanced = candidate()
+    installStub({ apps: [undecided, withdrawn, rejected, advanced] })
+    const res = await post({ advancing_app_ids: [undecided.id, withdrawn.id, rejected.id], rejected_app_ids: [advanced.id, crypto.randomUUID()] })
+    assert.deepEqual(res, { ...NONE, changed: 5, skipped: 5 })
+    assert.deepEqual(captured.resendBatchCalls, [])
+  })
+
+  it('a missing address is counted, not sent', async () => {
     const one = candidate({ email: null })
     installStub({ apps: [one] })
-    assert.deepEqual(await (await post('/api/deliberation/notify', { app_ids: [one.id] })).json(), { success: true, sent: 0, skipped: 1, errors: 0 })
-    assert.deepEqual(
-      await (await post('/api/deliberation/notify-round', { cycle_id: CYCLE_ID, stage: 'application', advancing_app_ids: [one.id] })).json(),
-      { success: true, sent: 0, skipped: 1, errors: 1 },
-    )
+    assert.deepEqual(await post({ advancing_app_ids: [one.id] }), { ...NONE, no_email: 1, skipped: 1 })
+  })
+
+  it('a candidate whose email could not be sent is an error and is not recorded', async () => {
+    const one = candidate()
+    installStub({ apps: [one], resendBatchFail: true, resendSingleFail: true })
+    assert.deepEqual(await post({ advancing_app_ids: [one.id] }), { ...NONE, errors: 1 })
+    assert.deepEqual([captured.events, captured.notifications, captured.applicationsUpdated], [[], [], []])
+  })
+
+  it('says so when emails went out but could not be recorded', async () => {
+    const one = candidate()
+    installStub({ apps: [one], notificationFail: true })
+    assert.deepEqual(await post({ advancing_app_ids: [one.id] }), { ...NONE, sent: 1, unrecorded: 1 })
+  })
+
+  it('sends nothing if the templates cannot be read, rather than the built-in copy', async () => {
+    const one = candidate()
+    installStub({ apps: [one], templatesFail: true })
+    assert.deepEqual(await post({ advancing_app_ids: [one.id] }), { detail: 'Internal Server Error' })
+    assert.deepEqual(captured.resendBatchCalls, [])
+  })
+
+  it('looks up a long list in several requests', async () => {
+    installStub({ apps: [] })
+    await post({ advancing_app_ids: Array.from({ length: 400 }, () => crypto.randomUUID()) })
+    assert.equal(captured.notificationReads.length, 3)
+  })
+
+  it('the preview is exactly the email that is then sent, and sends nothing itself', async () => {
+    const one = candidate()
+    const body = { advancing_app_ids: [one.id], advancing_template_override: { subject: 'Hi {{first_name}}', html_body: '<p>{{full_name}}</p>' } }
+    installStub({ apps: [one] })
+    const preview = await post(body, '/api/deliberation/notify-round/preview')
+    assert.deepEqual([captured.resendBatchCalls, captured.events, captured.notifications], [[], [], []])
+    assert.equal(preview.to_send, 1)
+    assert.equal(preview.rejected, null)
+
+    await post(body)
+    const { to, subject, html } = captured.resendBatchCalls[0][0]
+    assert.deepEqual(preview.advancing, { to, subject, html })
   })
 })
 
@@ -648,8 +653,8 @@ describe('Templates routes (/api/templates)', () => {
     }, ENV)
     assert.equal(res.status, 200)
     const data = (await res.json()) as any
-    assert.equal(data.length, 1)
-    assert.equal(data[0].subject, 'Global Rejection')
+    assert.equal(data.length, 4, 'one per type, the built-in copy where nothing is saved')
+    assert.equal(data.find((t: any) => t.template_type === 'rejected').subject, 'Global Rejection')
   })
 
   it('allows admin to PUT /api/templates/:cycleId/:type to save a template', async () => {

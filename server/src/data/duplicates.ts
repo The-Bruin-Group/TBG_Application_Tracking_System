@@ -57,7 +57,7 @@ async function loadPair(env: Bindings, ids: [string, string]) {
   if (ids[0] === ids[1]) throw new HttpError(422, 'choose two different applications')
   const { data, error } = await serviceClient(env)
     .from('applications')
-    .select('id, cycle_id, status, decision_notified_at')
+    .select('id, cycle_id, status')
     .in('id', ids)
   if (error) throw new Error(`application lookup failed: ${error.message}`)
   const rows = data ?? []
@@ -96,7 +96,7 @@ export async function keepOneDuplicate(env: Bindings, actor: Actor, input: { kee
     throw conflict('The application you are keeping has already been withdrawn. Refresh and look again.')
   }
   if (withdraw.status === 'withdrawn') return
-  if (withdraw.status === 'accepted' || withdraw.decision_notified_at) {
+  if (withdraw.status === 'accepted' || withdraw.status === 'rejected') {
     throw conflict('That application already has a decision, so it cannot be withdrawn as a duplicate.')
   }
 

@@ -9,7 +9,7 @@ import type { Actor } from '../authz/actor'
 import { conflict, HttpError, notFound } from '../authz/errors'
 import { requirePhase, type RoundPhase } from '../authz/phase'
 import { isAdmin, requireAdmin, requireStaff, storagePathBelongsTo } from '../authz/policies'
-import { COHORT_STAGES, STAGE_LABELS, cohortStage } from '../lib/stages'
+import { COHORT_STAGES, STAGE_LABELS, cohortStage, decisionRound } from '../lib/stages'
 import { serviceClient } from './client'
 import { signObjects } from './documents'
 import { refusal } from './refusal'
@@ -73,18 +73,42 @@ export interface NotifyTarget {
   full_name: string | null
   status: string
   stage: string
-  decision_notified_at: string | null
+  /** Whether they have been emailed this round's decision. */
+  notified: boolean
 }
 
-/** The applications a decision email batch is about (admin only). */
-export async function loadNotifyTargets(env: Bindings, actor: Actor, appIds: string[]): Promise<NotifyTarget[]> {
+/** The applications a round's decision emails are about (admin only). */
+export async function loadNotifyTargets(env: Bindings, actor: Actor, appIds: string[], round: Stage): Promise<NotifyTarget[]> {
   requireAdmin(actor)
-  const { data, error } = await serviceClient(env)
-    .from('applications')
-    .select('id, cycle_id, email, first_name, last_name, full_name, status, stage, decision_notified_at')
-    .in('id', appIds)
-  if (error || !data) throw new HttpError(422, 'Failed to load applications for notification.')
-  return data as NotifyTarget[]
+  const db = serviceClient(env)
+  const [batches, notified] = await Promise.all([
+    Promise.all(
+      chunks(appIds).map((ids) =>
+        db.from('applications').select('id, cycle_id, email, first_name, last_name, full_name, status, stage').in('id', ids),
+      ),
+    ),
+    notifiedAt(env, appIds, round),
+  ])
+  return batches.flatMap(({ data, error }) => {
+    if (error || !data) throw new HttpError(422, 'Failed to load applications for notification.')
+    return data.map((app) => ({ ...app, notified: notified.has(app.id as string) }) as NotifyTarget)
+  })
+}
+
+/** When each of these candidates was last emailed `round`'s decision; absent if never. */
+async function notifiedAt(env: Bindings, appIds: string[], round: Stage): Promise<Map<string, string>> {
+  const db = serviceClient(env)
+  const batches = await Promise.all(
+    chunks(appIds).map((ids) =>
+      db.from('application_notifications').select('application_id, sent_at').eq('stage', round).in('application_id', ids),
+    ),
+  )
+  return new Map(
+    batches.flatMap(({ data, error }) => {
+      if (error) throw new Error(`notification read failed: ${error.message}`)
+      return (data ?? []).map((n) => [n.application_id as string, n.sent_at as string] as const)
+    }),
+  )
 }
 
 /** A cycle's display name for email copy, with the old fallback. Admin only. */
@@ -95,23 +119,31 @@ export async function cycleName(env: Bindings, actor: Actor, cycleId: string): P
 }
 
 /**
- * Record that decision emails went out: stamp decision_notified_at and write
- * one application_events row per application, attributed to the admin who
- * sent them. Best-effort, as before — the emails are already sent, so a failed
- * write is logged rather than failing the request.
+ * Record that a round's decision emails went out, with one application_events
+ * row per application, attributed to the admin who sent them. The emails are
+ * already sent, so a failed write is logged rather than failing the request;
+ * false if the round's record is missing, since a second send would repeat them.
  */
 export async function recordNotified(
   env: Bindings,
   actor: Actor,
+  round: Stage,
   sent: { appId: string; note: string }[],
-): Promise<void> {
+): Promise<boolean> {
   requireAdmin(actor)
-  if (sent.length === 0) return
+  if (sent.length === 0) return true
   const db = serviceClient(env)
+  const now = new Date().toISOString()
+
+  const { error: recordErr } = await db.from('application_notifications').upsert(
+    sent.map((s) => ({ application_id: s.appId, stage: round, sent_at: now, sent_by: actor.id })),
+    { onConflict: 'application_id,stage' },
+  )
+  if (recordErr) console.error('Failed to record notifications:', recordErr.message)
 
   const { error: updateErr } = await db
     .from('applications')
-    .update({ decision_notified_at: new Date().toISOString() })
+    .update({ decision_notified_at: now })
     .in('id', sent.map((s) => s.appId))
   if (updateErr) console.error('Failed to update decision_notified_at:', updateErr.message)
 
@@ -119,6 +151,7 @@ export async function recordNotified(
     sent.map((s) => ({ application_id: s.appId, actor_id: actor.id, note: s.note })),
   )
   if (eventErr) console.error('Failed to insert audit events:', eventErr.message)
+  return !recordErr
 }
 
 // ---------------------------------------------------------------------------
@@ -137,7 +170,7 @@ export async function stageDeliberation(env: Bindings, actor: Actor, cycleId: st
   const { data, error } = await db.rpc('get_stage_deliberation_data', { p_cycle: cycleId, p_stage: cohortStage(stage) })
   if (error) throw new Error(`stage deliberation read failed: ${error.message}`)
   const roster = data as {
-    candidates?: { application: { id: string; headshot_url?: string }; flagged?: boolean }[]
+    candidates?: { application: { id: string; headshot_url?: string }; flagged?: boolean; notified_at?: string | null }[]
   } | null
   const candidates = roster?.candidates ?? []
   if (candidates.length === 0) return roster
@@ -152,6 +185,10 @@ export async function stageDeliberation(env: Bindings, actor: Actor, cycleId: st
   if (flagErr) throw new Error(`flag read failed: ${flagErr.message}`)
   const flagged = new Set((flagRows ?? []).map((f) => f.application_id as string))
   for (const c of candidates) c.flagged = flagged.has(c.application.id)
+
+  // Who has been emailed this round's decision, rather than any earlier one's.
+  const notified = await notifiedAt(env, candidates.map((c) => c.application.id), decisionRound(stage))
+  for (const c of candidates) c.notified_at = notified.get(c.application.id) ?? null
 
   // Headshots, one batch. A row still importing has no object to sign and
   // falls through to initials, as before; a row outside its application's

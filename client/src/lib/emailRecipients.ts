@@ -1,4 +1,4 @@
-import type { DeliberationCandidate } from '../api/deliberation'
+import type { DeliberationCandidate, RoundEmailResult } from '../api/deliberation'
 import type { Stage } from '../types'
 import type { DecisionGroups } from './decisionExport'
 import { matchesPerson } from './personSearch'
@@ -27,7 +27,7 @@ export function defaultRecipientIds(
 ): Set<string> {
   const ids = new Set<string>()
   for (const c of [...groups.advancing, ...groups.rejected]) {
-    if (excludeAlreadyNotified && c.application.decision_notified_at) continue
+    if (excludeAlreadyNotified && c.notified_at) continue
     ids.add(c.application.id)
   }
   return ids
@@ -40,7 +40,7 @@ export function filterRecipients(
   search: string,
 ): DeliberationCandidate[] {
   const shown = excludeAlreadyNotified
-    ? pool.filter((c) => !c.application.decision_notified_at)
+    ? pool.filter((c) => !c.notified_at)
     : pool
   return shown.filter((c) => matchesPerson(c.application, search))
 }
@@ -50,4 +50,24 @@ export function advancingTemplateType(stage: Stage): 'coffee_chat' | 'group_show
   if (stage === 'coffee_chat') return 'group_showcase'
   if (stage === 'group_showcase' || stage === 'final_round' || stage === 'decision') return 'accepted'
   return 'coffee_chat'
+}
+
+/** What a send did, one line per outcome that happened. */
+export function sendSummary(result: RoundEmailResult): string[] {
+  const emails = (n: number) => `${n} ${n === 1 ? 'email' : 'emails'}`
+  const lines = [`${emails(result.sent)} sent.`]
+  if (result.errors > 0) lines.push(`${emails(result.errors)} failed to send. Those candidates are still ready to send to.`)
+  if (result.unrecorded > 0) {
+    lines.push(`${emails(result.unrecorded)} went out but couldn't be marked as sent. Don't send to those candidates again.`)
+  }
+  return [...lines, ...leftOut(result)]
+}
+
+/** Why anyone on the list gets no email, one line per reason that applies. */
+export function leftOut(counts: Pick<RoundEmailResult, 'already_notified' | 'no_email' | 'changed'>): string[] {
+  const lines: string[] = []
+  if (counts.already_notified > 0) lines.push(`${counts.already_notified} skipped: already emailed for this round.`)
+  if (counts.no_email > 0) lines.push(`${counts.no_email} skipped: no email address.`)
+  if (counts.changed > 0) lines.push(`${counts.changed} skipped: they withdrew or their decision changed.`)
+  return lines
 }

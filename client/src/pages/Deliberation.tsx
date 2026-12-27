@@ -3,8 +3,8 @@ import {
   advanceCandidate,
   batchAdvanceStage,
   batchSetStatus,
-  notifyCandidates,
   resetCandidateStageStatus,
+  sendRoundEmails,
   setCandidateFlag,
   setCandidateStatus,
   toCohortStage,
@@ -37,6 +37,7 @@ import { analytics } from '../lib/analytics'
 import { ApiError } from '../lib/api'
 import { Button, SectionHeading } from '../components/ui'
 import { ExportDecisionsMenu, type DecisionExportGroup } from '../components/ExportDecisionsMenu'
+import { sendSummary } from '../lib/emailRecipients'
 import { exportDecisionCsv, partitionByDecision } from '../lib/decisionExport'
 import { ChartIcon, PersonIcon } from '../components/icons'
 import {
@@ -527,13 +528,29 @@ export default function Deliberation() {
   }
 
   async function handleBatchNotify() {
-    const ids = Array.from(selectedAppIds)
-    if (ids.length === 0) return
-    if (!window.confirm(`Are you sure you want to send emails to ${ids.length} selected candidate(s)?`)) return
+    if (!cycle) return
+    const selected = (group: typeof candidates) =>
+      group.map((c) => c.application.id).filter((id) => selectedAppIds.has(id))
+    const advancingAppIds = selected(decisionGroups.advancing)
+    const rejectedAppIds = selected(decisionGroups.rejected)
+    const decided = advancingAppIds.length + rejectedAppIds.length
+    const undecided = selectedAppIds.size - decided
+    if (decided === 0) {
+      alert('None of the selected candidates has a decision in this round yet, so there is nothing to email.')
+      return
+    }
+    const question = `Email ${decided} selected candidate${decided === 1 ? '' : 's'} this round's decision? Anyone already emailed is skipped.`
+    if (!window.confirm(undecided > 0 ? `${question} ${undecided} with no decision yet will not be emailed.` : question)) return
     setBusy(true)
     try {
-      const result = await notifyCandidates(ids)
-      alert(`Sent ${result.sent} emails. Skipped ${result.skipped} (no decision or no template). Errors: ${result.errors}`)
+      const result = await sendRoundEmails({
+        cycleId: cycle.id,
+        stage: currentStage,
+        advancingAppIds,
+        rejectedAppIds,
+        skipAlreadyNotified: true,
+      })
+      alert(sendSummary(result).join('\n'))
       setSelectedAppIds(new Set())
       await refreshAfterDecision()
     } catch (e: any) {
