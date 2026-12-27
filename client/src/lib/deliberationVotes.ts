@@ -5,20 +5,9 @@ export interface VoteTally {
   no: number
 }
 
-/**
- * Votes by application. Group Showcase and Final Round arrive as separate rows
- * for the same person; the one with more votes is shown, never the sum, since
- * one member may have voted in both.
- */
+/** Votes by application. */
 export function talliesByApp(rows: DeliberationVoteTally[]): Map<string, VoteTally> {
-  const map = new Map<string, VoteTally>()
-  for (const r of rows) {
-    const existing = map.get(r.application_id)
-    if (!existing || r.yes_votes + r.no_votes > existing.yes + existing.no) {
-      map.set(r.application_id, { yes: r.yes_votes, no: r.no_votes })
-    }
-  }
-  return map
+  return new Map(rows.map((r) => [r.application_id, { yes: r.yes_votes, no: r.no_votes }]))
 }
 
 /** Yes votes as a whole percentage of all votes, or "N/A" when nobody has voted. */

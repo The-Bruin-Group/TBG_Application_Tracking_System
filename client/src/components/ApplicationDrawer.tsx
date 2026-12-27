@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { Application, Stage, User } from '../types'
-import { HEAR_ABOUT_LABELS, ROUND_CONFIG, STAGE_LABELS, VOTE_LABELS, isLiveRound, reviewCategories, type VoteChoice } from '../types'
+import { HEAR_ABOUT_LABELS, ROUND_CONFIG, STAGE_LABELS, VOTE_LABELS, isLiveRound, reviewCategories, roundLabel, type VoteChoice } from '../types'
 import {
   Avatar,
   Drawer,
@@ -309,7 +309,7 @@ export default function ApplicationDrawer({
                   <h3 className="text-xs font-bold uppercase tracking-wider text-bruin-900">
                     Deliberation vote
                   </h3>
-                  <p className="text-xs text-slate-500">{STAGE_LABELS[scorecardStage]}</p>
+                  <p className="text-xs text-slate-500">{roundLabel(scorecardStage)}</p>
                 </div>
                 {existingVote ? (
                   <span className="rounded-full bg-bruin-800 px-2.5 py-0.5 text-xs font-semibold text-white">
