@@ -479,7 +479,7 @@ function Timeline({
   app,
   decisionsReleaseAt,
 }: {
-  app: Pick<Application, 'stage' | 'submitted_at'>
+  app: Pick<Application, 'stage' | 'status' | 'submitted_at'>
   decisionsReleaseAt?: string | null
 }) {
   const events: TimelineEvent[] = buildTimeline(app, decisionsReleaseAt)

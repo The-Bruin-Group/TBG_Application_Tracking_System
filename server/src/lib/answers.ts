@@ -11,6 +11,8 @@ export interface AnswerRules {
 }
 
 export const SHORT_TEXT_MAX = 300
+export const DATE_MIN = '1900-01-01'
+export const DATE_MAX = '2100-12-31'
 
 /** Same count as the form's: client/src/lib/wordCount.ts. */
 export function countWords(text: string): number {
@@ -30,9 +32,11 @@ export function answerProblem(q: AnswerRules, answer: string): string | null {
     case 'short_text':
       return text.length > SHORT_TEXT_MAX ? `Your answer to "${q.prompt}" is too long.` : null
     case 'link':
-      return /^https?:\/\/\S+\.\S+$/i.test(text) ? null : `Enter a full link, starting with https://, for "${q.prompt}".`
+      return /^https?:\/\/\S+\.\S+$/i.test(text) ? null : `Enter a full link, starting with https:// or http://, for "${q.prompt}".`
     case 'date':
-      return /^\d{4}-\d{2}-\d{2}$/.test(text) ? null : `Enter a date for "${q.prompt}".`
+      return /^\d{4}-\d{2}-\d{2}$/.test(text) && text >= DATE_MIN && text <= DATE_MAX
+        ? null
+        : `Enter a date between 1900 and 2100 for "${q.prompt}".`
     default: {
       // A checkbox answer is its options, one per line.
       const chosen = q.type === 'checkbox' ? answer.split('\n').filter(Boolean) : [answer]

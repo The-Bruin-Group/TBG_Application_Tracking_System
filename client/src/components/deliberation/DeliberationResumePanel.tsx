@@ -37,11 +37,14 @@ export function DeliberationResumePanel({
   candidateName,
   onOpen,
   caption = 'The PDF reviewers scored against.',
+  title = 'Resume',
 }: {
   candidateName: string
   onOpen: () => Promise<string | null>
   /** The line under "Resume"; the drawer uses it outside the Application round. */
   caption?: string
+  /** Which resume, where both are offered. */
+  title?: string
 }) {
   const [state, setState] = useState<ViewerState>({ phase: 'closed' })
 
@@ -59,7 +62,7 @@ export function DeliberationResumePanel({
     <>
       <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 bg-white p-4">
         <div>
-          <h4 className="text-xs font-semibold text-slate-700">Resume</h4>
+          <h4 className="text-xs font-semibold text-slate-700">{title}</h4>
           <p className="mt-0.5 text-xs text-slate-500">
             {state.phase === 'error'
               ? 'Could not load this resume. Try again, or open it from the grading screen.'
@@ -76,7 +79,7 @@ export function DeliberationResumePanel({
             ? 'Opening…'
             : state.phase === 'error'
               ? 'Retry'
-              : 'View resume'}
+              : `View ${title.toLowerCase()}`}
         </button>
       </div>
 
@@ -88,13 +91,13 @@ export function DeliberationResumePanel({
 
       {state.phase === 'open' && (
         <Drawer
-          label={`Resume — ${candidateName}`}
+          label={`${title} — ${candidateName}`}
           onClose={() => setState({ phase: 'closed' })}
           className="max-w-2xl"
         >
           <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4">
             <div>
-              <h3 className="text-base font-semibold text-slate-900">Resume</h3>
+              <h3 className="text-base font-semibold text-slate-900">{title}</h3>
               <p className="text-xs text-slate-500">{candidateName}</p>
             </div>
             <button
@@ -110,7 +113,7 @@ export function DeliberationResumePanel({
               flex child refuses to shrink and the foot of the page is unreachable. */}
           <PdfViewer
             url={state.url}
-            title={`Resume — ${candidateName}`}
+            title={`${title} — ${candidateName}`}
             className="min-h-0 flex-1 rounded-none border-0"
             minHeight=""
             maxHeight="max-h-full"

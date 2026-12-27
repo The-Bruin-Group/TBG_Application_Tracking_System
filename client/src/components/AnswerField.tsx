@@ -1,20 +1,21 @@
 import type { Question } from '../api/applications'
-import { SHORT_TEXT_MAX, selectedOptions, toggleOption } from '../lib/applicationForm'
+import { DATE_MAX, DATE_MIN, SHORT_TEXT_MAX, selectedOptions, toggleOption } from '../lib/applicationForm'
 import { countWords } from '../lib/wordCount'
+import { FieldProblem, markInvalid } from './application/FieldProblem'
 
 /** One application question, drawn as the type the admin chose. */
 export function AnswerField({
   question: q,
   answer,
   onChange,
-  problemId,
+  problem,
   rows = 6,
 }: {
   question: Question
   answer: string
   onChange: (answer: string) => void
-  /** The id of the message saying this answer is not acceptable, when it isn't. */
-  problemId?: string
+  /** What is wrong with this answer. */
+  problem?: string
   rows?: number
 }) {
   const id = `question-${q.id}`
@@ -22,7 +23,7 @@ export function AnswerField({
   const isOver = q.type === 'text' && !!q.word_limit && words > q.word_limit
   const isGroup = q.type === 'multiple_choice' || q.type === 'checkbox'
 
-  const invalid = problemId ? { 'aria-invalid': true, 'aria-describedby': problemId } : undefined
+  const invalid = markInvalid(q.key, problem)
 
   const title = (
     <>
@@ -72,6 +73,8 @@ export function AnswerField({
           type={q.type === 'link' ? 'url' : q.type === 'date' ? 'date' : 'text'}
           value={answer}
           onChange={(e) => onChange(e.target.value)}
+          min={q.type === 'date' ? DATE_MIN : undefined}
+          max={q.type === 'date' ? DATE_MAX : undefined}
           placeholder={q.type === 'link' ? 'https://' : undefined}
           maxLength={q.type === 'short_text' ? SHORT_TEXT_MAX : 2000}
           className={`rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:ring-1 focus:ring-bruin-500 ${
@@ -113,6 +116,7 @@ export function AnswerField({
           ))}
         </div>
       )}
+      <FieldProblem name={q.key} message={problem} />
     </div>
   )
 }
