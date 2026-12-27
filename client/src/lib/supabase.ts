@@ -1,4 +1,4 @@
-import { createClient } from '@supabase/supabase-js'
+import { createClient, isAuthRetryableFetchError } from '@supabase/supabase-js'
 
 /**
  * Sign-in, and nothing else.
@@ -43,6 +43,9 @@ const client = createClient(supabaseUrl, supabaseAnonKey, {
     detectSessionInUrl: true,
   },
 })
+
+/** Whether an auth call failed on the network rather than being refused. */
+export { isAuthRetryableFetchError }
 
 /** The auth session only. `supabase.auth` keeps every existing call site working. */
 export const supabase = { auth: client.auth }

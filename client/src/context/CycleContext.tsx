@@ -2,11 +2,11 @@ import {
   createContext,
   useCallback,
   useContext,
-  useEffect,
   useMemo,
   useState,
   type ReactNode,
 } from 'react'
+import { useQuery } from '@tanstack/react-query'
 import { apiDelete, apiGet, apiPatch, apiPost } from '../lib/api'
 import { useSession } from './SessionContext'
 import type { Cycle, Season, Stage, RoundPhase } from '../types'
@@ -43,7 +43,9 @@ interface CycleValue {
   /** The cycle the club is running. */
   activeCycle: Cycle | null
   cycles: Cycle[]
+  /** Not fetched yet, so an empty list doesn't mean there are none. */
   loading: boolean
+  /** Why the last load failed. The cycles from the one before it are kept. */
   error: string | null
   selectCycle: (id: string) => void
   createCycle: (input: NewCycleInput) => Promise<{ error: string | null }>
@@ -63,37 +65,31 @@ interface CycleValue {
 const CycleContext = createContext<CycleValue | null>(null)
 
 const SELECTED_KEY = 'tbg.selectedCycleId'
+const NO_CYCLES: Cycle[] = []
 
 export function CycleProvider({ children }: { children: ReactNode }) {
   const { user } = useSession()
-  const [cycles, setCycles] = useState<Cycle[]>([])
   const [selectedId, setSelectedId] = useState<string | null>(
     () => localStorage.getItem(SELECTED_KEY),
   )
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState<string | null>(null)
 
+  // Cycles are readable only when signed in. Keyed on who that is, so a profile
+  // refresh doesn't load them again. A failed reload keeps the list it had.
+  const {
+    data: cycles = NO_CYCLES,
+    isPending,
+    error: loadError,
+    refetch: reload,
+  } = useQuery({
+    queryKey: ['cycles', user?.id],
+    queryFn: () => apiGet<Cycle[]>('/api/cycles'),
+    enabled: !!user,
+  })
+  const loading = !!user && isPending
+  const error = loadError ? message(loadError) : null
   const refetch = useCallback(async () => {
-    try {
-      setCycles(await apiGet<Cycle[]>('/api/cycles'))
-      setError(null)
-    } catch (err) {
-      setError(message(err))
-      setCycles([])
-    }
-    setLoading(false)
-  }, [])
-
-  // Cycles are readable only when signed in, so wait for a session rather than
-  // firing a request that is guaranteed to come back empty.
-  useEffect(() => {
-    if (!user) {
-      setCycles([])
-      setLoading(false)
-      return
-    }
-    void refetch()
-  }, [user, refetch])
+    await reload()
+  }, [reload])
 
   const activeCycle = useMemo(() => cycles.find((c) => c.is_active) ?? null, [cycles])
 
