@@ -2,6 +2,7 @@ import type {
   Bindings,
   ClaimGroupPayload,
   ClearNotCheckedInPayload,
+  CreateGroupPayload,
   CreateMakeupGroupPayload,
   GenerateGroupsPayload,
   MoveGroupMemberPayload,
@@ -19,7 +20,7 @@ import { refusal } from './refusal'
 
 const parse = (data: unknown) => (typeof data === 'string' ? JSON.parse(data) : data) as Record<string, any> | null
 
-/** Draw the round's groups (admin only). */
+/** Draw groups for everyone in the round who has none yet (admin only). */
 export async function generateGroups(env: Bindings, actor: Actor, input: GenerateGroupsPayload) {
   requireAdmin(actor)
   const { data, error } = await serviceClient(env).rpc('generate_pnm_groups', {
@@ -54,6 +55,42 @@ export async function claimGroup(env: Bindings, actor: Actor, input: ClaimGroupP
     stage: result?.stage,
     assignments_created: result?.assignments_created ?? 0,
   }
+}
+
+/** Make one group from hand-picked applicants who have none yet (admin only). */
+export async function createGroup(env: Bindings, actor: Actor, input: CreateGroupPayload) {
+  requireAdmin(actor)
+  const { data, error } = await serviceClient(env).rpc('create_pnm_group_for_actor', {
+    p_cycle: input.cycle_id,
+    p_stage: input.stage,
+    p_applications: input.application_ids,
+    p_actor: actor.id,
+  })
+  if (error) throw refusal('group creation', error)
+  return createdGroup(data)
+}
+
+function createdGroup(data: unknown) {
+  const result = parse(data)
+  return {
+    group_id: String(result?.group_id),
+    label: String(result?.label ?? ''),
+    applicants_assigned: result?.applicants_assigned ?? 0,
+  }
+}
+
+/**
+ * Delete a group, make-up or not, with nobody active in it (admin only). One
+ * database call, so nobody can be seated between the check and the delete.
+ */
+export async function deleteGroup(env: Bindings, actor: Actor, groupId: string) {
+  requireAdmin(actor)
+  const { data, error } = await serviceClient(env).rpc('delete_pnm_group_for_actor', {
+    p_group: groupId,
+    p_actor: actor.id,
+  })
+  if (error) throw refusal('group delete', error)
+  if (data !== true) throw notFound('Group not found')
 }
 
 /** Wipe the round's groups, host claims and review assignments (admin only). */
@@ -195,13 +232,7 @@ export async function createMakeupGroup(env: Bindings, actor: Actor, input: Crea
     p_actor: actor.id,
   })
   if (error) throw refusal('make-up group creation', error)
-
-  const result = parse(data)
-  return {
-    group_id: String(result?.group_id),
-    label: String(result?.label ?? ''),
-    applicants_assigned: result?.applicants_assigned ?? 0,
-  }
+  return createdGroup(data)
 }
 
 /** Change when and where a make-up group meets (admin only). */
@@ -215,20 +246,6 @@ export async function updateMakeupGroup(env: Bindings, actor: Actor, groupId: st
     .select('id')
   if (error) throw new Error(`make-up group update failed: ${error.message}`)
   if (!data?.length) throw notFound('Make-up group not found')
-}
-
-/**
- * Delete a make-up group with nobody active in it (admin only). One database
- * call, so nobody can be seated between the check and the delete.
- */
-export async function deleteMakeupGroup(env: Bindings, actor: Actor, groupId: string) {
-  requireAdmin(actor)
-  const { data, error } = await serviceClient(env).rpc('delete_makeup_pnm_group_for_actor', {
-    p_group: groupId,
-    p_actor: actor.id,
-  })
-  if (error) throw refusal('make-up group delete', error)
-  if (data !== true) throw notFound('Make-up group not found')
 }
 
 // ---------------------------------------------------------------------------

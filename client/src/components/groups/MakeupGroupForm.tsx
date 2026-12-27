@@ -1,8 +1,9 @@
 import { useState } from 'react'
 import { createMakeupGroup, type PnmGroupMember } from '../../api/groups'
-import { fromLocalInput, MAX_MAKEUP_SIZE } from '../../lib/makeups'
+import { fromLocalInput } from '../../lib/makeups'
 import type { Stage } from '../../types'
 import { Button } from '../ui'
+import { ApplicantPicker } from './ApplicantPicker'
 import { MakeupDetailsFields } from './MakeupDetailsFields'
 
 /**
@@ -28,17 +29,7 @@ export function MakeupGroupForm({
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
-  // Someone placed or checked in while the form is open drops out of the count.
   const selected = applicants.filter((a) => chosen.has(a.application_id))
-  const full = selected.length >= MAX_MAKEUP_SIZE
-
-  function toggle(id: string) {
-    setChosen((prev) => {
-      const next = new Set(prev)
-      if (!next.delete(id)) next.add(id)
-      return next
-    })
-  }
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
@@ -63,31 +54,13 @@ export function MakeupGroupForm({
 
   return (
     <form onSubmit={handleSubmit} className="space-y-4 border-b border-slate-200 px-5 py-4">
-      <fieldset disabled={saving}>
-        <legend className="text-xs font-medium text-slate-600">
-          Who is it for? ({selected.length} chosen, up to {MAX_MAKEUP_SIZE})
-        </legend>
-        <div className="mt-2 grid max-h-60 gap-1 overflow-y-auto sm:grid-cols-2">
-          {applicants.map((a) => {
-            const checked = chosen.has(a.application_id)
-            return (
-              <label
-                key={a.application_id}
-                className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-sm text-slate-800 hover:bg-slate-50"
-              >
-                <input
-                  type="checkbox"
-                  checked={checked}
-                  disabled={!checked && full}
-                  onChange={() => toggle(a.application_id)}
-                  className="h-3.5 w-3.5 rounded border-slate-300 text-bruin-600 focus:ring-bruin-500"
-                />
-                <span className="truncate">{a.full_name}</span>
-              </label>
-            )
-          })}
-        </div>
-      </fieldset>
+      <ApplicantPicker
+        legend="Who is it for?"
+        applicants={applicants}
+        chosen={chosen}
+        onChange={setChosen}
+        disabled={saving}
+      />
 
       <MakeupDetailsFields
         time={time}

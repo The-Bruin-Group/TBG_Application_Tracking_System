@@ -1,12 +1,11 @@
 import { useState, type FormEvent } from 'react'
-import { deleteMakeupGroup, updateMakeupGroup, type PnmGroup } from '../../api/groups'
+import { updateMakeupGroup, type PnmGroup } from '../../api/groups'
 import { fromLocalInput, toLocalInput } from '../../lib/makeups'
 import { Button, formatDateTime } from '../ui'
 import { MakeupDetailsFields } from './MakeupDetailsFields'
 
 /**
- * A make-up group's time and place, with the admin's controls to change them or
- * delete the group once it is empty.
+ * A make-up group's time and place, with the admin's control to change them.
  */
 export function MakeupGroupDetails({
   group,
@@ -91,21 +90,9 @@ export function MakeupGroupDetails({
             {group.location ?? 'Place not set'}
           </p>
           {canEdit && (
-            <div className="flex gap-2">
-              <Button size="sm" variant="secondary" onClick={startEditing} disabled={busy}>
-                Edit time and place
-              </Button>
-              {group.members.length === 0 && (
-                <Button
-                  size="sm"
-                  variant="danger"
-                  disabled={busy}
-                  onClick={() => run(() => deleteMakeupGroup(group.id), `Deleted ${group.label}.`)}
-                >
-                  Delete group
-                </Button>
-              )}
-            </div>
+            <Button size="sm" variant="secondary" onClick={startEditing} disabled={busy}>
+              Edit time and place
+            </Button>
           )}
         </div>
       )}

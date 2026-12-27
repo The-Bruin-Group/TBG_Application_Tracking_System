@@ -112,7 +112,8 @@ admin from the team screen, so signing up can never make you staff.
 
 ## The coffee chat rules, as encoded
 
-- `pnm_groups.capacity` defaults to 5, enforced by a trigger rather than by hope.
+- `pnm_groups.capacity` defaults to 5, enforced by a trigger rather than by hope. An
+  admin moving someone into a full group raises it, up to 12.
 - `pnm_groups.pool` is `freshman` or `sophomore_plus` normally, and `mixed` for the
   leftover group — the case where neither pool can fill a group on its own.
 - `pnm_group_members` has a composite key on `(stage, application_id)`, so a PNM can't

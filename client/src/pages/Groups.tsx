@@ -4,8 +4,8 @@ import {
   claimPnmGroupReviews,
   clearNotCheckedInPnmMembers,
   DEFAULT_GROUP_SIZE,
+  deletePnmGroup,
   generatePnmGroups,
-  MAX_GROUP_SIZE,
   MIN_GROUP_SIZE,
   movePnmGroupMember,
   removePnmGroupMember,
@@ -30,8 +30,9 @@ import {
 import { CheckIcon } from '../components/icons'
 import { MakeupGroupDetails } from '../components/groups/MakeupGroupDetails'
 import { MakeupGroupForm } from '../components/groups/MakeupGroupForm'
+import { NewGroupForm } from '../components/groups/NewGroupForm'
 import { MoveApplicantMenu } from '../components/groups/MoveApplicantMenu'
-import { countSeatedNoShows, type MoveTargetGroup } from '../lib/groupMoves'
+import { countSeatedNoShows, MAX_GROUP_SIZE, type MoveTargetGroup } from '../lib/groupMoves'
 import { checkInTimes, isUpcomingMakeup, MAKEUP_STAGES } from '../lib/makeups'
 import { useCycle } from '../context/CycleContext'
 import { useAuthedSession } from '../context/SessionContext'
@@ -61,6 +62,8 @@ export default function Groups() {
   const [message, setMessage] = useState<string | null>(null)
   const [movingAppId, setMovingAppId] = useState<string | null>(null)
   const [addingMakeup, setAddingMakeup] = useState(false)
+  const [addingGroup, setAddingGroup] = useState(false)
+  const [deletingGroupId, setDeletingGroupId] = useState<string | null>(null)
 
   /**
    * Photos on the group lists, off by default and sharing the roster's key.
@@ -168,12 +171,26 @@ export default function Groups() {
     await refetch()
   }
 
-  async function handleMakeupChanged(note: string) {
+  async function handleGroupsChanged(note: string) {
     setAddingMakeup(false)
+    setAddingGroup(false)
     setMessage(note)
     await refreshGroups()
   }
 
+  async function handleDeleteGroup(group: PnmGroup) {
+    setDeletingGroupId(group.id)
+    try {
+      await deletePnmGroup(group.id)
+      await handleGroupsChanged(`Deleted ${group.label}.`)
+    } catch (err) {
+      setMessage(err instanceof Error ? err.message : 'Failed to delete the group.')
+    } finally {
+      setDeletingGroupId(null)
+    }
+  }
+
+  // Draws whoever has no group yet, so it finishes a round started by hand too.
   async function handleGenerate() {
     if (!cycle || !stage) return
     setGenerating(true)
@@ -189,9 +206,8 @@ export default function Groups() {
     }
   }
 
-  // Regenerate = wipe this round's groups, then draw fresh. The only way to pull
-  // newly-advanced candidates in, and it re-pools freshmen and sophomore+ cleanly
-  // across the whole roster rather than stranding late arrivals in leftover groups.
+  // Regenerate = wipe this round's groups, hand-made ones included, then draw
+  // everyone fresh.
   async function handleRegenerate() {
     if (!cycle || !stage) return
     setConfirmingReset(false)
@@ -235,8 +251,8 @@ export default function Groups() {
     }
   }
 
-  // Trading two applicants rather than moving one: the only way into a group
-  // that has no seat left, since a swap is net-zero and never trips capacity.
+  // Trading two applicants rather than moving one: both groups stay the size they
+  // were, so it works even into a group at the maximum.
   async function handleSwap(applicationId: string, partnerApplicationId: string) {
     if (!stage) return
     setMovingAppId(applicationId)
@@ -357,7 +373,7 @@ export default function Groups() {
             {STAGE_LABELS[stage]} Groups
           </h1>
           <p className="mt-1 text-sm text-slate-500">
-            Groups target {groupSize} applicants and balance pool sizes evenly to ensure pure Freshman and Sophomore+ groups.
+            Generated groups target {groupSize} applicants and keep Freshman and Sophomore+ apart. You can also make groups by hand, then generate the rest.
           </p>
           {/* Only where identity is revealed: anywhere else the gates below hide
               photos regardless, and a control that changes nothing is worse
@@ -404,6 +420,17 @@ export default function Groups() {
                   : 'Clear no-shows'}
               </Button>
             )}
+            {canMove && ungrouped.length > 0 && !addingGroup && (
+              <Button variant="secondary" onClick={() => setAddingGroup(true)} disabled={generating}>
+                New group
+              </Button>
+            )}
+            {/* The draw only runs in setup. */}
+            {groupRows.length > 0 && ungrouped.length > 0 && cycle.current_phase === 'setup' && !confirmingReset && (
+              <Button onClick={handleGenerate} disabled={generating}>
+                {generating ? 'Generating...' : `Group the remaining ${ungrouped.length}`}
+              </Button>
+            )}
             {groupRows.length === 0 ? (
               <Button onClick={handleGenerate} disabled={generating}>
                 {generating ? 'Generating...' : 'Generate groups'}
@@ -446,8 +473,7 @@ export default function Groups() {
         <Card className="border-danger/30 bg-danger-bg/40 px-4 py-3">
           <p className="text-sm text-slate-700">
             This deletes the current {STAGE_LABELS[stage]} groups and reshuffles everyone,
-            including anyone in a make-up group and candidates who advanced since they were last
-            drawn. Members who claimed
+            including groups you made by hand and anyone in a make-up group. Members who claimed
             groups will need to re-claim, and their grading assignments are cleared —{' '}
             <span className="font-semibold">already-submitted grades are kept.</span>
           </p>
@@ -458,6 +484,17 @@ export default function Groups() {
         <Card className="px-4 py-3">
           <p className="text-sm text-slate-700">{message ?? error}</p>
         </Card>
+      )}
+
+      {addingGroup && canMove && ungrouped.length > 0 && (
+        <NewGroupForm
+          key={stage}
+          cycleId={cycle.id}
+          stage={stage}
+          applicants={ungrouped}
+          onCreated={handleGroupsChanged}
+          onCancel={() => setAddingGroup(false)}
+        />
       )}
 
       {canMove && groupRows.length > 0 && ungrouped.length > 0 && (
@@ -479,7 +516,7 @@ export default function Groups() {
               cycleId={cycle.id}
               stage={stage}
               applicants={missedUngrouped}
-              onCreated={handleMakeupChanged}
+              onCreated={handleGroupsChanged}
               onCancel={() => setAddingMakeup(false)}
             />
           )}
@@ -517,7 +554,9 @@ export default function Groups() {
               onMove={handleMove}
               onSwap={handleSwap}
               onRemoveNoShow={handleRemoveNoShow}
-              onMakeupChanged={handleMakeupChanged}
+              deleting={deletingGroupId === group.id}
+              onDelete={() => handleDeleteGroup(group)}
+              onMakeupChanged={handleGroupsChanged}
             />
           ))}
         </div>
@@ -542,6 +581,8 @@ function GroupCard({
   onMove,
   onSwap,
   onRemoveNoShow,
+  deleting,
+  onDelete,
   onMakeupChanged,
 }: {
   group: PnmGroup
@@ -563,6 +604,9 @@ function GroupCard({
   onMove: (applicationId: string, toGroupId: string) => void
   onSwap: (applicationId: string, partnerApplicationId: string) => void
   onRemoveNoShow: (applicationId: string, applicantName: string) => void
+  deleting: boolean
+  /** Offered once the group is empty. */
+  onDelete: () => void
   onMakeupChanged: (message: string) => void
 }) {
   const [confirmingRemoveId, setConfirmingRemoveId] = useState<string | null>(null)
@@ -587,7 +631,7 @@ function GroupCard({
             )}
           </div>
           <p className="mt-1 text-xs text-slate-500">
-            {group.members.length} / {group.capacity} applicants
+            {group.members.length} applicant{group.members.length === 1 ? '' : 's'}
             {checkedInAppIds && (
               <span className="tabular font-medium text-success-fg ml-1.5">
                 ({checkedInCount} checked in)
@@ -600,11 +644,18 @@ function GroupCard({
             )}
           </p>
         </div>
-        {canChoose && (
-          <Button size="sm" variant={chosen ? 'secondary' : 'primary'} onClick={onChoose} disabled={busy}>
-            {busy ? 'Opening...' : chosen ? 'Open group' : 'Choose group'}
-          </Button>
-        )}
+        <div className="flex gap-2">
+          {canMove && group.members.length === 0 && (
+            <Button size="sm" variant="danger" onClick={onDelete} disabled={deleting || busy}>
+              {deleting ? 'Deleting…' : 'Delete group'}
+            </Button>
+          )}
+          {canChoose && (
+            <Button size="sm" variant={chosen ? 'secondary' : 'primary'} onClick={onChoose} disabled={busy || deleting}>
+              {busy ? 'Opening...' : chosen ? 'Open group' : 'Choose group'}
+            </Button>
+          )}
+        </div>
       </div>
 
       {group.is_makeup && (
@@ -740,7 +791,7 @@ function GroupCard({
 }
 
 /**
- * The not-checked-in pool: applicants eligible for this round who are in no
+ * The unassigned pool: applicants eligible for this round who are in no
  * group. Removal is what puts them here, so this list needs no state of its own
  * — pnm_group_members is unique on (stage, application_id), and the page
  * already derives it as groupable minus grouped.
@@ -775,11 +826,11 @@ function UnassignedCard({
       <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-200 bg-gold-50/50 px-5 py-4">
         <div className="min-w-0 flex-1">
           <h2 className="text-base font-semibold text-slate-900">
-            Not checked in ({applicants.length})
+            Not in a group ({applicants.length})
           </h2>
           <p className="mt-1 text-xs text-slate-600">
-            Eligible for {STAGE_LABELS[stage]} but sitting in no group. If one of them turns
-            up, place them straight back without reshuffling the round.
+            In {STAGE_LABELS[stage]} but not in a group yet, or taken out of one. Place them in a
+            group without reshuffling the round.
           </p>
         </div>
         {onAddMakeup && (

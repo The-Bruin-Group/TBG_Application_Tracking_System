@@ -649,6 +649,9 @@ create trigger pnm_group_members_capacity before insert or update on pnm_group_m
 -- pure Freshman and pure Sophomore+ groups without cross-pool mixing. Capacity is
 -- stored per group so check_group_capacity() keeps enforcing whatever size the
 -- group was drawn at.
+--
+-- Draws only people who are not in a group yet, so an admin can make some groups
+-- by hand and generate the rest.
 create or replace function generate_pnm_groups(
   p_cycle uuid,
   p_stage stage,
@@ -684,7 +687,8 @@ declare
   v_phase round_phase;
 begin
 
-  select current_phase into v_phase from cycles where id = p_cycle;
+  -- The lock keeps a group being made by hand from taking the same label.
+  select current_phase into v_phase from cycles where id = p_cycle for update;
 
   if v_phase is distinct from 'setup' then
     raise exception 'groups can only be generated during the setup phase' using errcode = 'P0001';
@@ -698,30 +702,42 @@ begin
     raise exception 'group size must be between 2 and 12, got %', p_size;
   end if;
 
-  if exists (select 1 from pnm_groups where cycle_id = p_cycle and stage = p_stage) then
-    raise exception 'groups already exist for this cycle and stage';
-  end if;
-
   label_prefix := case
     when p_stage = 'coffee_chat' then 'Coffee Chat Group '
     else 'Group Showcase Group '
   end;
+
+  -- Number on from the groups already there.
+  select coalesce(max(substring(label from '\d+$')::integer), 0) into group_n
+  from pnm_groups
+  where cycle_id = p_cycle and stage = p_stage and label like label_prefix || '%';
 
   select coalesce(array_agg(id order by random()), '{}')
     into freshman_ids
   from applications
   where cycle_id = p_cycle
     and stage = p_stage
-    and status <> 'withdrawn'
-    and pool = 'freshman';
+    and status not in ('withdrawn', 'rejected')
+    and pool = 'freshman'
+    and not exists (
+      select 1 from pnm_group_members m where m.application_id = applications.id and m.stage = p_stage
+    );
 
   select coalesce(array_agg(id order by random()), '{}')
     into sophomore_ids
   from applications
   where cycle_id = p_cycle
     and stage = p_stage
-    and status <> 'withdrawn'
-    and pool = 'sophomore_plus';
+    and status not in ('withdrawn', 'rejected')
+    and pool = 'sophomore_plus'
+    and not exists (
+      select 1 from pnm_group_members m where m.application_id = applications.id and m.stage = p_stage
+    );
+
+  if cardinality(freshman_ids) + cardinality(sophomore_ids) = 0
+     and exists (select 1 from pnm_groups where cycle_id = p_cycle and stage = p_stage) then
+    raise exception 'everyone in this round is already in a group' using errcode = 'P0001';
+  end if;
 
   -- 1. Balanced partitioning for pure Freshman groups
   n_fresh := coalesce(array_length(freshman_ids, 1), 0);
@@ -873,11 +889,11 @@ revoke all on function claim_pnm_group_for_actor(uuid, uuid) from public, anon, 
 grant execute on function claim_pnm_group_for_actor(uuid, uuid) to service_role;
 
 -- Clear a round's groups so an admin can regenerate from scratch — the way to
--- pull newly-advanced candidates in, since generate_pnm_groups refuses to run
--- when groups already exist. Deleting the groups cascades their members and
--- hosts; the grading claims those hosts created (review_assignments for this
--- stage) are cleared too, so the reshuffle starts clean. Submitted grades live
--- in `reviews` and are left untouched.
+-- reshuffle everyone, since generate_pnm_groups leaves existing groups alone.
+-- Deleting the groups cascades their members and hosts; the grading claims those
+-- hosts created (review_assignments for this stage) are cleared too, so the
+-- reshuffle starts clean. Submitted grades live in `reviews` and are left
+-- untouched.
 create or replace function reset_pnm_groups(p_cycle uuid, p_stage stage)
 returns jsonb
 language plpgsql
@@ -1050,6 +1066,8 @@ declare
   v_app_stage stage;
   v_app_status application_status;
   v_filled    integer;
+  -- As large as generate_pnm_groups will draw.
+  v_max       constant integer := 12;
   v_removed   integer := 0;
   v_created   integer := 0;
   v_to_pool   group_pool;
@@ -1070,7 +1088,8 @@ begin
   select cycle_id, stage, status
     into v_app_cycle, v_app_stage, v_app_status
   from applications
-  where id = p_application;
+  where id = p_application
+  for no key update;
 
   if v_app_cycle is null then
     raise exception 'applicant not found';
@@ -1103,10 +1122,18 @@ begin
     );
   end if;
 
+  -- Both groups, always in the same order, so two moves at once can neither
+  -- overfill one nor deadlock.
+  perform 1 from pnm_groups where id in (p_to_group, v_from) order by id for no key update;
+  select capacity into v_to.capacity from pnm_groups where id = p_to_group;
+
+  -- The drawn size is a target, not a limit: an admin placing someone in a full
+  -- group makes room for them, up to v_max.
   select count(*) into v_filled from pnm_group_members where group_id = p_to_group;
-  if v_filled >= v_to.capacity then
-    raise exception '% is full (% of % seats taken)', v_to.label, v_filled, v_to.capacity
-      using errcode = 'P0001';
+  if v_filled >= greatest(v_to.capacity, v_max) then
+    raise exception '% is full (% applicants)', v_to.label, v_filled using errcode = 'P0001';
+  elsif v_filled >= v_to.capacity then
+    update pnm_groups set capacity = v_filled + 1 where id = p_to_group;
   end if;
 
   if v_from is not null then
@@ -1402,8 +1429,7 @@ begin
       using errcode = 'P0001';
   end if;
 
-  -- generate_pnm_groups refuses once any group exists, so a make-up made first
-  -- would block the round's own draw.
+  -- Someone can only have missed a round that has been drawn.
   if not exists (
     select 1 from pnm_groups where cycle_id = p_cycle and stage = p_stage and not is_makeup
   ) then
@@ -1462,12 +1488,91 @@ $$;
 revoke all on function create_makeup_pnm_group_for_actor(uuid, stage, uuid[], timestamptz, text, uuid) from public, anon, authenticated;
 grant execute on function create_makeup_pnm_group_for_actor(uuid, stage, uuid[], timestamptz, text, uuid) to service_role;
 
--- Delete a make-up group with nobody active in it. False if there is no such
--- make-up. The row lock makes a concurrent placement wait, so nobody can be
--- seated between the check and the delete. Withdrawn and rejected members are
--- hidden on the Groups screen, so they don't block it; they are taken out here,
--- with their hosts' unsubmitted assignments.
-create or replace function delete_makeup_pnm_group_for_actor(p_group uuid, p_actor uuid)
+-- ---------------------------------------------------------------------------
+-- Groups made by hand, and deleting any group
+-- ---------------------------------------------------------------------------
+
+-- Make one group from applicants an admin picked, who must not be in one yet.
+-- Seating goes through move_pnm_group_member_core, so the phase window, host
+-- assignments and application_events all behave as for an ordinary move. All or
+-- nothing: one ineligible applicant refuses the group.
+create or replace function create_pnm_group_for_actor(
+  p_cycle        uuid,
+  p_stage        stage,
+  p_applications uuid[],
+  p_actor        uuid
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_phase  round_phase;
+  v_ids    uuid[];
+  v_id     uuid;
+  v_group  uuid;
+  v_prefix text;
+  v_label  text;
+begin
+  if coalesce(nullif(current_setting('request.jwt.claims', true), '')::jsonb ->> 'role', '') <> 'service_role' then
+    raise exception 'create_pnm_group_for_actor is callable only by the service role' using errcode = '42501';
+  end if;
+
+  if p_stage not in ('coffee_chat', 'group_showcase') then
+    raise exception 'PNM groups only exist for coffee_chat or group_showcase' using errcode = 'P0001';
+  end if;
+
+  -- The lock keeps two admins, or an admin and the draw, from picking the same label.
+  select current_phase into v_phase from cycles where id = p_cycle for update;
+  if v_phase is null or v_phase not in ('setup', 'grading') then
+    raise exception 'groups can only be added during the setup or grading phases' using errcode = 'P0001';
+  end if;
+
+  select array_agg(distinct x) into v_ids from unnest(p_applications) x where x is not null;
+  if coalesce(cardinality(v_ids), 0) not between 1 and 12 then
+    raise exception 'a group needs between 1 and 12 applicants' using errcode = 'P0001';
+  end if;
+
+  if exists (select 1 from applications where id = any(v_ids) and status = 'rejected') then
+    raise exception 'rejected applicants cannot be grouped' using errcode = 'P0001';
+  end if;
+
+  -- Named and numbered as generate_pnm_groups does, so the two mix.
+  v_prefix := case when p_stage = 'coffee_chat' then 'Coffee Chat Group ' else 'Group Showcase Group ' end;
+  select v_prefix || coalesce(max(substring(label from '\d+$')::integer), 0) + 1 into v_label
+  from pnm_groups
+  where cycle_id = p_cycle and stage = p_stage and label like v_prefix || '%';
+
+  -- The pool is a placeholder until the first move derives it.
+  insert into pnm_groups (cycle_id, stage, label, pool, capacity)
+  values (p_cycle, p_stage, v_label, 'mixed', greatest(5, cardinality(v_ids)))
+  returning id into v_group;
+
+  foreach v_id in array v_ids loop
+    -- The move would take someone out of the group they are already in.
+    if move_pnm_group_member_core(v_id, v_group, p_actor) ->> 'from_group_id' is not null then
+      raise exception 'someone selected is already in a group for this round' using errcode = 'P0001';
+    end if;
+  end loop;
+
+  return jsonb_build_object(
+    'group_id', v_group,
+    'label', v_label,
+    'applicants_assigned', cardinality(v_ids)
+  );
+end;
+$$;
+
+revoke all on function create_pnm_group_for_actor(uuid, stage, uuid[], uuid) from public, anon, authenticated;
+grant execute on function create_pnm_group_for_actor(uuid, stage, uuid[], uuid) to service_role;
+
+-- Delete a group with nobody active in it. False if there is no such group. The
+-- row lock makes a concurrent placement wait, so nobody can be seated between
+-- the check and the delete. Withdrawn and rejected members are hidden on the
+-- Groups screen, so they don't block it; they are taken out here, with their
+-- hosts' unsubmitted assignments.
+create or replace function delete_pnm_group_for_actor(p_group uuid, p_actor uuid)
 returns boolean
 language plpgsql
 security definer
@@ -1479,11 +1584,11 @@ declare
   v_id    uuid;
 begin
   if coalesce(nullif(current_setting('request.jwt.claims', true), '')::jsonb ->> 'role', '') <> 'service_role' then
-    raise exception 'delete_makeup_pnm_group_for_actor is callable only by the service role' using errcode = '42501';
+    raise exception 'delete_pnm_group_for_actor is callable only by the service role' using errcode = '42501';
   end if;
 
   select label, stage into v_label, v_stage
-  from pnm_groups where id = p_group and is_makeup
+  from pnm_groups where id = p_group
   for update;
   if not found then
     return false;
@@ -1494,13 +1599,13 @@ begin
       join applications a on a.id = m.application_id
      where m.group_id = p_group and a.status not in ('withdrawn', 'rejected')
   ) then
-    raise exception 'move everyone out of this make-up group before deleting it' using errcode = 'P0001';
+    raise exception 'move everyone out of this group before deleting it' using errcode = 'P0001';
   end if;
 
   for v_id in select application_id from pnm_group_members where group_id = p_group loop
     perform reconcile_pnm_group_assignments(v_id, p_group, null, v_stage);
     insert into application_events (application_id, actor_id, note)
-    values (v_id, p_actor, format('Removed from %s (%s) - make-up group deleted', v_label, v_stage));
+    values (v_id, p_actor, format('Removed from %s (%s) - group deleted', v_label, v_stage));
   end loop;
 
   delete from pnm_groups where id = p_group;
@@ -1508,8 +1613,8 @@ begin
 end;
 $$;
 
-revoke all on function delete_makeup_pnm_group_for_actor(uuid, uuid) from public, anon, authenticated;
-grant execute on function delete_makeup_pnm_group_for_actor(uuid, uuid) to service_role;
+revoke all on function delete_pnm_group_for_actor(uuid, uuid) from public, anon, authenticated;
+grant execute on function delete_pnm_group_for_actor(uuid, uuid) to service_role;
 
 -- ---------------------------------------------------------------------------
 -- Swap: two applicants trade groups

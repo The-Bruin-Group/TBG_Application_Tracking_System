@@ -735,6 +735,13 @@ export const ClearNotCheckedInSchema = z.object({
 })
 export type ClearNotCheckedInPayload = z.infer<typeof ClearNotCheckedInSchema>
 
+export const CreateGroupSchema = z.object({
+  cycle_id: z.string().uuid(),
+  stage: AttendanceStageEnum,
+  application_ids: z.array(z.string().uuid()).min(1).max(12),
+})
+export type CreateGroupPayload = z.infer<typeof CreateGroupSchema>
+
 /** When and where a make-up meets. Both can wait until it's arranged. */
 const MakeupDetails = {
   scheduled_at: z.string().datetime({ offset: true }).nullable(),

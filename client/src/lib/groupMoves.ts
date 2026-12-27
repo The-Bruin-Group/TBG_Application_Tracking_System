@@ -1,6 +1,9 @@
 import type { ApplicantPool, GroupPool } from '../types'
 import { isUpcomingMakeup, type CheckInTimes } from './makeups'
 
+/** The most people one group can hold. Mirrors move_pnm_group_member_core. */
+export const MAX_GROUP_SIZE = 12
+
 /** The identity the picker needs for anyone already seated in a group. */
 export interface MoveTargetMember {
   application_id: string
@@ -31,9 +34,10 @@ export interface MoveTargetOption {
   label: string
   pool: GroupPool
   memberCount: number
-  capacity: number
-  /** At capacity — the DB trigger would reject a move into it. */
+  /** At the maximum: the database would refuse a move into it. */
   full: boolean
+  /** Already at the size it was drawn at, so a move here makes it bigger. */
+  grows: boolean
   /** Moving here breaks the pure-pool draw and flips the group to 'mixed'. */
   crossPool: boolean
   /** A move would be refused. A swap with someone inside still works. */
@@ -69,14 +73,14 @@ export function derivePoolFromMembers(
 /**
  * The destination list for "move this applicant". Excludes the group they are
  * already in, and orders by how good a destination each group is: same-pool
- * groups with room first, then cross-pool groups with room, then groups that
- * can only be reached by a swap, then dead ends last (kept visible but inert,
+ * groups, then cross-pool ones, each with room before ones a move would make
+ * bigger than they were drawn, then groups that can only be reached by a swap, then dead
+ * ends last (kept visible but inert,
  * so an admin can see WHY a group is not an option rather than wondering where
  * it went).
  *
- * A FULL group is no longer a dead end. A swap is net-zero on both groups, so
- * the capacity trigger never sees either one over its cap — which makes
- * trading the only way to reach a group that has no seat left.
+ * A swap leaves both groups the size they were, which makes trading the only
+ * way to reach a group already at MAX_GROUP_SIZE.
  *
  * Ties break on label, which is the generated "Coffee Chat Group 3" ordering.
  */
@@ -92,7 +96,7 @@ export function buildMoveTargets(
     .filter((group) => group.id !== currentGroupId)
     .map((group): MoveTargetOption => {
       const memberCount = group.members.length
-      const full = memberCount >= group.capacity
+      const full = memberCount >= Math.max(group.capacity, MAX_GROUP_SIZE)
       // A 'mixed' group already holds both pools, so nothing further breaks.
       const crossPool = group.pool !== 'mixed' && group.pool !== applicantPool
       const swapTargets: SwapTargetOption[] = canSwap
@@ -108,8 +112,8 @@ export function buildMoveTargets(
         label: group.label,
         pool: group.pool,
         memberCount,
-        capacity: group.capacity,
         full,
+        grows: !full && memberCount >= group.capacity,
         crossPool,
         moveDisabled: full,
         swapTargets,
@@ -120,6 +124,7 @@ export function buildMoveTargets(
       if (a.disabled !== b.disabled) return a.disabled ? 1 : -1
       if (a.moveDisabled !== b.moveDisabled) return a.moveDisabled ? 1 : -1
       if (a.crossPool !== b.crossPool) return a.crossPool ? 1 : -1
+      if (a.grows !== b.grows) return a.grows ? 1 : -1
       return a.label.localeCompare(b.label, undefined, { numeric: true })
     })
 }

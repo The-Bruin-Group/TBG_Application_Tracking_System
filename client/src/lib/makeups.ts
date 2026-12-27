@@ -6,9 +6,6 @@ import type { Stage } from '../types'
  */
 export const MAKEUP_STAGES: readonly Stage[] = ['coffee_chat']
 
-/** Mirrors create_makeup_pnm_group_for_actor. */
-export const MAX_MAKEUP_SIZE = 12
-
 /** When each checked-in applicant arrived, by application id. */
 export type CheckInTimes = ReadonlyMap<string, string>
 

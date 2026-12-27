@@ -34,7 +34,12 @@
 --   M4. Refused: someone already checked in, nobody chosen, no regular groups
 --       yet, a locked phase, a non-service caller. Nothing is left behind.
 --   M5. Refused: someone already in a group, or rejected.
---   M6. Only a make-up with nobody active in it can be deleted.
+--   M6. Only a group with nobody active in it can be deleted.
+--   H1. A group is made by hand, before anything has been drawn.
+--   H2. A move into a full group makes room, up to 12.
+--   H3. Refused: already grouped, rejected, nobody or too many chosen, a locked
+--       phase, a non-service caller. Nothing is left behind.
+--   H4. The draw takes only who is left, numbering on from the groups there.
 -- ===========================================================================
 
 begin;
@@ -167,6 +172,8 @@ declare
   v_cycle    uuid := '96000000-0000-4000-8000-0000000000c1';
   v_n        integer;
   v_mk       uuid;
+  v_hand     uuid;
+  h          uuid[];
   v_states   text[] := '{}';
   v_state2   text;
   v_result   jsonb;
@@ -297,7 +304,7 @@ begin
   insert into reviews (application_id, reviewer_id, stage, scores, submitted_at)
   values (v_a3, v_member2, 'coffee_chat', '{}'::jsonb, now());
 
-  -- N2. Both groups are at capacity 2. A move here is impossible; a swap is not.
+  -- N2. Both groups are at capacity 2, and a swap leaves them there.
   v_tests := v_tests + 1;
   perform ats_test._test_as('service_role');
   v_result := public.swap_pnm_group_members_for_actor(v_a3, v_a6, 'coffee_chat', v_admin);
@@ -545,18 +552,18 @@ begin
     raise exception '  [FAIL] M5: %', v_states;
   end if;
 
-  -- M6. A make-up is deleted only with nobody active in it. A withdrawn member
+  -- M6. A group is deleted only with nobody active in it. A withdrawn member
   -- doesn't block it, and their host's assignment goes with them.
   v_tests := v_tests + 1; v_state := null; v_state2 := null;
   perform ats_test._test_as('service_role');
   perform public.claim_pnm_group_for_actor(v_mk, v_member2);
-  begin perform public.delete_makeup_pnm_group_for_actor(v_mk, v_admin);
+  begin perform public.delete_pnm_group_for_actor(v_mk, v_admin);
   exception when others then v_state := sqlerrm; end;
   perform ats_test._test_as('authenticated', v_member2);
-  begin perform public.delete_makeup_pnm_group_for_actor(v_mk, v_member2);
+  begin perform public.delete_pnm_group_for_actor(v_mk, v_member2);
   exception when others then v_state2 := sqlstate; end;
   perform ats_test._test_reset();
-  if v_state is distinct from 'move everyone out of this make-up group before deleting it'
+  if v_state is distinct from 'move everyone out of this group before deleting it'
      or v_state2 is distinct from '42501'
      or not exists (select 1 from review_assignments where application_id = v_a7 and reviewer_id = v_member2) then
     raise exception '  [FAIL] M6: % %', v_state, v_state2;
@@ -565,18 +572,124 @@ begin
   update applications set status = 'withdrawn' where id = v_a7;
   -- Called before the checks: one expression would read them from a snapshot
   -- taken before the delete.
-  v_result := jsonb_build_array(public.delete_makeup_pnm_group_for_actor(v_mk, v_admin));
-  v_result := v_result || to_jsonb(public.delete_makeup_pnm_group_for_actor(v_mk, v_admin));
-  v_result := v_result || to_jsonb(public.delete_makeup_pnm_group_for_actor(v_g1, v_admin));
-  if v_result = '[true, false, false]'
-     and exists (select 1 from pnm_groups where id = v_g1)
+  v_result := jsonb_build_array(public.delete_pnm_group_for_actor(v_mk, v_admin));
+  v_result := v_result || to_jsonb(public.delete_pnm_group_for_actor(v_mk, v_admin));
+  v_result := v_result || to_jsonb(public.delete_pnm_group_for_actor(v_g1, v_admin));
+  if v_result = '[true, false, true]'
+     and not exists (select 1 from pnm_groups where id in (v_mk, v_g1))
      and not exists (select 1 from pnm_group_members where application_id = v_a7)
      and not exists (select 1 from review_assignments where application_id = v_a7 and reviewer_id = v_member2)
      and exists (select 1 from application_events where application_id = v_a7 and actor_id = v_admin
-                  and note like '%make-up group deleted') then
-    v_passed := v_passed + 1; raise notice '  [PASS] M6: only a make-up with nobody active in it is deleted';
+                  and note like '%group deleted') then
+    v_passed := v_passed + 1; raise notice '  [PASS] M6: only a group with nobody active in it is deleted';
   else
     raise exception '  [FAIL] M6: % or something was left behind', v_result;
+  end if;
+
+  -- The hand-made cases run in Group Showcase, where nothing has been drawn:
+  -- h[1..13] freshmen, h[14..16] sophomores.
+  perform set_config('request.jwt.claims', '{"role":"service_role"}', true);
+  with made as (
+    insert into applications (cycle_id, first_name, last_name, email, grad_year, standing,
+                              cohort, pool, majors, gpa, gpa_type, stage, status)
+    select v_cycle, 'Hand', lpad(i::text, 2, '0'), 'hand' || i || '@x.test',
+           case when i <= 13 then 2037 else 2036 end,
+           (case when i <= 13 then 'freshman' else 'sophomore' end)::standing,
+           (case when i <= 13 then 'freshman' else 'sophomore' end)::grade_cohort,
+           (case when i <= 13 then 'freshman' else 'sophomore_plus' end)::applicant_pool,
+           'Econ', 3.6, 'college', 'group_showcase', 'in_progress'
+    from generate_series(1, 16) i
+    returning id, last_name
+  )
+  select array_agg(id order by last_name) into h from made;
+
+  -- H1. Five of them, one a sophomore.
+  v_tests := v_tests + 1;
+  perform ats_test._test_as('service_role');
+  v_result := public.create_pnm_group_for_actor(
+    v_cycle, 'group_showcase', h[1:4] || h[14], v_admin);
+  perform ats_test._test_reset();
+  v_hand := (v_result ->> 'group_id')::uuid;
+  if (select (label, is_makeup, pool, capacity)::text from pnm_groups where id = v_hand)
+       = '("Group Showcase Group 1",f,mixed,5)'
+     and (select count(*) from pnm_group_members where group_id = v_hand) = 5
+     and exists (select 1 from application_events where application_id = h[1] and actor_id = v_admin
+                  and note = 'Placed in Group Showcase Group 1 (group_showcase)') then
+    v_passed := v_passed + 1; raise notice '  [PASS] H1: a group is made by hand';
+  else
+    raise exception '  [FAIL] H1: % %', v_result, (select g::text from pnm_groups g where id = v_hand);
+  end if;
+
+  -- H2. It holds five of five. Seven more fit; the thirteenth person does not.
+  v_tests := v_tests + 1; v_state := null;
+  perform ats_test._test_as('service_role');
+  for v_n in 5..11 loop
+    perform public.move_pnm_group_member_for_actor(h[v_n], v_hand, v_admin);
+  end loop;
+  begin perform public.move_pnm_group_member_for_actor(h[12], v_hand, v_admin);
+  exception when others then v_state := sqlerrm; end;
+  perform ats_test._test_reset();
+  if v_state = 'Group Showcase Group 1 is full (12 applicants)'
+     and (select capacity from pnm_groups where id = v_hand) = 12
+     and (select count(*) from pnm_group_members where group_id = v_hand) = 12 then
+    v_passed := v_passed + 1; raise notice '  [PASS] H2: a full group makes room, up to 12';
+  else
+    raise exception '  [FAIL] H2: %', v_state;
+  end if;
+
+  -- H3. h[16] is rejected.
+  v_tests := v_tests + 1; v_states := '{}';
+  perform set_config('request.jwt.claims', '{"role":"service_role"}', true);
+  update applications set status = 'rejected' where id = h[16];
+  perform ats_test._test_as('service_role');
+  begin perform public.create_pnm_group_for_actor(v_cycle, 'group_showcase', array[h[12], h[1]], v_admin);
+  exception when others then v_states := v_states || sqlerrm; end;
+  begin perform public.create_pnm_group_for_actor(v_cycle, 'group_showcase', array[h[12], h[16]], v_admin);
+  exception when others then v_states := v_states || sqlerrm; end;
+  begin perform public.create_pnm_group_for_actor(v_cycle, 'group_showcase', '{}', v_admin);
+  exception when others then v_states := v_states || sqlerrm; end;
+  begin perform public.create_pnm_group_for_actor(v_cycle, 'group_showcase', h[1:13], v_admin);
+  exception when others then v_states := v_states || sqlerrm; end;
+  perform ats_test._test_as('authenticated', v_member2);
+  begin perform public.create_pnm_group_for_actor(v_cycle, 'group_showcase', array[h[12]], v_member2);
+  exception when others then v_states := v_states || sqlstate; end;
+  perform ats_test._test_reset();
+  perform set_config('request.jwt.claims', '{"role":"service_role"}', true);
+  update cycles set current_phase = 'deliberation' where id = v_cycle;
+  begin perform public.create_pnm_group_for_actor(v_cycle, 'group_showcase', array[h[12]], v_admin);
+  exception when others then v_states := v_states || sqlerrm; end;
+  if v_states = array[
+       'someone selected is already in a group for this round',
+       'rejected applicants cannot be grouped',
+       'a group needs between 1 and 12 applicants',
+       'a group needs between 1 and 12 applicants',
+       '42501',
+       'groups can only be added during the setup or grading phases']
+     and (select count(*) from pnm_groups where cycle_id = v_cycle and stage = 'group_showcase') = 1
+     and not exists (select 1 from pnm_group_members where application_id = h[12]) then
+    v_passed := v_passed + 1; raise notice '  [PASS] H3: ineligible groups are refused whole';
+  else
+    raise exception '  [FAIL] H3: %', v_states;
+  end if;
+
+  -- H4. Left over: two freshmen and one sophomore, plus the rejected one.
+  v_tests := v_tests + 1; v_state := null;
+  update cycles set current_phase = 'setup' where id = v_cycle;
+  perform ats_test._test_as('service_role');
+  v_result := public.generate_pnm_groups(v_cycle, 'group_showcase', 5);
+  begin perform public.generate_pnm_groups(v_cycle, 'group_showcase', 5);
+  exception when others then v_state := sqlerrm; end;
+  perform ats_test._test_reset();
+  if v_result = '{"groups_created": 2, "applicants_assigned": 3}'
+     and v_state = 'everyone in this round is already in a group'
+     and (select count(*) from pnm_group_members where group_id = v_hand) = 12
+     and (select array_agg(label || ' ' || pool order by label) from pnm_groups
+           where cycle_id = v_cycle and stage = 'group_showcase' and id <> v_hand)
+         = array['Group Showcase Group 2 freshman', 'Group Showcase Group 3 sophomore_plus']
+     and not exists (select 1 from pnm_group_members where application_id = h[16]) then
+    v_passed := v_passed + 1; raise notice '  [PASS] H4: the draw takes only who is left';
+  else
+    raise exception '  [FAIL] H4: % %', v_result, v_state;
   end if;
 
   raise notice '=======================================================';

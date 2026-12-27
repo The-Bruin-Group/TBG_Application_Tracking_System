@@ -23,7 +23,7 @@ interface Captured {
 let captured: Captured
 /** What a read or write of pnm_groups answers. */
 let groupRows: unknown[]
-/** What the make-up delete answers: false when there is no such group. */
+/** What the group delete answers: false when there is no such group. */
 let deleteResult: boolean
 let rpcError: { code: string; message: string } | null
 
@@ -43,6 +43,9 @@ const RESULTS: Record<string, unknown> = {
   },
   create_makeup_pnm_group_for_actor: {
     group_id: GROUP_ID, label: 'Coffee Chat Make-up 1', applicants_assigned: 2,
+  },
+  create_pnm_group_for_actor: {
+    group_id: GROUP_ID, label: 'Group Showcase Group 1', applicants_assigned: 2,
   },
   swap_pnm_group_members_for_actor: {
     swapped: true,
@@ -66,7 +69,7 @@ function installStub() {
     if (rpc) {
       captured.rpcs.push({ name: rpc[1], body: JSON.parse(init!.body as string) })
       if (rpcError) return pgrstError(400, rpcError)
-      const result = rpc[1] === 'delete_makeup_pnm_group_for_actor' ? deleteResult : RESULTS[rpc[1]] ?? null
+      const result = rpc[1] === 'delete_pnm_group_for_actor' ? deleteResult : RESULTS[rpc[1]] ?? null
       return new Response(JSON.stringify(result), { status: 200, headers: { 'content-type': 'application/json' } })
     }
     if (url.includes('/rest/v1/pnm_groups')) {
@@ -90,6 +93,7 @@ const MAKEUP = {
   cycle_id: CYCLE_ID, stage: 'coffee_chat', application_ids: [APP_ID, APP_B_ID],
   scheduled_at: '2027-01-20T02:00:00.000Z', location: 'Kerckhoff',
 }
+const HAND_MADE = { cycle_id: CYCLE_ID, stage: 'group_showcase', application_ids: [APP_ID, APP_B_ID] }
 const DETAILS = { scheduled_at: null, location: ' ' }
 
 describe('groups', () => {
@@ -218,10 +222,10 @@ describe('groups', () => {
   })
 
   it('the functions\' own refusals (P0001) reach the admin as 422 with their message', async () => {
-    rpcError = { code: 'P0001', message: 'Group 3 is full (5 of 5 seats taken)' }
+    rpcError = { code: 'P0001', message: 'Group 3 is full (12 applicants)' }
     const res = await call('POST', '/api/groups/move', ADMIN.id, MOVE)
     assert.equal(res.status, 422)
-    assert.deepEqual(await res.json(), { detail: 'Group 3 is full (5 of 5 seats taken)' })
+    assert.deepEqual(await res.json(), { detail: 'Group 3 is full (12 applicants)' })
   })
 
   it('any other database error is a generic 500 that leaks nothing', async () => {
@@ -229,6 +233,33 @@ describe('groups', () => {
     const res = await call('POST', '/api/groups/move', ADMIN.id, MOVE)
     assert.equal(res.status, 500)
     assert.deepEqual(await res.json(), { detail: 'Internal Server Error' })
+  })
+
+  it('a hand-made group is admin only, and one rpc with the caller as the actor', async () => {
+    assert.equal((await call('POST', '/api/groups', MEMBER.id, HAND_MADE)).status, 403)
+    assert.equal(captured.rpcs.length, 0)
+
+    const res = await call('POST', '/api/groups', ADMIN.id, { ...HAND_MADE, p_actor: MEMBER.id })
+    assert.equal(res.status, 201)
+    assert.deepEqual(captured.rpcs, [{
+      name: 'create_pnm_group_for_actor',
+      body: {
+        p_cycle: CYCLE_ID, p_stage: 'group_showcase', p_applications: [APP_ID, APP_B_ID], p_actor: ADMIN.id,
+      },
+    }])
+    assert.deepEqual(await res.json(), RESULTS.create_pnm_group_for_actor)
+  })
+
+  it('a hand-made group is for 1 to 12 people in an in-person round', async () => {
+    for (const bad of [
+      { stage: 'final_round' },
+      { application_ids: [] },
+      { application_ids: Array.from({ length: 13 }, () => crypto.randomUUID()) },
+    ]) {
+      const res = await call('POST', '/api/groups', ADMIN.id, { ...HAND_MADE, ...bad })
+      assert.equal(res.status, 422, JSON.stringify(bad))
+    }
+    assert.equal(captured.rpcs.length, 0)
   })
 
   it('a make-up group is one rpc, with the caller as the actor', async () => {
@@ -257,9 +288,9 @@ describe('groups', () => {
     assert.equal(captured.rpcs.length, 0)
   })
 
-  it('changing or deleting a make-up is admin only', async () => {
+  it('changing a make-up or deleting a group is admin only', async () => {
     assert.equal((await call('PATCH', `/api/groups/makeup/${GROUP_ID}`, MEMBER.id, DETAILS)).status, 403)
-    assert.equal((await call('DELETE', `/api/groups/makeup/${GROUP_ID}`, MEMBER.id)).status, 403)
+    assert.equal((await call('DELETE', `/api/groups/${GROUP_ID}`, MEMBER.id)).status, 403)
     assert.equal(captured.writes.length, 0)
     assert.equal(captured.rpcs.length, 0)
   })
@@ -276,17 +307,17 @@ describe('groups', () => {
     assert.equal((await call('PATCH', `/api/groups/makeup/${GROUP_ID}`, ADMIN.id, DETAILS)).status, 404)
   })
 
-  it('deleting a make-up is one rpc; its refusal and a missing group are told apart', async () => {
-    const path = `/api/groups/makeup/${GROUP_ID}`
+  it('deleting a group is one rpc; its refusal and a missing group are told apart', async () => {
+    const path = `/api/groups/${GROUP_ID}`
     assert.equal((await call('DELETE', path, ADMIN.id)).status, 204)
     assert.deepEqual(captured.rpcs, [{
-      name: 'delete_makeup_pnm_group_for_actor', body: { p_group: GROUP_ID, p_actor: ADMIN.id },
+      name: 'delete_pnm_group_for_actor', body: { p_group: GROUP_ID, p_actor: ADMIN.id },
     }])
 
     deleteResult = false
     assert.equal((await call('DELETE', path, ADMIN.id)).status, 404)
 
-    rpcError = { code: 'P0001', message: 'move everyone out of this make-up group before deleting it' }
+    rpcError = { code: 'P0001', message: 'move everyone out of this group before deleting it' }
     const refused = await call('DELETE', path, ADMIN.id)
     assert.equal(refused.status, 422)
     assert.deepEqual(await refused.json(), { detail: rpcError.message })
