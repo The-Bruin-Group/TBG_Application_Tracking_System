@@ -155,7 +155,7 @@ If an authorization issue or potential PII leak is reported:
           (select count(*) from pg_tables where schemaname = 'public' and not rowsecurity) as rls_off;
    ```
    All three should be `false`/`0`. The grants suites (`db/tests/test_table_grants.sql`, `test_function_grants.sql`) check the same in full.
-3. **Rollback**: If a bad migration was deployed, re-apply the previous migration state or restore from the latest Supabase backup.
+3. **Rollback**: `npx wrangler rollback` puts the previous Worker back at once. Migrations have no undo: write a new one that reverses the change, and check first that the older Worker still works with the current database. Restore a Supabase backup only for lost data, since it also loses everything written since.
 
 ---
 
@@ -167,12 +167,14 @@ Worker (`server/src/index.ts` → `dist/worker.js`) and the client (`client/dist
 
 ### Deploying the Worker (CI)
 
-CI/CD lives in `.github/workflows/deploy-cloudflare.yml` (on push to `main`):
+CI/CD lives in `.github/workflows/deploy-cloudflare.yml` (on push to `main`, one run at a
+time; a merge during a deploy waits for it):
 1. Applies pending migrations to the live database.
 2. Builds the client with the `VITE_*` secrets baked in at build time.
 3. Runs the repo's own `npx wrangler deploy`, which reads
    `wrangler.jsonc` (Worker name, `main: dist/worker.js`, the `assets` binding, and
-   `run_worker_first` for `/api/*`, `/groups/*`, `/health`).
+   `run_worker_first` for `/api/*`, `/health`).
+4. Waits for `/health` to report the commit it just deployed (`npm run smoke`).
 
 Required GitHub Actions secrets (**Settings → Secrets and variables → Actions**):
 

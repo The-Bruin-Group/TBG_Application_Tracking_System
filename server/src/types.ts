@@ -19,6 +19,8 @@ export interface Bindings {
   SUPABASE_SERVICE_ROLE_KEY?: string
   ALLOWED_ORIGINS?: string
   RESEND_API_KEY?: string
+  /** The commit this Worker was deployed from, set by the deploy workflow. */
+  DEPLOY_VERSION?: string
   ASSETS?: Fetcher
 }
 

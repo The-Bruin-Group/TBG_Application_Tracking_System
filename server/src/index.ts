@@ -94,7 +94,8 @@ app.get('/health', async (c) => {
   }
   const ready =
     config.supabase_url && config.supabase_anon_key && config.supabase_service_role_key && config.jwks_reachable
-  return c.json({ status: ready ? 'ok' : 'misconfigured', config }, ready ? 200 : 503)
+  const version = c.env.DEPLOY_VERSION || null
+  return c.json({ status: ready ? 'ok' : 'misconfigured', version, config }, ready ? 200 : 503)
 })
 
 // Mount API routes
