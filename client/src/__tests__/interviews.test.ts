@@ -7,7 +7,6 @@ import {
   interviewDay,
   interviewStarts,
   interviewTimeRange,
-  interviewerNeed,
   interviewsOverlap,
   ownInterviewsFirst,
 } from '../lib/interviews'
@@ -59,11 +58,6 @@ describe('sessions', () => {
 })
 
 describe('interviewers', () => {
-  it('says what an interview still needs', () => {
-    assert.deepEqual([0, 1, 2, 3, 4].map((n) => interviewerNeed(n, 2, 3).text), ['Needs 2', 'Needs 1', 'Room for 1', 'Full', 'Full'])
-    assert.deepEqual([1, 2].map((n) => interviewerNeed(n, 2, 3).short), [true, false])
-  })
-
   it('back to back is not an overlap', () => {
     const at = (time: string) => ({ starts_at: `2026-10-15T${time}:00.000Z`, minutes: 30 })
     assert.equal(interviewsOverlap(at('21:00'), at('21:30')), false)

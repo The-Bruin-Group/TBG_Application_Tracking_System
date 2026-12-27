@@ -4,11 +4,9 @@ import {
   deleteInterviewSlot,
   setInterviewBooking,
   setInterviewer,
-  setInterviewerLimits,
   setInterviewsOpen,
 } from '../api/interviews'
 import { InterviewerEditor } from '../components/interviews/InterviewerEditor'
-import { InterviewerLimits } from '../components/interviews/InterviewerLimits'
 import { InterviewSlotForm } from '../components/interviews/InterviewSlotForm'
 import { Button, Card, EmptyState, SectionHeading, Spinner } from '../components/ui'
 import { SlotPicker } from '../components/interviews/SlotPicker'
@@ -84,14 +82,14 @@ export default function Interviews() {
     }
   }
 
-  const { open, slots, unbooked, min, max } = data
+  const { open, slots, unbooked } = data
   const staff = (team ?? [])
     .filter((m) => m.user.is_active !== false)
     .map((m) => ({ user_id: m.user.id, full_name: m.user.full_name }))
-  const short = slots
+  const unstaffed = slots
     .filter((s) => Date.parse(s.starts_at) > Date.now())
     .flatMap((s) => s.applicants)
-    .filter((a) => a.interviewers.length < min).length
+    .filter((a) => a.interviewers.length === 0).length
   const free = slots.filter((s) => s.applicants.length < s.capacity && Date.parse(s.starts_at) > Date.now())
   const places = free.reduce((n, s) => n + s.capacity - s.applicants.length, 0)
   const bookedCount = slots.reduce((n, s) => n + s.applicants.length, 0)
@@ -111,7 +109,7 @@ export default function Interviews() {
       <div className="flex flex-wrap items-start justify-between gap-4">
         <SectionHeading
           title={pageTitle('/interviews')!}
-          subtitle={`${bookedCount} booked · ${unbooked.length} still to book · ${places} place${places === 1 ? '' : 's'} free · ${short} need${short === 1 ? 's' : ''} interviewers`}
+          subtitle={`${bookedCount} booked · ${unbooked.length} still to book · ${places} place${places === 1 ? '' : 's'} free · ${unstaffed} without an interviewer`}
         />
         <Button
           variant={open ? 'secondary' : 'primary'}
@@ -145,14 +143,6 @@ export default function Interviews() {
       )}
 
       <InterviewSlotForm cycleId={cycle.id} onAdded={refresh} />
-
-      <InterviewerLimits
-        key={`${min}-${max}`}
-        min={min}
-        max={max}
-        disabled={busy}
-        onSave={(fewest, most) => run(() => setInterviewerLimits(cycle.id, fewest, most), 'Saved.')}
-      />
 
       {unbooked.length > 0 && (
         <Card className="px-5 py-4">
@@ -221,8 +211,6 @@ export default function Interviews() {
                           </div>
                           <InterviewerEditor
                             person={person}
-                            min={min}
-                            max={max}
                             staff={staff}
                             disabled={busy}
                             onChange={(who, on) =>

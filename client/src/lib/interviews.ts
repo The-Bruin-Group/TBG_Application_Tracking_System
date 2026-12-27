@@ -70,12 +70,6 @@ export function byInterviewDay<T extends { starts_at: string }>(slots: T[]): [st
   return [...days]
 }
 
-/** "Needs 2" below the fewest, then "Room for 1", then "Full". */
-export function interviewerNeed(count: number, min: number, max: number): { text: string; short: boolean } {
-  if (count < min) return { text: `Needs ${min - count}`, short: true }
-  return { text: count < max ? `Room for ${max - count}` : 'Full', short: false }
-}
-
 interface Timed {
   starts_at: string
   minutes: number

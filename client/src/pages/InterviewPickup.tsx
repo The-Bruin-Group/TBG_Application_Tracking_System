@@ -4,7 +4,7 @@ import { setInterviewer, type BookedInterview } from '../api/interviews'
 import { Button, Card, EmptyState, SectionHeading, Spinner } from '../components/ui'
 import { useCycle } from '../context/CycleContext'
 import { useAuthedSession } from '../context/SessionContext'
-import { byInterviewDay, interviewTimeRange, interviewerNeed, interviewsOverlap } from '../lib/interviews'
+import { byInterviewDay, interviewTimeRange, interviewsOverlap } from '../lib/interviews'
 import { pageTitle } from '../lib/pageTitles'
 import { bookedInterviewsQuery } from '../lib/queries'
 
@@ -48,12 +48,11 @@ export default function InterviewPickup() {
     )
   }
 
-  const { min, max } = data
   const isMine = (i: BookedInterview) => i.interviewers.some((p) => p.user_id === user.id)
   const mine = data.interviews.filter(isMine)
   // Your own stay after they end, as a record of who you saw.
   const shown = data.interviews.filter((i) => isMine(i) || Date.parse(i.starts_at) > Date.now())
-  const needed = shown.filter((i) => Date.parse(i.starts_at) > Date.now() && i.interviewers.length < min).length
+  const unstaffed = shown.filter((i) => i.interviewers.length === 0).length
 
   async function change(interview: BookedInterview, on: boolean) {
     setBusy(true)
@@ -63,7 +62,7 @@ export default function InterviewPickup() {
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not save. Try again.')
     } finally {
-      // After a failure too: it usually means the interview filled up or moved.
+      // After a failure too: it usually means the interview moved.
       await queryClient.invalidateQueries({ queryKey: query.queryKey })
       setBusy(false)
     }
@@ -73,7 +72,7 @@ export default function InterviewPickup() {
     <div className="space-y-6">
       <SectionHeading
         title={pageTitle('/interviews')!}
-        subtitle={`You're on ${mine.length} · ${needed} still need${needed === 1 ? 's' : ''} interviewers`}
+        subtitle={`You're on ${mine.length} · ${unstaffed} without an interviewer`}
       />
       <p className="text-sm text-slate-600">
         Pick up the interviews you can make. If the applicant changes the time, you’re taken off, so check back. All times
@@ -97,7 +96,6 @@ export default function InterviewPickup() {
               {interviews.map((i) => {
                 const on = isMine(i)
                 const started = Date.parse(i.starts_at) <= Date.now()
-                const need = interviewerNeed(i.interviewers.length, min, max)
                 const clash = !on && mine.some((m) => interviewsOverlap(m, i))
                 return (
                   <li key={i.application_id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-3">
@@ -108,19 +106,15 @@ export default function InterviewPickup() {
                       <p className="text-xs text-slate-500">
                         {[
                           i.location,
-                          i.interviewers.length > 0
-                            ? i.interviewers.map((p) => (p.user_id === user.id ? 'You' : p.full_name)).join(', ')
-                            : 'Nobody yet',
+                          i.interviewers.map((p) => (p.user_id === user.id ? 'You' : p.full_name)).join(', '),
                         ]
                           .filter(Boolean)
                           .join(' · ')}
                       </p>
                     </div>
                     <div className="flex items-center gap-3">
-                      {!started && (
-                        <span className={`text-xs font-medium ${need.short ? 'text-warning-fg' : 'text-slate-500'}`}>
-                          {need.text}
-                        </span>
+                      {i.interviewers.length === 0 && (
+                        <span className="text-xs font-medium text-warning-fg">Nobody yet</span>
                       )}
                       {started ? null : on ? (
                         <Button
@@ -134,7 +128,7 @@ export default function InterviewPickup() {
                         </Button>
                       ) : clash ? (
                         <span className="text-xs text-slate-500">Overlaps yours</span>
-                      ) : i.interviewers.length < max ? (
+                      ) : (
                         <Button
                           size="sm"
                           disabled={busy}
@@ -143,7 +137,7 @@ export default function InterviewPickup() {
                         >
                           Pick up
                         </Button>
-                      ) : null}
+                      )}
                     </div>
                   </li>
                 )
