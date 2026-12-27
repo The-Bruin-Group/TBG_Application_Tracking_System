@@ -296,3 +296,65 @@ export function GearIcon(props: IconProps) {
     </Svg>
   )
 }
+
+export function LockIcon({ className }: IconProps) {
+  return (
+    <Svg className={className}>
+      <rect x="5" y="11" width="14" height="9" rx="2" />
+      <path d="M8 11V8a4 4 0 0 1 8 0v3" />
+    </Svg>
+  )
+}
+
+/** Six dots, for something that can be dragged. */
+export function GripIcon({ className }: IconProps) {
+  return (
+    <Svg className={className}>
+      <path d="M5 8h.01M12 8h.01M19 8h.01M5 16h.01M12 16h.01M19 16h.01" strokeWidth={4} />
+    </Svg>
+  )
+}
+
+export function ArrowUpIcon({ className }: IconProps) {
+  return (
+    <Svg className={className}>
+      <path d="M12 19V5M6 11l6-6 6 6" />
+    </Svg>
+  )
+}
+
+export function ArrowDownIcon({ className }: IconProps) {
+  return (
+    <Svg className={className}>
+      <path d="M12 5v14M6 13l6 6 6-6" />
+    </Svg>
+  )
+}
+
+export function CopyIcon({ className }: IconProps) {
+  return (
+    <Svg className={className}>
+      <rect x="9" y="9" width="11" height="11" rx="2" />
+      <path d="M5 15V6a2 2 0 0 1 2-2h8" />
+    </Svg>
+  )
+}
+
+export function PlusCircleIcon({ className }: IconProps) {
+  return (
+    <Svg className={className}>
+      <circle cx="12" cy="12" r="9" />
+      <path d="M12 8v8M8 12h8" />
+    </Svg>
+  )
+}
+
+/** Two stacked sections: add a step to the form. */
+export function StepsIcon({ className }: IconProps) {
+  return (
+    <Svg className={className}>
+      <rect x="4" y="4" width="16" height="6" rx="1.5" />
+      <rect x="4" y="14" width="16" height="6" rx="1.5" />
+    </Svg>
+  )
+}

@@ -155,6 +155,9 @@ create table cycles (
   coffee_chats_open     boolean not null default false,
   makeups_open          boolean not null default false,
   showcases_open        boolean not null default false,
+  -- The application form's steps and the order of everything in them
+  -- (server/src/lib/formLayout.ts). Null means the standard three steps.
+  form_layout           jsonb,
   constraint cycles_interviewers_check
     check (interviewers_min >= 1 and interviewers_min <= interviewers_max and interviewers_max <= 5),
   constraint cycles_round_ck check (current_stage <> 'final_round'),
@@ -208,8 +211,11 @@ create table questions (
   blind_visible boolean not null default true,
   is_required boolean not null default true,
   word_limit smallint,
-  type       text not null default 'text' check (type in ('text', 'multiple_choice', 'checkbox', 'dropdown')),
+  type       text not null default 'text' check (type in ('text', 'short_text', 'multiple_choice', 'checkbox', 'dropdown', 'link', 'date')),
   options    jsonb not null default '[]'::jsonb,
+  -- Set when an answered question is taken off the form: applicants no longer see
+  -- it, and reviewers can still read the answers it has.
+  archived_at timestamptz,
   unique (cycle_id, key),
   unique (cycle_id, position)
 );
@@ -2755,103 +2761,115 @@ create unique index if not exists applications_cycle_email_idx
   on applications (cycle_id, lower(email));
 
 -- ---------------------------------------------------------------------------
--- Application designer: save a cycle's prompt set (admin only)
+-- Application form: save its steps, fields and questions (admin only)
 -- ---------------------------------------------------------------------------
 
--- Replaces the full ordered question set for a cycle in one transaction: updates
--- prompts the admin kept (matched by id), inserts new ones (generating a stable
--- key), deletes prompts the admin removed, and renumbers `position` to array
--- order. Deleting a prompt cascades its application_responses, so the designer
--- warns before removing a prompt that already has answers.
-create or replace function save_cycle_questions(p_cycle uuid, p_questions jsonb)
-returns jsonb
+-- Whether anyone has given a question a non-blank answer.
+create or replace function question_is_answered(p_question uuid) returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists (
+    select 1 from application_responses r
+    where r.question_id = p_question and btrim(coalesce(r.answer #>> '{}', '')) <> ''
+  );
+$$;
+
+revoke all on function question_is_answered(uuid) from public, anon, authenticated, service_role;
+
+-- The form as the builder edits it: its layout and fields, every question, archived ones included, with
+-- whether anyone has answered it, and how many people have applied.
+create or replace function read_application_form(p_cycle uuid) returns jsonb
+language sql stable security definer set search_path = public as $$
+  select jsonb_build_object(
+    'layout', (select form_layout from cycles where id = p_cycle),
+    'field_config', (select field_config from cycles where id = p_cycle),
+    'applications', (select count(*) from applications where cycle_id = p_cycle),
+    'questions', coalesce((
+      select jsonb_agg(to_jsonb(q) || jsonb_build_object('answered', question_is_answered(q.id)) order by q.position)
+      from questions q where q.cycle_id = p_cycle
+    ), '[]'::jsonb)
+  );
+$$;
+
+revoke all on function read_application_form(uuid) from public, anon, authenticated;
+grant execute on function read_application_form(uuid) to service_role;
+
+-- Save a cycle's whole application form in one transaction: the step layout, which
+-- standard fields it asks for, and its ordered questions. Questions are matched by
+-- `key`, which the layout refers to; the Worker has already checked the two agree.
+--
+-- Once a question has been answered, what those answers mean is protected here, not
+-- only in the browser: its type and existing options stay, and leaving it out of the
+-- form archives it. Only a question nobody has answered is deleted.
+create or replace function save_application_form(
+  p_cycle        uuid,
+  p_layout       jsonb,
+  p_field_config jsonb,
+  p_questions    jsonb
+) returns void
 language plpgsql security definer set search_path = public as $$
 declare
   item     jsonb;
   idx      int := 0;
-  keep_ids uuid[] := '{}';
-  q_id     uuid;
-  new_key  text;
+  q        questions%rowtype;
+  v_type   text;
+  v_opts   jsonb;
 begin
-
-  if p_questions is null or jsonb_typeof(p_questions) <> 'array' then
-    raise exception 'p_questions must be a JSON array' using errcode = '22000';
+  perform 1 from cycles where id = p_cycle for update;
+  if not found then
+    raise exception 'No such cycle.' using errcode = '22000';
   end if;
 
-  -- Push existing positions out of the way so the unique constraint cannot collide
+  -- Out of the way, so renumbering cannot collide with unique (cycle_id, position).
   update questions set position = position + 1000 where cycle_id = p_cycle;
 
   for item in select * from jsonb_array_elements(p_questions) loop
-    q_id := nullif(item ->> 'id', '')::uuid;
+    v_type := item ->> 'type';
+    v_opts := coalesce(item -> 'options', '[]'::jsonb);
 
-    if q_id is not null and exists (
-      select 1 from questions where id = q_id and cycle_id = p_cycle
-    ) then
-      update questions set
-        prompt      = coalesce(nullif(item ->> 'prompt', ''), prompt),
-        help_text   = nullif(item ->> 'help_text', ''),
-        is_scored   = coalesce((item ->> 'is_scored')::boolean, is_scored),
-        blind_visible = coalesce((item ->> 'blind_visible')::boolean, blind_visible),
-        is_required = coalesce((item ->> 'is_required')::boolean, is_required),
-        word_limit  = nullif(item ->> 'word_limit', '')::smallint,
-        type        = coalesce(nullif(item ->> 'type', ''), 'text'),
-        options     = coalesce(item -> 'options', '[]'::jsonb),
-        position    = idx
-      where id = q_id;
-      keep_ids := keep_ids || q_id;
-    else
-      new_key := coalesce(
-        nullif(item ->> 'key', ''),
-        'q_' || substr(md5(gen_random_uuid()::text), 1, 10)
-      );
-      insert into questions (
-        cycle_id, key, position, prompt, help_text, is_scored, is_required, word_limit, type, options,
-        blind_visible
-      ) values (
-        p_cycle,
-        new_key,
-        idx,
-        coalesce(nullif(item ->> 'prompt', ''), 'Untitled prompt'),
-        nullif(item ->> 'help_text', ''),
-        coalesce((item ->> 'is_scored')::boolean, true),
-        coalesce((item ->> 'is_required')::boolean, true),
-        nullif(item ->> 'word_limit', '')::smallint,
-        coalesce(nullif(item ->> 'type', ''), 'text'),
-        coalesce(item -> 'options', '[]'::jsonb),
-        coalesce((item ->> 'blind_visible')::boolean, true)
-      ) returning id into q_id;
-      keep_ids := keep_ids || q_id;
+    select * into q from questions where cycle_id = p_cycle and key = item ->> 'key';
+    if found and question_is_answered(q.id) then
+      if q.type <> v_type then
+        raise exception 'People have answered "%", so its answer type can''t change.', q.prompt using errcode = '22000';
+      end if;
+      if not v_opts @> q.options then
+        raise exception 'People have answered "%", so its options can be added to but not changed or removed.', q.prompt
+          using errcode = '22000';
+      end if;
     end if;
 
+    insert into questions (
+      cycle_id, key, position, prompt, help_text, is_required, blind_visible, word_limit, type, options
+    ) values (
+      p_cycle, item ->> 'key', idx, item ->> 'prompt', nullif(item ->> 'help_text', ''),
+      (item ->> 'is_required')::boolean, (item ->> 'blind_visible')::boolean,
+      (item ->> 'word_limit')::smallint, v_type, v_opts
+    )
+    on conflict (cycle_id, key) do update set
+      position = excluded.position, prompt = excluded.prompt, help_text = excluded.help_text,
+      is_required = excluded.is_required, blind_visible = excluded.blind_visible,
+      word_limit = excluded.word_limit, type = excluded.type, options = excluded.options,
+      archived_at = null;
     idx := idx + 1;
   end loop;
 
-  delete from questions where cycle_id = p_cycle and not (id = any(keep_ids));
+  delete from questions
+  where cycle_id = p_cycle and position >= 1000 and not question_is_answered(id);
 
-  return (
-    select coalesce(jsonb_agg(to_jsonb(q) order by q.position), '[]'::jsonb)
-    from questions q where q.cycle_id = p_cycle
-  );
+  -- What is left at 1000 and up was answered and then taken off the form.
+  update questions x
+  set archived_at = coalesce(x.archived_at, now()), position = idx + r.n
+  from (
+    select id, (row_number() over (order by position) - 1)::int as n
+    from questions where cycle_id = p_cycle and position >= 1000
+  ) r
+  where x.id = r.id;
+
+  update cycles set form_layout = p_layout, field_config = p_field_config where id = p_cycle;
 end;
 $$;
 
-revoke all on function save_cycle_questions(uuid, jsonb) from public, anon, authenticated;
-grant execute on function save_cycle_questions(uuid, jsonb) to service_role;
-
-create or replace function update_cycle_field_config(p_cycle uuid, p_config jsonb)
-returns void
-language plpgsql security definer set search_path = public as $$
-begin
-
-  update cycles set field_config = p_config where id = p_cycle;
-end;
-$$;
-
--- 043 shipped this without privilege statements, so PUBLIC kept its default
--- EXECUTE; migration 056 narrowed it. Since stage 3 only the Worker's service
--- key may call it, after checking the actor is an admin.
-revoke all on function update_cycle_field_config(uuid, jsonb) from public, anon, authenticated;
-grant execute on function update_cycle_field_config(uuid, jsonb) to service_role;
+revoke all on function save_application_form(uuid, jsonb, jsonb, jsonb) from public, anon, authenticated;
+grant execute on function save_application_form(uuid, jsonb, jsonb, jsonb) to service_role;
 
 
 -- ---------------------------------------------------------------------------
@@ -2860,6 +2878,32 @@ grant execute on function update_cycle_field_config(uuid, jsonb) to service_role
 
 -- The Worker reads cycles with the service key.
 grant select on cycles to service_role;
+
+-- "How did you hear about us?" was a standard field with fixed options. New forms
+-- ask it as an ordinary question, so its options can be edited. A cycle that
+-- already has answers in applications.hear_about keeps the standard field.
+create or replace function hear_about_as_question(p_cycle uuid) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  if exists (select 1 from applications where cycle_id = p_cycle)
+     or exists (select 1 from cycles where id = p_cycle and field_config #>> '{hear_about,enabled}' = 'false') then
+    return;
+  end if;
+
+  insert into questions (cycle_id, key, position, prompt, is_scored, is_required, type, options)
+  select p_cycle, 'hear_about', coalesce(max(position), -1) + 1,
+         'How did you hear about The Bruin Group?', false, false, 'checkbox',
+         '["Friend or current member", "TBG Professional Event", "Enormous Activity Fair", "Social media", "Other"]'::jsonb
+  from questions where cycle_id = p_cycle
+  on conflict (cycle_id, key) do nothing;
+
+  update cycles
+  set field_config = field_config || '{"hear_about": {"enabled": false}}'::jsonb
+  where id = p_cycle;
+end;
+$$;
+
+revoke all on function hear_about_as_question(uuid) from public, anon, authenticated, service_role;
 
 -- ---------------------------------------------------------------------------
 -- Create a cycle, with its prompts
@@ -2919,11 +2963,18 @@ begin
   if source is not null then
     insert into questions (cycle_id, key, position, prompt, help_text, is_scored, is_required, word_limit, type, options, blind_visible)
     select new_id, key, position, prompt, help_text, is_scored, is_required, word_limit, type, options, blind_visible
-    from questions where cycle_id = source;
+    from questions where cycle_id = source and archived_at is null;
     get diagnostics copied = row_count;
   end if;
 
-  if copied = 0 then
+  -- The rest of the form comes with the prompts it was laid out around.
+  if copied > 0 then
+    update cycles n
+    set field_config = c.field_config,
+        form_layout = replace(c.form_layout::text, '"hear_about"', '"q:hear_about"')::jsonb
+    from cycles c
+    where n.id = new_id and c.id = source;
+  else
     insert into questions (cycle_id, key, position, prompt, is_scored, is_required, word_limit, type, options, blind_visible) values
       (new_id, 'why_tbg', 0, 'Why The Bruin Group?', true, true, 250, 'text', '[]'::jsonb, true),
       (new_id, 'why_consulting', 1, 'Why Consulting?', true, true, 250, 'text', '[]'::jsonb, true),
@@ -2931,6 +2982,9 @@ begin
       (new_id, 'additional_comments', 3, 'Anything else you would like us to know?', false, false, 200, 'text', '[]'::jsonb, false);
     copied := 4;
   end if;
+
+  perform hear_about_as_question(new_id);
+  select count(*) into copied from questions where cycle_id = new_id;
 
   if p_activate then
     update cycles set is_active = false where is_active and id <> new_id;

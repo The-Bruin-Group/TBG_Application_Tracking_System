@@ -18,6 +18,7 @@ import {
   storagePathBelongsTo,
   type StoragePathOwner,
 } from '../authz/policies'
+import { answerProblem } from '../lib/answers'
 import { numericOrNull, pick } from './shape'
 import { applicantFacingStatus, autoRejectByCohort } from './autoReject'
 import { serviceClient } from './client'
@@ -181,21 +182,33 @@ function requireGradYear(gradYear: number, cycleYear: number) {
 type AnswerIn = { prompt_id?: string | null; answer?: string | null }
 
 /**
- * Refuse when a required question has no answer. `sentOnly` looks only at the
- * questions in the request, for an edit: leaving one out keeps the stored
- * answer, while sending a blank would erase it.
+ * Refuse an answer the form would not accept (lib/answers.ts), or a required
+ * question with none. `sentOnly` looks only at the questions in the request, for an
+ * edit: leaving one out keeps the stored answer, while sending a blank would erase it.
  */
 async function requireAnswers(env: Bindings, cycleId: string, answers: AnswerIn[], sentOnly = false) {
   const { data, error } = await serviceClient(env)
     .from('questions')
-    .select('id')
+    .select('id, prompt, type, options, is_required, word_limit')
     .eq('cycle_id', cycleId)
-    .eq('is_required', true)
+    .is('archived_at', null)
   if (error) throw new Error(`questions lookup failed: ${error.message}`)
 
-  const sent = new Map(answers.map((a) => [a.prompt_id, a.answer?.trim() ?? '']))
-  const missing = (data ?? []).some(({ id }) => (sentOnly ? sent.get(id) === '' : !sent.get(id)))
-  if (missing) throw new HttpError(422, 'Please answer every required question.')
+  const sent = new Map(answers.map((a) => [a.prompt_id, a.answer ?? '']))
+  for (const q of data ?? []) {
+    if (sentOnly && !sent.has(q.id)) continue
+    const problem = answerProblem(q, sent.get(q.id) ?? '')
+    if (problem) throw new HttpError(422, problem)
+  }
+}
+
+/** Refuse a new application without the phone number or GPA this cycle asks for. */
+function requireProfile(
+  payload: Pick<ApplicationSubmissionPayload, 'phone' | 'gpa'>,
+  config: Record<string, { enabled?: boolean } | undefined> | null,
+) {
+  if (config?.phone?.enabled !== false && !payload.phone) throw new HttpError(422, 'Please enter your phone number.')
+  if (config?.gpa?.enabled !== false && !payload.gpa) throw new HttpError(422, 'Please enter your GPA.')
 }
 
 /** Refuse a new application missing a file this cycle asks for (on unless the designer switched it off). */
@@ -284,6 +297,7 @@ export async function submitApplication(env: Bindings, actor: Actor, payload: Ap
   if (cycle.applications_open_at && new Date() < new Date(cycle.applications_open_at)) throw forbidden(NOT_OPEN)
 
   requireGradYear(payload.grad_year, cycle.year)
+  requireProfile(payload, cycle.field_config)
   requireFiles(payload, cycle.field_config)
   await requireAnswers(env, payload.cycle_id, payload.responses)
 

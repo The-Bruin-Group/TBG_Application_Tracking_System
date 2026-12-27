@@ -183,11 +183,15 @@ confirmation is what proves they own that inbox.
 
 ## Designing the application
 
-Applications are collected only through the in-app form. An admin defines a cycle's written
-prompts on the Application screen, which calls `save_cycle_questions(p_cycle uuid, p_questions
-jsonb)` (migration 037). It is `security definer`, admin-only, and replaces the cycle's whole
-ordered prompt set in one transaction — updating prompts kept (by id), inserting new ones
-with a generated `key`, deleting removed ones, and renumbering `position` to array order.
+Applications are collected only through the in-app form. An admin edits it on the Application
+Form screen, which calls `save_application_form(p_cycle, p_layout, p_field_config, p_questions)`
+through the Worker. In one transaction it stores the step layout (`cycles.form_layout`), which
+standard fields are asked for (`cycles.field_config`) and the ordered questions, matched by `key`.
+A null `form_layout` means the standard three steps.
+
+An answered question keeps its type and its existing options, and taking it off the form sets
+`questions.archived_at` instead of deleting it, so the answers survive. Only a question nobody
+has answered is deleted.
 
 The earlier ingestion paths — the `import_applications` spreadsheet importer and the Google
 Forms webhook sync (`sync_form_submission`) — were removed in migration 037. The Worker's

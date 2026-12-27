@@ -41,7 +41,7 @@ function installStub() {
     const rpc = url.match(/\/rest\/v1\/rpc\/([a-z_]+)/)
     if (rpc) {
       rpcs.push({ name: rpc[1], body: JSON.parse(init!.body as string) })
-      return Response.json(rpc[1] === 'update_cycle_field_config' ? null : [])
+      return Response.json([])
     }
     const u = new URL(url)
     const method = (init?.method || 'GET').toUpperCase()
@@ -72,9 +72,17 @@ const STAFF: Route[] = [
   ['GET', '/api/team/staff'],
 ]
 
+const LOCKED = ['first_name', 'last_name', 'email', 'standing', 'grad_year', 'major', 'second_major']
+const WHY = { key: 'why', prompt: 'Why?', help_text: null, type: 'text', options: [], is_required: true, blind_visible: true, word_limit: 250 }
+const FORM = {
+  steps: [{ id: 'a', title: 'About you', description: '', fields: [...LOCKED, 'phone', 'q:why'] }],
+  help: { phone: 'Cell' },
+  questions: [WHY],
+}
+
 const ADMIN_ONLY: Route[] = [
-  ['PUT', `/api/cycles/${CYCLE_ID}/questions`, { questions: [{ prompt: 'Why?' }] }],
-  ['PUT', `/api/cycles/${CYCLE_ID}/field-config`, { config: { phone: { required: true } } }],
+  ['GET', `/api/cycles/${CYCLE_ID}/form`],
+  ['PUT', `/api/cycles/${CYCLE_ID}/form`, FORM],
   ['GET', '/api/team/users/search?q=ab'],
   ['PATCH', `/api/team/users/${crypto.randomUUID()}/name`, { first_name: 'Jo', last_name: 'Bruin' }],
 ]
@@ -111,11 +119,35 @@ describe('stage 2e reads and admin functions', () => {
     }
   })
 
-  it('the admin functions reach the same database functions with the same arguments', async () => {
-    await call('PUT', `/api/cycles/${CYCLE_ID}/questions`, ADMIN.id, { questions: [{ prompt: 'Why?' }] })
-    assert.deepEqual(rpcs, [
-      { name: 'save_cycle_questions', body: { p_cycle: CYCLE_ID, p_questions: [{ prompt: 'Why?' }] } },
-    ])
+  it('saving the form sends its layout, questions and which standard fields it asks for', async () => {
+    assert.equal((await call('PUT', `/api/cycles/${CYCLE_ID}/form`, ADMIN.id, FORM)).status, 200)
+    const [save, read] = rpcs as { name: string; body: any }[]
+    assert.equal(save.name, 'save_application_form')
+    assert.deepEqual(save.body.p_layout, { steps: FORM.steps, help: FORM.help })
+    assert.deepEqual(save.body.p_questions, [WHY])
+    assert.deepEqual(save.body.p_field_config.phone, { enabled: true })
+    assert.deepEqual(save.body.p_field_config.gpa, { enabled: false })
+    assert.equal(read.name, 'read_application_form')
+  })
+
+  it('refuses a form that does not hang together, and saves nothing', async () => {
+    const [step] = FORM.steps
+    const fields = (f: string[]) => ({ ...FORM, steps: [{ ...step, fields: f }] })
+    const dropdown = (options: string[]) => ({ ...FORM, questions: [{ ...WHY, type: 'dropdown', options }] })
+    const bad = {
+      'a locked field missing': fields(['q:why']),
+      'a question not placed': fields(LOCKED),
+      'a field twice': fields([...step.fields, 'phone']),
+      'an unknown field': fields([...step.fields, 'ssn']),
+      'no options': dropdown([]),
+      'the same option twice': dropdown(['A', 'A ']),
+      'a blank option': dropdown(['A', ' ']),
+      'no steps': { ...FORM, steps: [] },
+    }
+    for (const [why, form] of Object.entries(bad)) {
+      assert.equal((await call('PUT', `/api/cycles/${CYCLE_ID}/form`, ADMIN.id, form)).status, 422, why)
+    }
+    assert.deepEqual(rpcs, [])
   })
 
   it('the retired Google Form sync answers 410, so an old Apps Script fails loudly instead of losing submissions', async () => {

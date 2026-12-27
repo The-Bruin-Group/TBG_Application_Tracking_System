@@ -1,555 +1,488 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { getApplicationForm, saveApplicationForm, type SavedForm } from '../api/questions'
+import type { Question } from '../api/applications'
+import { FieldEditor, Grip, IconButton } from '../components/application/FieldEditor'
+import { FormField, fieldSpan, type FormValues } from '../components/application/FormField'
+import { FormPreview } from '../components/application/FormPreview'
+import { PersonIcon, PlusCircleIcon, StepsIcon } from '../components/icons'
+import { Button, EmptyState, LoadError, SectionHeading, Spinner } from '../components/ui'
+import { useAsync } from '../components/useAsync'
 import { useCycle } from '../context/CycleContext'
-import { getQuestions } from '../api/applications'
-import { saveCycleQuestions, updateCycleFieldConfig, type QuestionDraft } from '../api/questions'
-import { Button, Card, EmptyState, LoadError, SectionHeading, Spinner } from '../components/ui'
-import { CheckIcon, ChevronRightIcon, TrashIcon } from '../components/icons'
+import { blankApplication } from '../lib/applicationForm'
+import {
+  addQuestion,
+  addStep,
+  formPayload,
+  formProblem,
+  hiddenQuestions,
+  locate,
+  missingFields,
+  openForm,
+  placeBeside,
+  placeField,
+  removeField,
+  type EditorForm,
+  type EditorQuestion,
+} from '../lib/formEditor'
+import { fieldSpec, isFieldName, questionKey, questionRef } from '../lib/formLayout'
+import type { Cycle } from '../types'
 
 /**
- * The Application Designer. An admin decides how many written prompts the
- * application has and what they say. Prompts live in the `questions` table and
- * the applicant form (`/apply`) renders straight from them, so a change here is
- * what every future PNM sees.
- *
- * Fixed profile fields (name, email, major, GPA, resume, headshot) are always
- * collected and are not edited here — this screen is prompts only.
+ * The application form builder. The form is edited in place: it looks as it does to
+ * applicants, and clicking a field opens it where it stands. Preview shows the real
+ * applicant form with the unsaved changes in it.
  */
+export default function ApplicationDesigner() {
+  const { cycle } = useCycle()
+  const { data, loading, error, refetch } = useAsync<SavedForm | null>(
+    () => (cycle?.id ? getApplicationForm(cycle.id) : Promise.resolve(null)),
+    [cycle?.id],
+  )
 
-interface Row {
-  /** Stable key for React + reordering: the DB id, or a local id for new rows. */
-  uid: string
-  /** Present only for prompts that already exist, so the server updates in place. */
-  id?: string
-  prompt: string
-  help_text: string
-  is_scored: boolean
-  is_required: boolean
-  /** Whether a name-blind reviewer may read the answer. Not the same as
-   *  is_scored: the fun prompt is unscored and still read in the blind round. */
-  blind_visible: boolean
-  /** Kept as a string so the input can be cleared; parsed to a number on save. */
-  word_limit: string
-  type: 'text' | 'multiple_choice' | 'checkbox' | 'dropdown'
-  options: string[]
-}
-
-let localCounter = 0
-const newUid = () => `new-${localCounter++}`
-
-function blankRow(): Row {
-  return {
-    uid: newUid(),
-    prompt: '',
-    help_text: '',
-    is_scored: true,
-    is_required: true,
-    blind_visible: true,
-    word_limit: '250',
-    type: 'text',
-    options: [],
-  }
-}
-
-function Toggle({
-  checked,
-  onChange,
-  label,
-}: {
-  checked: boolean
-  onChange: (v: boolean) => void
-  label: string
-}) {
+  if (cycle && data && !loading && !error) return <FormBuilder key={cycle.id} cycle={cycle} initial={data} />
   return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={checked}
-      onClick={() => onChange(!checked)}
-      className="inline-flex items-center gap-2 text-xs font-medium text-slate-600 cursor-pointer"
-    >
-      <span
-        className={`relative h-5 w-9 rounded-full transition-colors ${
-          checked ? 'bg-bruin-800' : 'bg-slate-300'
-        }`}
-      >
-        <span
-          className={`absolute top-0.5 h-4 w-4 rounded-full bg-white shadow transition-all ${
-            checked ? 'left-4' : 'left-0.5'
-          }`}
-        />
-      </span>
-      {label}
-    </button>
+    <div className="space-y-6">
+      <SectionHeading title="Application Form" subtitle={cycle?.name} />
+      {!cycle ? (
+        <EmptyState title="No cycle selected" hint="Pick a cycle to edit its application form." />
+      ) : error ? (
+        <LoadError title="Couldn't load the application form" onRetry={refetch} />
+      ) : (
+        <Spinner label="Loading the form" />
+      )}
+    </div>
   )
 }
 
-export default function ApplicationDesigner() {
-  const { cycle, refetch: refetchCycle } = useCycle()
-  const [rows, setRows] = useState<Row[]>([])
-  const [fieldConfig, setFieldConfig] = useState<Record<string, any>>({})
-  const [loading, setLoading] = useState(true)
-  // Separate from `error`: with no prompts loaded, saving would delete them all.
-  const [loadFailed, setLoadFailed] = useState(false)
-  const [attempt, setAttempt] = useState(0)
+/** A question as the applicant's form draws it, with half-typed options left out. */
+const toQuestion = (q: EditorQuestion): Question => ({
+  id: q.key,
+  cycle_id: '',
+  key: q.key,
+  position: 0,
+  prompt: q.prompt || 'Untitled question',
+  help_text: q.help_text || null,
+  is_scored: false,
+  is_required: q.is_required,
+  blind_visible: q.blind_visible,
+  word_limit: Number(q.word_limit) || null,
+  type: q.type,
+  options: [...new Set(q.options.filter((o) => o.trim()))],
+})
+
+const ignore = () => {}
+const linkClass = 'cursor-pointer text-xs font-semibold text-bruin-700 hover:underline'
+
+function FormBuilder({ cycle, initial }: { cycle: Cycle; initial: SavedForm }) {
+  const { refetch: refetchCycle } = useCycle()
+  const [server, setServer] = useState(initial)
+  const saved = useMemo(() => openForm(server), [server])
+  const [form, setForm] = useState(saved)
+  const [selected, setSelected] = useState<string | null>(null)
+  const [previewing, setPreviewing] = useState(false)
   const [saving, setSaving] = useState(false)
-  const [dirty, setDirty] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [savedAt, setSavedAt] = useState<number | null>(null)
+  const [undo, setUndo] = useState<{ message: string; form: EditorForm; selected: string | null } | null>(null)
+
+  const answered = useMemo(
+    () => new Set(server.questions.filter((q) => q.answered).map((q) => q.key)),
+    [server],
+  )
+  const dirty = useMemo(
+    () => JSON.stringify(formPayload(form)) !== JSON.stringify(formPayload(saved)),
+    [form, saved],
+  )
+  const problem = formProblem(form)
+  const questions = useMemo(() => Object.values(form.questions).map(toQuestion), [form.questions])
+  useLeaveWarning(dirty)
 
   useEffect(() => {
-    let cancelled = false
-    if (!cycle?.id) {
-      setRows([])
-      setFieldConfig({})
-      setLoading(false)
-      return
-    }
-    setFieldConfig(cycle.field_config ?? {})
-    setLoading(true)
-    setLoadFailed(false)
+    if (!undo) return
+    const timer = window.setTimeout(() => setUndo(null), 7000)
+    return () => clearTimeout(timer)
+  }, [undo])
+
+  function edit(next: EditorForm) {
+    setForm(next)
     setError(null)
-    getQuestions(cycle.id)
-      .then((qs) => {
-        if (cancelled) return
-        setRows(
-          qs.map((q) => ({
-            uid: q.id,
-            id: q.id,
-            prompt: q.prompt,
-            help_text: q.help_text ?? '',
-            is_scored: q.is_scored,
-            blind_visible: q.blind_visible ?? true,
-            is_required: q.is_required,
-            word_limit: q.word_limit != null ? String(q.word_limit) : '',
-            type: q.type ?? 'text',
-            options: q.options ?? [],
-          })),
-        )
-        setDirty(false)
-      })
-      .catch(() => !cancelled && setLoadFailed(true))
-      .finally(() => !cancelled && setLoading(false))
-    return () => {
-      cancelled = true
-    }
-  }, [cycle?.id, attempt])
-
-  function patch(uid: string, changes: Partial<Row>) {
-    setRows((prev) => prev.map((r) => (r.uid === uid ? { ...r, ...changes } : r)))
-    setDirty(true)
+    setUndo(null)
   }
-
-  function move(index: number, dir: -1 | 1) {
-    setRows((prev) => {
-      const next = [...prev]
-      const target = index + dir
-      if (target < 0 || target >= next.length) return prev
-      ;[next[index], next[target]] = [next[target], next[index]]
-      return next
-    })
-    setDirty(true)
+  /** Make a change that throws something away, with a way back. */
+  function editWithUndo(next: EditorForm, message: string) {
+    edit(next)
+    setSelected(null)
+    setUndo({ message, form, selected })
   }
-
-  function add() {
-    setRows((prev) => [...prev, blankRow()])
-    setDirty(true)
-  }
-
-  function remove(row: Row) {
-    if (
-      row.id &&
-      !window.confirm(
-        'Delete this prompt? Any answers applicants have already given to it will be removed too.',
-      )
-    ) {
-      return
-    }
-    setRows((prev) => prev.filter((r) => r.uid !== row.uid))
-    setDirty(true)
-  }
-
-  const problems = useMemo(() => {
-    const list: string[] = []
-    rows.forEach((r, i) => {
-      if (!r.prompt.trim()) list.push(`Prompt ${i + 1} is empty.`)
-      if (r.type === 'text' && r.word_limit.trim()) {
-        const n = Number(r.word_limit)
-        if (!Number.isInteger(n) || n < 1 || n > 5000) {
-          list.push(`Prompt ${i + 1} has an invalid word limit.`)
-        }
-      }
-      if (r.type !== 'text') {
-        if (r.options.length === 0) {
-          list.push(`Prompt ${i + 1} must have at least one option.`)
-        } else if (r.options.some((o) => !o.trim())) {
-          list.push(`Prompt ${i + 1} has empty options.`)
-        }
-      }
-    })
-    return list
-  }, [rows])
 
   async function save() {
-    if (!cycle?.id || problems.length > 0) return
     setSaving(true)
     setError(null)
-    const drafts: QuestionDraft[] = rows.map((r) => ({
-      id: r.id,
-      prompt: r.prompt.trim(),
-      help_text: r.help_text.trim() || null,
-      is_scored: r.is_scored,
-      blind_visible: r.blind_visible,
-      is_required: r.is_required,
-      word_limit: r.word_limit.trim() ? Number(r.word_limit) : null,
-      type: r.type,
-      options: r.options,
-    }))
+    setUndo(null)
     try {
-      await updateCycleFieldConfig(cycle.id, fieldConfig)
-      const saved = await saveCycleQuestions(cycle.id, drafts)
-      setRows(
-        saved.map((q) => ({
-          uid: q.id,
-          id: q.id,
-          prompt: q.prompt,
-          help_text: q.help_text ?? '',
-          is_scored: q.is_scored,
-          blind_visible: q.blind_visible ?? true,
-          is_required: q.is_required,
-          word_limit: q.word_limit != null ? String(q.word_limit) : '',
-          type: q.type ?? 'text',
-          options: q.options ?? [],
-        })),
-      )
-      setDirty(false)
-      setSavedAt(Date.now())
-    } catch (e: any) {
-      setError(e.message || 'Failed to save the application')
+      const result = await saveApplicationForm(cycle.id, formPayload(form))
+      setServer(result)
+      setForm(openForm(result))
+      // The applicant form reads its layout from the cycle.
+      void refetchCycle()
+    } catch (e) {
+      setError(e instanceof Error && e.message ? e.message : 'Could not save the form. Try again.')
     } finally {
-      // Fields and prompts save separately, so one may have gone through.
-      // Without this, coming back to this page shows, and then saves, the old fields.
-      await refetchCycle()
       setSaving(false)
     }
   }
 
-  if (!cycle) {
-    return (
-      <div className="space-y-6">
-        <SectionHeading title="Application form" />
-        <EmptyState title="No cycle selected" hint="Pick a cycle to design its application." />
-      </div>
-    )
+  function togglePreview() {
+    setPreviewing(!previewing)
+    // Going back, the open field scrolls itself into view.
+    document.querySelector('main')?.scrollTo({ top: 0 })
   }
 
-  if (loadFailed) {
-    return (
-      <div className="space-y-6">
-        <SectionHeading title="Application Form" subtitle={cycle.name} />
-        <LoadError title="Couldn't load the application form" onRetry={() => setAttempt((n) => n + 1)} />
-      </div>
-    )
-  }
-
+  const bad = error ?? problem
   return (
-    <div className="space-y-6">
-      <SectionHeading
-        title="Application Form"
-        subtitle={cycle.name}
-      />
-
-      <Card className="px-5 py-4 text-xs text-slate-600 space-y-4">
-        <div>
-          <p className="font-semibold text-slate-800 mb-1">Standard fields</p>
-          <p>
-            First/Last Name, Email, and Major/Pre-Major are always collected. 
-            Toggle the remaining optional fields below.
-          </p>
-          <div className="mt-4 grid grid-cols-2 md:grid-cols-3 gap-y-4 gap-x-2">
-            {[
-              { key: 'middle_name', label: 'Middle Name' },
-              { key: 'phone', label: 'Phone Number' },
-              { key: 'minor', label: 'Minor' },
-              { key: 'gpa', label: 'GPA' },
-              { key: 'hear_about', label: 'How did you hear about us?' },
-              { key: 'resume', label: 'Resume' },
-              { key: 'name_blocked_resume', label: 'Name-Blocked Resume' },
-              { key: 'headshot', label: 'Headshot' },
-            ].map((field) => (
-              <Toggle
-                key={field.key}
-                label={field.label}
-                checked={fieldConfig[field.key]?.enabled !== false}
-                onChange={(enabled) => {
-                  setFieldConfig((prev) => ({
-                    ...prev,
-                    [field.key]: { ...(prev[field.key] || {}), enabled },
-                  }))
-                  setDirty(true)
-                }}
-              />
-            ))}
-          </div>
+    <div>
+      <header className="z-30 -mx-1 mb-2 flex flex-wrap items-center justify-between gap-3 bg-bruin-50 px-1 pb-3 md:sticky md:-top-6 md:-mt-6 md:pt-6">
+        <SectionHeading title="Application Form" subtitle={cycle.name} />
+        <div className="flex flex-wrap items-center gap-2">
+          <span role="status" className={`mr-1 text-xs ${bad ? 'font-medium text-danger' : 'text-slate-600'}`}>
+            {bad ?? (saving ? 'Saving…' : dirty ? 'Unsaved changes' : 'All changes saved')}
+          </span>
+          <Button variant="secondary" disabled={!dirty || saving} onClick={() => editWithUndo(saved, 'Discarded your changes')}>
+            Discard
+          </Button>
+          <Button variant="secondary" onClick={togglePreview}>
+            {previewing ? 'Back to editing' : 'Preview'}
+          </Button>
+          <Button disabled={!dirty || !!problem || saving} onClick={save}>
+            Save form
+          </Button>
         </div>
-        {cycle.current_stage !== 'application' && (
-          <div className="pt-2 border-t border-slate-100">
-            <span className="font-medium text-gold-700">
-              This cycle is past the application round — edits affect its stored schema,
-              not a live form.
-            </span>
-          </div>
-        )}
-      </Card>
+      </header>
 
-      {loading ? (
-        <Spinner label="Loading prompts..." />
+      {previewing ? (
+        <FormPreview cycle={cycle} steps={form.steps} startAt={selected} questions={questions} help={form.help} />
       ) : (
-        <div className="grid gap-6 lg:grid-cols-[1fr_minmax(280px,380px)]">
-          {/* Editor */}
-          <div className="space-y-4">
-            {rows.length === 0 ? (
-              <EmptyState
-                title="No prompts yet"
-                hint="Add the first written prompt applicants will answer."
-              />
-            ) : (
-              rows.map((row, i) => (
-                <Card key={row.uid} className="p-4">
-                  <div className="mb-3 flex items-center justify-between">
-                    <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                      Prompt {i + 1}
-                    </span>
-                    <div className="flex items-center gap-1">
-                      <button
-                        type="button"
-                        onClick={() => move(i, -1)}
-                        disabled={i === 0}
-                        aria-label="Move up"
-                        className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 disabled:opacity-30 cursor-pointer disabled:cursor-not-allowed"
-                      >
-                        <span className="block -rotate-90">
-                          <ChevronRightIcon />
-                        </span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => move(i, 1)}
-                        disabled={i === rows.length - 1}
-                        aria-label="Move down"
-                        className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 disabled:opacity-30 cursor-pointer disabled:cursor-not-allowed"
-                      >
-                        <span className="block rotate-90">
-                          <ChevronRightIcon />
-                        </span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => remove(row)}
-                        aria-label="Delete prompt"
-                        className="rounded-lg p-1.5 text-slate-400 hover:bg-danger-bg hover:text-danger cursor-pointer"
-                      >
-                        <TrashIcon />
-                      </button>
-                    </div>
-                  </div>
-
-                  <textarea
-                    value={row.prompt}
-                    onChange={(e) => patch(row.uid, { prompt: e.target.value })}
-                    placeholder="Question prompt, e.g. Why The Bruin Group?"
-                    rows={2}
-                    className="w-full resize-y rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm outline-none placeholder:text-slate-400 focus:border-bruin-800 focus:ring-1 focus:ring-bruin-800 transition"
-                  />
-
-                  <input
-                    type="text"
-                    value={row.help_text}
-                    onChange={(e) => patch(row.uid, { help_text: e.target.value })}
-                    placeholder="Helper text (optional) — shown under the prompt"
-                    className="mt-2 w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs outline-none placeholder:text-slate-400 focus:border-bruin-800 focus:ring-1 focus:ring-bruin-800 transition"
-                  />
-
-                  <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-3">
-                    <label className="flex items-center gap-2 text-xs font-medium text-slate-600">
-                      Type
-                      <select
-                        value={row.type}
-                        onChange={(e) => patch(row.uid, { type: e.target.value as any, word_limit: '' })}
-                        className="rounded-lg border border-slate-300 bg-white px-2 py-1 outline-none"
-                      >
-                        <option value="text">Paragraph (Text)</option>
-                        <option value="multiple_choice">Multiple Choice</option>
-                        <option value="checkbox">Checkboxes</option>
-                        <option value="dropdown">Dropdown</option>
-                      </select>
-                    </label>
-
-                    <Toggle
-                      checked={row.is_required}
-                      onChange={(v) => patch(row.uid, { is_required: v })}
-                      label="Required"
-                    />
-
-                    {/* The resume round is judged name-blind. An answer about
-                        circumstances usually names the person writing it, so
-                        this keeps it out of the compare screen while leaving it
-                        on the deliberation dossier. */}
-                    <Toggle
-                      checked={row.blind_visible}
-                      onChange={(v) => patch(row.uid, { blind_visible: v })}
-                      label="Show in blind review"
-                    />
-
-                    {row.type === 'text' && (
-                      <label className="flex items-center gap-2 text-xs font-medium text-slate-600">
-                        Word limit
-                        <input
-                          type="number"
-                          min={1}
-                          max={5000}
-                          value={row.word_limit}
-                          onChange={(e) => patch(row.uid, { word_limit: e.target.value })}
-                          placeholder="none"
-                          className="w-20 rounded-lg border border-slate-300 bg-white px-2 py-1 outline-none focus:border-bruin-800"
-                        />
-                      </label>
-                    )}
-                  </div>
-
-                  {row.type !== 'text' && (
-                    <div className="mt-4 p-3 bg-slate-50 border border-slate-200 rounded-lg space-y-2">
-                      <p className="text-xs font-semibold text-slate-700">Options</p>
-                      {row.options.map((opt, optIndex) => (
-                        <div key={optIndex} className="flex items-center gap-2">
-                          <span className="text-slate-400 text-xs">{optIndex + 1}.</span>
-                          <input
-                            type="text"
-                            value={opt}
-                            onChange={(e) => {
-                              const newOpts = [...row.options]
-                              newOpts[optIndex] = e.target.value
-                              patch(row.uid, { options: newOpts })
-                            }}
-                            className="flex-1 rounded border border-slate-300 px-2 py-1 text-xs outline-none focus:border-bruin-800"
-                            placeholder={`Option ${optIndex + 1}`}
-                          />
-                          <button
-                            type="button"
-                            onClick={() => {
-                              const newOpts = [...row.options]
-                              newOpts.splice(optIndex, 1)
-                              patch(row.uid, { options: newOpts })
-                            }}
-                            className="text-slate-400 hover:text-danger p-1"
-                          >
-                            <TrashIcon />
-                          </button>
-                        </div>
-                      ))}
-                      <button
-                        type="button"
-                        onClick={() => patch(row.uid, { options: [...row.options, ''] })}
-                        className="text-[11px] font-medium text-bruin-700 hover:underline"
-                      >
-                        + Add Option
-                      </button>
-                    </div>
-                  )}
-                </Card>
-              ))
-            )}
-
-            <Button variant="secondary" onClick={add} className="w-full">
-              + Add prompt
-            </Button>
-          </div>
-
-          {/* Live preview */}
-          <div className="lg:sticky lg:top-6 lg:self-start">
-            <div className="mb-2 text-[11px] font-bold uppercase tracking-wider text-slate-400">
-              Applicant preview
-            </div>
-            <Card className="space-y-5 p-5">
-              {rows.length === 0 ? (
-                <p className="text-xs text-slate-400">
-                  Prompts you add appear here as the applicant will see them.
-                </p>
-              ) : (
-                rows.map((row, i) => (
-                  <div key={row.uid}>
-                    <div className="text-sm font-semibold text-slate-800">
-                      {row.prompt.trim() || (
-                        <span className="italic text-slate-400">Untitled prompt</span>
-                      )}
-                      {row.is_required && <span className="ml-0.5 text-danger">*</span>}
-                    </div>
-                    {row.help_text.trim() && (
-                      <div className="mt-0.5 text-xs text-slate-500">{row.help_text}</div>
-                    )}
-                    <div className="mt-1.5 flex flex-col gap-2">
-                      {row.type === 'text' ? (
-                        <div className="h-16 rounded-lg border border-dashed border-slate-200 bg-slate-50" />
-                      ) : row.type === 'multiple_choice' ? (
-                        row.options.length === 0 ? <p className="text-xs text-slate-400 italic">No options</p> :
-                        row.options.map((opt, optIndex) => (
-                          <label key={optIndex} className="flex items-center gap-2 text-xs text-slate-600">
-                            <input type="radio" disabled className="text-bruin-800" />
-                            {opt || <span className="italic text-slate-400">Empty option</span>}
-                          </label>
-                        ))
-                      ) : row.type === 'checkbox' ? (
-                        row.options.length === 0 ? <p className="text-xs text-slate-400 italic">No options</p> :
-                        row.options.map((opt, optIndex) => (
-                          <label key={optIndex} className="flex items-center gap-2 text-xs text-slate-600">
-                            <input type="checkbox" disabled className="text-bruin-800 rounded-sm" />
-                            {opt || <span className="italic text-slate-400">Empty option</span>}
-                          </label>
-                        ))
-                      ) : row.type === 'dropdown' ? (
-                         <div className="h-8 rounded border border-slate-200 bg-slate-50 px-2 py-1 text-xs text-slate-400 flex items-center">
-                           Select an option...
-                         </div>
-                      ) : null}
-                    </div>
-                    {row.type === 'text' && row.word_limit.trim() && (
-                      <div className="mt-1 flex justify-end text-[10px] text-slate-400">
-                        <span>up to {row.word_limit} words</span>
-                      </div>
-                    )}
-                    {i < rows.length - 1 && <div className="mt-4 border-b border-slate-100" />}
-                  </div>
-                ))
-              )}
-            </Card>
-          </div>
+        // Typing while the save is on its way would be lost when it comes back.
+        <div inert={saving}>
+          <Canvas
+            form={form}
+            saved={saved}
+            answered={answered}
+            applications={server.applications}
+            values={{ cycle, questions, help: form.help, form: blankApplication, responses: {} }}
+            selected={selected}
+            onSelect={setSelected}
+            onEdit={edit}
+            onEditWithUndo={editWithUndo}
+          />
         </div>
       )}
 
-      {/* Save bar */}
-      <div className="sticky bottom-4 z-10 flex items-center justify-between gap-4 rounded-2xl border border-slate-200 bg-white/95 px-5 py-3 shadow-lg backdrop-blur">
-        <div className="min-w-0 text-xs">
-          {error ? (
-            <span className="font-medium text-danger">{error}</span>
-          ) : problems.length > 0 ? (
-            <span className="text-slate-500">{problems[0]}</span>
-          ) : dirty ? (
-            <span className="text-slate-500">Unsaved changes</span>
-          ) : savedAt ? (
-            <span className="inline-flex items-center gap-1 font-medium text-bruin-700">
-              <CheckIcon /> Saved
-            </span>
-          ) : (
-            <span className="text-slate-400">
-              {rows.length} prompt{rows.length === 1 ? '' : 's'}
-            </span>
-          )}
-        </div>
-        <Button
-          onClick={save}
-          disabled={saving || !dirty || problems.length > 0}
+      {undo && (
+        <div
+          role="status"
+          className="fixed bottom-5 left-1/2 z-40 flex max-w-[calc(100vw-2rem)] -translate-x-1/2 gap-4 rounded-xl bg-slate-900 px-4 py-2.5 text-sm text-white shadow-lg"
         >
-          {saving ? 'Saving...' : 'Save application'}
-        </Button>
+          <span className="truncate">{undo.message}</span>
+          <button
+            type="button"
+            className="cursor-pointer font-semibold text-bruin-200 hover:underline"
+            onClick={() => {
+              setForm(undo.form)
+              setSelected(undo.selected)
+              setPreviewing(false)
+              setUndo(null)
+            }}
+          >
+            Undo
+          </button>
+        </div>
+      )}
+    </div>
+  )
+}
+
+/** Ask before losing unsaved work, whether the tab closes or a link in the app is followed. */
+function useLeaveWarning(dirty: boolean) {
+  useEffect(() => {
+    if (!dirty) return
+    const unload = (e: BeforeUnloadEvent) => e.preventDefault()
+    // Before the router sees the click, which it would act on without asking.
+    const click = (e: MouseEvent) => {
+      const link = (e.target as Element).closest?.('a[href]')
+      if (!link || e.metaKey || e.ctrlKey || e.shiftKey || link.getAttribute('target') === '_blank') return
+      if (window.confirm('You have changes to the form that aren’t saved. Leave without saving?')) return
+      e.preventDefault()
+      e.stopPropagation()
+    }
+    window.addEventListener('beforeunload', unload)
+    document.addEventListener('click', click, true)
+    return () => {
+      window.removeEventListener('beforeunload', unload)
+      document.removeEventListener('click', click, true)
+    }
+  }, [dirty])
+}
+
+/** The form laid out for editing. */
+function Canvas({
+  form,
+  saved,
+  answered,
+  applications,
+  values,
+  selected,
+  onSelect,
+  onEdit,
+  onEditWithUndo,
+}: {
+  form: EditorForm
+  saved: EditorForm
+  answered: ReadonlySet<string>
+  applications: number
+  values: FormValues
+  selected: string | null
+  onSelect: (name: string | null) => void
+  onEdit: (form: EditorForm) => void
+  onEditWithUndo: (form: EditorForm, message: string) => void
+}) {
+  const [menuOpen, setMenuOpen] = useState(false)
+  const newStep = useRef<string | null>(null)
+  const drag = useRef<string | null>(null)
+  const [drop, setDrop] = useState<{ name: string; after: boolean; side: boolean; self: boolean } | null>(null)
+
+  const total = form.steps.length + 1
+  const spot = selected ? locate(form, selected) : null
+  const hidden = hiddenQuestions(form, answered)
+  const missing = missingFields(form)
+  const labelOf = (name: string) =>
+    isFieldName(name) ? fieldSpec(name).label : form.questions[questionKey(name) ?? '']?.prompt || 'question'
+
+  function insertQuestion(stepId?: string) {
+    const at = stepId || !spot || !selected ? { stepId: stepId ?? form.steps[form.steps.length - 1].id } : { after: selected }
+    // People who already applied can't have answered it, so don't demand it by default.
+    const [next, ref] = addQuestion(form, at, { is_required: applications === 0 })
+    onEdit(next)
+    onSelect(ref)
+  }
+  function insertStep(index?: number) {
+    const [next, id] = addStep(form, index)
+    newStep.current = id
+    onEdit(next)
+    onSelect(null)
+  }
+  function putBack(name: string, stepId: string, index?: number) {
+    onEdit(placeField(form, name, stepId, index))
+    onSelect(name)
+  }
+
+  const startDrag = (name: string) => (e: React.DragEvent) => {
+    drag.current = name
+    e.dataTransfer.effectAllowed = 'move'
+    e.dataTransfer.setData('text/plain', labelOf(name))
+    const field = (e.target as Element).closest('[data-field]')
+    if (field instanceof HTMLElement) e.dataTransfer.setDragImage(field, field.offsetWidth / 2, 8)
+  }
+  function overField(e: React.DragEvent<HTMLElement>, name: string) {
+    if (!drag.current) return
+    e.preventDefault()
+    e.stopPropagation()
+    const box = e.currentTarget.getBoundingClientRect()
+    // Fields that share a row are ordered left to right, the rest top to bottom.
+    const side = box.width < (e.currentTarget.parentElement?.offsetWidth ?? 0) * 0.7
+    const after = side ? e.clientX > box.left + box.width / 2 : e.clientY > box.top + box.height / 2
+    if (drop?.name !== name || drop.after !== after) setDrop({ name, after, side, self: name === drag.current })
+  }
+  function endDrag() {
+    drag.current = null
+    setDrop(null)
+  }
+
+  return (
+    <div className="mx-auto grid max-w-[822px] items-start gap-3.5 sm:grid-cols-[minmax(0,1fr)_48px]" onDragEnd={endDrag}>
+      <div className="min-w-0 space-y-5">
+        {form.steps.map((step, i) => {
+          const patchStep = (changes: Partial<typeof step>) =>
+            onEdit({ ...form, steps: form.steps.with(i, { ...step, ...changes }) })
+          return (
+            <section
+              key={step.id}
+              aria-label={step.title || 'Untitled step'}
+              className="@container rounded-2xl border border-slate-200/80 bg-white px-4 pt-4 pb-3 shadow-sm sm:px-6"
+              onDragOver={(e) => {
+                if (!drag.current) return
+                e.preventDefault()
+                if (drop && !step.fields.includes(drop.name)) setDrop(null)
+              }}
+              onDrop={(e) => {
+                e.preventDefault()
+                const name = drag.current
+                if (name && drop) onEdit(placeBeside(form, name, drop.name, drop.after))
+                else if (name) onEdit(placeField(form, name, step.id))
+                endDrag()
+              }}
+            >
+              <div className="mb-3 border-b border-slate-100 pb-2.5">
+                <p className="text-xs text-slate-600">Step {i + 1} of {total}</p>
+                <input
+                  ref={(el) => {
+                    if (!el || newStep.current !== step.id) return
+                    newStep.current = null
+                    el.select()
+                    el.scrollIntoView({ block: 'center' })
+                  }}
+                  aria-label="Step name"
+                  placeholder="Step name"
+                  maxLength={120}
+                  value={step.title}
+                  onChange={(e) => patchStep({ title: e.target.value })}
+                  className="-mx-2 block w-[calc(100%+1rem)] rounded-lg border border-transparent px-2 py-1 text-lg font-semibold text-slate-900 outline-none hover:bg-slate-50 focus:border-bruin-500 focus:bg-white"
+                />
+                <input
+                  aria-label="Step description"
+                  placeholder="Description (optional)"
+                  maxLength={500}
+                  value={step.description}
+                  onChange={(e) => patchStep({ description: e.target.value })}
+                  className="-mx-2 block w-[calc(100%+1rem)] rounded-lg border border-transparent px-2 py-1 text-sm text-slate-600 outline-none hover:bg-slate-50 focus:border-bruin-500 focus:bg-white"
+                />
+              </div>
+
+              <div className="-mx-2 grid grid-cols-6 gap-x-1 gap-y-2">
+                {step.fields.length === 0 && (
+                  <p className="col-span-6 px-2 py-4 text-sm text-slate-600">
+                    Nothing in this step yet. Applicants won’t see it until it has a question.
+                  </p>
+                )}
+                {step.fields.map((name) => (
+                  <div
+                    key={name}
+                    data-field={name}
+                    onDragOver={(e) => overField(e, name)}
+                    className={`group relative ${name === selected ? 'col-span-6 px-2' : fieldSpan(name)}`}
+                  >
+                    {drop?.name === name && !drop.self && (
+                      <span
+                        className={`absolute z-30 rounded bg-bruin-500 ${
+                          drop.side
+                            ? `inset-y-1 w-[3px] ${drop.after ? '-right-0.5' : '-left-0.5'}`
+                            : `inset-x-1 h-[3px] ${drop.after ? '-bottom-1' : '-top-1'}`
+                        }`}
+                      />
+                    )}
+                    {name === selected ? (
+                      <FieldEditor
+                        name={name}
+                        form={form}
+                        saved={saved}
+                        answered={answered}
+                        applications={applications}
+                        onEdit={onEdit}
+                        onSelect={onSelect}
+                        onDragStart={startDrag(name)}
+                        onRemove={() => {
+                          const verb = answered.has(questionKey(name) ?? '') ? 'Hidden' : 'Removed'
+                          onEditWithUndo(removeField(form, name), `${verb}: ${labelOf(name)}`)
+                        }}
+                      />
+                    ) : (
+                      <>
+                        <Grip onDragStart={startDrag(name)} />
+                        <button
+                          type="button"
+                          aria-label={`Edit ${labelOf(name)}`}
+                          onClick={() => onSelect(name)}
+                          className="absolute inset-0 z-10 cursor-pointer rounded-lg hover:ring-2 hover:ring-bruin-200 focus-visible:ring-2 focus-visible:ring-bruin-500 focus-visible:outline-none"
+                        />
+                        <div inert className="h-full p-2">
+                          <FormField name={name} values={values} compact onChange={ignore} onAnswer={ignore} onFile={ignore} />
+                        </div>
+                      </>
+                    )}
+                  </div>
+                ))}
+              </div>
+
+              <div className="mt-2 flex justify-between">
+                <button type="button" className={`${linkClass} py-1`} onClick={() => insertQuestion(step.id)}>
+                  + Add question
+                </button>
+                {step.fields.length === 0 && form.steps.length > 1 && (
+                  <button
+                    type="button"
+                    className="cursor-pointer py-1 text-xs font-semibold text-danger hover:underline"
+                    onClick={() =>
+                      onEditWithUndo({ ...form, steps: form.steps.toSpliced(i, 1) }, `Deleted step: ${step.title || 'Untitled step'}`)
+                    }
+                  >
+                    Delete step
+                  </button>
+                )}
+              </div>
+            </section>
+          )
+        })}
+
+        <section className="rounded-2xl border border-slate-200/80 bg-white px-4 py-4 shadow-sm sm:px-6">
+          <p className="text-xs text-slate-600">Step {total} of {total}</p>
+          <p className="mt-1 text-lg font-semibold text-slate-900">Review & Submit</p>
+          <p className="text-sm text-slate-600">Always last. Applicants check their answers here before submitting.</p>
+        </section>
+
+        <button type="button" className={linkClass} onClick={() => insertStep()}>+ Add step</button>
+
+        {hidden.length > 0 && (
+          <section className="space-y-1">
+            <h3 className="text-sm font-semibold text-slate-900">Hidden from the form</h3>
+            <p className="text-xs text-slate-600">Answers already given are kept, and reviewers can still read them.</p>
+            <ul className="max-w-lg divide-y divide-slate-200">
+              {hidden.map((q) => (
+                <li key={q.key} className="flex items-center justify-between gap-4 py-2 text-sm text-slate-700">
+                  <span className="min-w-0 truncate">{q.prompt}</span>
+                  <button
+                    type="button"
+                    className={`${linkClass} shrink-0`}
+                    onClick={() => putBack(questionRef(q.key), form.steps[form.steps.length - 1].id)}
+                  >
+                    Put back
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+      </div>
+
+      <div
+        className="sticky top-20 hidden gap-0.5 rounded-xl border border-slate-200 bg-white p-1 shadow-sm sm:grid"
+        onKeyDown={(e) => e.key === 'Escape' && setMenuOpen(false)}
+        onBlur={(e) => !e.currentTarget.contains(e.relatedTarget) && setMenuOpen(false)}
+      >
+        <IconButton label="Add question" onClick={() => insertQuestion()}><PlusCircleIcon /></IconButton>
+        <IconButton label="Add step" onClick={() => insertStep(spot ? spot.step + 1 : undefined)}><StepsIcon /></IconButton>
+        <IconButton label="Add a standard field" aria-expanded={menuOpen} onClick={() => setMenuOpen(!menuOpen)}>
+          <PersonIcon />
+        </IconButton>
+        {menuOpen && (
+          <div className="absolute top-0 right-13 w-64 rounded-xl border border-slate-200 bg-white p-1.5 shadow-lg">
+            <p className="px-2.5 py-1.5 text-xs text-slate-600">
+              {missing.length > 0 ? 'Standard fields not on the form' : 'Every standard field is on the form.'}
+            </p>
+            {missing.map((name) => (
+              <button
+                key={name}
+                type="button"
+                className="block w-full cursor-pointer rounded-lg px-2.5 py-2 text-left text-sm font-medium text-slate-800 hover:bg-bruin-50"
+                onClick={() => {
+                  setMenuOpen(false)
+                  if (spot) putBack(name, form.steps[spot.step].id, spot.index + 1)
+                  else putBack(name, form.steps[0].id)
+                }}
+              >
+                {fieldSpec(name).label}
+              </button>
+            ))}
+          </div>
+        )}
       </div>
     </div>
   )
