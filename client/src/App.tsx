@@ -3,7 +3,7 @@ import { Navigate, Route, Routes } from 'react-router-dom'
 import AppLayout from './components/AppLayout'
 import { useSession } from './context/SessionContext'
 import type { Role } from './types'
-import { Spinner } from './components/ui'
+import { LoadError, Spinner } from './components/ui'
 
 const AdminHome = lazy(() => import('./pages/AdminHome'))
 const Applicants = lazy(() => import('./pages/Applicants'))
@@ -65,7 +65,7 @@ const ADMIN_ONLY: { path: string; element: React.ReactNode }[] = [
 ]
 
 export default function App() {
-  const { role, loading } = useSession()
+  const { role, loading, unreachable } = useSession()
 
   // Wait for the session check before deciding anything, or a signed-in user
   // sees the login screen flash on every refresh.
@@ -73,6 +73,16 @@ export default function App() {
     return (
       <div className="flex min-h-screen items-center justify-center">
         <Spinner label="Loading" />
+      </div>
+    )
+  }
+
+  if (unreachable) {
+    // Retry reloads the page: Supabase answers a second try from the failure it
+    // remembers for a minute, and only a fresh page forgets it.
+    return (
+      <div className="flex min-h-screen items-center justify-center">
+        <LoadError title="Can't reach the server" onRetry={() => window.location.reload()} />
       </div>
     )
   }

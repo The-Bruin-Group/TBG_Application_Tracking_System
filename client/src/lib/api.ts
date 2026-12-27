@@ -1,4 +1,4 @@
-import { supabase, viteEnv } from './supabase'
+import { isAuthRetryableFetchError, supabase, viteEnv } from './supabase'
 
 /**
  * Thin client for the Cloudflare Worker backend (server/).
@@ -47,7 +47,10 @@ export interface RequestOptions {
 async function authHeader(options?: RequestOptions): Promise<Record<string, string>> {
   let token = options?.token
   if (token === undefined) {
-    const { data } = await supabase.auth.getSession()
+    const { data, error } = await supabase.auth.getSession()
+    // The token expired and couldn't be renewed. Asking without one would come
+    // back as a 401, which reads as "not allowed" and is never retried.
+    if (!data.session && isAuthRetryableFetchError(error)) throw error
     token = data.session?.access_token
   }
   return token ? { Authorization: `Bearer ${token}` } : {}

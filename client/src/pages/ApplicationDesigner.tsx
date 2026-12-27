@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { useCycle } from '../context/CycleContext'
 import { getQuestions } from '../api/applications'
 import { saveCycleQuestions, updateCycleFieldConfig, type QuestionDraft } from '../api/questions'
-import { Button, Card, EmptyState, SectionHeading, Spinner } from '../components/ui'
+import { Button, Card, EmptyState, LoadError, SectionHeading, Spinner } from '../components/ui'
 import { CheckIcon, ChevronRightIcon, TrashIcon } from '../components/icons'
 
 /**
@@ -84,10 +84,13 @@ function Toggle({
 }
 
 export default function ApplicationDesigner() {
-  const { cycle } = useCycle()
+  const { cycle, refetch: refetchCycle } = useCycle()
   const [rows, setRows] = useState<Row[]>([])
   const [fieldConfig, setFieldConfig] = useState<Record<string, any>>({})
   const [loading, setLoading] = useState(true)
+  // Separate from `error`: with no prompts loaded, saving would delete them all.
+  const [loadFailed, setLoadFailed] = useState(false)
+  const [attempt, setAttempt] = useState(0)
   const [saving, setSaving] = useState(false)
   const [dirty, setDirty] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -103,6 +106,7 @@ export default function ApplicationDesigner() {
     }
     setFieldConfig(cycle.field_config ?? {})
     setLoading(true)
+    setLoadFailed(false)
     setError(null)
     getQuestions(cycle.id)
       .then((qs) => {
@@ -123,12 +127,12 @@ export default function ApplicationDesigner() {
         )
         setDirty(false)
       })
-      .catch((e) => !cancelled && setError(e.message))
+      .catch(() => !cancelled && setLoadFailed(true))
       .finally(() => !cancelled && setLoading(false))
     return () => {
       cancelled = true
     }
-  }, [cycle?.id])
+  }, [cycle?.id, attempt])
 
   function patch(uid: string, changes: Partial<Row>) {
     setRows((prev) => prev.map((r) => (r.uid === uid ? { ...r, ...changes } : r)))
@@ -222,6 +226,9 @@ export default function ApplicationDesigner() {
     } catch (e: any) {
       setError(e.message || 'Failed to save the application')
     } finally {
+      // Fields and prompts save separately, so one may have gone through.
+      // Without this, coming back to this page shows, and then saves, the old fields.
+      await refetchCycle()
       setSaving(false)
     }
   }
@@ -231,6 +238,15 @@ export default function ApplicationDesigner() {
       <div className="space-y-6">
         <SectionHeading title="Application form" />
         <EmptyState title="No cycle selected" hint="Pick a cycle to design its application." />
+      </div>
+    )
+  }
+
+  if (loadFailed) {
+    return (
+      <div className="space-y-6">
+        <SectionHeading title="Application Form" subtitle={cycle.name} />
+        <LoadError title="Couldn't load the application form" onRetry={() => setAttempt((n) => n + 1)} />
       </div>
     )
   }

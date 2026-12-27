@@ -4,7 +4,7 @@ import { useSession } from '../context/SessionContext'
 import { useCycle } from '../context/CycleContext'
 import type { Cycle, Role, Stage } from '../types'
 import { ROLE_LABELS } from '../types'
-import { Avatar, Drawer } from './ui'
+import { Avatar, Drawer, LoadError, Spinner } from './ui'
 import { FloatingMenuButton, useHideOnScroll } from './FloatingMenuButton'
 import { getSignedAvatarUrl } from '../lib/avatars'
 import { MOBILE_QUERY, useMediaQuery } from '../lib/useMediaQuery'
@@ -312,7 +312,7 @@ function Sidebar({ cycle }: { cycle: Cycle | null }) {
 
 export default function AppLayout() {
   const { role } = useSession()
-  const { cycle } = useCycle()
+  const { cycle, cycles, loading: cyclesLoading, error: cyclesError, refetch: reloadCycles } = useCycle()
   const location = useLocation()
   const isMobile = useMediaQuery(MOBILE_QUERY)
 
@@ -370,7 +370,15 @@ export default function AppLayout() {
           className="force-scrollbar min-h-0 flex-1 overflow-auto bg-bruin-50 px-4 pt-[calc(4rem+env(safe-area-inset-top))] pb-[calc(1.5rem+env(safe-area-inset-bottom))] md:px-6 md:pt-6 md:pb-6"
         >
           <div className={containerClass}>
-            <Outlet />
+            {/* Every page is about a cycle, and says "no cycle" when there is
+                none, so none of them runs until that is actually known. */}
+            {cyclesLoading ? (
+              <Spinner label="Loading" />
+            ) : cyclesError && cycles.length === 0 ? (
+              <LoadError title="Couldn't load the recruitment cycle" onRetry={reloadCycles} />
+            ) : (
+              <Outlet />
+            )}
           </div>
         </main>
       </div>

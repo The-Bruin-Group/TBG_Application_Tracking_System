@@ -1,7 +1,7 @@
-import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { Session } from '@supabase/supabase-js'
-import { supabase } from '../lib/supabase'
-import { ApiError, apiGet } from '../lib/api'
+import { isAuthRetryableFetchError, supabase } from '../lib/supabase'
+import { loadProfile } from '../lib/profile'
 import type { Role, User } from '../types'
 
 /**
@@ -19,6 +19,8 @@ interface SessionValue {
   role: Role | null
   /** True until we know whether someone is signed in. Avoids a login-page flash. */
   loading: boolean
+  /** Someone may well be signed in, but the server couldn't be reached to find out who. */
+  unreachable: boolean
   isPasswordRecovery: boolean
   /** Re-reads the profile row — call after editing your own name in Settings. */
   refreshProfile: () => Promise<void>
@@ -34,73 +36,115 @@ interface SessionValue {
   signOut: () => Promise<void>
 }
 
-const SessionContext = createContext<SessionValue | null>(null)
+/** How long "Loading" may last before saying the server can't be reached. */
+const GIVE_UP_AFTER_MS = 10_000
 
-/**
- * Reads the profile row for a signed-in account.
- *
- * Retries briefly: the row is written by a trigger on `auth.users`, and on a
- * fresh signup the first read can land before that trigger's transaction is
- * visible. Returning null there would bounce someone who just signed in
- * straight back to the login screen, which reads as "it didn't work".
- */
-async function loadProfile(session: Session, attempts = 3): Promise<User | null> {
-  for (let i = 0; i < attempts; i++) {
-    try {
-      // The session's own token: this runs inside onAuthStateChange, where
-      // asking supabase-js for the session again would deadlock.
-      return await apiGet<User>('/api/me', { token: session.access_token })
-    } catch (err) {
-      // 404 is the signup race above; a network blip or a 5xx is worth another
-      // try too. Any other 4xx (401: the token is no good) will not change.
-      if (err instanceof ApiError && err.status < 500 && err.status !== 404) return null
-    }
-    if (i < attempts - 1) await new Promise((r) => setTimeout(r, 250 * (i + 1)))
-  }
-  return null
-}
+const SessionContext = createContext<SessionValue | null>(null)
 
 export function SessionProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null)
   const [loading, setLoading] = useState(true)
+  const [unreachable, setUnreachable] = useState(false)
   const [isPasswordRecovery, setIsPasswordRecovery] = useState(false)
 
-  useEffect(() => {
-    let active = true
+  // Whose profile is on screen, and whose is loaded or on its way. Supabase
+  // repeats SIGNED_IN every time the tab regains focus, so these are what stop
+  // the profile, and everything that depends on it, loading again each time.
+  const shown = useRef<string | null>(null)
+  const wanted = useRef<string | null>(null)
+  const latest = useRef(0)
 
-    // Existing session on first paint, then keep in step with sign-in/out and
-    // token refreshes happening in this or another tab.
-    supabase.auth.getSession().then(async ({ data }) => {
-      if (!active) return
-      setUser(data.session ? await loadProfile(data.session) : null)
+  /** Show nobody: signed out, or not known because the server can't be reached. */
+  const showNobody = useCallback((because: 'signed-out' | 'unreachable') => {
+    shown.current = null
+    wanted.current = null
+    setUser(null)
+    setUnreachable(because === 'unreachable')
+    setLoading(false)
+  }, [])
+
+  /** Bring the screen in line with a session. `reload` re-reads a profile already loaded. */
+  const follow = useCallback(
+    async (session: Session | null, reload: boolean) => {
+      const id = session?.user.id ?? null
+      if (id && id === wanted.current && !reload) return
+      const load = ++latest.current
+      if (!session || !id) return showNobody('signed-out')
+
+      wanted.current = id
+      const result = await loadProfile(session.access_token)
+      if (load !== latest.current) return
+      if (result === 'rejected') return showNobody('signed-out')
+      if (result === 'unreachable') {
+        // Someone already working stays signed in with the profile they have.
+        if (shown.current !== id) showNobody('unreachable')
+        return
+      }
+      shown.current = id
+      setUser(result.user)
+      setUnreachable(false)
       setLoading(false)
+    },
+    [showNobody],
+  )
+
+  /** Read the stored session and follow it. */
+  const start = useCallback(async () => {
+    const { data, error } = await supabase.auth.getSession()
+    // The session has expired and couldn't be renewed because the network is
+    // down. It is still stored, so they are not signed out.
+    if (!data.session && isAuthRetryableFetchError(error)) {
+      if (!shown.current) showNobody('unreachable')
+      return
+    }
+    await follow(data.session, false)
+  }, [follow, showNobody])
+
+  // Supabase alone retries an expired session for up to 30 seconds. If it gets
+  // through after this, the app opens by itself.
+  useEffect(() => {
+    if (!loading) return
+    const timer = setTimeout(() => {
+      setUnreachable(true)
+      setLoading(false)
+    }, GIVE_UP_AFTER_MS)
+    return () => clearTimeout(timer)
+  }, [loading])
+
+  useEffect(() => {
+    start().catch(() => {
+      if (!shown.current) showNobody('unreachable')
     })
 
-    const { data: sub } = supabase.auth.onAuthStateChange(async (event, session) => {
-      if (!active) return
-      if (event === 'PASSWORD_RECOVERY') {
-        setIsPasswordRecovery(true)
-      }
-      setUser(session ? await loadProfile(session) : null)
-      setLoading(false)
+    // Sign-in, sign-out and token refreshes, in this or another tab. Not
+    // awaited: Supabase holds its auth lock until this returns, and every API
+    // call waits on that lock for its token.
+    const { data: sub } = supabase.auth.onAuthStateChange((event, session) => {
+      // start() covers the first read. This event says null both for "nobody is
+      // signed in" and for "couldn't check".
+      if (event === 'INITIAL_SESSION') return
+      if (event === 'PASSWORD_RECOVERY') setIsPasswordRecovery(true)
+      void follow(session, event === 'TOKEN_REFRESHED' || event === 'USER_UPDATED')
     })
 
     return () => {
-      active = false
+      latest.current++
+      wanted.current = null
       sub.subscription.unsubscribe()
     }
-  }, [])
+  }, [start, follow, showNobody])
 
   const value = useMemo<SessionValue>(
     () => ({
       user,
       role: user?.role ?? null,
       loading,
+      unreachable,
       isPasswordRecovery,
 
       refreshProfile: async () => {
         const { data } = await supabase.auth.getSession()
-        if (data.session) setUser(await loadProfile(data.session))
+        if (data.session) await follow(data.session, true)
       },
 
       signIn: async (email, password) => {
@@ -159,11 +203,11 @@ export function SessionProvider({ children }: { children: ReactNode }) {
           // ignore storage access restrictions if any
         }
         await supabase.auth.signOut()
-        setUser(null)
+        await follow(null, false)
         setIsPasswordRecovery(false)
       },
     }),
-    [user, loading, isPasswordRecovery],
+    [user, loading, unreachable, isPasswordRecovery, follow],
   )
 
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>

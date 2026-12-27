@@ -33,6 +33,9 @@ function envVar(env: AppContext['Bindings'], key: keyof AppContext['Bindings']):
   return (((env?.[key] as string) || (procEnv && procEnv[key]) || '') as string).trim()
 }
 
+/** The token could not be checked, which says nothing about whether it is good. */
+class AuthUnavailable extends Error {}
+
 /**
  * Resolve the ES256 public key for a `kid` from the project's JWKS, using the
  * configured SUPABASE_URL — never the token's own `iss`, which an attacker
@@ -50,11 +53,14 @@ async function getEs256VerifyKey(env: AppContext['Bindings'], kid: string): Prom
     throw new Error('SUPABASE_URL not configured for JWKS verification')
   }
 
-  const resp = await fetch(`${baseUrl}/auth/v1/.well-known/jwks.json`)
-  if (!resp.ok) {
-    throw new Error(`JWKS fetch failed: ${resp.status}`)
+  let keys: (JsonWebKey & { kid?: string })[] | undefined
+  try {
+    const resp = await fetch(`${baseUrl}/auth/v1/.well-known/jwks.json`)
+    if (!resp.ok) throw new Error(String(resp.status))
+    ;({ keys } = (await resp.json()) as { keys?: (JsonWebKey & { kid?: string })[] })
+  } catch (err) {
+    throw new AuthUnavailable(`JWKS fetch failed: ${err instanceof Error ? err.message : 'unknown'}`)
   }
-  const { keys } = (await resp.json()) as { keys?: (JsonWebKey & { kid?: string })[] }
 
   const keysByKid = new Map<string, CryptoKey>()
   for (const jwk of keys ?? []) {
@@ -187,6 +193,11 @@ export const authMiddleware: MiddlewareHandler<AppContext> = async (c, next) => 
     c.set('token', token)
     await next()
   } catch (err) {
+    // A 401 signs the browser out, so it has to mean the token is bad.
+    if (err instanceof AuthUnavailable) {
+      console.error('auth: unavailable —', err.message)
+      return c.json({ detail: 'Sign-in could not be checked. Try again in a moment.' }, 503)
+    }
     // Surface the specific reason to `wrangler tail` (expired / unknown kid /
     // missing config / bad signature) — none of these messages contain secrets
     // or token contents — while the client still gets a generic 401.
