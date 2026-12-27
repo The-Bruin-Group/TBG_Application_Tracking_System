@@ -7,7 +7,7 @@
  * group whose real size was not five and split a single selected group in two.
  */
 
-import { isUpcomingMakeup, type CheckInTimes } from './makeups'
+import { isUpcomingGroup, type CheckInTimes } from './makeups'
 
 /** The shape of a real group, as returned by `listPnmGroups`. */
 export interface GroupMembership {
@@ -21,6 +21,7 @@ export interface HostedGroup extends GroupMembership {
   hosts: { member_id: string }[]
   is_makeup?: boolean
   scheduled_at?: string | null
+  session_id?: string | null
 }
 
 /** Anything queue-row-shaped: the grading screen's rows, or a test stub. */
@@ -82,8 +83,10 @@ export interface GroupProgress {
   done: number
   /** Whether this reviewer is a host of the group (claimed it). */
   hosting: boolean
-  /** A make-up that hasn't met, so there is nobody to grade in it yet. */
+  /** Its session or make-up hasn't met, so there is nobody to grade in it yet. */
   upcoming: boolean
+  /** When its session starts, where the round has them. */
+  starts_at: string | null
 }
 
 const GRADEABLE = (status?: string) => status !== 'withdrawn' && status !== 'rejected'
@@ -97,7 +100,7 @@ export function groupProgress(
   groups: HostedGroup[] | null | undefined,
   isDone: (applicationId: string) => boolean,
   userId: string,
-  /** Null while attendance loads, when no make-up counts as having met. */
+  /** Null while attendance loads, when no session or make-up counts as having met. */
   checkIns: CheckInTimes | null,
 ): GroupProgress[] {
   return (groups ?? []).map((group) => {
@@ -108,7 +111,8 @@ export function groupProgress(
       total: members.length,
       done: members.filter((m) => isDone(m.application_id)).length,
       hosting: group.hosts.some((h) => h.member_id === userId),
-      upcoming: isUpcomingMakeup(group, checkIns ?? new Map()),
+      upcoming: isUpcomingGroup(group, checkIns ?? new Map(), groups ?? []),
+      starts_at: group.session_id ? group.scheduled_at ?? null : null,
     }
   })
 }
@@ -118,7 +122,7 @@ export function groupProgress(
  *
  * Graders pick the group they start at and work forward from there, so this
  * walks the draw order from the group after the current one, wrapping past the
- * end, and stops at the first group with someone left to grade. A make-up that
+ * end, and stops at the first group with someone left to grade. A group that
  * hasn't met is passed over: going there would claim it. Returns null
  * when every group is finished (or empty) — there is nowhere useful to go.
  *
@@ -136,6 +140,20 @@ export function pickNextGroup(
     if (group.id !== currentGroupId && !group.upcoming && group.done < group.total) return group.id
   }
   return null
+}
+
+/** How long before its session a group counts as the one to open. */
+const OPENS_EARLY_MS = 60 * 60_000
+
+/**
+ * The group to open for someone arriving to grade: the one they host. With one
+ * at each session, that is the latest to have started (or be about to), or
+ * before any has, the first.
+ */
+export function hostedGroupToOpen(groups: GroupProgress[], now: number): string | null {
+  const hosted = groups.filter((g) => g.hosting)
+  const started = hosted.filter((g) => !g.starts_at || Date.parse(g.starts_at) - OPENS_EARLY_MS <= now)
+  return (started.at(-1) ?? hosted[0])?.id ?? null
 }
 
 /** Where one candidate's card stands, as far as submitting the group goes. */

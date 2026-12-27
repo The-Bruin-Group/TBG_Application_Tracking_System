@@ -12,19 +12,23 @@ const split = (fresh: number, soph: number, wanted: number | null) => {
   return [of('freshman'), of('sophomore_plus')]
 }
 
-describe('planGroups — mirrors draw_pnm_groups', () => {
+describe('planGroups — mirrors draw_groups_core', () => {
   it('shares the count between the pools by headcount', () => {
     assert.deepEqual(split(12, 11, 6), [3, 3])
     assert.deepEqual(split(30, 10, 8), [6, 2])
   })
 
-  it('gives a small pool a group of its own', () => {
-    assert.deepEqual(split(40, 1, 5), [4, 1])
+  it('mixes in a pool of one or two, and gives three a group of their own', () => {
+    assert.deepEqual(planGroups(people(8, 2), 2), {
+      min: 1, max: 5, groups: 2, pools: [{ pool: 'mixed', groups: 2, smallest: 5, largest: 5 }],
+    })
+    assert.deepEqual(planGroups(people(1, 1), null)!.pools, [{ pool: 'mixed', groups: 1, smallest: 2, largest: 2 }])
+    assert.deepEqual(split(40, 3, 5), [4, 1])
   })
 
   it('starts at about five to a group', () => {
     assert.deepEqual(split(12, 11, null), [2, 2])
-    assert.deepEqual(split(13, 2, null), [3, 1])
+    assert.deepEqual(split(13, 3, null), [3, 1])
   })
 
   it('keeps every group between 2 and 12 people, bringing the count into range', () => {

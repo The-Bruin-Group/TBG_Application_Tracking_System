@@ -13,7 +13,7 @@ import {
   type PnmGroupMember,
 } from '../api/groups'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { attendanceQuery, groupableQuery, groupsQuery } from '../lib/queries'
+import { attendanceQuery, groupableQuery, groupsQuery, sessionScheduleQuery } from '../lib/queries'
 import { usePersistedToggle } from '../components/usePersistedToggle'
 import { ROSTER_HEADSHOTS_KEY } from '../lib/headshots'
 import {
@@ -28,12 +28,15 @@ import {
 import { CheckIcon } from '../components/icons'
 import { MakeupGroupDetails } from '../components/groups/MakeupGroupDetails'
 import { MakeupGroupForm } from '../components/groups/MakeupGroupForm'
+import { SessionDraw } from '../components/groups/SessionDraw'
+import { isSessionStage } from '../api/sessions'
 import { NewGroupForm } from '../components/groups/NewGroupForm'
 import { MoveApplicantMenu } from '../components/groups/MoveApplicantMenu'
 import { countSeatedNoShows, type MoveTargetGroup } from '../lib/groupMoves'
-import { ApiError } from '../lib/api'
+import { confirmingNotes } from '../lib/confirmingNotes'
+import { interviewDay, interviewShortTime, interviewTimeRange } from '../lib/interviews'
 import { planGroups } from '../lib/groupPlan'
-import { checkInTimes, isUpcomingMakeup, MAKEUP_STAGES } from '../lib/makeups'
+import { checkInTimes, isUpcomingGroup, MAKEUP_STAGES } from '../lib/makeups'
 import { useCycle } from '../context/CycleContext'
 import { useAuthedSession } from '../context/SessionContext'
 import {
@@ -47,21 +50,6 @@ import {
 } from '../types'
 
 const GROUPABLE_STAGES: Stage[] = ['coffee_chat', 'group_showcase']
-
-/**
- * Run a deletion the server answers with a 409 when group notes would go too,
- * and again once the admin agrees. False if they don't.
- */
-async function confirmingNotes(run: (deleteNotes: boolean) => Promise<unknown>): Promise<boolean> {
-  try {
-    await run(false)
-  } catch (err) {
-    if (!(err instanceof ApiError && err.status === 409)) throw err
-    if (!window.confirm(`${err.message} Delete the notes and go ahead?`)) return false
-    await run(true)
-  }
-  return true
-}
 
 export default function Groups() {
   const { role, user } = useAuthedSession()
@@ -135,6 +123,14 @@ export default function Groups() {
     enabled: groupsEnabled && role === 'admin',
   })
 
+  // A round with sessions is drawn one session at a time, from who signed up.
+  const { data: schedule, isPending: scheduleLoading } = useQuery({
+    ...sessionScheduleQuery(cycle?.id, isSessionStage(stage) ? stage : null),
+    enabled: groupsEnabled && role === 'admin',
+  })
+  const sessions = schedule?.sessions ?? []
+  const bySession = sessions.length > 0
+
   // Moves are a live-round correction, so they follow the same window as
   // claiming a group. Outside it the server rejects them anyway.
   const canMove = role === 'admin' && (cycle?.current_phase === 'setup' || cycle?.current_phase === 'grading')
@@ -143,7 +139,7 @@ export default function Groups() {
     () =>
       (groups ?? []).map((group) => ({
         id: group.id,
-        label: group.label,
+        label: group.session_id ? `${group.label} · ${interviewShortTime(group.scheduled_at!)}` : group.label,
         pool: group.pool,
         capacity: group.capacity,
         // Identities, not just pools: the picker offers a swap with a named
@@ -173,6 +169,16 @@ export default function Groups() {
     [confirmingReset, groupable, ungrouped, wantedGroups],
   )
 
+  // Whoever signed up for a session that hasn't been drawn is waiting for that,
+  // not left over from it.
+  const awaitingDraw = useMemo(() => {
+    const drawn = new Set((groups ?? []).map((g) => g.session_id))
+    return new Set(
+      (schedule?.sessions ?? []).filter((s) => !drawn.has(s.id)).flatMap((s) => s.applicants.map((a) => a.application_id)),
+    )
+  }, [groups, schedule])
+  const unassigned = ungrouped.filter((app) => !awaitingDraw.has(app.application_id))
+
   // Ungrouped alone isn't "missed": someone checked in can be between groups.
   const missedUngrouped = useMemo(
     () => ungrouped.filter((app) => checkedInAppIds && !checkedInAppIds.has(app.application_id)),
@@ -190,6 +196,7 @@ export default function Groups() {
   // deliberation and the missed list read under a key of their own.
   async function refreshGroups() {
     queryClient.invalidateQueries({ queryKey: ['makeup', cycle?.id] })
+    queryClient.invalidateQueries({ queryKey: sessionScheduleQuery(cycle?.id, isSessionStage(stage) ? stage : null).queryKey })
     await refetch()
   }
 
@@ -382,7 +389,7 @@ export default function Groups() {
     )
   }
 
-  if (loading) {
+  if (loading || (role === 'admin' && scheduleLoading)) {
     return (
       <Card className="p-8">
         <Spinner label="Loading groups" />
@@ -401,7 +408,7 @@ export default function Groups() {
             {STAGE_LABELS[stage]} Groups
           </h1>
           <p className="mt-1 text-sm text-slate-500">
-            Generated groups keep Freshman and Sophomore+ apart. You can also make groups by hand, then generate the rest.
+            Drawn groups keep Freshman and Sophomore+ apart, unless there are only one or two of either. You can also make groups by hand, then draw the rest.
           </p>
           {/* Only where identity is revealed: anywhere else the gates below hide
               photos regardless, and a control that changes nothing is worse
@@ -415,7 +422,7 @@ export default function Groups() {
         </div>
         {isAdmin && (
           <div className="flex flex-wrap items-center justify-end gap-2">
-            {plan && cycle.current_phase === 'setup' && (
+            {!bySession && plan && cycle.current_phase === 'setup' && (
               <label className="flex items-center gap-2 text-xs font-medium text-slate-600">
                 Groups to generate
                 <NumberField
@@ -455,12 +462,12 @@ export default function Groups() {
               </Button>
             )}
             {/* The draw only runs in setup. */}
-            {groupRows.length > 0 && ungrouped.length > 0 && cycle.current_phase === 'setup' && !confirmingReset && (
+            {!bySession && groupRows.length > 0 && ungrouped.length > 0 && cycle.current_phase === 'setup' && !confirmingReset && (
               <Button onClick={handleGenerate} disabled={generating}>
                 {generating ? 'Generating...' : `Group the remaining ${ungrouped.length}`}
               </Button>
             )}
-            {groupRows.length === 0 ? (
+            {bySession ? null : groupRows.length === 0 ? (
               <Button onClick={handleGenerate} disabled={generating}>
                 {generating ? 'Generating...' : 'Generate groups'}
               </Button>
@@ -500,7 +507,7 @@ export default function Groups() {
                 Regenerate groups
               </Button>
             )}
-            {plan && cycle.current_phase === 'setup' && (
+            {!bySession && plan && cycle.current_phase === 'setup' && (
               <p className="w-full text-right text-xs text-slate-500">
                 {plan.pools
                   .map(
@@ -531,6 +538,17 @@ export default function Groups() {
         </Card>
       )}
 
+      {isAdmin && bySession && (
+        <SessionDraw
+          sessions={sessions}
+          groups={groupRows}
+          groupable={groupable ?? []}
+          checkedInAppIds={checkedInAppIds}
+          canDraw={canMove}
+          onDrawn={handleGroupsChanged}
+        />
+      )}
+
       {addingGroup && canMove && ungrouped.length > 0 && (
         <NewGroupForm
           key={stage}
@@ -542,16 +560,16 @@ export default function Groups() {
         />
       )}
 
-      {canMove && groupRows.length > 0 && ungrouped.length > 0 && (
+      {canMove && groupRows.length > 0 && unassigned.length > 0 && (
         <UnassignedCard
-          applicants={ungrouped}
+          applicants={unassigned}
           stage={stage}
           showPhotos={showPhotos}
           moveTargets={moveTargets}
           movingAppId={movingAppId}
           onMove={handleMove}
           onAddMakeup={
-            MAKEUP_STAGES.includes(stage) && missedUngrouped.length > 0 && !addingMakeup
+            !bySession && MAKEUP_STAGES.includes(stage) && missedUngrouped.length > 0 && !addingMakeup
               ? () => setAddingMakeup(true)
               : undefined
           }
@@ -574,40 +592,71 @@ export default function Groups() {
             title="No groups yet"
             hint={
               isAdmin
-                ? 'Generate groups once the applicants for this round are ready.'
+                ? bySession
+                  ? 'Draw each session’s groups above, once enough people have signed up.'
+                  : 'Generate groups once the applicants for this round are ready.'
                 : 'Groups will appear here once an admin generates them.'
             }
           />
         </Card>
       ) : (
-        <div className="grid items-start gap-4 xl:grid-cols-2">
-          {groupRows.map((group) => (
-            <GroupCard
-              key={group.id}
-              group={group}
-              currentUserId={user.id}
-              canChoose={role === 'member' || role === 'admin'}
-              busy={busyGroup === group.id}
-              onChoose={() => handleChoose(group)}
-              checkedInAppIds={checkedInAppIds}
-              upcoming={checkIns !== null && isUpcomingMakeup(group, checkIns)}
-              showPhotos={showPhotos}
-              phase={cycle?.current_phase}
-              canMove={canMove}
-              moveTargets={moveTargets}
-              movingAppId={movingAppId}
-              onMove={handleMove}
-              onSwap={handleSwap}
-              onRemoveNoShow={handleRemoveNoShow}
-              deleting={deletingGroupId === group.id}
-              onDelete={() => handleDeleteGroup(group)}
-              onMakeupChanged={handleGroupsChanged}
-            />
-          ))}
-        </div>
+        groupsBySession(groupRows).map((section) => (
+          <section key={section.key} className="space-y-3">
+            {section.title && (
+              <h2 className="text-sm font-semibold text-slate-900">
+                {section.title}
+                {section.location && <span className="font-normal text-slate-500"> · {section.location}</span>}
+              </h2>
+            )}
+            <div className="grid items-start gap-4 xl:grid-cols-2">
+              {section.groups.map((group) => (
+                <GroupCard
+                  key={group.id}
+                  group={group}
+                  currentUserId={user.id}
+                  canChoose={role === 'member' || role === 'admin'}
+                  busy={busyGroup === group.id}
+                  onChoose={() => handleChoose(group)}
+                  checkedInAppIds={checkedInAppIds}
+                  upcoming={checkIns !== null && isUpcomingGroup(group, checkIns, groupRows)}
+                  showPhotos={showPhotos}
+                  phase={cycle?.current_phase}
+                  canMove={canMove}
+                  moveTargets={moveTargets}
+                  movingAppId={movingAppId}
+                  onMove={handleMove}
+                  onSwap={handleSwap}
+                  onRemoveNoShow={handleRemoveNoShow}
+                  deleting={deletingGroupId === group.id}
+                  onDelete={() => handleDeleteGroup(group)}
+                  onMakeupChanged={handleGroupsChanged}
+                />
+              ))}
+            </div>
+          </section>
+        ))
       )}
     </div>
   )
+}
+
+/** Groups under the session they meet in, in time order; ones with no session last, under no heading. */
+function groupsBySession(groups: PnmGroup[]) {
+  const sections = new Map<string, { key: string; title: string | null; location: string | null; groups: PnmGroup[] }>()
+  for (const group of groups) {
+    const key = group.session_id ?? 'none'
+    const section = sections.get(key) ?? {
+      key,
+      title: group.session_id
+        ? `${interviewDay(group.scheduled_at!)}, ${interviewTimeRange(group.scheduled_at!, group.minutes!)}`
+        : null,
+      location: group.session_id ? group.location : null,
+      groups: [],
+    }
+    section.groups.push(group)
+    sections.set(key, section)
+  }
+  return [...sections.values()]
 }
 
 function GroupCard({
@@ -636,7 +685,7 @@ function GroupCard({
   busy: boolean
   onChoose: () => void
   checkedInAppIds: Set<string> | null
-  /** A make-up that hasn't met: absence isn't a verdict on its people yet. */
+  /** A session or make-up that hasn't met: absence isn't a verdict on its people yet. */
   upcoming: boolean
   /** Required, not optional: a photo per member is a full-size upload per
    * member, so a new caller has to decide rather than inherit a default. */
@@ -703,7 +752,7 @@ function GroupCard({
         </div>
       </div>
 
-      {group.is_makeup && (
+      {group.is_makeup && !group.session_id && (
         <MakeupGroupDetails group={group} canEdit={canMove} onChanged={onMakeupChanged} />
       )}
 

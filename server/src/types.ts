@@ -621,6 +621,15 @@ export const GenerateGroupsSchema = z.object({
 })
 export type GenerateGroupsPayload = z.infer<typeof GenerateGroupsSchema>
 
+/** `redraw` starts the session over; `delete_notes` agrees to lose its group notes. */
+export const DrawSessionSchema = z.object({
+  session_id: z.string().uuid(),
+  groups: z.number().int().min(1).max(1000).optional(),
+  redraw: z.boolean().default(false),
+  delete_notes: z.boolean().default(false),
+})
+export type DrawSessionPayload = z.infer<typeof DrawSessionSchema>
+
 export const ClaimGroupSchema = z.object({
   groupId: z.string().uuid().optional(),
   group_id: z.string().uuid().optional(),

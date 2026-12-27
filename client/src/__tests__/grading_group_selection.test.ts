@@ -5,6 +5,7 @@ import {
   groupProgress,
   groupSubmission,
   groupWindow,
+  hostedGroupToOpen,
   orderQueueByGroups,
   pickNextGroup,
   type GroupMembership,
@@ -177,6 +178,17 @@ describe('Grading queue — real PNM group selection', () => {
       assert.deepEqual(progress.map((g) => g.hosting), [false, true])
     })
 
+    it('opens the hosted group whose session is on, or the first to come', () => {
+      const at = (id: string, starts_at: string, hosting = true): GroupProgress =>
+        ({ id, label: id, done: 0, total: 5, hosting, upcoming: false, starts_at })
+      const groups = [at('mon', '2027-01-04T18:00:00Z'), at('not-mine', '2027-01-05T18:00:00Z', false), at('wed', '2027-01-06T18:00:00Z')]
+      const open = (now: string) => hostedGroupToOpen(groups, Date.parse(now))
+      assert.equal(open('2027-01-02T00:00:00Z'), 'mon')
+      assert.equal(open('2027-01-05T18:30:00Z'), 'mon')
+      assert.equal(open('2027-01-06T17:15:00Z'), 'wed')
+      assert.equal(hostedGroupToOpen([], 0), null)
+    })
+
     it('is empty when the round has no groups', () => {
       assert.deepEqual(groupProgress(null, () => true, 'me', null), [])
     })
@@ -184,7 +196,7 @@ describe('Grading queue — real PNM group selection', () => {
 
   describe('Next group', () => {
     const p = (id: string, done: number, total: number): GroupProgress => ({
-      id, label: id, done, total, hosting: false, upcoming: false,
+      id, label: id, done, total, hosting: false, upcoming: false, starts_at: null,
     })
 
     it('moves forward in draw order to the next unfinished group', () => {

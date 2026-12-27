@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
 import { countSeatedNoShows } from '../lib/groupMoves'
-import { fromLocalInput, isUpcomingMakeup, missedCandidates, toLocalInput } from '../lib/makeups'
+import { fromLocalInput, isUpcomingGroup, missedCandidates, toLocalInput } from '../lib/makeups'
 
 const people = (...ids: string[]) => ids.map((application_id) => ({ application_id }))
 
@@ -11,14 +11,14 @@ describe('make-up groups (#175)', () => {
 
   it('a make-up is upcoming until someone in it checks in around its time', () => {
     const makeup = { is_makeup: true, scheduled_at: MEETS, members: people('a', 'b') }
-    assert.equal(isUpcomingMakeup(makeup, at(MEETS, 'someone-else')), true)
-    assert.equal(isUpcomingMakeup(makeup, at('2027-01-20T01:15:00+00:00', 'a')), false, 'a little early')
-    assert.equal(isUpcomingMakeup(makeup, at('2027-01-19T02:00:00Z', 'a')), true, 'came to the regular session')
+    assert.equal(isUpcomingGroup(makeup, at(MEETS, 'someone-else'), []), true)
+    assert.equal(isUpcomingGroup(makeup, at('2027-01-20T01:15:00+00:00', 'a'), []), false, 'a little early')
+    assert.equal(isUpcomingGroup(makeup, at('2027-01-19T02:00:00Z', 'a'), []), true, 'came to the regular session')
   })
 
   it('a make-up with no time stays upcoming; a regular group never is', () => {
-    assert.equal(isUpcomingMakeup({ is_makeup: true, scheduled_at: null, members: people('a') }, at(MEETS, 'a')), true)
-    assert.equal(isUpcomingMakeup({ is_makeup: false, members: people('a') }, new Map()), false)
+    assert.equal(isUpcomingGroup({ is_makeup: true, scheduled_at: null, members: people('a') }, at(MEETS, 'a'), []), true)
+    assert.equal(isUpcomingGroup({ is_makeup: false, members: people('a') }, new Map(), []), false)
   })
 
   it('the no-show count skips an upcoming make-up and includes one that has met', () => {
@@ -29,6 +29,19 @@ describe('make-up groups (#175)', () => {
     assert.equal(countSeatedNoShows(groups, at(MEETS, 'r1')), 1)
     assert.equal(countSeatedNoShows(groups, at(MEETS, 'r1', 'm1')), 2)
     assert.equal(countSeatedNoShows(groups, at('2027-01-19T02:00:00Z', 'r1', 'm1')), 1)
+  })
+
+  it('a session has met once it has started and someone in any of its groups checked in', () => {
+    const hours = (n: number) => new Date(Date.now() + n * 3_600_000).toISOString()
+    const inSession = (session_id: string, starts: number, ...ids: string[]) =>
+      ({ session_id, scheduled_at: hours(starts), members: people(...ids) })
+    const [one, two, later] = [inSession('s1', -1, 'a', 'b'), inSession('s1', -1, 'c'), inSession('s2', 24, 'd', 'e')]
+    const groups = [one, two, later]
+    const upcoming = (...ids: string[]) => groups.map((g) => isUpcomingGroup(g, at(hours(0), ...ids), groups))
+    assert.deepEqual(upcoming(), [true, true, true])
+    assert.deepEqual(upcoming('a'), [false, false, true])
+    assert.deepEqual(upcoming('d'), [true, true, true], 'checked in early')
+    assert.equal(countSeatedNoShows(groups, at(hours(0), 'a', 'd')), 2)
   })
 
   it('splits the missed by whether a make-up is planned, and drops who came', () => {

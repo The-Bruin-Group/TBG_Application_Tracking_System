@@ -1,5 +1,5 @@
 import type { ApplicantPool, GroupPool } from '../types'
-import { isUpcomingMakeup, type CheckInTimes } from './makeups'
+import { isUpcomingGroup, type CheckInTimes, type MeetingGroup } from './makeups'
 
 /** The most people one group can hold. Mirrors move_pnm_group_member_core. */
 export const MAX_GROUP_SIZE = 12
@@ -174,16 +174,16 @@ export function poolsAfterSwap(input: {
  * group in the round. The database refuses that case too, but the button
  * should never get that far.
  *
- * A make-up group that hasn't met yet has no no-shows, and the sweep skips it.
+ * A group that hasn't met yet has no no-shows, and the sweep skips it.
  */
 export function countSeatedNoShows(
-  groups: { is_makeup?: boolean; scheduled_at?: string | null; members: { application_id: string }[] }[],
+  groups: MeetingGroup[],
   checkIns: CheckInTimes | null,
 ): number | null {
   if (!checkIns) return null
   return groups.reduce(
     (n, group) =>
-      isUpcomingMakeup(group, checkIns)
+      isUpcomingGroup(group, checkIns, groups)
         ? n
         : n + group.members.filter((m) => !checkIns.has(m.application_id)).length,
     0,

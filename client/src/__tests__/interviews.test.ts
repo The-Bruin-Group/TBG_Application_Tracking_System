@@ -1,5 +1,6 @@
 import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
+import { sessionAtDoor } from '../api/sessions'
 import {
   byInterviewDay,
   fromCampusTime,
@@ -44,6 +45,16 @@ describe('interview times', () => {
       ['Thursday, October 15', 2],
       ['Friday, October 16', 1],
     ])
+  })
+})
+
+describe('sessions', () => {
+  it('check-in opens on the session under way, then the next, then stays on the last', () => {
+    const at = (id: string, time: string) => ({ id, starts_at: `2027-01-05T${time}:00Z`, minutes: 60 })
+    const sessions = [at('a', '18:00'), at('b', '20:00')]
+    const door = (time: string) => sessionAtDoor(sessions, Date.parse(`2027-01-05T${time}:00Z`))
+    assert.deepEqual(['12:00', '18:59', '19:00', '20:30', '23:00'].map(door), ['a', 'a', 'b', 'b', 'b'])
+    assert.equal(sessionAtDoor([], 0), null)
   })
 })
 

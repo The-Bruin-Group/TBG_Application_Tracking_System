@@ -4,6 +4,7 @@ import type {
   ClearNotCheckedInPayload,
   CreateGroupPayload,
   CreateMakeupGroupPayload,
+  DrawSessionPayload,
   GenerateGroupsPayload,
   MoveGroupMemberPayload,
   RemoveGroupMemberPayload,
@@ -29,12 +30,31 @@ export async function generateGroups(env: Bindings, actor: Actor, input: Generat
     p_groups: input.groups ?? null,
   })
   if (error) throw refusal('group generation', error)
+  return drawn(data)
+}
 
+function drawn(data: unknown) {
   const result = parse(data)
   return {
     groups_created: result?.groups_created ?? 0,
     applicants_assigned: result?.applicants_assigned ?? 0,
   }
+}
+
+/**
+ * Draw groups for whoever in one session has none yet, or start the session over
+ * (admin only). A 409 if that would delete group notes, unless delete_notes.
+ */
+export async function drawSession(env: Bindings, actor: Actor, input: DrawSessionPayload) {
+  requireAdmin(actor)
+  const { data, error } = await serviceClient(env).rpc('draw_session_groups', {
+    p_session: input.session_id,
+    p_groups: input.groups ?? null,
+    p_redraw: input.redraw,
+    p_delete_notes: input.delete_notes,
+  })
+  if (error) throw refusal('session draw', error)
+  return drawn(data)
 }
 
 /**
@@ -241,7 +261,7 @@ export async function createMakeupGroup(env: Bindings, actor: Actor, input: Crea
   return createdGroup(data)
 }
 
-/** Change when and where a make-up group meets (admin only). */
+/** Change when and where a make-up group meets (admin only). One in a session meets when that does. */
 export async function updateMakeupGroup(env: Bindings, actor: Actor, groupId: string, input: UpdateMakeupGroupPayload) {
   requireAdmin(actor)
   const { data, error } = await serviceClient(env)
@@ -249,6 +269,7 @@ export async function updateMakeupGroup(env: Bindings, actor: Actor, groupId: st
     .update({ scheduled_at: input.scheduled_at, location: input.location || null })
     .eq('id', groupId)
     .eq('is_makeup', true)
+    .is('session_id', null)
     .select('id')
   if (error) throw new Error(`make-up group update failed: ${error.message}`)
   if (!data?.length) throw notFound('Make-up group not found')
@@ -310,7 +331,8 @@ export async function listGroups(env: Bindings, actor: Actor, cycleId: string, s
   const { data, error } = await serviceClient(env)
     .from('pnm_groups')
     .select(`
-      id, cycle_id, stage, label, pool, capacity, scheduled_at, location, is_makeup,
+      id, cycle_id, stage, label, pool, capacity, scheduled_at, location, is_makeup, session_id,
+      round_sessions ( location, minutes ),
       pnm_group_members ( application_id, applications ( ${MEMBER_APP_COLUMNS} ) ),
       pnm_group_hosts ( member_id, users ( full_name, email ) )
     `)
@@ -320,8 +342,10 @@ export async function listGroups(env: Bindings, actor: Actor, cycleId: string, s
 
   // Sorted here rather than in SQL: Postgres orders labels as text, which puts
   // "Group 10" between "Group 1" and "Group 2".
+  // Sessions come first, in the order they meet.
+  const meets = (row: any) => (row.session_id ? Date.parse(row.scheduled_at) : Infinity)
   const rows = ((data ?? []) as any[]).sort((a, b) =>
-    a.label.localeCompare(b.label, undefined, { numeric: true }))
+    (meets(a) === meets(b) ? 0 : meets(a) - meets(b)) || a.label.localeCompare(b.label, undefined, { numeric: true }))
   // A candidate since rejected or withdrawn is no longer part of the group;
   // the grading queue already leaves them out, so the two screens agree.
   const active = (m: any) => m.applications && m.applications.status !== 'rejected' && m.applications.status !== 'withdrawn'
@@ -335,8 +359,10 @@ export async function listGroups(env: Bindings, actor: Actor, cycleId: string, s
     pool: row.pool,
     capacity: row.capacity,
     scheduled_at: row.scheduled_at ?? null,
-    location: row.location ?? null,
+    location: (row.round_sessions?.location ?? row.location) || null,
     is_makeup: row.is_makeup === true,
+    session_id: row.session_id ?? null,
+    minutes: row.round_sessions?.minutes ?? null,
     members: (row.pnm_group_members ?? []).filter(active).map((m: any) => toMember(m.applications, headshot)),
     hosts: (row.pnm_group_hosts ?? []).map((h: any) => ({
       member_id: h.member_id,
@@ -347,20 +373,26 @@ export async function listGroups(env: Bindings, actor: Actor, cycleId: string, s
 }
 
 /**
- * The applications seated in a round's make-up groups (staff). Just the ids, so
+ * The applications in a round's make-ups: seated in a make-up group, or signed up
+ * for a make-up session that hasn't been drawn (staff). Just the ids, so
  * deliberation can badge them without reading every group and signing its
  * headshots. Unlike listGroups it keeps candidates since rejected.
  */
 export async function makeupApplicationIds(env: Bindings, actor: Actor, cycleId: string, stage: string) {
   requireStaff(actor)
-  const { data, error } = await serviceClient(env)
-    .from('pnm_groups')
-    .select('pnm_group_members ( application_id )')
-    .eq('cycle_id', cycleId)
-    .eq('stage', stage)
-    .eq('is_makeup', true)
-  if (error) throw new Error(`make-up groups read failed: ${error.message}`)
-  return (data ?? []).flatMap((g) => g.pnm_group_members.map((m) => m.application_id as string))
+  const db = serviceClient(env)
+  const makeups = (table: 'pnm_groups' | 'round_sessions', people: string) =>
+    db.from(table).select(`people:${people} ( application_id )`).eq('cycle_id', cycleId).eq('stage', stage).eq('is_makeup', true)
+  const reads = await Promise.all([
+    makeups('pnm_groups', 'pnm_group_members'),
+    makeups('round_sessions', 'session_signups'),
+  ])
+  const ids = reads.flatMap(({ data, error }) => {
+    if (error) throw new Error(`make-ups read failed: ${error.message}`)
+    const rows = (data ?? []) as unknown as { people: { application_id: string }[] }[]
+    return rows.flatMap((row) => row.people.map((p) => p.application_id))
+  })
+  return [...new Set(ids)]
 }
 
 /** Applicants in a round who could be put in a group — active, by name (staff). */

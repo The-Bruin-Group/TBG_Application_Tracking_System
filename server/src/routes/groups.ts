@@ -6,6 +6,7 @@ import {
   ClearNotCheckedInSchema,
   CreateGroupSchema,
   CreateMakeupGroupSchema,
+  DrawSessionSchema,
   GenerateGroupsSchema,
   GroupNoteSaveSchema,
   GroupNotesQuerySchema,
@@ -24,6 +25,7 @@ import {
   createGroup,
   createMakeupGroup,
   deleteGroup,
+  drawSession,
   generateGroups,
   groupableApplicants,
   listGroups,
@@ -53,6 +55,13 @@ router.get('/groupable', async (c) => {
   const [q, err] = readQuery(c, CycleStageQuerySchema)
   if (err) return err
   return c.json(await groupableApplicants(c.env, c.get('actor'), q.cycle_id, q.stage))
+})
+
+/** POST /api/groups/draw-session — draw one session's groups, or start them over (admin only). */
+router.post('/draw-session', async (c) => {
+  const [payload, err] = await readBody(c, DrawSessionSchema)
+  if (err) return err
+  return c.json(await drawSession(c.env, c.get('actor'), payload))
 })
 
 /** POST /api/groups: make one group from hand-picked applicants (admin only). */

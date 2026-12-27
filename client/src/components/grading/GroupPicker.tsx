@@ -1,6 +1,7 @@
 import { useCallback, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import type { GroupProgress } from '../../lib/gradingQueue'
+import { interviewShortTime } from '../../lib/interviews'
 import { Drawer } from '../ui'
 import { ArrowRightIcon, CheckIcon, UsersIcon } from '../icons'
 import { useDismiss } from '../useDismiss'
@@ -82,6 +83,9 @@ export function GroupList({
                       </span>
                     )}
                   </span>
+                  {group.starts_at && (
+                    <span className="mt-0.5 block text-[11px] text-slate-500">{interviewShortTime(group.starts_at)}</span>
+                  )}
                   <span className="mt-1.5 block h-1 overflow-hidden rounded-full bg-slate-100" aria-hidden>
                     <span
                       className={`block h-full rounded-full ${complete ? 'bg-success' : 'bg-bruin-500'}`}

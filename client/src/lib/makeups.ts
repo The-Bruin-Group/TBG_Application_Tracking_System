@@ -16,20 +16,31 @@ export function checkInTimes(attendance: { application_id: string; checked_in_at
 /** How long before a make-up's time a check-in counts as arriving for it. */
 const EARLY_ARRIVAL_MS = 60 * 60_000
 
+export interface MeetingGroup {
+  is_makeup?: boolean
+  scheduled_at?: string | null
+  session_id?: string | null
+  members: { application_id: string }[]
+}
+
 /**
- * A make-up group that hasn't met yet. Its people are waiting for it rather than
- * missing, so the no-show sweep, the attendance badges and the grading screen's
- * "Next group" leave it alone.
+ * A group that hasn't met yet. Its people are waiting for it rather than missing,
+ * so the no-show sweep, the attendance badges and the grading screen's "Next
+ * group" leave it alone. `groups` is every group in the round.
  *
- * Same rule as clear_not_checked_in_pnm_members_core: attendance is per round,
- * not per group, so someone who turned up to the regular session doesn't count
- * as the make-up meeting. With no time set there is no telling, so it stays
- * upcoming.
+ * Same rule as clear_not_checked_in_pnm_members_core. A session's groups have met
+ * once it has started and someone in any of them has checked in. A make-up with
+ * no session has met once someone in it checks in around its time: attendance is
+ * per round, so having come to the regular one doesn't count. With no time set
+ * there is no telling, so it stays upcoming.
  */
-export function isUpcomingMakeup(
-  group: { is_makeup?: boolean; scheduled_at?: string | null; members: { application_id: string }[] },
-  checkIns: CheckInTimes,
-): boolean {
+export function isUpcomingGroup(group: MeetingGroup, checkIns: CheckInTimes, groups: MeetingGroup[]): boolean {
+  if (group.session_id) {
+    const met = groups.some(
+      (g) => g.session_id === group.session_id && g.members.some((m) => checkIns.has(m.application_id)),
+    )
+    return !met || Date.parse(group.scheduled_at!) > Date.now()
+  }
   if (!group.is_makeup) return false
   if (!group.scheduled_at) return true
   const opens = Date.parse(group.scheduled_at) - EARLY_ARRIVAL_MS
