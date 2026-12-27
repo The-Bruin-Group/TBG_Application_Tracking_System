@@ -95,6 +95,7 @@ export const NAV_BY_ROLE: Record<Role, NavGroup[]> = {
           icon: ClipboardIcon,
           stages: ['coffee_chat', 'group_showcase'],
         },
+        { to: '/interviews', label: 'Interviews', icon: ClockIcon, stages: ['final_round'] },
       ],
     },
     {

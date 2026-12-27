@@ -1,6 +1,7 @@
 import { listApplications, listUsers } from '../api/applications'
 import { listAttendance, type AttendanceRecord } from '../api/attendance'
 import { listGroupableApplicants, listGroupNotes, listMakeupApplicationIds, listPnmGroups, type PnmGroup, type PnmGroupMember } from '../api/groups'
+import { getInterviewSchedule, getMyInterview } from '../api/interviews'
 import { listReferrals } from '../api/referrals'
 import { listRoundSignups, type RoundSignup } from '../api/roundSignups'
 import { listDuplicates } from '../api/duplicates'
@@ -288,6 +289,22 @@ export function deliberationAdjustedScoresQuery(cycleId: string | undefined, sta
             getDeliberationAdjustedScores(cycleId!, 'final_round'),
           ]).then(([a, b]) => [...a, ...b])
         : getDeliberationAdjustedScores(cycleId!, stage),
+  }
+}
+
+/** Interview times, bookings and who has yet to book (admin). */
+export function interviewScheduleQuery(cycleId: string | undefined) {
+  return {
+    queryKey: ['interview-schedule', cycleId] as const,
+    queryFn: () => getInterviewSchedule(cycleId!),
+  }
+}
+
+/** An applicant's own interview and the times still free. */
+export function myInterviewQuery(cycleId: string | undefined, userId: string) {
+  return {
+    queryKey: ['my-interview', cycleId, userId] as const,
+    queryFn: () => getMyInterview(cycleId!),
   }
 }
 
