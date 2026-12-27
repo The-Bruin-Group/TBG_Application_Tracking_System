@@ -458,71 +458,61 @@ export default function Deliberation() {
 
 
 
+  // Why the last decision didn't go through, until it is dismissed or another is tried.
+  const [actionError, setActionError] = useState<string | null>(null)
+
+  /**
+   * Run one decision and say so if it fails; true if it worked. The roster
+   * reloads either way: a request that timed out may still have gone through.
+   */
+  async function decide(failure: string, action: () => Promise<unknown>): Promise<boolean> {
+    setBusy(true)
+    setActionError(null)
+    try {
+      await action()
+      await refreshAfterDecision()
+      return true
+    } catch (err) {
+      setActionError(`${failure} ${err instanceof Error ? err.message : 'Something went wrong.'}`)
+      void refreshAfterDecision()
+      return false
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const nameOf = (appId: string) =>
+    candidates.find((c) => c.application.id === appId)?.application.full_name ?? 'this candidate'
+  const advanceVerb = isFinalStage ? 'accept' : 'advance'
+
   // Action handlers
   async function handleAdvanceSingle(appId: string) {
-    setBusy(true)
-    try {
+    await decide(`Couldn't ${advanceVerb} ${nameOf(appId)}.`, async () => {
       if (isFinalStage) {
         await setCandidateStatus(appId, 'accepted')
       } else {
         await advanceCandidate(appId)
       }
       analytics.advanceCandidate({ stage: currentStage, candidate_id: appId })
-      await refreshAfterDecision()
-    } finally {
-      setBusy(false)
-    }
+    })
   }
 
   async function handleRejectSingle(appId: string) {
-    setBusy(true)
-    try {
+    await decide(`Couldn't reject ${nameOf(appId)}.`, async () => {
       await setCandidateStatus(appId, 'rejected')
       analytics.rejectCandidate({ stage: currentStage, candidate_id: appId })
-      await refreshAfterDecision()
-    } finally {
-      setBusy(false)
-    }
+    })
   }
 
   async function handleResetSingle(appId: string) {
-    setBusy(true)
-    try {
-      await resetCandidateStageStatus(appId, currentStage)
-      await refreshAfterDecision()
-    } finally {
-      setBusy(false)
-    }
+    await decide(`Couldn't reset ${nameOf(appId)}.`, () => resetCandidateStageStatus(appId, currentStage))
   }
 
-  async function handleBatchAdvance() {
-    const ids = Array.from(selectedAppIds)
-    if (ids.length === 0) return
-    setBusy(true)
-    try {
-      if (isFinalStage) {
-        await batchSetStatus(ids, 'accepted')
-      } else if (nextCohortStage) {
-        await batchAdvanceStage(ids, nextCohortStage)
-      }
-      analytics.batchAdvance({ stage: currentStage, count: ids.length })
-      setSelectedAppIds(new Set())
-      await refreshAfterDecision()
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  async function handleBatchReject() {
-    const ids = Array.from(selectedAppIds)
-    if (ids.length === 0) return
-    setBusy(true)
-    try {
-      await batchSetStatus(ids, 'rejected')
-      setSelectedAppIds(new Set())
-      await refreshAfterDecision()
-    } finally {
-      setBusy(false)
+  async function advanceMany(ids: string[]) {
+    if (isFinalStage) {
+      await batchSetStatus(ids, 'accepted')
+    } else if (nextCohortStage) {
+      await batchAdvanceStage(ids, nextCohortStage)
     }
   }
 
@@ -581,9 +571,14 @@ export default function Deliberation() {
   /** Flag or unflag for this round (#165). Only the roster changes, so only it reloads. */
   async function handleToggleFlag(appId: string, flagged: boolean) {
     setBusy(true)
+    setActionError(null)
     try {
       await setCandidateFlag(appId, currentStage, flagged)
       await refetch()
+    } catch (err) {
+      setActionError(
+        `Couldn't ${flagged ? 'flag' : 'unflag'} ${nameOf(appId)}. ${err instanceof Error ? err.message : 'Something went wrong.'}`,
+      )
     } finally {
       setBusy(false)
     }
@@ -591,13 +586,31 @@ export default function Deliberation() {
 
   async function confirmPendingBatch() {
     const action = pendingBatch
-    try {
-      if (action === 'advance') await handleBatchAdvance()
-      else if (action === 'reject') await handleBatchReject()
-    } finally {
-      // Closed even when the call fails, so the page is usable again.
-      setPendingBatch(null)
-    }
+    const ids = Array.from(selectedAppIds)
+    if (!action || ids.length === 0) return
+    const verb = action === 'reject' ? 'reject' : advanceVerb
+    const done = await decide(`Couldn't ${verb} the selected candidates.`, async () => {
+      if (action === 'reject') {
+        await batchSetStatus(ids, 'rejected')
+      } else {
+        await advanceMany(ids)
+        analytics.batchAdvance({ stage: currentStage, count: ids.length })
+      }
+    })
+    // On failure the dialog stays, with the reason and the selection intact.
+    if (!done) return
+    setSelectedAppIds(new Set())
+    setPendingBatch(null)
+  }
+
+  function openBatch(action: 'advance' | 'reject') {
+    setActionError(null)
+    setPendingBatch(action)
+  }
+
+  function closeBatch() {
+    setActionError(null)
+    setPendingBatch(null)
   }
 
   function toggleSelectApp(id: string, e: React.MouseEvent) {
@@ -646,6 +659,22 @@ export default function Deliberation() {
         }
       />
 
+      {actionError && !pendingBatch && (
+        <div
+          role="alert"
+          className="flex items-center justify-between gap-3 rounded-xl border border-danger/30 bg-danger-bg px-4 py-2.5 text-sm font-medium text-danger-fg"
+        >
+          <span>{actionError}</span>
+          <button
+            type="button"
+            onClick={() => setActionError(null)}
+            className="shrink-0 font-semibold underline underline-offset-2"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
+
       {/* Main Interface: 3-column when the right rail (headshot and/or numbers) is open, 2-column when collapsed */}
       <div
         className={`grid min-h-0 flex-1 grid-cols-1 gap-3.5 ${
@@ -675,8 +704,8 @@ export default function Deliberation() {
           onStatusFilterChange={setStatusFilter}
           currentStage={currentStage}
           isFinalStage={isFinalStage}
-          onBatchAdvance={() => setPendingBatch('advance')}
-          onBatchReject={() => setPendingBatch('reject')}
+          onBatchAdvance={() => openBatch('advance')}
+          onBatchReject={() => openBatch('reject')}
           onBatchNotify={handleBatchNotify}
           loading={loading}
           busy={busy}
@@ -741,7 +770,8 @@ export default function Deliberation() {
         names={pendingNames}
         flaggedNames={pendingFlaggedNames}
         isFinalStage={isFinalStage}
-        onClose={() => setPendingBatch(null)}
+        error={actionError}
+        onClose={closeBatch}
         onConfirm={confirmPendingBatch}
         busy={busy}
       />
