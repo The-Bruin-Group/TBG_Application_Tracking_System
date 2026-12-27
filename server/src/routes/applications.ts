@@ -6,6 +6,8 @@ import {
   ApplicationImportRequestSchema,
   ContactInfoSchema,
   CycleQuerySchema,
+  DuplicateDismissSchema,
+  DuplicateKeepSchema,
   WithdrawSchema,
 } from '../types'
 import { authMiddleware } from '../middleware/auth'
@@ -20,6 +22,7 @@ import {
   updateContactInfo,
   withdrawMyApplication,
 } from '../data/applications'
+import { dismissDuplicate, keepOneDuplicate, listDuplicates } from '../data/duplicates'
 import { existingForImport, importApplications } from '../data/intake'
 
 const router = new Hono<AppContext>()
@@ -48,6 +51,29 @@ router.get('/existing', async (c) => {
   const [q, err] = readQuery(c, CycleQuerySchema)
   if (err) return err
   return c.json(await existingForImport(c.env, c.get('actor'), q.cycle_id))
+})
+
+/** GET /api/applications/duplicates?cycle_id — applications that look like one person (admin, #178). */
+router.get('/duplicates', async (c) => {
+  const [q, err] = readQuery(c, CycleQuerySchema)
+  if (err) return err
+  return c.json(await listDuplicates(c.env, c.get('actor'), q.cycle_id))
+})
+
+/** POST /api/applications/duplicates/dismiss — mark a pair as different people (admin). */
+router.post('/duplicates/dismiss', async (c) => {
+  const [payload, err] = await readBody(c, DuplicateDismissSchema)
+  if (err) return err
+  await dismissDuplicate(c.env, c.get('actor'), payload.application_ids)
+  return c.body(null, 204)
+})
+
+/** POST /api/applications/duplicates/keep — keep one application, withdraw the other (admin). */
+router.post('/duplicates/keep', async (c) => {
+  const [payload, err] = await readBody(c, DuplicateKeepSchema)
+  if (err) return err
+  await keepOneDuplicate(c.env, c.get('actor'), payload)
+  return c.body(null, 204)
 })
 
 /** GET /api/applications/mine?cycle_id= — the caller's own application, or null. */

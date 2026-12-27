@@ -3241,6 +3241,26 @@ alter table deliberation_flags enable row level security;
 comment on table deliberation_flags is
   'Admin flags on candidates during one round''s deliberation (#165). Row = flagged. Written only by the Worker.';
 
+-- Likely duplicates are worked out on read; only an admin's "not a duplicate" is kept.
+create table if not exists duplicate_dismissals (
+  application_a_id uuid not null references applications(id) on delete cascade,
+  application_b_id uuid not null references applications(id) on delete cascade,
+  dismissed_by     uuid references users(id) on delete set null,
+  created_at       timestamptz not null default now(),
+  primary key (application_a_id, application_b_id),
+  -- One spelling per pair, so it cannot be recorded twice the other way round.
+  constraint duplicate_dismissals_ordered_ck check (application_a_id < application_b_id)
+);
+
+create index if not exists duplicate_dismissals_b_idx on duplicate_dismissals (application_b_id);
+create index if not exists duplicate_dismissals_dismissed_by_idx on duplicate_dismissals (dismissed_by);
+
+revoke all on table duplicate_dismissals from public, anon, authenticated;
+alter table duplicate_dismissals enable row level security;
+
+comment on table duplicate_dismissals is
+  'Pairs of applications an admin marked as different people (#178). Row = hidden from the duplicate warnings. Written only by the Worker.';
+
 -- Bias-adjusted deliberation votes: the same model as the rubric rounds,
 -- fit_candidate_scores(), with voters as the scorers.
 create or replace function deliberation_scores_adjusted(p_cycle uuid, p_stage stage)
