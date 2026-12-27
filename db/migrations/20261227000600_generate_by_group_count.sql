@@ -1,16 +1,15 @@
 -- ===========================================================================
 -- Generate a chosen number of groups instead of a target group size.
 --
--- The parameter is renamed, which needs a drop. Its default keeps a browser tab
--- opened before the deploy working: it sends no count and gets about one group
--- per five people, as before.
+-- A new function rather than a change to generate_pnm_groups: this runs before
+-- the new Worker is live, and Regenerate deletes the groups before it draws, so
+-- the running Worker must still find the function it calls. Drop
+-- generate_pnm_groups in a later migration, once nothing calls it.
 -- ===========================================================================
 
 begin;
 
-drop function generate_pnm_groups(uuid, stage, integer);
-
-create function generate_pnm_groups(
+create function draw_pnm_groups(
   p_cycle uuid,
   p_stage stage,
   p_groups integer default null
@@ -127,7 +126,7 @@ begin
 end;
 $$;
 
-revoke all on function generate_pnm_groups(uuid, stage, integer) from public, anon, authenticated;
-grant execute on function generate_pnm_groups(uuid, stage, integer) to service_role;
+revoke all on function draw_pnm_groups(uuid, stage, integer) from public, anon, authenticated;
+grant execute on function draw_pnm_groups(uuid, stage, integer) to service_role;
 
 commit;

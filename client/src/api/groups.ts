@@ -256,7 +256,7 @@ export async function swapPnmGroupMembers(
  * the ids already in a group to find the applicants who advanced after the draw
  * and are currently sitting in no group at all.
  *
- * Eligibility mirrors generate_pnm_groups: this cycle, this stage, not withdrawn.
+ * Eligibility mirrors draw_pnm_groups: this cycle, this stage, not withdrawn.
  */
 export async function listGroupableApplicants(
   cycleId: string,

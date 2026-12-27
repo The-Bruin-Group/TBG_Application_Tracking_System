@@ -14,7 +14,7 @@ export interface GroupPlan {
 
 /**
  * What drawing these people into `wanted` groups would make, or null with nobody
- * to draw. Mirrors generate_pnm_groups, which does the drawing: each pool gets
+ * to draw. Mirrors draw_pnm_groups, which does the drawing: each pool gets
  * its own groups, shared out by headcount.
  */
 export function planGroups(people: { pool: ApplicantPool }[], wanted: number | null): GroupPlan | null {

@@ -28,7 +28,7 @@ let deleteResult: boolean
 let rpcError: { code: string; message: string } | null
 
 const RESULTS: Record<string, unknown> = {
-  generate_pnm_groups: { groups_created: 4, applicants_assigned: 19 },
+  draw_pnm_groups: { groups_created: 4, applicants_assigned: 19 },
   claim_pnm_group_for_actor: { group_id: GROUP_ID, stage: 'coffee_chat', assignments_created: 5 },
   reset_pnm_groups: { groups_removed: 4 },
   move_pnm_group_member_for_actor: {
@@ -154,7 +154,7 @@ describe('groups', () => {
     assert.deepEqual(await gen.json(), { groups_created: 4, applicants_assigned: 19 })
     const reset = await call('POST', '/api/groups/reset', ADMIN.id, RESET)
     assert.deepEqual(await reset.json(), { groups_removed: 4 })
-    assert.deepEqual(captured.rpcs.map((r) => r.name), ['generate_pnm_groups', 'reset_pnm_groups'])
+    assert.deepEqual(captured.rpcs.map((r) => r.name), ['draw_pnm_groups', 'reset_pnm_groups'])
     assert.deepEqual(captured.rpcs[0].body, { p_cycle: CYCLE_ID, p_stage: 'coffee_chat', p_groups: 4 })
   })
 

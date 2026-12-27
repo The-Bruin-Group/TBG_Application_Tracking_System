@@ -675,7 +675,7 @@ create trigger pnm_group_members_capacity before insert or update on pnm_group_m
 --
 -- Draws only people who are not in a group yet, so an admin can make some groups
 -- by hand and generate the rest.
-create or replace function generate_pnm_groups(
+create or replace function draw_pnm_groups(
   p_cycle uuid,
   p_stage stage,
   p_groups integer default null
@@ -792,6 +792,152 @@ begin
 end;
 $$;
 
+-- The draw by group size that draw_pnm_groups replaced. Kept only so the Worker
+-- being replaced still works mid-deploy; drop it once nothing calls it.
+create or replace function generate_pnm_groups(
+  p_cycle uuid,
+  p_stage stage,
+  p_size integer default 5
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  freshman_ids uuid[] := '{}';
+  sophomore_ids uuid[] := '{}';
+  batch uuid[];
+  group_id uuid;
+  group_n integer := 0;
+  created_n integer := 0;
+  assigned_n integer := 0;
+  label_prefix text;
+  
+  n_fresh integer;
+  g_fresh integer;
+  base_fresh integer;
+  extra_fresh integer;
+  take_fresh integer;
+  i integer;
+
+  n_soph integer;
+  g_soph integer;
+  base_soph integer;
+  extra_soph integer;
+  take_soph integer;
+  v_phase round_phase;
+begin
+
+  -- The lock keeps a group being made by hand from taking the same label.
+  select current_phase into v_phase from cycles where id = p_cycle for update;
+
+  if v_phase is distinct from 'setup' then
+    raise exception 'groups can only be generated during the setup phase' using errcode = 'P0001';
+  end if;
+
+  if p_stage not in ('coffee_chat', 'group_showcase') then
+    raise exception 'PNM groups can only be generated for coffee_chat or group_showcase';
+  end if;
+
+  if p_size < 2 or p_size > 12 then
+    raise exception 'group size must be between 2 and 12, got %', p_size;
+  end if;
+
+  label_prefix := case
+    when p_stage = 'coffee_chat' then 'Coffee Chat Group '
+    else 'Group Showcase Group '
+  end;
+
+  -- Number on from the groups already there.
+  select coalesce(max(substring(label from '\d+$')::integer), 0) into group_n
+  from pnm_groups
+  where cycle_id = p_cycle and stage = p_stage and label like label_prefix || '%';
+
+  select coalesce(array_agg(id order by random()), '{}')
+    into freshman_ids
+  from applications
+  where cycle_id = p_cycle
+    and stage = p_stage
+    and status not in ('withdrawn', 'rejected')
+    and pool = 'freshman'
+    and not exists (
+      select 1 from pnm_group_members m where m.application_id = applications.id and m.stage = p_stage
+    );
+
+  select coalesce(array_agg(id order by random()), '{}')
+    into sophomore_ids
+  from applications
+  where cycle_id = p_cycle
+    and stage = p_stage
+    and status not in ('withdrawn', 'rejected')
+    and pool = 'sophomore_plus'
+    and not exists (
+      select 1 from pnm_group_members m where m.application_id = applications.id and m.stage = p_stage
+    );
+
+  if cardinality(freshman_ids) + cardinality(sophomore_ids) = 0
+     and exists (select 1 from pnm_groups where cycle_id = p_cycle and stage = p_stage) then
+    raise exception 'everyone in this round is already in a group' using errcode = 'P0001';
+  end if;
+
+  -- 1. Balanced partitioning for pure Freshman groups
+  n_fresh := coalesce(array_length(freshman_ids, 1), 0);
+  if n_fresh > 0 then
+    g_fresh := greatest(1, round(n_fresh::numeric / p_size::numeric)::integer);
+    base_fresh := n_fresh / g_fresh;
+    extra_fresh := n_fresh % g_fresh;
+
+    for i in 1..g_fresh loop
+      take_fresh := case when i <= extra_fresh then base_fresh + 1 else base_fresh end;
+      batch := freshman_ids[1:take_fresh];
+      freshman_ids := freshman_ids[take_fresh + 1:coalesce(array_length(freshman_ids, 1), 0)];
+      group_n := group_n + 1;
+
+      insert into pnm_groups (cycle_id, stage, label, pool, capacity)
+      values (p_cycle, p_stage, label_prefix || group_n, 'freshman', greatest(p_size, take_fresh))
+      returning id into group_id;
+
+      insert into pnm_group_members (group_id, stage, application_id)
+      select group_id, p_stage, unnest(batch);
+
+      created_n := created_n + 1;
+      assigned_n := assigned_n + coalesce(array_length(batch, 1), 0);
+    end loop;
+  end if;
+
+  -- 2. Balanced partitioning for pure Sophomore+ groups
+  n_soph := coalesce(array_length(sophomore_ids, 1), 0);
+  if n_soph > 0 then
+    g_soph := greatest(1, round(n_soph::numeric / p_size::numeric)::integer);
+    base_soph := n_soph / g_soph;
+    extra_soph := n_soph % g_soph;
+
+    for i in 1..g_soph loop
+      take_soph := case when i <= extra_soph then base_soph + 1 else base_soph end;
+      batch := sophomore_ids[1:take_soph];
+      sophomore_ids := sophomore_ids[take_soph + 1:coalesce(array_length(sophomore_ids, 1), 0)];
+      group_n := group_n + 1;
+
+      insert into pnm_groups (cycle_id, stage, label, pool, capacity)
+      values (p_cycle, p_stage, label_prefix || group_n, 'sophomore_plus', greatest(p_size, take_soph))
+      returning id into group_id;
+
+      insert into pnm_group_members (group_id, stage, application_id)
+      select group_id, p_stage, unnest(batch);
+
+      created_n := created_n + 1;
+      assigned_n := assigned_n + coalesce(array_length(batch, 1), 0);
+    end loop;
+  end if;
+
+  return jsonb_build_object(
+    'groups_created', created_n,
+    'applicants_assigned', assigned_n
+  );
+end;
+$$;
+
 -- Claiming a group: the member becomes one of its hosts for the round and gets a
 -- review assignment for each applicant in it. The logic lives in
 -- claim_pnm_group_core, which takes the member explicitly and no client role may
@@ -885,7 +1031,7 @@ revoke all on function claim_pnm_group_for_actor(uuid, uuid) from public, anon, 
 grant execute on function claim_pnm_group_for_actor(uuid, uuid) to service_role;
 
 -- Clear a round's groups so an admin can regenerate from scratch — the way to
--- reshuffle everyone, since generate_pnm_groups leaves existing groups alone.
+-- reshuffle everyone, since draw_pnm_groups leaves existing groups alone.
 -- Deleting the groups cascades their members and hosts; the grading claims those
 -- hosts created (review_assignments for this stage) are cleared too, so the
 -- reshuffle starts clean. Submitted grades live in `reviews` and are left
@@ -932,6 +1078,8 @@ end;
 $$;
 
 grant execute on function generate_pnm_groups(uuid, stage, integer) to service_role;
+revoke all on function draw_pnm_groups(uuid, stage, integer) from public, anon, authenticated;
+grant execute on function draw_pnm_groups(uuid, stage, integer) to service_role;
 grant execute on function reset_pnm_groups(uuid, stage) to service_role;
 
 -- Derive a group's pool from the applicants actually in it. Groups are drawn
@@ -1544,7 +1692,7 @@ begin
     raise exception 'rejected applicants cannot be grouped' using errcode = 'P0001';
   end if;
 
-  -- Named and numbered as generate_pnm_groups does, so the two mix.
+  -- Named and numbered as draw_pnm_groups does, so the two mix.
   v_prefix := case when p_stage = 'coffee_chat' then 'Coffee Chat Group ' else 'Group Showcase Group ' end;
   select v_prefix || coalesce(max(substring(label from '\d+$')::integer), 0) + 1 into v_label
   from pnm_groups
