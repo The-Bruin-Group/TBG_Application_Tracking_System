@@ -189,20 +189,48 @@ export function readDraft<Form>(raw: string | null, base?: string): ApplicationD
 
 export const wordLimit = (q: Pick<Question, 'word_limit'>): number => q.word_limit || 250
 
+type AnswerRules = Pick<Question, 'type' | 'options' | 'is_required' | 'word_limit'>
+
 /**
- * Whether an answer may be submitted. Only written answers have a word limit;
- * a choice must be one of the options as they stand now, so an answer restored
- * from an old draft is caught if the admin has since reworded the question.
+ * What is wrong with an answer, or null when it may be submitted. Only written
+ * answers have a word limit; a choice must be one of the options as they stand
+ * now, so an answer restored from an old draft is caught if the admin has since
+ * reworded the question.
  */
-export function answerIsValid(
-  q: Pick<Question, 'type' | 'options' | 'is_required' | 'word_limit'>,
-  answer: string,
-): boolean {
-  if (!answer.trim()) return !q.is_required
+function answerProblem(q: AnswerRules, answer: string): string | null {
+  if (!answer.trim()) return q.is_required ? 'Please answer' : null
   if (q.type === 'text') {
     const words = countWords(answer)
-    return words <= wordLimit(q) && (words > 0 || !q.is_required)
+    if (words > wordLimit(q)) return `Your answer is ${words} words, over the ${wordLimit(q)}-word limit, for`
+    return words === 0 && q.is_required ? 'Please answer' : null
   }
   const chosen = q.type === 'checkbox' ? selectedOptions(answer) : [answer]
-  return chosen.every((c) => q.options.includes(c))
+  return chosen.every((c) => q.options.includes(c)) ? null : 'The options have changed, so please answer again:'
+}
+
+export const answerIsValid = (q: AnswerRules, answer: string): boolean => answerProblem(q, answer) === null
+
+/** The first problem in step 2, naming its question, or null when it is ready. */
+export function answersProblem(
+  questions: (AnswerRules & Pick<Question, 'id' | 'prompt'>)[],
+  responses: Record<string, string>,
+): string | null {
+  for (const q of questions) {
+    const problem = answerProblem(q, responses[q.id] ?? '')
+    if (problem) return `${problem} \u201c${q.prompt.length > 80 ? `${q.prompt.slice(0, 80).trimEnd()}\u2026` : q.prompt}\u201d`
+  }
+  return null
+}
+
+/** Which files step 3 still needs, or null when it is ready. */
+export function filesProblem(
+  form: { resume_filename: string; name_blocked_resume_filename: string; headshot_filename: string },
+  config: Cycle['field_config'],
+): string | null {
+  const missing = [
+    fieldEnabled(config, 'resume') && !form.resume_filename && 'resume',
+    fieldEnabled(config, 'name_blocked_resume') && !form.name_blocked_resume_filename && 'name-blocked resume',
+    fieldEnabled(config, 'headshot') && !form.headshot_filename && 'headshot photo',
+  ].filter(Boolean)
+  return missing.length > 0 ? `Please upload: ${missing.join(', ')}.` : null
 }

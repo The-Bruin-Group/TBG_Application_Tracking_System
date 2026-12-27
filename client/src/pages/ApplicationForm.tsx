@@ -14,7 +14,7 @@ import { uploadApplicationDocument } from '../lib/documents'
 import { IMAGE_ACCEPT } from '../lib/imageUploads'
 import { UCLA_MINORS } from '../lib/uclaData'
 import { useAsync } from '../components/useAsync'
-import { Card, EmptyState, LoadError, SectionHeading, Skeleton, formatDateTime } from '../components/ui'
+import { Card, EmptyState, LoadError, SectionHeading, Skeleton, formatDateTime, formatDeadline } from '../components/ui'
 import { CheckIcon } from '../components/icons'
 import {
   HEAR_ABOUT_LABELS,
@@ -28,9 +28,10 @@ import {
 import { analytics } from '../lib/analytics'
 import { AnswerField } from '../components/AnswerField'
 import {
-  answerIsValid,
+  answersProblem,
   applicationWindow,
   fieldEnabled,
+  filesProblem,
   gpaQuestion,
   gradYearRange,
   majorOptions,
@@ -47,16 +48,14 @@ const HEAR_ABOUT_OPTIONS = (Object.keys(HEAR_ABOUT_LABELS) as HearAbout[]).map((
   label: HEAR_ABOUT_LABELS[value],
 }))
 
-// The common case; the accepted range comes from the cycle (gradYearRange).
-const DEFAULT_GRAD_YEAR = new Date().getFullYear() + 4
-
 const initialFormState = {
   first_name: '',
   middle_name: '',
   last_name: '',
   email: '',
   phone: '',
-  grad_year: DEFAULT_GRAD_YEAR,
+  // Empty, not a guess: with years at UCLA it decides who counts as a transfer.
+  grad_year: 0,
   standing: '' as Standing | '',
   primary_major: '',
   secondary_major: '',
@@ -120,7 +119,7 @@ function fromApplication(app: Application): { form: FormState; responses: Record
       last_name: app.last_name ?? '',
       email: app.email ?? '',
       phone: app.phone ?? '',
-      grad_year: app.grad_year ?? DEFAULT_GRAD_YEAR,
+      grad_year: app.grad_year ?? 0,
       standing: app.standing ?? '',
       primary_major: primary,
       secondary_major: secondary,
@@ -203,6 +202,7 @@ export default function ApplicationForm() {
   }, [user.id, cycle?.id])
 
   const status = applicationWindow(cycle)
+  const deadline = cycle ? formatDeadline(cycle.applications_close_at) : 'the deadline'
   const isPastDeadline = status !== 'open'
   const editing = Boolean(existingApp)
 
@@ -364,12 +364,10 @@ export default function ApplicationForm() {
   )
   const step1Valid = step1Problem === null
 
-  const step2Valid = questions.every((q) => answerIsValid(q, responses[q.id] ?? ''))
-
-  const step3Valid =
-    (!asks('resume') || Boolean(form.resume_filename)) &&
-    (!asks('name_blocked_resume') || Boolean(form.name_blocked_resume_filename)) &&
-    (!asks('headshot') || Boolean(form.headshot_filename))
+  const step2Problem = answersProblem(questions, responses)
+  const step2Valid = step2Problem === null
+  const step3Problem = filesProblem(form, cycle?.field_config)
+  const step3Valid = step3Problem === null
 
   const allStepsValid = step1Valid && step2Valid && step3Valid
 
@@ -383,7 +381,7 @@ export default function ApplicationForm() {
     }
 
     if (!allStepsValid) {
-      setError('Please resolve all validation errors on previous steps before submitting.')
+      setError(step1Problem ?? step2Problem ?? step3Problem)
       return
     }
 
@@ -621,8 +619,8 @@ export default function ApplicationForm() {
           title={editing ? 'Edit your application' : 'Submit your application'}
           subtitle={
             editing
-              ? 'Update any field and save your changes before the deadline.'
-              : 'Complete the 4 steps below to apply to The Bruin Group.'
+              ? `Update any field and save your changes by ${deadline}.`
+              : `Complete the 4 steps below by ${deadline} to apply to The Bruin Group.`
           }
         />
         {lastSaved && (
@@ -687,10 +685,10 @@ export default function ApplicationForm() {
                 {isCompleted && !isCurrent ? <CheckIcon className="h-4 w-4" /> : step.id}
               </div>
               <div className="min-w-0 flex-1">
-                <p className={`text-xs font-semibold truncate ${isCurrent ? 'text-bruin-900' : 'text-slate-700'}`}>
+                <p className={`text-xs font-semibold sm:truncate ${isCurrent ? 'text-bruin-900' : 'text-slate-700'}`}>
                   {step.title}
                 </p>
-                <p className="text-[11px] text-slate-400 truncate">{step.desc}</p>
+                <p className="hidden text-[11px] text-slate-400 truncate sm:block">{step.desc}</p>
               </div>
             </button>
           )
@@ -795,7 +793,7 @@ export default function ApplicationForm() {
                   <p className="text-xs font-normal text-slate-400">
                     {editing
                       ? 'Locked after submission — contact an admin if this needs to change.'
-                      : 'Transfers: count only your years at UCLA, so choose 0 – 1 if this is your first.'}
+                      : 'Transfers: count only your years at UCLA, so choose 0 – 1 if this is your first. You can’t change this after you submit.'}
                   </p>
                 </label>
 
@@ -806,6 +804,7 @@ export default function ApplicationForm() {
                     type="number"
                     min={gradYears.min}
                     max={gradYears.max}
+                    placeholder="YYYY"
                     value={form.grad_year || ''}
                     onChange={(e) => updateField('grad_year', Number(e.target.value))}
                     className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:ring-1 focus:ring-bruin-500"
@@ -1259,7 +1258,13 @@ export default function ApplicationForm() {
             </div>
           )}
 
-          {error && <p className="text-sm font-medium text-danger" role="alert">{error}</p>}
+          {/* A restored draft can open on step 4 with an earlier step unfinished,
+              where the submit button is disabled and would not say why. */}
+          {(error || (currentStep === 4 && !allStepsValid)) && (
+            <p className="text-sm font-medium text-danger" role="alert">
+              {error || step1Problem || step2Problem || step3Problem}
+            </p>
+          )}
 
           {/* Stepper Navigation Controls */}
           <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-4">
@@ -1290,18 +1295,9 @@ export default function ApplicationForm() {
                   key={`btn-continue-${currentStep}`}
                   type="button"
                   onClick={() => {
-                    if (currentStep === 1 && step1Problem) {
-                      setError(step1Problem)
-                      return
-                    }
-                    if (currentStep === 2 && !step2Valid) {
-                      setError(
-                        'Please answer every required question, within the word limits.',
-                      )
-                      return
-                    }
-                    if (currentStep === 3 && !step3Valid) {
-                      setError('Please upload every file marked with *.')
+                    const problem = [step1Problem, step2Problem, step3Problem][currentStep - 1]
+                    if (problem) {
+                      setError(problem)
                       return
                     }
                     goToStep(currentStep + 1)
