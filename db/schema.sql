@@ -3400,6 +3400,26 @@ alter table deliberation_flags enable row level security;
 comment on table deliberation_flags is
   'Admin flags on candidates during one round''s deliberation (#165). Row = flagged. Written only by the Worker.';
 
+-- Which rounds' decisions each candidate has been emailed about, so an email for
+-- one round doesn't count as the next one's. The Final Round's decision moves
+-- people on to 'decision', so all three last stages share the group_showcase row.
+-- Written only by the Worker (server/src/data/deliberation.ts recordNotified).
+create table if not exists application_notifications (
+  application_id uuid not null references applications(id) on delete cascade,
+  stage          stage not null check (stage in ('application', 'coffee_chat', 'group_showcase')),
+  sent_at        timestamptz not null default now(),
+  sent_by        uuid references users(id) on delete set null,
+  primary key (application_id, stage)
+);
+
+create index if not exists application_notifications_sent_by_idx on application_notifications (sent_by);
+
+revoke all on table application_notifications from public, anon, authenticated;
+alter table application_notifications enable row level security;
+
+comment on table application_notifications is
+  'One row per candidate and round whose decision email has gone out; sent_at is the latest. Written only by the Worker.';
+
 -- Likely duplicates are worked out on read; only an admin's "not a duplicate" is kept.
 create table if not exists duplicate_dismissals (
   application_a_id uuid not null references applications(id) on delete cascade,

@@ -680,21 +680,10 @@ export type CreateMakeupGroupPayload = z.infer<typeof CreateMakeupGroupSchema>
 export const UpdateMakeupGroupSchema = z.object(MakeupDetails)
 export type UpdateMakeupGroupPayload = z.infer<typeof UpdateMakeupGroupSchema>
 
-export const NotifyCandidatesSchema = z.object({
-  appIds: z.array(z.string().uuid()).max(2000).optional(),
-  app_ids: z.array(z.string().uuid()).max(2000).optional(),
-}).transform((data) => {
-  const appIds = data.appIds || data.app_ids
-  if (!appIds) throw new Error('Missing appIds')
-  return {
-    app_ids: appIds,
-  }
-})
-
 const TemplateOverrideSchema = z.object({
   subject: z.string().min(1).max(500),
   html_body: z.string().min(1).max(100000),
-  text_body: z.string().max(100000).optional(),
+  text_body: z.string().max(100000).nullish(),
 })
 
 export const NotifyRoundCandidatesSchema = z.object({
@@ -726,6 +715,7 @@ export const NotifyRoundCandidatesSchema = z.object({
   rejected_template_override: data.rejected_template_override || data.rejectedTemplateOverride,
   skip_already_notified: data.skipAlreadyNotified !== undefined ? data.skipAlreadyNotified : data.skip_already_notified,
 }))
+export type NotifyRoundCandidatesPayload = z.infer<typeof NotifyRoundCandidatesSchema>
 
 export const EmailTemplateSchema = z.object({
   id: z.string().uuid().optional(),

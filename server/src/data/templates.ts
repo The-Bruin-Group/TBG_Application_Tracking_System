@@ -18,41 +18,56 @@ export interface EmailTemplate {
 /** Named rather than `*`, so a column added later is not returned by accident. */
 const TEMPLATE_COLUMNS = 'id, cycle_id, template_type, subject, html_body, text_body, updated_at, updated_by'
 
-/** A cycle's templates, or the global defaults when `cycleId` is null. */
-export async function listTemplates(env: Bindings, actor: Actor, cycleId: string | null): Promise<EmailTemplate[]> {
-  requireAdmin(actor)
-
-  let query = serviceClient(env).from('email_templates').select(TEMPLATE_COLUMNS)
-  query = cycleId === null ? query.is('cycle_id', null) : query.eq('cycle_id', cycleId)
-
-  const { data, error } = await query
-  if (error) throw new Error(`template list failed: ${error.message}`)
-  return (data ?? []) as EmailTemplate[]
+/** What is sent for a type nobody has saved a template for. */
+const DEFAULT_EMAIL_TEMPLATES: Record<string, Pick<EmailTemplate, 'subject' | 'html_body'>> = {
+  coffee_chat: {
+    subject: 'Invitation to TBG Coffee Chats',
+    html_body: '<p>Dear {{first_name}},</p><p>Congratulations! We are excited to invite you to the Coffee Chat round for {{cycle_name}}.</p>',
+  },
+  group_showcase: {
+    subject: 'Invitation to Group Showcase & Final Round',
+    html_body: '<p>Dear {{first_name}},</p><p>Congratulations! We are thrilled to invite you to the Group Showcase and Final Round for {{cycle_name}}.</p>',
+  },
+  accepted: {
+    subject: 'Welcome to The Bruin Group!',
+    html_body: '<p>Dear {{first_name}},</p><p>Congratulations! We are delighted to offer you admission to The Bruin Group for {{cycle_name}}.</p>',
+  },
+  rejected: {
+    subject: 'Update regarding your application to The Bruin Group',
+    html_body: '<p>Dear {{first_name}},</p><p>Thank you very much for your interest in The Bruin Group and for participating in {{cycle_name}}. While we were impressed by your background, we are unfortunately unable to offer you a spot at this time due to class size constraints.</p><p>We wish you the very best in all your future endeavors.</p>',
+  },
 }
 
+/** The template a cycle uses for one type; no id if it is the built-in copy. */
+type EffectiveTemplate = Pick<EmailTemplate, 'cycle_id' | 'template_type' | 'subject' | 'html_body' | 'text_body'> &
+  Partial<EmailTemplate>
+
 /**
- * Every template that applies to a cycle, by type: the cycle's own where it has
- * one, the global default otherwise. For sending decision emails. Admin only.
- * A failed read resolves to no templates, so the caller's built-in copy is used.
+ * The template in use for every type: the cycle's own where it has one, then
+ * the global one, then the built-in copy. Null for the global ones alone. Admin
+ * only. A failed read throws: falling back to the built-in copy would send
+ * candidates something the admin never wrote.
  */
 export async function templatesForCycle(
   env: Bindings,
   actor: Actor,
-  cycleId: string,
-): Promise<Map<string, EmailTemplate>> {
+  cycleId: string | null,
+): Promise<Map<string, EffectiveTemplate>> {
   requireAdmin(actor)
 
-  const { data, error } = await serviceClient(env)
-    .from('email_templates')
-    .select(TEMPLATE_COLUMNS)
-    .or(`cycle_id.eq.${cycleId},cycle_id.is.null`)
-
-  if (error) console.warn('Failed to fetch custom templates, falling back to defaults:', error.message)
+  const query = serviceClient(env).from('email_templates').select(TEMPLATE_COLUMNS)
+  const { data, error } = await (cycleId === null
+    ? query.is('cycle_id', null)
+    : query.or(`cycle_id.eq.${cycleId},cycle_id.is.null`))
+  if (error) throw new Error(`template read failed: ${error.message}`)
 
   const rows = (data ?? []) as EmailTemplate[]
-  const byType = new Map<string, EmailTemplate>()
+  const byType = new Map<string, EffectiveTemplate>()
+  for (const [type, copy] of Object.entries(DEFAULT_EMAIL_TEMPLATES)) {
+    byType.set(type, { cycle_id: null, template_type: type, text_body: null, ...copy })
+  }
   for (const t of rows.filter((t) => !t.cycle_id)) byType.set(t.template_type, t)
-  for (const t of rows.filter((t) => t.cycle_id === cycleId)) byType.set(t.template_type, t)
+  for (const t of rows.filter((t) => t.cycle_id && t.cycle_id === cycleId)) byType.set(t.template_type, t)
   return byType
 }
 
