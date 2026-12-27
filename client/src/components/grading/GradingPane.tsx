@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import type { Application, GradeCategory, NoteField, Review, RubricBand, Stage } from '../../types'
-import { NOTE_MAX_LENGTH, NOTE_WARN_REMAINING, STAGE_LABELS, isLiveRound } from '../../types'
+import { NOTE_MAX_LENGTH, NOTE_WARN_REMAINING, roundLabel, STAGE_LABELS, isLiveRound } from '../../types'
 import { Card, formatDate } from '../ui'
 import { useMediaQuery } from '../../lib/useMediaQuery'
 import { CandidateIdentity, FinalRoundBar, NavArrows } from './GradingNav'
@@ -245,7 +245,7 @@ export function GradingPane({
 
           <div className="ml-auto flex flex-wrap items-center gap-2">
             <span className="rounded-full bg-white/15 px-3 py-1.5 text-xs font-semibold uppercase tracking-wide">
-              {STAGE_LABELS[app.stage]}
+              {roundLabel(app.stage)}
             </span>
             <span className="rounded-full bg-gold-500 px-3 py-1.5 text-xs font-semibold uppercase tracking-wide text-bruin-900">
               Applied {formatDate(app.submitted_at)}
@@ -258,7 +258,7 @@ export function GradingPane({
 
           <div className="flex flex-wrap items-center gap-2">
             <span className="rounded-full bg-white/15 px-3 py-1.5 text-xs font-semibold uppercase tracking-wide">
-              {STAGE_LABELS[app.stage]}
+              {roundLabel(app.stage)}
             </span>
             <span className="rounded-full bg-gold-500 px-3 py-1.5 text-xs font-semibold uppercase tracking-wide text-bruin-900">
               Applied {formatDate(app.submitted_at)}

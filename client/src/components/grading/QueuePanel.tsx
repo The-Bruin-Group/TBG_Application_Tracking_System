@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Application, Review, Stage } from '../../types'
-import { STAGE_LABELS, overallScore } from '../../types'
+import { roundLabel, overallScore } from '../../types'
 import { matchesPerson } from '../../lib/personSearch'
 import { Avatar, Drawer } from '../ui'
 
@@ -54,7 +54,7 @@ export function QueueRowButton({
           )}
         </span>
         <span className="block truncate text-xs text-slate-500">
-          {interview ?? (app.major || STAGE_LABELS[app.stage])}
+          {interview ?? (app.major || roundLabel(app.stage))}
         </span>
       </span>
     </button>

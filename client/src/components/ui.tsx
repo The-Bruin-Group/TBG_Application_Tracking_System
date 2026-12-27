@@ -1,6 +1,5 @@
 import {
   useEffect,
-  useId,
   useRef,
   useState,
   type ButtonHTMLAttributes,
@@ -8,7 +7,7 @@ import {
   type ReactNode,
 } from 'react'
 import type { ApplicationStatus, Stage, VoteChoice } from '../types'
-import { STAGE_LABELS } from '../types'
+import { roundLabel } from '../types'
 import { useCycle } from '../context/CycleContext'
 import { useBodyScrollLock } from '../lib/useBodyScrollLock'
 import { headshotThumbUrl } from '../lib/headshots'
@@ -126,7 +125,7 @@ export function StageBadge({ stage }: { stage: Stage }) {
       }`}
     >
       <span className="h-1.5 w-1.5 rounded-full bg-current" aria-hidden />
-      {STAGE_LABELS[stage]}
+      {roundLabel(stage)}
     </span>
   )
 }
@@ -520,6 +519,9 @@ const FOCUSABLE = [
   '[tabindex]:not([tabindex="-1"])',
 ].join(',')
 
+/** Every open dialog, the top one last. Only that one answers the keyboard. */
+const openDialogs: object[] = []
+
 /**
  * What every modal owes the keyboard: focus moves in and later goes back, Tab
  * stays inside, Escape closes, and the page behind doesn't scroll. Put the
@@ -527,21 +529,31 @@ const FOCUSABLE = [
  */
 function useDialog(onClose: () => void) {
   const panelRef = useRef<HTMLDivElement>(null)
+  // Read while rendering: by the time an effect runs, an autoFocus field inside
+  // the panel already has the focus.
+  const [opener] = useState(() => (typeof document === 'undefined' ? null : (document.activeElement as HTMLElement | null)))
   useBodyScrollLock(true)
+
+  useEffect(() => {
+    openDialogs.push(panelRef)
+    return () => void openDialogs.splice(openDialogs.indexOf(panelRef), 1)
+  }, [])
 
   // Send focus into the panel on open and put it back where it came from on
   // close, so dismissing a drawer returns the keyboard to the control that
   // opened it rather than the top of the document.
   useEffect(() => {
-    const previous = document.activeElement as HTMLElement | null
     const panel = panelRef.current
-    const first = panel?.querySelector<HTMLElement>(FOCUSABLE)
-    ;(first ?? panel)?.focus()
-    return () => previous?.focus?.()
-  }, [])
+    if (!panel?.contains(document.activeElement)) {
+      const first = panel?.querySelector<HTMLElement>(FOCUSABLE)
+      ;(first ?? panel)?.focus()
+    }
+    return () => opener?.focus?.()
+  }, [opener])
 
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
+      if (openDialogs.at(-1) !== panelRef) return
       if (event.key === 'Escape') {
         onClose()
         return
@@ -642,9 +654,45 @@ export function Drawer({
 }
 
 /**
- * A small centred dialog. Mounting it opens it; unmount to close. Clicking
- * outside does nothing, because these hold things people have typed.
+ * A centred dialog, sized and padded by `className`. Mounting it opens it;
+ * unmount to close. Clicking outside does nothing unless `closeOnBackdrop`,
+ * because most of these hold things people have typed or are about to confirm.
  */
+export function Dialog({
+  label,
+  onClose,
+  closeOnBackdrop = false,
+  className = 'max-w-md p-6',
+  children,
+}: {
+  /** Accessible name for the dialog: its heading. */
+  label: string
+  onClose: () => void
+  closeOnBackdrop?: boolean
+  className?: string
+  children: ReactNode
+}) {
+  const panelRef = useDialog(onClose)
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4 backdrop-blur-xs"
+      onClick={(e) => closeOnBackdrop && e.target === e.currentTarget && onClose()}
+    >
+      <div
+        ref={panelRef}
+        role="dialog"
+        aria-modal="true"
+        aria-label={label}
+        tabIndex={-1}
+        className={`relative w-full rounded-2xl bg-white shadow-xl outline-none ${className}`}
+      >
+        {children}
+      </div>
+    </div>
+  )
+}
+
+/** A small dialog with a title: a question, or a short form. */
 export function Modal({
   title,
   onClose,
@@ -656,31 +704,19 @@ export function Modal({
   tone?: 'default' | 'danger'
   children: ReactNode
 }) {
-  const panelRef = useDialog(onClose)
-  const titleId = useId()
   const danger = tone === 'danger'
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4 backdrop-blur-xs">
-      <div
-        ref={panelRef}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={titleId}
-        tabIndex={-1}
-        className={`max-h-full w-full max-w-md space-y-4 overflow-y-auto rounded-2xl border bg-white p-6 shadow-xl outline-none ${
-          danger ? 'border-danger/30' : 'border-slate-200'
-        }`}
-      >
-        <h3 id={titleId} className={`text-base font-bold ${danger ? 'text-danger-fg' : 'text-slate-900'}`}>
-          {title}
-        </h3>
-        {children}
-      </div>
-    </div>
+    <Dialog
+      label={title}
+      onClose={onClose}
+      className={`max-h-full max-w-md space-y-4 overflow-y-auto border p-6 ${danger ? 'border-danger/30' : 'border-slate-200'}`}
+    >
+      <h3 className={`text-base font-bold ${danger ? 'text-danger-fg' : 'text-slate-900'}`}>{title}</h3>
+      {children}
+    </Dialog>
   )
 }
 
-/** Consistent date formatting across screens. */
 export function formatDate(iso: string, opts?: Intl.DateTimeFormatOptions) {
   return new Date(iso).toLocaleDateString(undefined, {
     month: 'short',

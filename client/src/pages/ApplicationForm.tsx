@@ -25,9 +25,9 @@ import { ApplicantForm, stepProblem } from '../components/application/ApplicantF
 import {
   applicationWindow,
   blankApplication,
+  fromApplication,
   gpaQuestion,
   readDraft,
-  splitMajors,
   type ApplicationFormState,
 } from '../lib/applicationForm'
 import { formSteps } from '../lib/formLayout'
@@ -47,46 +47,6 @@ function documentStatusLabel(
   if (status === 'pending' || status === 'failed') return 'Could not be imported — please contact us'
   // A cycle can switch a file off, so having none is normal, not an upload.
   return filename || (path ? 'Uploaded' : 'Not provided')
-}
-
-/** A submitted application as the form holds it: what editing starts from. */
-function fromApplication(app: Application): { form: ApplicationFormState; responses: Record<string, string> } {
-  const rawMajors = app.majors ?? app.major ?? ''
-  const { primary, secondary } = splitMajors(rawMajors)
-  const responses: Record<string, string> = {}
-  for (const r of app.responses) {
-    if (r.prompt_id) responses[r.prompt_id] = r.answer
-  }
-  return {
-    responses,
-    form: {
-      first_name: app.first_name ?? '',
-      middle_name: app.middle_name ?? '',
-      last_name: app.last_name ?? '',
-      email: app.email ?? '',
-      phone: app.phone ?? '',
-      grad_year: app.grad_year ?? 0,
-      standing: app.standing ?? '',
-      primary_major: primary,
-      secondary_major: secondary,
-      majors: rawMajors,
-      minor: app.minor ?? '',
-      gpa: app.gpa ?? 0,
-      hear_about: app.hear_about ?? [],
-      resume_filename: app.resume_filename ?? '',
-      resume_storage_path: app.resume_url ?? '',
-      resume_preview_url: app.resume_url ?? '',
-      resume_byte_size: 0,
-      name_blocked_resume_filename: app.name_blocked_resume_filename ?? '',
-      name_blocked_resume_storage_path: app.name_blocked_resume_url ?? '',
-      name_blocked_resume_preview_url: app.name_blocked_resume_url ?? '',
-      name_blocked_resume_byte_size: 0,
-      headshot_filename: app.headshot_filename ?? '',
-      headshot_storage_path: app.headshot_url ?? '',
-      headshot_preview_url: '',
-      headshot_byte_size: 0,
-    },
-  }
 }
 
 export default function ApplicationForm() {
@@ -139,11 +99,14 @@ export default function ApplicationForm() {
   const [error, setError] = useState<string | null>(null)
   // Continue was refused on this step, so mark the fields still in the way.
   const [refused, setRefused] = useState(false)
+  // They asked for a later step and were brought to the one in the way.
+  const [sentBack, setSentBack] = useState(false)
   // The page scrolls inside <main>, and the steps differ in height: without
   // this, Continue lands partway down the next step.
   const goToStep = (step: number) => {
     setError(null)
     setRefused(false)
+    setSentBack(false)
     setCurrentStep(step)
     document.querySelector('main')?.scrollTo({ top: 0 })
   }
@@ -227,10 +190,15 @@ export default function ApplicationForm() {
   }, [submitting, isPastDeadline, isDirty])
 
   function discardDraft() {
+    const question = editing
+      ? 'Discard the changes you made and go back to the application you submitted?'
+      : 'Start over? This clears everything you have filled in, including the files you uploaded.'
+    if (!window.confirm(question)) return
     if (draftKey) localStorage.removeItem(draftKey)
     setForm(start.form)
     setResponses(start.responses)
     setCurrentStep(1)
+    setSentBack(false)
     setRestoredDraft(false)
     setLastSaved(null)
     setReviewConfirmed(false)
@@ -274,8 +242,18 @@ export default function ApplicationForm() {
   }
   const problems = steps.map((step) => stepProblem(step, values, existingApp?.grad_year))
   const firstProblem = problems.find((p) => p !== null)
+  const firstProblemMessage = firstProblem && `Step ${problems.indexOf(firstProblem) + 1}: ${firstProblem.message}`
   const problem = problems[currentStep - 1]
   const onReview = currentStep > steps.length
+
+  const canOpen = (i: number) => i < currentStep || problems.slice(0, i).every((p) => p === null)
+  /** Open a step, or the first unfinished one before it, marked, with the reason. */
+  const openStep = (i: number) => {
+    if (canOpen(i)) return goToStep(i + 1)
+    goToStep(problems.findIndex((p) => p !== null) + 1)
+    setRefused(true)
+    setSentBack(true)
+  }
 
   async function handleSubmit(event: React.FormEvent) {
     event.preventDefault()
@@ -286,8 +264,8 @@ export default function ApplicationForm() {
       return
     }
 
-    if (firstProblem) {
-      setError(firstProblem.message)
+    if (firstProblemMessage) {
+      setError(firstProblemMessage)
       return
     }
 
@@ -576,11 +554,22 @@ export default function ApplicationForm() {
         <ApplicantForm
           steps={steps}
           current={currentStep - 1}
-          onStep={(i) => goToStep(i + 1)}
-          canOpen={(i) => i < currentStep || problems.slice(0, i).every((p) => p === null)}
+          onStep={openStep}
+          canOpen={canOpen}
           done={(i) => problems[i] === null}
           values={values}
           problem={refused && problem ? { id: 'form-problem', fields: problem.fields } : undefined}
+          notice={
+            sentBack && problem && (
+              <p
+                id="form-problem"
+                role="alert"
+                className="rounded-xl border border-warning/30 bg-warning-bg px-4 py-3 text-sm font-medium text-warning-fg"
+              >
+                Finish step {currentStep} before moving on. {problem.message}
+              </p>
+            )
+          }
           onChange={(changes) => setForm((prev) => ({ ...prev, ...changes }))}
           onAnswer={updateResponse}
           onFile={handleFileUpload}
@@ -606,7 +595,7 @@ export default function ApplicationForm() {
                   unfinished, where the submit button is disabled and would not say why. */}
               {(error || (onReview && firstProblem)) && (
                 <p id="form-problem" className="text-sm font-medium text-danger" role="alert">
-                  {error || firstProblem?.message}
+                  {error || firstProblemMessage}
                 </p>
               )}
               <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-4">
@@ -638,6 +627,7 @@ export default function ApplicationForm() {
                         if (problem) {
                           setError(problem.message)
                           setRefused(true)
+                          setSentBack(false)
                           return
                         }
                         goToStep(currentStep + 1)

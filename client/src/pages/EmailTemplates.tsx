@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react'
-import { Button, Card, LoadError, SectionHeading, Spinner } from '../components/ui'
+import { Button, Card, LoadError, SectionHeading, Spinner, Dialog } from '../components/ui'
 import { RichTextEditor } from '../components/RichTextEditor'
 import { getEmailTemplates, updateEmailTemplate, type EmailTemplate } from '../api/templates'
 import {
@@ -716,197 +716,200 @@ export default function EmailManagement() {
 
       {/* Confirmation Popup Modal */}
       {showConfirmModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
-          <Card className="w-full max-w-2xl max-h-[90vh] flex flex-col p-6 shadow-2xl space-y-4 overflow-hidden">
-            <div className="flex items-start justify-between border-b border-slate-100 pb-3">
-              <div>
-                <h3 className="font-display text-lg font-bold text-slate-900">
-                  Send decision emails
-                </h3>
-                <p className="text-xs text-slate-500">
-                  Review email templates and recipient lists before dispatching via Resend.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowConfirmModal(false)}
-                disabled={sending}
-                className="text-slate-400 hover:text-slate-600 text-lg leading-none cursor-pointer"
-              >
-                ✕
-              </button>
+        <Dialog
+          label="Send decision emails"
+          onClose={() => !sending && setShowConfirmModal(false)}
+          className="flex max-h-[90vh] max-w-2xl flex-col space-y-4 overflow-hidden p-6"
+        >
+          <div className="flex items-start justify-between border-b border-slate-100 pb-3">
+            <div>
+              <h3 className="font-display text-lg font-bold text-slate-900">
+                Send decision emails
+              </h3>
+              <p className="text-xs text-slate-500">
+                Review email templates and recipient lists before dispatching via Resend.
+              </p>
             </div>
+            <button
+              type="button"
+              onClick={() => setShowConfirmModal(false)}
+              disabled={sending}
+              aria-label="Close"
+              className="text-slate-400 hover:text-slate-600 text-lg leading-none cursor-pointer"
+            >
+              ✕
+            </button>
+          </div>
 
-            {sendResult ? (
-              <div className="space-y-4 py-4">
-                <div
-                  role="status"
-                  className={`rounded-xl border p-4 text-sm ${
-                    sendResult.sent > 0 && sendResult.errors + sendResult.unrecorded === 0
-                      ? 'bg-success-bg border-success/30 text-success-fg'
-                      : 'bg-warning-bg border-warning/30 text-warning-fg'
-                  }`}
-                >
-                  <ul className="space-y-1">
-                    {sendSummary(sendResult).map((line, i) => (
-                      <li key={line} className={i === 0 ? 'font-bold' : 'text-xs'}>
-                        {line}
-                      </li>
-                    ))}
-                  </ul>
+          {sendResult ? (
+            <div className="space-y-4 py-4">
+              <div
+                role="status"
+                className={`rounded-xl border p-4 text-sm ${
+                  sendResult.sent > 0 && sendResult.errors + sendResult.unrecorded === 0
+                    ? 'bg-success-bg border-success/30 text-success-fg'
+                    : 'bg-warning-bg border-warning/30 text-warning-fg'
+                }`}
+              >
+                <ul className="space-y-1">
+                  {sendSummary(sendResult).map((line, i) => (
+                    <li key={line} className={i === 0 ? 'font-bold' : 'text-xs'}>
+                      {line}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+
+              <div className="flex justify-end">
+                <Button variant="primary" size="sm" onClick={() => setShowConfirmModal(false)}>
+                  Done
+                </Button>
+              </div>
+            </div>
+          ) : (
+            <>
+              <div className="flex-1 overflow-y-auto space-y-4 text-xs pr-1">
+                {/* Resend Limit Check */}
+                {exceedsDailyCap(totalToSend) && (
+                  <div className="rounded-lg bg-warning-bg border border-warning/30 p-3 text-warning-fg flex items-start gap-2">
+                    <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5 text-warning" />
+                    <div>
+                      <strong>Warning: Exceeds 100/day Free Tier Cap.</strong> You have selected{' '}
+                      <strong>{totalToSend}</strong> candidates. Resend free tier allows 100 emails/day.
+                      Emails beyond 100 will fail unless your account has an upgraded plan.
+                    </div>
+                  </div>
+                )}
+
+                {sendError && (
+                  <div role="alert" className="rounded-lg border border-danger/30 bg-danger-bg p-3 text-danger-fg">
+                    {sendError}
+                  </div>
+                )}
+
+                {/* Section 1: the first email of each kind, rendered by the server that sends it */}
+                <div className="rounded-xl border border-slate-200 p-3.5 space-y-3 bg-slate-50/50">
+                  <h4 className="font-bold text-slate-800 text-xs uppercase tracking-wider">
+                    1. Emails, as the first recipient will see them
+                  </h4>
+                  {preview ? (
+                    <>
+                      {(
+                        [
+                          [advancingTemplateLabel, preview.advancing, isUnsaved(advancingTemplateType)],
+                          ['Rejection', preview.rejected, isUnsaved('rejected')],
+                        ] as const
+                      ).map(
+                        ([label, email, unsaved]) =>
+                          email && (
+                            <div key={label} className="overflow-hidden rounded-lg border border-slate-200 bg-white">
+                              <div className="space-y-0.5 border-b border-slate-100 p-2.5">
+                                <div className="text-[11px] font-semibold text-slate-500">
+                                  {label} · to {email.to}
+                                  {unsaved && ' · includes unsaved changes'}
+                                </div>
+                                <div className="font-medium text-slate-900">{email.subject}</div>
+                              </div>
+                              <iframe title={`${label} email`} sandbox="" srcDoc={email.html} className="h-52 w-full" />
+                            </div>
+                          ),
+                      )}
+                      {correctionNotice(preview.corrected) && (
+                        <p className="font-medium text-warning-fg">{correctionNotice(preview.corrected)}</p>
+                      )}
+                      {leftOut(preview).map((line) => (
+                        <p key={line} className="font-medium text-warning-fg">
+                          {line}
+                        </p>
+                      ))}
+                    </>
+                  ) : (
+                    !sendError && <Spinner label="Loading preview…" />
+                  )}
                 </div>
 
-                <div className="flex justify-end">
-                  <Button variant="primary" size="sm" onClick={() => setShowConfirmModal(false)}>
-                    Done
-                  </Button>
+                {/* Section 2: Recipient Breakdown */}
+                <div className="rounded-xl border border-slate-200 p-3.5 space-y-3 bg-slate-50/50">
+                  <h4 className="font-bold text-slate-800 text-xs uppercase tracking-wider">
+                    2. Applicant List & Recipient Breakdown ({totalToSend} total)
+                  </h4>
+
+                  {/* Advancing list */}
+                  {advancingToSend.length > 0 && (
+                    <div>
+                      <div className="text-[11px] font-bold text-success-fg mb-1 flex items-center justify-between">
+                        <span>Advancing / Accepted ({advancingToSend.length}):</span>
+                        <span className="text-[10px] text-slate-500 font-normal">
+                          Will receive {advancingTemplateLabel}
+                        </span>
+                      </div>
+                      <div className="max-h-28 overflow-y-auto rounded-md border border-slate-200 bg-white divide-y divide-slate-100 text-[11px]">
+                        {advancingToSend.map((c) => (
+                          <div key={c.application.id} className="p-1.5 flex justify-between">
+                            <span className="font-medium text-slate-800">{c.application.full_name}</span>
+                            <span className="text-slate-500">{c.application.email}</span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Rejected list */}
+                  {rejectedToSend.length > 0 && (
+                    <div>
+                      <div className="text-[11px] font-bold text-danger-fg mb-1 flex items-center justify-between">
+                        <span>Rejected / Not Selected ({rejectedToSend.length}):</span>
+                        <span className="text-[10px] text-slate-500 font-normal">
+                          Will receive Rejection template
+                        </span>
+                      </div>
+                      <div className="max-h-28 overflow-y-auto rounded-md border border-slate-200 bg-white divide-y divide-slate-100 text-[11px]">
+                        {rejectedToSend.map((c) => (
+                          <div key={c.application.id} className="p-1.5 flex justify-between">
+                            <span className="font-medium text-slate-800">{c.application.full_name}</span>
+                            <span className="text-slate-500">{c.application.email}</span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
                 </div>
               </div>
-            ) : (
-              <>
-                <div className="flex-1 overflow-y-auto space-y-4 text-xs pr-1">
-                  {/* Resend Limit Check */}
-                  {exceedsDailyCap(totalToSend) && (
-                    <div className="rounded-lg bg-warning-bg border border-warning/30 p-3 text-warning-fg flex items-start gap-2">
-                      <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5 text-warning" />
-                      <div>
-                        <strong>Warning: Exceeds 100/day Free Tier Cap.</strong> You have selected{' '}
-                        <strong>{totalToSend}</strong> candidates. Resend free tier allows 100 emails/day.
-                        Emails beyond 100 will fail unless your account has an upgraded plan.
-                      </div>
-                    </div>
+
+              {/* Modal Footer */}
+              <div className="flex items-center justify-between pt-3 border-t border-slate-100">
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => setShowConfirmModal(false)}
+                  disabled={sending}
+                >
+                  Cancel
+                </Button>
+                <Button
+                  variant="primary"
+                  size="sm"
+                  onClick={handleConfirmSend}
+                  disabled={sending || !preview?.to_send}
+                  className="inline-flex items-center gap-2"
+                >
+                  {sending ? (
+                    <>
+                      <Spinner label="Sending emails…" />
+                    </>
+                  ) : (
+                    <>
+                      <Send className="h-3.5 w-3.5" />
+                      <span>
+                        Send {preview?.to_send ?? totalToSend} {preview?.to_send === 1 ? 'email' : 'emails'}
+                      </span>
+                    </>
                   )}
-
-                  {sendError && (
-                    <div role="alert" className="rounded-lg border border-danger/30 bg-danger-bg p-3 text-danger-fg">
-                      {sendError}
-                    </div>
-                  )}
-
-                  {/* Section 1: the first email of each kind, rendered by the server that sends it */}
-                  <div className="rounded-xl border border-slate-200 p-3.5 space-y-3 bg-slate-50/50">
-                    <h4 className="font-bold text-slate-800 text-xs uppercase tracking-wider">
-                      1. Emails, as the first recipient will see them
-                    </h4>
-                    {preview ? (
-                      <>
-                        {(
-                          [
-                            [advancingTemplateLabel, preview.advancing, isUnsaved(advancingTemplateType)],
-                            ['Rejection', preview.rejected, isUnsaved('rejected')],
-                          ] as const
-                        ).map(
-                          ([label, email, unsaved]) =>
-                            email && (
-                              <div key={label} className="overflow-hidden rounded-lg border border-slate-200 bg-white">
-                                <div className="space-y-0.5 border-b border-slate-100 p-2.5">
-                                  <div className="text-[11px] font-semibold text-slate-500">
-                                    {label} · to {email.to}
-                                    {unsaved && ' · includes unsaved changes'}
-                                  </div>
-                                  <div className="font-medium text-slate-900">{email.subject}</div>
-                                </div>
-                                <iframe title={`${label} email`} sandbox="" srcDoc={email.html} className="h-52 w-full" />
-                              </div>
-                            ),
-                        )}
-                        {correctionNotice(preview.corrected) && (
-                          <p className="font-medium text-warning-fg">{correctionNotice(preview.corrected)}</p>
-                        )}
-                        {leftOut(preview).map((line) => (
-                          <p key={line} className="font-medium text-warning-fg">
-                            {line}
-                          </p>
-                        ))}
-                      </>
-                    ) : (
-                      !sendError && <Spinner label="Loading preview…" />
-                    )}
-                  </div>
-
-                  {/* Section 2: Recipient Breakdown */}
-                  <div className="rounded-xl border border-slate-200 p-3.5 space-y-3 bg-slate-50/50">
-                    <h4 className="font-bold text-slate-800 text-xs uppercase tracking-wider">
-                      2. Applicant List & Recipient Breakdown ({totalToSend} total)
-                    </h4>
-
-                    {/* Advancing list */}
-                    {advancingToSend.length > 0 && (
-                      <div>
-                        <div className="text-[11px] font-bold text-success-fg mb-1 flex items-center justify-between">
-                          <span>Advancing / Accepted ({advancingToSend.length}):</span>
-                          <span className="text-[10px] text-slate-500 font-normal">
-                            Will receive {advancingTemplateLabel}
-                          </span>
-                        </div>
-                        <div className="max-h-28 overflow-y-auto rounded-md border border-slate-200 bg-white divide-y divide-slate-100 text-[11px]">
-                          {advancingToSend.map((c) => (
-                            <div key={c.application.id} className="p-1.5 flex justify-between">
-                              <span className="font-medium text-slate-800">{c.application.full_name}</span>
-                              <span className="text-slate-500">{c.application.email}</span>
-                            </div>
-                          ))}
-                        </div>
-                      </div>
-                    )}
-
-                    {/* Rejected list */}
-                    {rejectedToSend.length > 0 && (
-                      <div>
-                        <div className="text-[11px] font-bold text-danger-fg mb-1 flex items-center justify-between">
-                          <span>Rejected / Not Selected ({rejectedToSend.length}):</span>
-                          <span className="text-[10px] text-slate-500 font-normal">
-                            Will receive Rejection template
-                          </span>
-                        </div>
-                        <div className="max-h-28 overflow-y-auto rounded-md border border-slate-200 bg-white divide-y divide-slate-100 text-[11px]">
-                          {rejectedToSend.map((c) => (
-                            <div key={c.application.id} className="p-1.5 flex justify-between">
-                              <span className="font-medium text-slate-800">{c.application.full_name}</span>
-                              <span className="text-slate-500">{c.application.email}</span>
-                            </div>
-                          ))}
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                </div>
-
-                {/* Modal Footer */}
-                <div className="flex items-center justify-between pt-3 border-t border-slate-100">
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    onClick={() => setShowConfirmModal(false)}
-                    disabled={sending}
-                  >
-                    Cancel
-                  </Button>
-                  <Button
-                    variant="primary"
-                    size="sm"
-                    onClick={handleConfirmSend}
-                    disabled={sending || !preview?.to_send}
-                    className="inline-flex items-center gap-2"
-                  >
-                    {sending ? (
-                      <>
-                        <Spinner label="Sending emails…" />
-                      </>
-                    ) : (
-                      <>
-                        <Send className="h-3.5 w-3.5" />
-                        <span>
-                          Send {preview?.to_send ?? totalToSend} {preview?.to_send === 1 ? 'email' : 'emails'}
-                        </span>
-                      </>
-                    )}
-                  </Button>
-                </div>
-              </>
-            )}
-          </Card>
-        </div>
+                </Button>
+              </div>
+            </>
+          )}
+        </Dialog>
       )}
     </div>
   )

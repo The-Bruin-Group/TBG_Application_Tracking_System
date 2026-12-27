@@ -1,7 +1,7 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import type { Application, Referral } from '../types'
 import { saveReferral, deleteReferral } from '../api/referrals'
-import { Avatar, Button } from './ui'
+import { Avatar, Button, Dialog } from './ui'
 import { XIcon } from './icons'
 
 interface Props {
@@ -87,42 +87,23 @@ function ModalShell({
   onClose: () => void
   children: ReactNode
 }) {
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose()
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [onClose])
-
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4"
-      onClick={(e) => e.stopPropagation()}
-    >
-      <button className="absolute inset-0 bg-slate-900/25" onClick={onClose} aria-label="Close" />
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-label={title}
-        className="relative w-full max-w-lg overflow-hidden rounded-2xl bg-white shadow-xl"
-      >
-        <div className="flex items-start justify-between gap-4 border-b border-slate-100 px-5 py-4">
-          <div className="min-w-0">
-            <h2 className="font-display text-lg font-semibold text-bruin-900">{title}</h2>
-            {subtitle && <p className="truncate text-sm text-slate-500">{subtitle}</p>}
-          </div>
-          <button
-            onClick={onClose}
-            className="rounded-md p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
-            aria-label="Close"
-          >
-            <XIcon className="h-4 w-4" />
-          </button>
+    <Dialog label={title} onClose={onClose} closeOnBackdrop className="max-w-lg overflow-hidden">
+      <div className="flex items-start justify-between gap-4 border-b border-slate-100 px-5 py-4">
+        <div className="min-w-0">
+          <h2 className="font-display text-lg font-semibold text-bruin-900">{title}</h2>
+          {subtitle && <p className="truncate text-sm text-slate-500">{subtitle}</p>}
         </div>
-        {children}
+        <button
+          onClick={onClose}
+          className="rounded-md p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+          aria-label="Close"
+        >
+          <XIcon className="h-4 w-4" />
+        </button>
       </div>
-    </div>
+      {children}
+    </Dialog>
   )
 }
 

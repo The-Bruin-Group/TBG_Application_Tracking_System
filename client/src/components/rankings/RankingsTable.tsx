@@ -268,9 +268,9 @@ export function FinalRoundRankingsTable({
       <div className="border-b border-slate-200 px-6 py-4 flex items-center justify-between">
         <div>
           <h2 className="text-sm font-semibold text-slate-900">
-            Final round and showcase
+            Showcase & Final Round
           </h2>
-          <p className="text-xs text-slate-500">Average across both rounds.</p>
+          <p className="text-xs text-slate-500">Average across both parts.</p>
         </div>
         <div className="flex items-center gap-3">
           {cohortSelect}
@@ -289,7 +289,7 @@ export function FinalRoundRankingsTable({
       ) : finalRoundRows.length === 0 ? (
         <EmptyState
           title="No finalists in this cohort yet"
-          hint="Advance candidates from Coffee Chats to begin Final Round & Group Showcase evaluation."
+          hint="Candidates appear here once they advance from Coffee Chat."
         />
       ) : (
         <div className="overflow-x-auto">

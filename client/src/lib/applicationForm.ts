@@ -1,5 +1,5 @@
 import type { Question } from '../api/applications'
-import type { Cycle, GpaType, HearAbout, Standing } from '../types'
+import type { Application, Cycle, DocumentSyncStatus, GpaType, HearAbout, Standing } from '../types'
 import { UCLA_MAJORS } from './uclaData'
 import { countWords } from './wordCount'
 
@@ -130,6 +130,52 @@ export const blankApplication = {
   headshot_byte_size: 0,
 }
 export type ApplicationFormState = typeof blankApplication
+
+/** A file, unless an old import never copied it across: then the form asks for it again instead of calling it ready. */
+const copied = (value: string | undefined, status: DocumentSyncStatus | undefined): string =>
+  status === 'pending' || status === 'failed' ? '' : (value ?? '')
+
+/** A submitted application as the form holds it: what editing starts from. */
+export function fromApplication(app: Application): { form: ApplicationFormState; responses: Record<string, string> } {
+  const majors = app.majors ?? app.major ?? ''
+  const { primary, secondary } = splitMajors(majors)
+  const responses: Record<string, string> = {}
+  for (const r of app.responses) {
+    if (r.prompt_id) responses[r.prompt_id] = r.answer
+  }
+  const resumeUrl = copied(app.resume_url, app.resume_sync_status)
+  const blockedUrl = copied(app.name_blocked_resume_url, app.name_blocked_resume_sync_status)
+  return {
+    responses,
+    form: {
+      first_name: app.first_name ?? '',
+      middle_name: app.middle_name ?? '',
+      last_name: app.last_name ?? '',
+      email: app.email ?? '',
+      phone: app.phone ?? '',
+      grad_year: app.grad_year ?? 0,
+      standing: app.standing ?? '',
+      primary_major: primary,
+      secondary_major: secondary,
+      majors,
+      minor: app.minor ?? '',
+      gpa: app.gpa ?? 0,
+      hear_about: app.hear_about ?? [],
+      resume_filename: copied(app.resume_filename, app.resume_sync_status),
+      resume_storage_path: resumeUrl,
+      resume_preview_url: resumeUrl,
+      resume_byte_size: 0,
+      name_blocked_resume_filename: copied(app.name_blocked_resume_filename, app.name_blocked_resume_sync_status),
+      name_blocked_resume_storage_path: blockedUrl,
+      name_blocked_resume_preview_url: blockedUrl,
+      name_blocked_resume_byte_size: 0,
+      headshot_filename: app.headshot_filename ?? '',
+      headshot_storage_path: app.headshot_url ?? '',
+      headshot_preview_url: '',
+      headshot_byte_size: 0,
+    },
+  }
+}
 
 /** The change that sets both majors, which are stored as one string. */
 export function setMajors(primary: string, secondary: string): Partial<ApplicationFormState> {

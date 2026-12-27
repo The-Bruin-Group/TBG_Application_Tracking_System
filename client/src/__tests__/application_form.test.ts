@@ -6,6 +6,7 @@ import {
   applicationWindow,
   fieldEnabled,
   filesProblem,
+  fromApplication,
   gpaQuestion,
   gradYearRange,
   majorOptions,
@@ -15,6 +16,7 @@ import {
   splitMajors,
   toggleOption,
 } from '../lib/applicationForm'
+import type { Application } from '../types'
 import { UCLA_MAJORS } from '../lib/uclaData'
 
 describe('applicationWindow', () => {
@@ -207,5 +209,32 @@ describe('answerIsValid', () => {
     assert.equal(answerIsValid(choice, ''), false)
     assert.equal(answerIsValid({ ...choice, type: 'checkbox' }, 'A\nB'), true)
     assert.equal(answerIsValid({ ...choice, type: 'checkbox' }, 'A\nC'), false)
+  })
+})
+
+describe('fromApplication', () => {
+  const files = ['resume', 'name_blocked_resume', 'headshot']
+  const app = (resume_sync_status?: string) =>
+    ({
+      first_name: 'Jo', majors: 'Economics', responses: [{ prompt_id: 'q1', prompt: 'Why?', answer: 'Because' }],
+      resume_filename: 'cv.pdf', resume_url: 'a1/resume.pdf', resume_sync_status,
+      name_blocked_resume_filename: 'cv-blocked.pdf', name_blocked_resume_url: 'a1/blocked.pdf',
+      headshot_filename: 'me.jpg', headshot_url: 'a1/me.jpg',
+    }) as unknown as Application
+
+  it('starts an edit from what was submitted', () => {
+    const { form, responses } = fromApplication(app('ready'))
+    assert.equal(form.resume_filename, 'cv.pdf')
+    assert.equal(form.resume_storage_path, 'a1/resume.pdf')
+    assert.equal(responses.q1, 'Because')
+    assert.equal(filesProblem(form, files), null)
+  })
+
+  it('asks again for a file an old import never copied, instead of calling it ready', () => {
+    for (const status of ['pending', 'failed']) {
+      const { form } = fromApplication(app(status))
+      assert.equal(form.resume_storage_path, '')
+      assert.deepEqual(filesProblem(form, files)?.fields, ['resume'], status)
+    }
   })
 })

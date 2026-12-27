@@ -32,6 +32,7 @@ export function ApplicantForm({
   done,
   values,
   problem,
+  notice,
   confirm,
   footer,
   ...on
@@ -40,11 +41,14 @@ export function ApplicantForm({
   /** Index into `steps`; the length of it is the review step. */
   current: number
   onStep: (step: number) => void
+  /** Whether a step looks open. `onStep` is called either way, to say why not. */
   canOpen: (step: number) => boolean
   done: (step: number) => boolean
   values: FormValues
   /** Fields to mark, and the id of the message about them. */
   problem?: { id: string; fields: string[] }
+  /** Shown under the row of steps: why the step they asked for didn't open. */
+  notice?: ReactNode
   /** Shown under the review, such as the box to tick before submitting. */
   confirm?: ReactNode
   footer: ReactNode
@@ -61,13 +65,12 @@ export function ApplicantForm({
               key={i}
               type="button"
               aria-current={isCurrent ? 'step' : undefined}
-              disabled={!canOpen(i)}
               onClick={() => onStep(i)}
-              className={`flex items-center gap-3 rounded-xl border p-3 text-left transition-all disabled:cursor-not-allowed disabled:opacity-70 ${
+              className={`flex items-center gap-3 rounded-xl border p-3 text-left transition-all ${canOpen(i) ? '' : 'opacity-70'} ${
                 isCurrent
                   ? 'border-bruin-600 bg-bruin-50/60 ring-2 ring-bruin-500/20'
                   : isDone
-                    ? 'border-success/30 bg-success-bg/40 enabled:hover:bg-success-bg/80'
+                    ? 'border-success/30 bg-success-bg/40 hover:bg-success-bg/80'
                     : 'border-slate-200 bg-white'
               }`}
             >
@@ -85,6 +88,8 @@ export function ApplicantForm({
           )
         })}
       </div>
+
+      {notice}
 
       <Card className="space-y-6 px-4 py-6 @lg:px-6">
         <div className="border-b border-slate-100 pb-3">

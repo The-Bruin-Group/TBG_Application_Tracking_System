@@ -4,7 +4,7 @@ import type { Season, Stage, RoundPhase } from '../types'
 import { SEASON_LABELS, COHORT_STAGES, roundLabel, stageState, ROUND_PHASE_LABELS } from '../types'
 import { useCycle, type NewCycleInput } from '../context/CycleContext'
 import { MissedCandidatesNotice } from '../components/groups/MissedCandidatesNotice'
-import { Button, Card, SectionHeading, Spinner, formatDate } from '../components/ui'
+import { Button, Card, SectionHeading, Spinner, formatDate, Modal } from '../components/ui'
 import { TrashIcon } from '../components/icons'
 
 /**
@@ -442,44 +442,27 @@ export default function Cycles() {
       )}
 
       {showClosedPrompt && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
-          <Card className="w-full max-w-md p-6 shadow-xl space-y-4">
-            <div className="flex items-start justify-between">
-              <h3 className="font-display text-lg font-bold text-slate-900">
-                Round closed
-              </h3>
-              <button
-                type="button"
-                onClick={() => setShowClosedPrompt(false)}
-                className="text-slate-400 hover:text-slate-600 text-lg leading-none cursor-pointer"
-              >
-                ✕
-              </button>
-            </div>
-            <p className="text-sm text-slate-600 leading-relaxed">
-              The current round phase has been set to <strong>Closed</strong>. Would you like to go to <strong>Email</strong> to review templates and send decision emails to candidates?
-            </p>
-            <div className="flex items-center justify-end gap-3 pt-2">
-              <Button
-                variant="secondary"
-                size="sm"
-                onClick={() => setShowClosedPrompt(false)}
-              >
-                Dismiss / Stay on Cycles
-              </Button>
-              <Button
-                variant="primary"
-                size="sm"
-                onClick={() => {
-                  setShowClosedPrompt(false)
-                  navigate('/templates')
-                }}
-              >
-                Go to Email →
-              </Button>
-            </div>
-          </Card>
-        </div>
+        <Modal title="Round closed" onClose={() => setShowClosedPrompt(false)}>
+          <p className="text-sm leading-relaxed text-slate-600">
+            The current round phase has been set to <strong>Closed</strong>. Would you like to go to <strong>Emails</strong> to
+            review templates and send decision emails to candidates?
+          </p>
+          <div className="flex items-center justify-end gap-3 pt-2">
+            <Button variant="secondary" size="sm" onClick={() => setShowClosedPrompt(false)}>
+              Stay on Cycles
+            </Button>
+            <Button
+              variant="primary"
+              size="sm"
+              onClick={() => {
+                setShowClosedPrompt(false)
+                navigate('/templates')
+              }}
+            >
+              Go to Emails →
+            </Button>
+          </div>
+        </Modal>
       )}
     </div>
   )
