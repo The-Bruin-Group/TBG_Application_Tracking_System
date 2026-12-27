@@ -1,7 +1,7 @@
 import type { Bindings, Stage } from '../types'
 import type { Actor } from '../authz/actor'
 import { requireAdmin } from '../authz/policies'
-import { STAGE_LABELS, cohortStage } from '../lib/stages'
+import { cohortStage, roundLabel } from '../lib/stages'
 import { serviceClient } from './client'
 
 /** The database client, typed from the one data/client.ts builds. */
@@ -158,9 +158,6 @@ export async function computeAdminOverview(cycleId: string, db: Db): Promise<Adm
 
   const cycle: Cycle = cycleData as Cycle
   const currentStage = cycle.current_stage as Stage
-  // The cohort position the current phase maps to. During the Final Round event
-  // the club is at `final_round` but candidates sit at the `group_showcase`
-  // cohort gate, so reconcile the two before comparing against `a.stage`.
   const currentCohort = cohortStage(currentStage)
 
   // 2. Query all applications in this cycle
@@ -276,60 +273,45 @@ export async function computeAdminOverview(cycleId: string, db: Db): Promise<Adm
     reviewed = inRoundApps.filter((a) => evaluatedAppIds.has(a.id)).length
     awaiting_review = Math.max(0, in_round - reviewed)
     unassignedCount = inRoundApps.filter((a) => !assignedAppIds.has(a.id)).length
-  } else if (
-    currentStage === 'coffee_chat' ||
-    currentStage === 'group_showcase' ||
-    currentStage === 'final_round'
-  ) {
+  } else if (currentStage !== 'decision') {
     // -------------------------------------------------------------------------
     // Interview Rounds: 1-5 Rubric Reviews
     // -------------------------------------------------------------------------
-    let reviews: any[] = []
-    let reviewScores: any[] = []
-    let assignments: any[] = []
-
-    if (inRoundIds.length > 0) {
-      const [resReviews, resScores, resAssignments] = await Promise.all([
-        db
-          .from('reviews')
-          .select('id, application_id, reviewer_id, stage, scores, note_fields, submitted_at')
-          .eq('stage', currentStage)
-          .in('application_id', inRoundIds),
-        db
-          .from('review_scores')
-          .select('review_id, application_id, reviewer_id, stage, overall_score, is_complete, submitted_at')
-          .eq('stage', currentStage)
-          .in('application_id', inRoundIds),
-        db
-          .from('review_assignments')
-          .select('application_id, reviewer_id, stage')
-          .eq('stage', currentStage)
-          .in('application_id', inRoundIds),
-      ])
-
-      reviews = resReviews.data ?? []
-      reviewScores = resScores.data ?? []
-      assignments = resAssignments.data ?? []
+    // Showcase and Final Round are one round graded in two parts; a candidate is
+    // reviewed once both are.
+    const parts: Stage[] = currentCohort === 'group_showcase' ? ['group_showcase', 'final_round'] : [currentStage]
+    const stageRows = async (table: string, columns: string, stage: Stage): Promise<any[]> => {
+      if (inRoundIds.length === 0) return []
+      const { data } = await db.from(table).select(columns).eq('stage', stage).in('application_id', inRoundIds)
+      return data ?? []
     }
 
-    drafts = reviews.filter((r) => r.submitted_at === null).length
-    // Counted from the reviews themselves, not from who was assigned what.
-    total_reviews = reviewScores.filter((s) => s.is_complete && s.submitted_at !== null).length
-    const completedAppIds = new Set<string>()
+    const [graded, assignments] = await Promise.all([
+      Promise.all(
+        parts.map(async (part) => {
+          const [reviews, scores] = await Promise.all([
+            stageRows('reviews', 'id, application_id, submitted_at', part),
+            stageRows('review_scores', 'application_id, is_complete, submitted_at', part),
+          ])
+          const complete = scores.filter((s) => s.is_complete && s.submitted_at !== null)
+          return {
+            drafts: reviews.filter((r) => r.submitted_at === null).length,
+            // Counted from the reviews themselves, not from who was assigned what.
+            total: complete.length,
+            appIds: new Set<string>(
+              [...complete, ...reviews.filter((r) => r.submitted_at !== null)].map((r) => r.application_id),
+            ),
+          }
+        }),
+      ),
+      // Interviews are picked up, never assigned, so only the first part counts.
+      stageRows('review_assignments', 'application_id', parts[0]),
+    ])
 
-    for (const s of reviewScores) {
-      if (s.is_complete && s.submitted_at !== null) {
-        completedAppIds.add(s.application_id)
-      }
-    }
-    for (const r of reviews) {
-      if (r.submitted_at !== null) {
-        completedAppIds.add(r.application_id)
-      }
-    }
-
+    drafts = graded.reduce((n, g) => n + g.drafts, 0)
+    total_reviews = graded.reduce((n, g) => n + g.total, 0)
     const assignedAppIds = new Set<string>(assignments.map((a) => a.application_id))
-    reviewed = inRoundApps.filter((a) => completedAppIds.has(a.id)).length
+    reviewed = inRoundApps.filter((a) => graded.every((g) => g.appIds.has(a.id))).length
     awaiting_review = Math.max(0, in_round - reviewed)
     unassignedCount = inRoundApps.filter((a) => !assignedAppIds.has(a.id)).length
   } else {
@@ -354,7 +336,7 @@ export async function computeAdminOverview(cycleId: string, db: Db): Promise<Adm
       key: 'unassigned',
       type: 'unassigned',
       title: 'Unassigned Candidates',
-      description: `${unassignedCount} candidate${unassignedCount === 1 ? '' : 's'} in ${STAGE_LABELS[currentStage]} lack reviewer assignments.`,
+      description: `${unassignedCount} candidate${unassignedCount === 1 ? '' : 's'} in ${roundLabel(currentStage)} lack reviewer assignments.`,
       detail: 'Assign team members to review these candidates.',
       count: unassignedCount,
       severity: 'warning',
@@ -371,7 +353,7 @@ export async function computeAdminOverview(cycleId: string, db: Db): Promise<Adm
       key: 'awaiting_first_review',
       type: 'stale_review',
       title: 'Awaiting Reviews',
-      description: `${awaiting_review} candidate${awaiting_review === 1 ? '' : 's'} in ${STAGE_LABELS[currentStage]} need review completion.`,
+      description: `${awaiting_review} candidate${awaiting_review === 1 ? '' : 's'} in ${roundLabel(currentStage)} need review completion.`,
       detail: 'Pending evaluation before decisions can be finalized.',
       count: awaiting_review,
       severity: awaiting_review > 0 ? 'warning' : 'info',

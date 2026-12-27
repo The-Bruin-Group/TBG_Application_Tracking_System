@@ -19,7 +19,7 @@ export default function StepRow({ steps }: { steps: Step[] }) {
   return (
     <ol className="flex flex-col gap-2.5 overflow-x-auto py-1 sm:flex-row sm:items-center sm:gap-2">
       {steps.map((step, i) => (
-        <li key={step.key} className="flex min-w-[150px] flex-1 items-center gap-2">
+        <li key={step.key} className="flex min-w-[150px] flex-1 items-center gap-2 sm:min-w-max">
           <StepNode step={step} />
           {i < steps.length - 1 && (
             <span

@@ -12,7 +12,7 @@ export default function InterviewPickup() {
   const { user } = useAuthedSession()
   const { cycle } = useCycle()
   const queryClient = useQueryClient()
-  const active = cycle?.current_stage === 'final_round'
+  const active = cycle?.current_stage === 'group_showcase'
   const query = bookedInterviewsQuery(cycle?.id)
   const { data, isError, refetch } = useQuery({
     ...query,
@@ -26,7 +26,7 @@ export default function InterviewPickup() {
   if (!cycle || !active) {
     return (
       <Card>
-        <EmptyState title="Interviews" hint="You can pick up interviews here during the final round." />
+        <EmptyState title="Interviews" hint="You can pick up interviews here during Showcase & Final Round." />
       </Card>
     )
   }

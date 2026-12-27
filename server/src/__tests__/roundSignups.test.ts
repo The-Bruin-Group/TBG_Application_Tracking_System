@@ -160,5 +160,10 @@ describe('round sign-ups', () => {
       assert.equal(signupOpen(at('coffee_chat', phase), 'group_showcase'), true)
     }
     assert.equal(signupOpen(at('decision', 'setup'), 'final_round'), false)
+    // Interviews are later in the showcase's own round.
+    assert.deepEqual(
+      ['setup', 'grading', 'deliberation', 'closed'].map((p) => signupOpen(at('group_showcase', p), 'final_round')),
+      [true, true, false, false],
+    )
   })
 })

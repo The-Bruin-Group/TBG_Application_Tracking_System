@@ -33,7 +33,6 @@ const COFFEE_CHAT: CycleFacts = { current_stage: 'coffee_chat', applications_clo
 const LATER_ROUNDS: CycleFacts[] = [
   COFFEE_CHAT,
   { current_stage: 'group_showcase', applications_close_at: null },
-  { current_stage: 'final_round', applications_close_at: null },
   { current_stage: 'decision', applications_close_at: null },
 ]
 

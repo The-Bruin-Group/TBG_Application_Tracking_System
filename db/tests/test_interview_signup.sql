@@ -14,8 +14,8 @@
 begin;
 
 insert into cycles (id, name, season, year, current_stage, current_phase, interviews_open, applications_open_at, applications_close_at)
-values ('6a000000-0000-4000-8000-0000000000c1', 'Interviews', 'fall', 2046, 'final_round', 'setup', true, now() - interval '9 days', now()),
-       ('6a000000-0000-4000-8000-0000000000c2', 'Other', 'winter', 2046, 'final_round', 'setup', true, now() - interval '9 days', now());
+values ('6a000000-0000-4000-8000-0000000000c1', 'Interviews', 'fall', 2046, 'group_showcase', 'setup', true, now() - interval '9 days', now()),
+       ('6a000000-0000-4000-8000-0000000000c2', 'Other', 'winter', 2046, 'group_showcase', 'setup', true, now() - interval '9 days', now());
 insert into applications (id, cycle_id, first_name, last_name, email, grad_year, standing, majors, gpa, gpa_type, stage)
 select ('6a000000-0000-4000-8000-0000000000a' || n)::uuid, '6a000000-0000-4000-8000-0000000000c1',
        'Ivy', 'Bruin', 'int' || n || '@ucla.test', 2048, 'freshman', 'Economics', 3.8, 'college',
@@ -82,7 +82,7 @@ begin
   raise notice '  [PASS] I4: an admin can change anything but the room';
 
   v := array[pg_temp.book(4, 2, false), pg_temp.book(1, 5, false)];
-  update cycles set current_stage = 'group_showcase' where id = '6a000000-0000-4000-8000-0000000000c1';
+  update cycles set current_stage = 'coffee_chat' where id = '6a000000-0000-4000-8000-0000000000c1';
   v := v || pg_temp.book(1, 2, false);
   if v <> array['This applicant is not in the final round.', 'That time is no longer available. Pick another.',
                 'Interviews can only be booked during the final round.'] then

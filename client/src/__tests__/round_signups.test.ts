@@ -11,6 +11,10 @@ describe('round sign-ups', () => {
     assert.equal(signupOpen(at('application', 'grading'), 'coffee_chat'), true)
     assert.equal(signupOpen(at('coffee_chat', 'setup'), 'application'), false)
     assert.equal(signupOpen(at('decision', 'setup'), 'final_round'), false)
+    assert.deepEqual(
+      ['setup', 'grading', 'deliberation', 'closed'].map((p) => signupOpen(at('group_showcase', p), 'final_round')),
+      [true, true, false, false],
+    )
   })
 
   it('the generator starts from the sign-ups, dropping anyone no longer active', () => {

@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import type { Season, Stage, RoundPhase } from '../types'
-import { SEASON_LABELS, STAGE_LABELS, STAGE_ORDER, stageState, ROUND_PHASE_LABELS } from '../types'
+import { SEASON_LABELS, COHORT_STAGES, roundLabel, stageState, ROUND_PHASE_LABELS } from '../types'
 import { useCycle, type NewCycleInput } from '../context/CycleContext'
 import { MissedCandidatesNotice } from '../components/groups/MissedCandidatesNotice'
 import { Button, Card, SectionHeading, Spinner, formatDate } from '../components/ui'
@@ -74,8 +74,8 @@ export default function Cycles() {
     setConfirmName('')
   }
 
-  const currentIndex = cycle ? STAGE_ORDER.indexOf(cycle.current_stage) : -1
-  const nextStage = currentIndex >= 0 ? (STAGE_ORDER[currentIndex + 1] ?? null) : null
+  const currentIndex = cycle ? COHORT_STAGES.indexOf(cycle.current_stage) : -1
+  const nextStage = currentIndex >= 0 ? (COHORT_STAGES[currentIndex + 1] ?? null) : null
   const viewingLive = cycle?.id === activeCycle?.id
 
   return (
@@ -144,7 +144,7 @@ export default function Cycles() {
                       )}
                     </div>
                     <p className="mt-0.5 text-sm text-slate-500">
-                      {SEASON_LABELS[c.season]} {c.year} · {STAGE_LABELS[c.current_stage]}
+                      {SEASON_LABELS[c.season]} {c.year} · {roundLabel(c.current_stage)}
                     </p>
                   </div>
 
@@ -252,7 +252,7 @@ export default function Cycles() {
                   {viewingLive ? 'Current round' : 'Round (not the live cycle)'}
                 </div>
                 <div className="mt-1 text-2xl font-semibold text-slate-900">
-                  {STAGE_LABELS[cycle.current_stage]}
+                  {roundLabel(cycle.current_stage)}
                 </div>
                 {cycle.round_started_at && cycle.round_ends_at && (
                   <div className="mt-0.5 text-sm text-slate-500">
@@ -265,7 +265,7 @@ export default function Cycles() {
                 pending === 'advance' ? (
                   <div className="flex items-center gap-2">
                     <Button variant="gold" onClick={() => run(advance)} disabled={busy}>
-                      {busy ? 'Working…' : `Move to ${STAGE_LABELS[nextStage]}`}
+                      {busy ? 'Working…' : `Move to ${roundLabel(nextStage)}`}
                     </Button>
                     <Button variant="secondary" onClick={() => setPending(null)}>
                       Cancel
@@ -396,7 +396,7 @@ export default function Cycles() {
               </p>
             </div>
             <ul className="divide-y divide-slate-100">
-              {STAGE_ORDER.map((stage) => {
+              {COHORT_STAGES.map((stage) => {
                 const state = stageState(stage, cycle.current_stage)
                 return (
                   <li key={stage} className="flex items-center gap-3 px-5 py-3">
@@ -414,7 +414,7 @@ export default function Cycles() {
                         state === 'active' ? 'font-semibold text-slate-900' : 'text-slate-600'
                       }`}
                     >
-                      {STAGE_LABELS[stage]}
+                      {roundLabel(stage)}
                     </span>
 
                     {state !== 'active' &&

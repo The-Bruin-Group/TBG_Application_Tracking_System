@@ -8,7 +8,7 @@ import type { Stage } from '../types'
 // in the .tsx source, so they broke on any restyle and caught no behaviour.
 
 type Groups = ReturnType<typeof getNavGroups>
-const LATER: Stage[] = ['coffee_chat', 'group_showcase', 'final_round', 'decision']
+const LATER: Stage[] = ['coffee_chat', 'group_showcase', 'decision']
 const routes = (groups: Groups) => groups.flatMap((g) => g.items.map((i) => i.to))
 const item = (groups: Groups, heading: string, to: string) =>
   groups.find((g) => g.heading === heading)?.items.find((i) => i.to === to)
@@ -51,10 +51,10 @@ describe('getNavGroups: stages', () => {
     }
   })
 
-  it('shows Interviews in the final round only', () => {
+  it('shows Interviews beside Groups in Showcase & Final Round only', () => {
     for (const stage of ['application', ...LATER] as Stage[]) {
       for (const role of ['admin', 'member'] as const) {
-        assert.equal(routes(getNavGroups(role, stage)).includes('/interviews'), stage === 'final_round', `${role} ${stage}`)
+        assert.equal(routes(getNavGroups(role, stage)).includes('/interviews'), stage === 'group_showcase', `${role} ${stage}`)
       }
       assert.ok(!routes(getNavGroups('applicant', stage)).includes('/interviews'), stage)
     }

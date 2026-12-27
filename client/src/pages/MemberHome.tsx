@@ -10,7 +10,7 @@ import {
 import { useAuthedSession } from '../context/SessionContext'
 import { useCycle } from '../context/CycleContext'
 import type { Stage } from '../types'
-import { STAGE_LABELS, isLiveRound, reviewRouteForStage } from '../types'
+import { isLiveRound, reviewRouteForStage, roundLabel } from '../types'
 import { summarizeMemberQueue, type MemberQueueStats } from '../lib/memberQueue'
 import RoundTimeline from '../components/RoundTimeline'
 import { YourInterviews } from '../components/interviews/YourInterviews'
@@ -158,7 +158,7 @@ export default function MemberHome() {
       </WelcomeBox>
 
       <div className="mx-auto w-full max-w-4xl space-y-6">
-        {stage === 'final_round' && <YourInterviews cycleId={cycle.id} userId={user.id} />}
+        {stage === 'group_showcase' && <YourInterviews cycleId={cycle.id} userId={user.id} />}
         <RoundTimeline cycle={cycle} showPhase />
         {/* Nothing left to sign up for once the last round is over. */}
         {stage !== 'decision' && <RoundSignups cycle={cycle} />}
@@ -201,21 +201,13 @@ function roundBrief(stage: Stage, caughtUp: boolean) {
 
     case 'coffee_chat':
     case 'group_showcase':
+    case 'final_round':
       return {
-        headline: `Welcome to ${STAGE_LABELS[stage]}`,
+        headline: `Welcome to ${roundLabel(stage)}`,
         hint: caughtUp
           ? 'You have reviewed everyone assigned to you.'
           : 'Pick your group first, then start your review.',
         cta: caughtUp ? 'View your groups' : 'Pick your group',
-      }
-
-    case 'final_round':
-      return {
-        headline: `Welcome to ${STAGE_LABELS[stage]}`,
-        hint: caughtUp
-          ? 'You have reviewed everyone assigned to you.'
-          : 'Pick the candidate you are interviewing from the queue, then get started.',
-        cta: caughtUp ? 'Review your submissions' : 'Open the queue',
       }
 
     case 'decision':

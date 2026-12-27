@@ -27,7 +27,7 @@ select set_config('request.jwt.claims', '{"role":"service_role"}', true);
 
 insert into cycles (id, name, season, year, current_stage, current_phase,
                     applications_open_at, applications_close_at)
-values ('f5000000-0000-4000-8000-0000000000c1', 'Final Round Cycle', 'spring', 2037, 'final_round', 'grading',
+values ('f5000000-0000-4000-8000-0000000000c1', 'Final Round Cycle', 'spring', 2037, 'group_showcase', 'grading',
         now() - interval '30 days', now() - interval '20 days');
 
 -- S1: the cycle was seeded with the three sections.
@@ -87,7 +87,7 @@ $$;
 -- S4: a cycle still on "overall" keeps it when re-seeded.
 insert into cycles (id, name, season, year, current_stage, current_phase,
                     applications_open_at, applications_close_at)
-values ('f5000000-0000-4000-8000-0000000000c2', 'Legacy Cycle', 'spring', 2036, 'final_round', 'grading',
+values ('f5000000-0000-4000-8000-0000000000c2', 'Legacy Cycle', 'spring', 2036, 'group_showcase', 'grading',
         now() - interval '400 days', now() - interval '390 days');
 
 delete from round_categories

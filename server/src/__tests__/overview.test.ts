@@ -545,12 +545,9 @@ describe('computeAdminOverview', () => {
             season: 'fall',
             year: 2026,
             is_active: true,
-            current_stage: 'final_round',
+            current_stage: 'group_showcase',
           },
         ],
-        // Final Round is a cycle phase, but candidates never sit at a
-        // `final_round` cohort -- they stay at the `group_showcase` gate through
-        // both interview events. in_round must still find them.
         applications: [
           { id: 'app1', stage: 'group_showcase', status: 'in_progress', cycle_id: 'c1' },
           { id: 'app2', stage: 'group_showcase', status: 'accepted', cycle_id: 'c1' },
@@ -570,6 +567,31 @@ describe('computeAdminOverview', () => {
       assert.strictEqual(res.in_round, 2)
       // undecided filters out 'accepted' and 'rejected'
       assert.strictEqual(res.undecided, 2)
+    })
+
+    it('counts a showcase and final round candidate as reviewed once both parts are', async () => {
+      const done = (application_id: string, stage: string) => ({
+        application_id, stage, is_complete: true, submitted_at: '2027-01-01T00:00:00Z',
+      })
+      const res = await computeAdminOverview('c1', createMockSupabase({
+        cycles: [{ id: 'c1', name: 'Fall 2026', season: 'fall', year: 2026, is_active: true, current_stage: 'group_showcase' }],
+        applications: ['both', 'showcase', 'interview'].map((id) => ({
+          id, stage: 'group_showcase', status: 'in_progress', cycle_id: 'c1',
+        })),
+        pairwise_comparisons: [],
+        reviews: [],
+        review_scores: [
+          done('both', 'group_showcase'), done('both', 'final_round'),
+          done('showcase', 'group_showcase'), done('interview', 'final_round'),
+        ],
+        review_assignments: ['both', 'showcase'].map((application_id) => ({
+          application_id, reviewer_id: 'r', stage: 'group_showcase',
+        })),
+        round_categories: [],
+      }) as any)
+      assert.deepEqual([res.reviewed, res.awaiting_review, res.total_reviews], [1, 2, 4])
+      // Interviews hand out no assignments, so only the showcase's count.
+      assert.equal(res.attention.find((a) => a.key === 'unassigned')?.count, 1)
     })
 
     it('requires both submitted_at and winner_application_id for pairwise comparisons to count as evaluated', async () => {

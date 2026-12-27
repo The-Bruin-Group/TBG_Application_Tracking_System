@@ -18,9 +18,14 @@ export function YourInterviews({ cycleId, userId }: { cycleId: string; userId: s
     <Card className="p-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 className="text-sm font-semibold text-slate-900">Your interviews</h2>
-        <Link to="/interviews" className="text-xs font-semibold text-bruin-800 underline underline-offset-2">
-          Pick up interviews
-        </Link>
+        <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs font-semibold text-bruin-800">
+          <Link to="/grade?part=interviews" className="underline underline-offset-2">
+            Grade interviews
+          </Link>
+          <Link to="/interviews" className="underline underline-offset-2">
+            Pick up interviews
+          </Link>
+        </div>
       </div>
       {isError ? (
         <p className="mt-2 text-sm text-slate-600">Could not load your interviews.</p>

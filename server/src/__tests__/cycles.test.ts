@@ -204,6 +204,11 @@ describe('/api/cycles', () => {
     assert.deepEqual(captured.writes[0].body, { current_stage: 'coffee_chat' })
   })
 
+  it('a stale tab moving to Final Round lands on the round it is part of', async () => {
+    await call('PATCH', `/api/cycles/${CYCLE_ID}`, ADMIN.id, { current_stage: 'final_round' })
+    assert.deepEqual(captured.writes[0].body, { current_stage: 'group_showcase' })
+  })
+
   it('the round update is 422 with nothing to change and 404 for an unknown cycle', async () => {
     assert.equal((await call('PATCH', `/api/cycles/${CYCLE_ID}`, ADMIN.id, {})).status, 422)
     updatedRows = []

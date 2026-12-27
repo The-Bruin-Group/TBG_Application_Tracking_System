@@ -20,7 +20,7 @@ import { bookedInterviewsQuery, interviewScheduleQuery, teamQuery } from '../lib
 export default function Interviews() {
   const { cycle } = useCycle()
   const queryClient = useQueryClient()
-  const active = cycle?.current_stage === 'final_round'
+  const active = cycle?.current_stage === 'group_showcase'
   const query = interviewScheduleQuery(cycle?.id)
   const { data, error: loadError, refetch } = useQuery({
     ...query,
@@ -35,7 +35,7 @@ export default function Interviews() {
   if (!cycle || !active) {
     return (
       <Card>
-        <EmptyState title="Interviews" hint="Set up interview times here once the cycle reaches the final round." />
+        <EmptyState title="Interviews" hint="Set up interview times here once the cycle reaches Showcase & Final Round." />
       </Card>
     )
   }

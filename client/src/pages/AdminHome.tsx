@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react'
 import { Link } from 'react-router-dom'
 import { createEmptyOverview, getAdminOverview, type AdminOverview } from '../api/overview'
-import { COHORT_STAGES, STAGE_LABELS, reviewRouteForStage } from '../types'
+import { COHORT_STAGES, roundLabel, reviewRouteForStage } from '../types'
 import { useCycle } from '../context/CycleContext'
 import { useQuery } from '@tanstack/react-query'
 import RoundTimeline from '../components/RoundTimeline'
@@ -345,7 +345,7 @@ export default function AdminHome() {
               className="flex flex-col justify-between rounded-xl border border-slate-200 bg-white p-3 text-slate-900 transition-all hover:border-slate-300 hover:shadow-md"
             >
               <span className="text-[11px] font-semibold text-slate-500">
-                {STAGE_LABELS[stage]}
+                {roundLabel(stage)}
               </span>
               <div className="mt-1.5">
                 <span className="text-lg font-bold text-slate-900">
