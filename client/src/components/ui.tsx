@@ -330,6 +330,19 @@ export function EmptyState({
   )
 }
 
+/** A load that failed. Shown instead of an empty state, which would say there is nothing there. */
+export function LoadError({ title, onRetry }: { title: string; onRetry: () => void }) {
+  return (
+    <div role="alert">
+      <EmptyState
+        title={title}
+        hint="Check your connection and try again."
+        cta={<Button variant="secondary" onClick={onRetry}>Retry</Button>}
+      />
+    </div>
+  )
+}
+
 export function Spinner({ label = 'Loading' }: { label?: string }) {
   return (
     <div className="flex items-center justify-center gap-2 px-6 py-16 text-sm text-slate-500">

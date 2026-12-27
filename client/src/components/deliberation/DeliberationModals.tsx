@@ -81,6 +81,7 @@ export function BatchDecisionModal({
   names,
   flaggedNames = [],
   isFinalStage,
+  error,
   onClose,
   onConfirm,
   busy,
@@ -90,6 +91,8 @@ export function BatchDecisionModal({
   /** Those of `names` flagged this round (#165): named, not blocked. */
   flaggedNames?: string[]
   isFinalStage: boolean
+  /** Why the last try failed. The dialog stays open so it can be tried again. */
+  error: string | null
   onClose: () => void
   onConfirm: () => void
   busy: boolean
@@ -133,6 +136,11 @@ export function BatchDecisionModal({
               ? 'They will be marked Accepted.'
               : 'They will move to the next round.'}
         </p>
+        {error && (
+          <p role="alert" className="rounded-lg border border-danger/30 bg-danger-bg px-3 py-2 text-xs font-medium text-danger-fg">
+            {error}
+          </p>
+        )}
         <div className="flex items-center justify-end gap-2 pt-2">
           <Button variant="secondary" size="sm" onClick={onClose} disabled={busy}>
             Cancel

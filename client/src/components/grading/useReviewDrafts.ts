@@ -1,6 +1,15 @@
 import { useEffect, useRef, useState } from 'react'
 import { saveReview } from '../../api/reviews'
 import { analytics } from '../../lib/analytics'
+import {
+  draftKey,
+  hasHeldDrafts,
+  heldDraft,
+  holdDraft,
+  markHeldFailed,
+  releaseDraft,
+  type DraftValues,
+} from '../../lib/heldDrafts'
 import type { Application, Review, Stage } from '../../types'
 import { NOTE_MAX_LENGTH } from '../../types'
 
@@ -8,11 +17,6 @@ import { NOTE_MAX_LENGTH } from '../../types'
 const AUTOSAVE_MS = 1500
 
 export type SaveStatus = 'idle' | 'saving' | 'submitting' | 'saved' | 'error'
-
-interface DraftValues {
-  scores: Record<string, number | null>
-  notes: Record<string, string>
-}
 
 interface DraftMeta {
   status?: SaveStatus
@@ -40,6 +44,13 @@ function fromReview(review: Review | null): DraftValues {
 const isTooLong = (v: DraftValues) =>
   Object.values(v.notes).some((text) => (text?.length ?? 0) > NOTE_MAX_LENGTH)
 
+/**
+ * The last save queued per review. Outside the hook because the editor remounts
+ * per candidate: coming straight back must queue behind the save that ran on
+ * the way out, or that older text could land last.
+ */
+const chains = new Map<string, Promise<unknown>>()
+
 function average(scores: Record<string, number | null>): number | undefined {
   const values = Object.values(scores).filter((n): n is number => typeof n === 'number')
   return values.length ? values.reduce((a, b) => a + b, 0) / values.length : undefined
@@ -56,6 +67,9 @@ function average(scores: Record<string, number | null>): number | undefined {
  *
  * Saving without submitting never clears submitted_at (the server only ever sets
  * it), so once a review is submitted its later edits simply keep it up to date.
+ *
+ * Edits still unsaved when it unmounts are held (lib/heldDrafts.ts), and tried
+ * again the next time that candidate is opened.
  *
  * Mount it under a key per candidate set: its state is seeded from `rows` once.
  */
@@ -74,7 +88,15 @@ export function useReviewDrafts({
   disabled: boolean
   onSaved: (review: Review) => void
 }) {
-  const [values, setValues] = useState<Record<string, DraftValues>>({})
+  const [restored] = useState(() => {
+    const found: Record<string, DraftValues> = {}
+    for (const { app } of rows) {
+      const draft = heldDraft({ reviewerId, stage, appId: app.id })
+      if (draft) found[app.id] = draft
+    }
+    return found
+  })
+  const [values, setValues] = useState(restored)
   const [meta, setMeta] = useState<Record<string, DraftMeta>>({})
 
   // Saves run from timers and chained promises, long after the render that
@@ -84,9 +106,8 @@ export function useReviewDrafts({
   live.current = { rows, stage, reviewerId, disabled, onSaved }
 
   const timers = useRef(new Map<string, ReturnType<typeof setTimeout>>())
-  const chains = useRef(new Map<string, Promise<unknown>>())
   // Edits made, and edits covered by the last successful save, per candidate.
-  const edits = useRef(new Map<string, number>())
+  const edits = useRef(new Map(Object.keys(restored).map((appId) => [appId, 1])))
   const savedEdits = useRef(new Map<string, number>())
   const inFlight = useRef(0)
 
@@ -94,6 +115,9 @@ export function useReviewDrafts({
     const review = live.current.rows.find((r) => r.app.id === appId)?.review ?? null
     return valuesRef.current[appId] ?? fromReview(review)
   }
+
+  const isUnsaved = (appId: string) =>
+    (edits.current.get(appId) ?? 0) > (savedEdits.current.get(appId) ?? 0)
 
   function patchMeta(appId: string, patch: DraftMeta) {
     setMeta((prev) => ({ ...prev, [appId]: { ...prev[appId], ...patch } }))
@@ -103,7 +127,9 @@ export function useReviewDrafts({
     clearTimeout(timers.current.get(appId))
     timers.current.delete(appId)
 
-    const previous = chains.current.get(appId) ?? Promise.resolve()
+    const { stage, reviewerId } = live.current
+    const owner = { reviewerId, stage, appId }
+    const previous = chains.get(draftKey(owner)) ?? Promise.resolve()
     const run = previous
       .catch(() => undefined)
       .then(async () => {
@@ -121,7 +147,6 @@ export function useReviewDrafts({
           return null
         }
 
-        const { stage, reviewerId } = live.current
         patchMeta(appId, { status: submit ? 'submitting' : 'saving', error: null })
         inFlight.current += 1
         try {
@@ -134,6 +159,8 @@ export function useReviewDrafts({
             submit,
           })
           savedEdits.current.set(appId, edit)
+          releaseDraft(owner, draft)
+          releaseDraft(owner, restored[appId])
           patchMeta(appId, { status: 'saved', submittedAt: review.submitted_at })
           live.current.onSaved(review)
           if (submit) analytics.submitReview({ stage, score: average(draft.scores) })
@@ -146,7 +173,7 @@ export function useReviewDrafts({
         }
       })
 
-    chains.current.set(appId, run)
+    chains.set(draftKey(owner), run)
     return run
   }
 
@@ -167,21 +194,38 @@ export function useReviewDrafts({
     )
   }
 
-  // Leaving the group (or the candidate) mid-sentence still saves the sentence.
-  useEffect(() => {
-    const pending = timers.current
-    return () => {
-      for (const appId of [...pending.keys()]) void saveRef.current(appId, false).catch(() => undefined)
+  // Leaving the group (or the candidate) mid-sentence still saves the sentence,
+  // and tries once more to save anything that failed. Held until the server has
+  // it, so a failure here is not the end of the text.
+  const leaveRef = useRef(() => {})
+  leaveRef.current = () => {
+    const { rows, stage, reviewerId } = live.current
+    for (const { app } of rows) {
+      const draft = valuesRef.current[app.id]
+      if (!draft || !isUnsaved(app.id)) continue
+      const owner = { reviewerId, stage, appId: app.id }
+      holdDraft(owner, app.full_name, draft)
+      void save(app.id, false)
+        .catch(() => undefined)
+        .then(() => {
+          if (isUnsaved(app.id)) markHeldFailed(owner, draft)
+        })
     }
-  }, [])
+  }
+  useEffect(() => {
+    if (!live.current.disabled) {
+      for (const appId of Object.keys(restored)) void saveRef.current(appId, false).catch(() => undefined)
+    }
+    return () => leaveRef.current()
+  }, [restored])
 
   // Closing the tab with an edit the server hasn't got would lose it; let the
   // browser ask. "Hasn't got" includes a save that failed, which leaves no
   // timer and nothing in flight — only the edit counts tell.
   useEffect(() => {
     function onBeforeUnload(event: BeforeUnloadEvent) {
-      const unsaved = [...edits.current].some(([appId, n]) => n > (savedEdits.current.get(appId) ?? 0))
-      if (unsaved || inFlight.current > 0) event.preventDefault()
+      const unsaved = [...edits.current.keys()].some(isUnsaved)
+      if (unsaved || inFlight.current > 0 || hasHeldDrafts()) event.preventDefault()
     }
     window.addEventListener('beforeunload', onBeforeUnload)
     return () => window.removeEventListener('beforeunload', onBeforeUnload)
