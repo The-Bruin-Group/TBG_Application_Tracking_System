@@ -7,8 +7,8 @@ implementation is the source of truth:
   v4 `@theme` block. That file is canonical; when this doc and the code disagree, the
   code wins.
 - **Primitives** live in [`client/src/components/ui.tsx`](../client/src/components/ui.tsx)
-  (`Button`, `Card`, `StageBadge`, `StatusBadge`, `Avatar`, `RatingStars`,
-  `ProgressBar`, `EmptyState`, `Spinner`). Reuse these before building a new variant.
+  (`Button`, `Card`, `StageBadge`, `StatusBadge`, `Avatar`, `ProgressBar`, `NumberField`,
+  `EmptyState`, `LoadError`, `Spinner`, `Skeleton`, `Dialog`, `Modal`, `Drawer`). Reuse these before building a new variant.
 
 Palette is anchored on the official **UCLA brand colors**. Fonts are open-source
 (Fraunces, IBM Plex Sans, IBM Plex Mono via Google Fonts).
@@ -38,7 +38,7 @@ Palette is anchored on the official **UCLA brand colors**. Fonts are open-source
    work: primary actions, links, focus, active nav. The solid primary button is the deep
    end of the ramp (`bruin-800`). **Gold is reserved** for a single meaningful signal —
    it marks *only* the stage the cycle is currently on (see §7), so gold appears in
-   exactly one place at a time — plus sparing accents (rating stars, a highlighted term).
+   exactly one place at a time — plus sparing accents (a highlighted term).
    Never a default button, never a large fill.
 2. **Status is the interface.** An ATS lives on where each applicant stands. Two axes —
    the cycle **stage** and the applicant **status** — each map to one color and one word,
@@ -79,7 +79,7 @@ rename.
 
   /* Neutral — slate backbone, retuned blue-tinted */
   --color-slate-50:#f7f9fb; --color-slate-100:#eef2f6; --color-slate-200:#e1e7ee;
-  --color-slate-300:#cad3de; --color-slate-400:#9aa7b7; --color-slate-500:#6b7a8d;
+  --color-slate-300:#cad3de; --color-slate-400:#9aa7b7; --color-slate-500:#5f6d80; /* lightest grey that reads as text */
   --color-slate-600:#4e5b6b; --color-slate-700:#37424f; --color-slate-800:#232c36;
   --color-slate-900:#131a21;
 
@@ -124,7 +124,8 @@ actually in use).
 | Headings / high-emphasis text | `text-slate-900` | display face |
 | Body text | `text-slate-800` | |
 | Muted / secondary text | `text-slate-500` | |
-| Subtle / placeholder / disabled | `text-slate-400` | |
+| Placeholder | `text-slate-500` | set globally in `index.css` |
+| Decorative icons | `text-slate-400` | too faint for text |
 | Surface (cards, table, inputs) | `bg-white` | |
 | App background | `bg-bruin-50` | |
 | Borders | `border-slate-200` / `slate-300` | slate-300 for inputs & interactive edges |
@@ -134,7 +135,7 @@ actually in use).
 **Gold rules (strict):**
 - ✅ The cycle's **current stage** — its `StageBadge` and the active step in the timeline.
 - ✅ One consequential action button: the `gold` `Button` variant (advance to the next round).
-- ✅ Small accents: rating stars, a highlighted search term (`bg-gold-200`).
+- ✅ Small accents: a highlighted search term (`bg-gold-200`).
 - ❌ Never a default/primary button. ❌ Never large background fills. ❌ Never gold text
   below `gold-600` on white.
 - Warning amber (`--color-warning #b7791f`) is intentionally **browner** than UCLA gold
@@ -186,7 +187,7 @@ These use **Tailwind's default scales** (no custom tokens), so utilities carry t
 
 ## 6. Components
 
-Specs below match `client/src/components/ui.tsx` exactly. Build with those primitives.
+Specs below follow `client/src/components/ui.tsx`. Build with those primitives.
 
 ### Buttons (`Button`)
 Base: inline-flex, `gap-2`, `font-semibold`, 150ms transitions, `disabled:opacity-45
@@ -223,13 +224,14 @@ adds `line-through`.
 
 ### Avatar (`Avatar`)
 Round, `bg-bruin-100 text-bruin-700` initials by default; `h-7` (`sm`) or `h-9` (`md`).
-When a `headshotUrl` is passed it renders a sized thumbnail (never the full image) and
-falls back to initials on load failure. Headshots are gated by the caller — Rankings, and
-candidates only once the round reaches `coffee_chat`; never in name-blind reviewer flows.
+When a `headshotUrl` is passed it loads the **full uploaded image** and falls back to
+initials on failure, so list screens keep photos off until someone turns them on
+(`ShowPhotosToggle`). Who may see a photo is decided by the Worker.
 
-### Rating stars (`RatingStars`)
-Five stars; filled `text-gold-500`, empty `text-slate-200`, with the numeric mean beside
-them in `.tabular`. `null` → "Not scored". Carries an `sr-only` "X out of 5".
+### Dialogs (`Dialog`, `Modal`, `Drawer`)
+Build every overlay on these. They trap focus, close on Escape, give focus back, and let
+only the top layer answer the keyboard. `Modal` is a small titled `Dialog`; `Drawer` slides
+in from the side, or up from the bottom on phones.
 
 ### Progress bar (`ProgressBar`)
 Segmented `rounded-full` track (`h-2 bg-slate-100`); each segment is a colored width
@@ -238,7 +240,8 @@ proportional to its share of `total`. Zero total → empty track.
 ### Empty state (`EmptyState`) & Spinner (`Spinner`)
 `EmptyState`: centered title (`text-slate-700`) + optional hint (`text-slate-500`), padded
 `py-16`. `Spinner`: centered spinning ring (`border-t-bruin-500`) with a label. Both
-invite action / explain what's loading — see §9.
+invite action / explain what's loading — see §9. A failed load is never an empty state: use
+`LoadError`, which offers a retry.
 
 ### Forms
 - **Label:** ~12.5px, weight 600, `text-slate-700`. Required → `*` in `text-danger`.
@@ -266,7 +269,7 @@ The screen reviewers live in.
 The domain has **two axes**, both defined in `client/src/types/index.ts`. Don't invent a
 third vocabulary.
 
-### Stage — the cycle's phase (`Stage`, `STAGE_LABELS`)
+### Stage — the cycle's phase (`Stage`, `roundLabel`)
 
 `application → coffee_chat → group_showcase → decision`; `group_showcase` stands for Showcase &
 Final Round, and `final_round` only marks interview reviews. Rendered by
@@ -277,8 +280,8 @@ currently on** (`cycle.current_stage`), so gold is in exactly one place at a tim
 |---|---|---|---|
 | `application` | Application | gold `bg-gold-100 text-gold-700 border-gold-300` | neutral `bg-slate-100 text-slate-600 border-slate-200` |
 | `coffee_chat` | Coffee Chat | gold (as above) | blue `bg-bruin-50 text-bruin-700 border-bruin-200` |
-| `group_showcase` | Group Showcase | gold | blue |
-| `final_round` | Final Round | never | blue |
+| `group_showcase` | Showcase & Final Round | gold | blue |
+| `final_round` | Showcase & Final Round | never | blue |
 | `decision` | Decision | gold | blue |
 
 The `application` stage reads neutral (not blue) when not active, because it's the
@@ -291,8 +294,7 @@ Rendered by `StatusBadge`.
 
 | Status | Label (UI) | Color | Meaning |
 |---|---|---|---|
-| `in_progress` | In progress | slate `bg-slate-100 text-slate-600` | still in the current round |
-| `advanced` | Advanced | blue `bg-bruin-50 text-bruin-700` | moved to the next round |
+| `in_progress` | In progress | slate `bg-slate-100 text-slate-600` | still being considered, in whichever round they are in |
 | `accepted` | Accepted | green `bg-success-bg text-success-fg` | offered a spot |
 | `rejected` | Not selected | red `bg-danger-bg text-danger-fg` | not moving forward |
 | `withdrawn` | Withdrawn | slate + strikethrough | applicant withdrew |

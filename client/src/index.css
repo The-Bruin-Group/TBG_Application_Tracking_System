@@ -2,7 +2,7 @@
 
 /*
  * Design tokens — TBG ATS Design System (source of truth:
- * TBG__ATS_DESIGN_SYSTEM.md). Palette is anchored on the official UCLA brand
+ * docs/DESIGN_SYSTEM.md). Palette is anchored on the official UCLA brand
  * colors: UCLA Blue leads all structural work, UCLA Gold is reserved for the
  * single "advancing" signal (see StageBadge — gold marks only the cycle's
  * active stage). Never hardcode a hex in a component; reference a token.

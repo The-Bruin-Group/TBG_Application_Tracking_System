@@ -8,7 +8,7 @@ This runbook serves as the operational guide for incoming Tech Directors, Tech L
 
 The Bruin Group ATS runs as a **single Cloudflare Worker in front of Supabase**:
 * **Frontend**: React 19, TypeScript, Vite, Tailwind CSS v4. Built to `client/dist` and served as static assets by the Worker (SPA fallback and asset caching are handled by the Worker's `assets` binding — see `wrangler.jsonc` — plus edge security headers via `client/public/_headers`). There is no separate Pages project.
-* **Backend API**: a Cloudflare Worker (`server/`, TypeScript + [Hono](https://hono.dev)), bundled by esbuild to `dist/worker.js`. The **same** Worker serves the SPA and the API — `run_worker_first` in `wrangler.jsonc` routes `/api/*`, `/groups/*`, and `/health` to the Worker before the asset layer; everything else is served from assets. Every read and write goes through it: it verifies the Supabase JWT, decides what the caller may do (`server/src/authz/`), then calls Postgres with the service key.
+* **Backend API**: a Cloudflare Worker (`server/`, TypeScript + [Hono](https://hono.dev)), bundled by esbuild to `dist/worker.js`. The **same** Worker serves the SPA and the API — `run_worker_first` in `wrangler.jsonc` routes `/api/*` and `/health` to the Worker before the asset layer; everything else is served from assets. Every read and write goes through it: it verifies the Supabase JWT, decides what the caller may do (`server/src/authz/`), then calls Postgres with the service key.
 * **Database & Auth**: PostgreSQL on Supabase with PostgREST, Supabase Auth + Storage. Only the Worker reaches the database (with the service key); browser roles have no access to schema `public`, and RLS stays on with no policies as a backstop.
 
 > [!IMPORTANT]
@@ -20,24 +20,28 @@ The Bruin Group ATS runs as a **single Cloudflare Worker in front of Supabase**:
 ## 2. Local Development & Testing
 
 ### Prerequisites
-* Node.js v20+
-* Docker (for local PostgreSQL testing) or a local PostgreSQL 15+ installation
+* Node.js 22.19+
+* Docker (for local PostgreSQL testing) or a local PostgreSQL 17+ installation
 
 ### Starting the Local Development Server
 ```bash
 npm install
-npm run dev        # Vite dev server running at http://localhost:5173
+npm run dev:api    # the Worker, on http://localhost:8787
+npm run dev        # in a second terminal: Vite, on http://localhost:5173
 ```
+
+The Worker needs its secrets first: see [Local Worker Development](#local-worker-development).
 
 ### Running Automated Test Suites
 ```bash
-# 1. Typecheck and build verification
+# 1. Typecheck and build verification (the build only typechecks the client)
 npm run build
+npx tsc --noEmit -p server/tsconfig.json
 
 # 2. Client and Worker suites
 npm test
 
-# 3. SQL RLS & Security assertions against a live test database
+# 3. SQL security assertions, against a throwaway test database
 DATABASE_URL="postgresql://postgres:password@localhost:5432/tbg_ats_test" npm run db:test
 ```
 
@@ -65,7 +69,7 @@ To prevent breaking changes, data loss, and access leaks, follow this strict mig
 ### The Golden Rules of Database Changes
 1. **Never edit tables or policies directly in the Supabase Dashboard in production.**
 2. **Every schema change must be dual-committed**:
-   * Create an incremental migration: `db/migrations/XXX_descriptive_name.sql`
+   * Create an incremental migration: `db/migrations/YYYYMMDDHHMMSS_descriptive_name.sql` (UTC). Merging to `main` applies it to production
    * Update the master consolidated schema: `db/schema.sql`
 3. **Every new table must have RLS enabled — with no policies**:
    ```sql
@@ -85,9 +89,10 @@ Everyone who signs up starts as an applicant. Ask new members and admins to crea
 account, then find them on the **Team** screen and give each one a staff role.
 
 ### Step 2: Create a New Recruitment Cycle
-1. Navigate to **Admin $\rightarrow$ Cycles**.
-2. Click **Create New Cycle** (specify Season, Year, Target Class Size, and Timeline).
-3. Set the cycle as **Active** (only one cycle can be active at a time).
+1. Open **Cycles** and create a cycle: season, year, and when applications open and close.
+   Its questions are copied from the most recent cycle.
+2. Check the form on **Application Form** before applications open.
+3. Choose **Make live**. Only one cycle is live at a time, and it moves the whole club.
 
 ---
 
@@ -96,13 +101,13 @@ account, then find them on the **Team** screen and give each one a staff role.
 ### Free-Tier Inactivity Mitigation
 Supabase free-tier databases auto-pause after **7 days of zero API calls**. During the 3–5 month gap between recruitment seasons:
 * The repository includes an automated keepalive heartbeat (`.github/workflows/supabase-keepalive.yml`) that pings the database every 3 days.
+* GitHub turns off scheduled workflows in a public repository after 60 days without activity. In a long offseason, check that it still runs, and re-enable it from the Actions tab.
 * Ensure the repository secret `DATABASE_URL` (the Session pooler URI) is configured under **GitHub Settings $\rightarrow$ Secrets and variables $\rightarrow$ Actions**.
 
 ### Upgrading for Live Cycles
 During active recruitment cycles (2–4 weeks), it is strongly recommended to upgrade the Supabase project to the **Pro Tier ($25/mo)** to enable:
 * Zero auto-pausing.
-* **Point-in-Time Recovery (PITR)**: Allows rolling back accidental roster overwrites or bulk deletions to any specific second.
-* Higher database connection limits during live deliberation meetings.
+* Daily backups. **Point-in-Time Recovery**, which can roll back to any second, is a paid add-on on top of Pro.
 
 ---
 
@@ -125,7 +130,7 @@ point-lookups stay index-backed and nothing blows past a generous ceiling.
 ## 6. High-Concurrency & Deliberation Performance
 
 During final deliberation meetings (when 30+ members score and review candidates in real time):
-* **Connection Pooling**: Always ensure client connections use the transaction pooler on port `6543` / `54329` (Supavisor) rather than direct session connections.
+* **Connections**: The Worker reaches Postgres over HTTP through Supabase's PostgREST, so the app holds no database connections of its own to pool.
 * **Aggregated Deliberation RPC**: When reading candidates on the Deliberation screen, the system uses `get_stage_deliberation_data` to compute candidate scores and stats in a single database roundtrip.
 
 ---
@@ -182,29 +187,31 @@ Required GitHub Actions secrets (**Settings → Secrets and variables → Action
 |---|---|
 | `VITE_SUPABASE_URL` | Supabase project URL, baked into the client bundle |
 | `VITE_SUPABASE_ANON_KEY` | Public Supabase anon key, baked into the client bundle |
-| `VITE_API_URL` | Base URL the client uses for API calls. Leave **empty** so calls are same-origin (the Worker serves the API); set only if the API is split onto a different host |
+| `DATABASE_URL` | Supabase **Session pooler** URI, for migrations and the keepalive |
 | `CLOUDFLARE_API_TOKEN` | Token with Workers Scripts edit permission |
 | `CLOUDFLARE_ACCOUNT_ID` | Target Cloudflare account |
 
+`VITE_API_URL` is deliberately not set: the Worker serves the API on the site's own address.
+
 ### Worker Runtime Secrets (server-side)
 
-The Worker's own config is **never** in the client bundle — set it as Wrangler
-secrets/vars (`wrangler secret put <NAME>`, or the dashboard under the Worker's
-**Settings → Variables**). See `server/.env.example`:
+The public values are under `vars` in `wrangler.jsonc`. Set the secrets with
+`npx wrangler secret put <NAME>`, never in `wrangler.jsonc`: the repository is public.
+See `server/.env.example`:
 
 | Variable | Purpose |
 |---|---|
-| `SUPABASE_URL` | Supabase project URL |
-| `SUPABASE_ANON_KEY` | Public anon key (the Worker forwards the caller's JWT on top) |
-| `SUPABASE_JWT_SECRET` | HS256 secret used to **verify** the bearer token on every request; auth fails closed if unset |
-| `ALLOWED_ORIGINS` | Comma-separated browser origins allowed by CORS (production frontend origin). `localhost:5173` / `127.0.0.1:5173` are always allowed for dev |
+| `SUPABASE_URL` | Supabase project URL (`wrangler.jsonc`) |
+| `SUPABASE_ANON_KEY` | Public anon key (`wrangler.jsonc`) |
+| `SUPABASE_SERVICE_ROLE_KEY` | **Secret.** Used for every database and storage call; it bypasses RLS. `/health` reports the Worker unready without it |
+| `RESEND_API_KEY` | **Secret.** Sends decision emails; without it, sending is refused |
+| `SUPABASE_JWT_SECRET` | **Secret, usually not needed.** Only for a project that still signs tokens with the shared HS256 secret. Production's are ES256, checked against the project's published keys |
+| `ALLOWED_ORIGINS` | (`wrangler.jsonc`) Comma-separated browser origins allowed by CORS (production frontend origin). `localhost:5173` / `127.0.0.1:5173` are always allowed for dev |
 
 > [!NOTE]
 > CORS is enforced in `server/src/index.ts` — allowlisted origins are reflected,
 > never a blanket `*`. Same-origin requests (the SPA served by this same Worker)
-> send no `Origin` header and are unaffected. If the project uses asymmetric JWT
-> signing keys (RS256/ES256) instead of the shared secret, adjust the verification
-> in `server/src/middleware/auth.ts` to the JWKS flow before deploying.
+> are unaffected.
 
 ### Rate Limits
 
@@ -216,10 +223,15 @@ account's id.
 
 ### Local Worker Development
 
-`npm run dev` runs only the Vite client (port 5173). To exercise the API locally,
-run the Worker with `wrangler dev` and copy `server/.env.example` to
-`server/.dev.vars` for its secrets. Point the client at it by setting `VITE_API_URL`
-in `client/.env.local` to the local Worker address.
+`npm run dev` runs only the Vite client (port 5173) and passes `/api` calls to port 8787,
+where `npm run dev:api` runs the Worker. Copy `server/.env.example` to `.dev.vars` in the
+**repository root**, beside `wrangler.jsonc`, and fill in the secrets; Wrangler does not
+look in `server/`. Leave `VITE_API_URL` empty in `client/.env.local`.
+
+> [!WARNING]
+> `wrangler.jsonc` points at the production project, so without a different `SUPABASE_URL`
+> and keys in `.dev.vars`, the local Worker reads and writes production. To work on a copy, see
+> [Testing a branch against a copy of prod](../db/README.md#testing-a-branch-against-a-copy-of-prod).
 
 ### Supabase URL & Auth Configuration
 

@@ -3,7 +3,7 @@
   "name": "tbg-application-tracking-system",
   "main": "dist/worker.js",
   // Public runtime config for the Worker. These mirror the client's VITE_SUPABASE_*
-  // values — the anon key is public by design (row-level security gates every read),
+  // values — the anon key is public by design (browser roles have no access to the database),
   // so they live here as plain vars rather than secrets. Keeping them in config means
   // they survive every `wrangler deploy` (a dashboard-set var can be dropped on
   // deploy). SUPABASE_JWT_SECRET is intentionally NOT here: tokens are ES256, verified

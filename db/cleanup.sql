@@ -6,10 +6,10 @@
 --
 --   psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f db/cleanup.sql
 --
--- Everything below targets seed / test entities by cycle NAME or EXACT email, so
--- it will NOT touch imported synthetic applicants — even though they share the
--- @ucla.edu domain. It is safe to re-run: every statement is a no-op once the
--- target rows are gone.
+-- Accounts are matched by EXACT email. Cycles are matched by NAME, and a real cycle
+-- can have the same one ("Fall 2026 Recruitment" is what the app calls it unless
+-- someone types another), so step 1 stops if either holds an application. It is safe
+-- to re-run: every statement is a no-op once the target rows are gone.
 
 set search_path = public, extensions;
 
@@ -22,15 +22,15 @@ begin;
 -- Winter 2027 Recruitment — created in-app to test the cycle switcher; holds no
 --                           applicants (see docs/ROADMAP.md).
 --
--- Applications go first: deleting a cycle cascades to its questions and pairwise
--- comparisons, but application_responses restricts that cascade until the
--- answers are gone. Deleting the applications cascades to their responses,
--- documents, and review assignments.
-delete from applications
- where cycle_id in (
-   select id from cycles
-    where name in ('Fall 2026 Recruitment', 'Winter 2027 Recruitment')
- );
+do $$
+begin
+  if exists (
+    select 1 from applications a join cycles c on c.id = a.cycle_id
+     where c.name in ('Fall 2026 Recruitment', 'Winter 2027 Recruitment')
+  ) then
+    raise exception 'Stopped: one of these cycles has applications, so it may be a real one. Nothing was deleted.';
+  end if;
+end $$;
 
 delete from cycles
  where name in ('Fall 2026 Recruitment', 'Winter 2027 Recruitment');

@@ -17,23 +17,14 @@ export default defineConfig({
     },
   },
   build: {
-    rollupOptions: {
+    rolldownOptions: {
       output: {
-        manualChunks(id) {
-          if (id.includes('node_modules')) {
-            if (id.includes('react') || id.includes('react-dom') || id.includes('react-router-dom')) {
-              return 'vendor-react'
-            }
-            if (id.includes('pdfjs-dist')) {
-              return 'vendor-pdf'
-            }
-            if (id.includes('compromise')) {
-              return 'vendor-nlp'
-            }
-            if (id.includes('@tiptap')) {
-              return 'vendor-editor'
-            }
-          }
+        codeSplitting: {
+          // React changes far less often than the app, so its own file stays
+          // cached between deploys. Everything else is split by the pages that
+          // use it. Naming more files here once made the login page download the
+          // PDF viewer and the text editor.
+          groups: [{ name: 'vendor-react', test: /node_modules\/(react|react-dom|react-router|scheduler)\// }],
         },
       },
     },

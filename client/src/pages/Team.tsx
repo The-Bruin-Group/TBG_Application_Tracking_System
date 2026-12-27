@@ -21,13 +21,11 @@ const ASSIGNABLE: { value: Role; label: string; blurb: string }[] = [
 /**
  * Team and access — admin only.
  *
- * The role dropdown here is not the security boundary; the database is. What it
- * changes is what the app offers, and every one of those permissions is checked
- * again server-side on each request.
+ * The role dropdown here is not the security boundary; the Worker is. It checks
+ * the role in the database on every request, so a change applies at once.
  *
- * The invite list is the more important half. Nobody can hold a club role
- * without being on it, so this is where "who can see applicant information" is
- * actually decided.
+ * Everyone signs up as an applicant, and this screen is where an admin gives them
+ * a club role. That decides who can see applicant information.
  */
 export default function Team() {
   const { user: me } = useAuthedSession()

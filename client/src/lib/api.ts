@@ -5,8 +5,7 @@ import { isAuthRetryableFetchError, supabase, viteEnv } from './supabase'
  *
  * Auth still lives with Supabase: we read the current session's access token and
  * forward it as a Bearer header. The server verifies that JWT and authorizes the
- * request. Writes that have been migrated off the direct-to-Postgres path call
- * through here; everything else still uses supabase-js directly for now.
+ * request. Every read and write goes through here.
  */
 
 const rawBase = viteEnv?.VITE_API_URL ?? ''
