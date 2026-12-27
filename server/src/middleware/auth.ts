@@ -1,5 +1,6 @@
 import { MiddlewareHandler } from 'hono'
 import type { AppContext, User } from '../types'
+import { tooManyRequests, withinLimit } from './rateLimit'
 
 function base64UrlDecode(str: string): Uint8Array {
   let base64 = str.replace(/-/g, '+').replace(/_/g, '/')
@@ -27,6 +28,8 @@ interface JwksCacheEntry {
 }
 let jwksCache: JwksCacheEntry | null = null
 const JWKS_TTL_MS = 10 * 60 * 1000
+/** How soon an unknown `kid` may fetch the keys again. */
+const JWKS_RETRY_MS = 10 * 1000
 
 function envVar(env: AppContext['Bindings'], key: keyof AppContext['Bindings']): string {
   const procEnv = (globalThis as any).process?.env
@@ -40,12 +43,16 @@ class AuthUnavailable extends Error {}
  * Resolve the ES256 public key for a `kid` from the project's JWKS, using the
  * configured SUPABASE_URL — never the token's own `iss`, which an attacker
  * could point at a JWKS they control. Refetches when the cache is stale or the
- * `kid` is unknown, so rotated signing keys are honored.
+ * `kid` is unknown, so rotated signing keys are honored, but not for every
+ * request: anyone can send a token naming a key that doesn't exist.
  */
 async function getEs256VerifyKey(env: AppContext['Bindings'], kid: string): Promise<CryptoKey> {
   const fresh = jwksCache && Date.now() - jwksCache.fetchedAt < JWKS_TTL_MS
   if (fresh && jwksCache!.keysByKid.has(kid)) {
     return jwksCache!.keysByKid.get(kid)!
+  }
+  if (jwksCache && Date.now() - jwksCache.fetchedAt < JWKS_RETRY_MS) {
+    throw new AuthUnavailable(`unknown kid, and the keys were fetched moments ago`)
   }
 
   const baseUrl = envVar(env, 'SUPABASE_URL').replace(/\/+$/, '')
@@ -191,6 +198,7 @@ export const authMiddleware: MiddlewareHandler<AppContext> = async (c, next) => 
     const user = await verifyAndDecodeJwt(token, c.env)
     c.set('user', user)
     c.set('token', token)
+    if (!(await withinLimit(c.env.API_LIMIT, user.id))) return tooManyRequests(c)
     await next()
   } catch (err) {
     // A 401 signs the browser out, so it has to mean the token is bad.

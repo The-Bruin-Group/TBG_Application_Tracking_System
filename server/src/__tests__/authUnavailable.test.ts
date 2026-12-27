@@ -34,4 +34,14 @@ describe('when the signing keys cannot be fetched', () => {
   it('still answers 401 for a key Supabase does not have', async () => {
     assert.equal((await me(() => Response.json({ keys: [] }))).status, 401)
   })
+
+  it('does not ask Supabase again for every made-up key', async () => {
+    let fetches = 0
+    for (let i = 0; i < 5; i++) {
+      const res = await me(() => { fetches += 1; return Response.json({ keys: [] }) })
+      // Not a 401: a real key could be this new, and that would sign them out.
+      assert.equal(res.status, 503)
+    }
+    assert.equal(fetches, 0)
+  })
 })

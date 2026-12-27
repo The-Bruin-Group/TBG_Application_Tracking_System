@@ -22,6 +22,10 @@ export interface Bindings {
   /** The commit this Worker was deployed from, set by the deploy workflow. */
   DEPLOY_VERSION?: string
   ASSETS?: Fetcher
+  /** Requests per account (middleware/rateLimit.ts). Set in wrangler.jsonc. */
+  API_LIMIT?: RateLimit
+  /** Emails and uploads per account. */
+  COSTLY_LIMIT?: RateLimit
 }
 
 export interface User {

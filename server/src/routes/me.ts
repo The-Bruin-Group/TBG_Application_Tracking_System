@@ -1,6 +1,7 @@
 import { Hono } from 'hono'
 import type { AppContext } from '../types'
 import { authMiddleware } from '../middleware/auth'
+import { costlyLimit } from '../middleware/rateLimit'
 import { notFound } from '../authz/errors'
 import { findOwnProfile } from '../data/users'
 import { updateOwnName } from '../data/team'
@@ -25,7 +26,7 @@ router.get('/', authMiddleware, async (c) => {
 })
 
 /** POST /api/me/avatar/upload-url — a URL to upload your own photo to (staff). */
-router.post('/avatar/upload-url', authMiddleware, actorMiddleware, async (c) => {
+router.post('/avatar/upload-url', authMiddleware, costlyLimit, actorMiddleware, async (c) => {
   const [payload, err] = await readBody(c, AvatarExtSchema)
   if (err) return err
   return c.json(await avatarUploadUrl(c.env, c.get('actor'), payload.ext))

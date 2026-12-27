@@ -12,6 +12,7 @@ import {
   NotifyRoundCandidatesSchema,
 } from '../types'
 import { authMiddleware } from '../middleware/auth'
+import { costlyLimit } from '../middleware/rateLimit'
 import { actorMiddleware } from '../authz/actor'
 import { requireAdmin } from '../authz/policies'
 import { readBody, readQuery } from '../lib/http'
@@ -110,7 +111,7 @@ router.post('/reset', async (c) => {
 })
 
 /** POST /api/deliberation/notify-round — email a round's decisions (admin). */
-router.post('/notify-round', async (c) => {
+router.post('/notify-round', costlyLimit, async (c) => {
   // Admin check first, so a member never learns whether email is configured.
   const actor = requireAdmin(c.get('actor'))
   if (!c.env.RESEND_API_KEY) {
