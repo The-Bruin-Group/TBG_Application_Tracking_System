@@ -5,7 +5,6 @@ import {
   InterviewBookingSchema,
   InterviewOpenSchema,
   InterviewSlotsSchema,
-  InterviewerLimitsSchema,
   InterviewerSchema,
   MyInterviewSchema,
 } from '../types'
@@ -20,7 +19,6 @@ import {
   myInterview,
   setInterviewBooking,
   setInterviewer,
-  setInterviewerLimits,
   setInterviewsOpen,
   setMyInterview,
 } from '../data/interviews'
@@ -78,14 +76,6 @@ router.put('/interviewers', async (c) => {
   const [payload, err] = await readBody(c, InterviewerSchema)
   if (err) return err
   await setInterviewer(c.env, c.get('actor'), payload)
-  return c.body(null, 204)
-})
-
-/** PUT /api/interviews/limits — fewest and most interviewers per interview (admin). */
-router.put('/limits', async (c) => {
-  const [payload, err] = await readBody(c, InterviewerLimitsSchema)
-  if (err) return err
-  await setInterviewerLimits(c.env, c.get('actor'), payload)
   return c.body(null, 204)
 })
 

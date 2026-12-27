@@ -22,9 +22,6 @@ export interface InterviewSlot extends InterviewTime {
 
 export interface InterviewSchedule {
   open: boolean
-  /** Fewest and most interviewers per interview. */
-  min: number
-  max: number
   slots: InterviewSlot[]
   unbooked: { application_id: string; full_name: string }[]
 }
@@ -41,8 +38,6 @@ export interface BookedInterview {
 }
 
 export interface BookedInterviews {
-  min: number
-  max: number
   interviews: BookedInterview[]
 }
 
@@ -98,10 +93,6 @@ export function setInterviewer(input: {
   on: boolean
 }): Promise<void> {
   return apiPut<void>('/api/interviews/interviewers', input)
-}
-
-export function setInterviewerLimits(cycleId: string, min: number, max: number): Promise<void> {
-  return apiPut<void>('/api/interviews/limits', { cycle_id: cycleId, min, max })
 }
 
 export function getMyInterview(cycleId: string): Promise<MyInterview> {

@@ -1,5 +1,5 @@
 import type { z } from 'zod'
-import type { Bindings, InterviewSlotsSchema, InterviewerLimitsSchema, InterviewerSchema } from '../types'
+import type { Bindings, InterviewSlotsSchema, InterviewerSchema } from '../types'
 import type { Actor } from '../authz/actor'
 import { HttpError, conflict, forbidden, notFound } from '../authz/errors'
 import { isAdmin, requireAdmin, requireSignedIn, requireStaff } from '../authz/policies'
@@ -22,17 +22,12 @@ export const GONE = ['withdrawn', 'rejected']
 async function findCycle(env: Bindings, cycleId: string) {
   const { data, error } = await serviceClient(env)
     .from('cycles')
-    .select('current_stage, interviews_open, interviewers_min, interviewers_max')
+    .select('current_stage, interviews_open')
     .eq('id', cycleId)
     .maybeSingle()
   if (error) throw new Error(`cycle lookup failed: ${error.message}`)
   if (!data) throw notFound('cycle not found')
-  return data as {
-    current_stage: string
-    interviews_open: boolean
-    interviewers_min: number
-    interviewers_max: number
-  }
+  return data as { current_stage: string; interviews_open: boolean }
 }
 
 const INTERVIEWERS = 'interview_interviewers ( user_id, users ( full_name ) )'
@@ -83,8 +78,6 @@ export async function interviewSchedule(env: Bindings, actor: Actor, cycleId: st
   const booked = new Set(rows.flatMap((s) => s.interview_bookings.map((b) => b.application_id)))
   return {
     open: cycle.interviews_open,
-    min: cycle.interviewers_min,
-    max: cycle.interviewers_max,
     slots: rows.map(({ interview_bookings, ...slot }) => ({
       ...slot,
       applicants: interview_bookings.map((b) => ({
@@ -176,8 +169,6 @@ export async function bookedInterviews(env: Bindings, actor: Actor, cycleId: str
     }[]
   }[]
   return {
-    min: cycle.interviewers_min,
-    max: cycle.interviewers_max,
     interviews:
       !inFinalRound(cycle)
         ? []
@@ -208,17 +199,6 @@ export async function setInterviewer(env: Bindings, actor: Actor, input: z.infer
     p_self: !isAdmin(actor),
   })
   if (error) throw refusal('interviewer change', error)
-}
-
-/** Set how many interviewers each interview needs and can take (admin). Nobody already on one is removed. */
-export async function setInterviewerLimits(env: Bindings, actor: Actor, input: z.infer<typeof InterviewerLimitsSchema>) {
-  requireAdmin(actor)
-  requireFinalRound(await findCycle(env, input.cycle_id))
-  const { error } = await serviceClient(env)
-    .from('cycles')
-    .update({ interviewers_min: input.min, interviewers_max: input.max })
-    .eq('id', input.cycle_id)
-  if (error) throw new Error(`interviewer limits change failed: ${error.message}`)
 }
 
 /** The caller's own application in a cycle, if they have one. */

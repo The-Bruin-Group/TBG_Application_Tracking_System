@@ -13,7 +13,7 @@ const OTHER_APP = crypto.randomUUID()
 const [FREE, FULL, PAST, MINE] = Array.from({ length: 4 }, () => crypto.randomUUID())
 const at = (hours: number) => new Date(Date.now() + hours * 3_600_000).toISOString()
 
-let cycle: { current_stage: string; interviews_open: boolean; interviewers_min: number; interviewers_max: number }
+let cycle: { current_stage: string; interviews_open: boolean }
 let app: { id: string; stage: string; status: string } | null
 let booked: string | null
 let writeError: { code: string; message: string } | null
@@ -44,7 +44,7 @@ const SLOTS = { cycle_id: CYCLE, starts_at: [at(24), at(25)], minutes: 30, locat
 describe('interviews', () => {
   beforeEach(() => {
     clearActorCache()
-    cycle = { current_stage: 'group_showcase', interviews_open: true, interviewers_min: 1, interviewers_max: 5 }
+    cycle = { current_stage: 'group_showcase', interviews_open: true }
     app = { id: MY_APP, stage: 'group_showcase', status: 'in_progress' }
     booked = MY_APP
     writeError = null
@@ -82,7 +82,6 @@ describe('interviews', () => {
         ['DELETE', `/slots/${FREE}`, undefined],
         ['PUT', '/open', { cycle_id: CYCLE, open: true }],
         ['PUT', '/booking', { application_id: OTHER_APP, slot_id: FREE }],
-        ['PUT', '/limits', { cycle_id: CYCLE, min: 1, max: 2 }],
       ] as const) {
         assert.equal((await call(method, `/api/interviews${path}`, who.id, body)).status, 403, `${method} ${path}`)
       }
@@ -178,7 +177,6 @@ describe('interviews', () => {
     const booked = async (who: { id: string }) => call('GET', `/api/interviews/booked?cycle_id=${CYCLE}`, who.id)
     assert.equal((await booked(APPLICANT)).status, 403)
     const got: any = await (await booked(MEMBER)).json()
-    assert.deepEqual([got.min, got.max], [1, 5])
     const own = got.interviews.find((i: any) => i.application_id === MY_APP)
     assert.equal(own.slot_id, MINE)
     assert.deepEqual(own.interviewers.map((i: any) => i.full_name), ['Ada', 'Mel'])
@@ -203,14 +201,6 @@ describe('interviews', () => {
     assert.deepEqual(writes.map((w) => w.body), [
       sent(MEMBER.id, true, true), sent(MEMBER.id, false, true), sent(MEMBER.id, true, false),
     ])
-  })
-
-  it('interviewer limits run from 1 to 5, in order', async () => {
-    const put = (min: number, max: number) => call('PUT', '/api/interviews/limits', ADMIN.id, { cycle_id: CYCLE, min, max })
-    for (const [min, max] of [[0, 3], [1, 6], [3, 2]]) assert.equal((await put(min, max)).status, 422)
-    assert.equal(writes.length, 0)
-    assert.equal((await put(2, 4)).status, 204)
-    assert.deepEqual(writes[0].body, { interviewers_min: 2, interviewers_max: 4 })
   })
 
   it('sign-up opens in the final round only, and can always be closed', async () => {

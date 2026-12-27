@@ -148,7 +148,7 @@ create table cycles (
   updated_at            timestamptz not null default now(),
   -- Whether applicants can see and book interview times.
   interviews_open       boolean not null default false,
-  -- How many interviewers each interview needs, and how many it can take.
+  -- Unused: interviews no longer limit interviewers. To be dropped.
   interviewers_min      smallint not null default 1,
   interviewers_max      smallint not null default 5,
   -- Whether applicants can see and pick the sessions of each kind.
@@ -2514,9 +2514,9 @@ revoke all on function release_session_signup() from public, anon, authenticated
 create trigger release_session_signup_trg after update of status, stage on applications
   for each row execute function release_session_signup();
 
--- Put someone on an interview or take them off, in one step so two people can't
--- take the last spot. p_slot is the time the caller was looking at: an interview
--- that has moved since is refused, not silently accepted at its new time.
+-- Put someone on an interview or take them off. Any number can be on one.
+-- p_slot is the time the caller was looking at: an interview that has moved
+-- since is refused, not silently accepted at its new time.
 -- p_self is a member doing it for themselves, only until the interview starts.
 create or replace function set_interviewer(
   p_application uuid,
@@ -2564,9 +2564,6 @@ begin
   end if;
   if exists (select 1 from interview_interviewers where application_id = p_application and user_id = p_user) then
     return;
-  end if;
-  if (select count(*) from interview_interviewers where application_id = p_application) >= v_cycle.interviewers_max then
-    raise exception 'This interview already has all its interviewers.' using errcode = 'P0001';
   end if;
   if exists (
     select 1

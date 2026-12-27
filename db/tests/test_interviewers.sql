@@ -1,25 +1,24 @@
 -- ===========================================================================
 -- Interview pick-up: set_interviewer and the two release triggers.
 --
---   P1. Picking up takes a spot; past the cycle's most, it is refused.
+--   P1. Any number of staff can be on one interview; twice is once.
 --   P2. Nobody is on two interviews that overlap; back to back is fine.
 --   P3. A stale time is refused, and so is anyone who is not active staff.
 --   P4. Members change their own only until it starts; admins any time.
 --   P5. Moving the applicant frees every interviewer; so does cancelling.
 --   P6. Someone deactivated gives up interviews to come, not past ones.
---   P7. A cycle's limits stay between 1 and 5, in order.
 -- ===========================================================================
 
 begin;
 
-insert into cycles (id, name, season, year, current_stage, current_phase, applications_open_at, applications_close_at, interviewers_max)
-values ('6b000000-0000-4000-8000-0000000000c1', 'Pickup', 'fall', 2047, 'group_showcase', 'setup', now() - interval '9 days', now(), 2);
+insert into cycles (id, name, season, year, current_stage, current_phase, applications_open_at, applications_close_at)
+values ('6b000000-0000-4000-8000-0000000000c1', 'Pickup', 'fall', 2047, 'group_showcase', 'setup', now() - interval '9 days', now());
 insert into auth.users (id, email, raw_user_meta_data)
 select ('6b000000-0000-4000-8000-00000000000' || n)::uuid, 'pick' || n || '@bruingroup.test',
        jsonb_build_object('first_name', 'Pick', 'last_name', 'N' || n)
-  from generate_series(1, 4) n;
--- 1 to 3 are members; 4 stays an applicant.
-update public.users set role = 'member' where email in ('pick1@bruingroup.test', 'pick2@bruingroup.test', 'pick3@bruingroup.test');
+  from generate_series(1, 8) n;
+-- All members but 4, who stays an applicant.
+update public.users set role = 'member' where email ~ '^pick[1-35-8]@bruingroup.test$';
 insert into applications (id, cycle_id, first_name, last_name, email, grad_year, standing, majors, gpa, gpa_type, stage)
 select ('6b000000-0000-4000-8000-0000000000a' || n)::uuid, '6b000000-0000-4000-8000-0000000000c1',
        'Ivy', 'Bruin', 'pa' || n || '@ucla.test', 2048, 'freshman', 'Economics', 3.8, 'college', 'group_showcase'
@@ -56,13 +55,12 @@ do $$
 declare
   v text[];
 begin
-  v := array[pg_temp.pick(1, 1, 1), pg_temp.pick(1, 1, 1), pg_temp.pick(2, 1, 1), pg_temp.pick(3, 1, 1),
-             pg_temp.pick(3, 1, 1, true, false)];
-  if v <> array['ok', 'ok', 'ok', 'This interview already has all its interviewers.',
-                'This interview already has all its interviewers.'] or pg_temp.who(1) <> '12' then
-    raise exception '  [FAIL] P1: %', v;
+  v := array[pg_temp.pick(1, 1, 1), pg_temp.pick(1, 1, 1), pg_temp.pick(2, 1, 1), pg_temp.pick(5, 1, 1),
+             pg_temp.pick(6, 1, 1), pg_temp.pick(7, 1, 1), pg_temp.pick(8, 1, 1)];
+  if v <> array_fill('ok'::text, array[7]) or pg_temp.who(1) <> '125678' then
+    raise exception '  [FAIL] P1: % %', v, pg_temp.who(1);
   end if;
-  raise notice '  [PASS] P1: a full interview takes nobody else';
+  raise notice '  [PASS] P1: any number of staff, each once';
 
   v := array[pg_temp.pick(1, 2, 2), pg_temp.pick(1, 3, 3), pg_temp.pick(3, 2, 2)];
   if v <> array['That overlaps another interview they are on.', 'ok', 'ok'] then
@@ -80,7 +78,7 @@ begin
              pg_temp.pick(2, 4, 4, true, false), pg_temp.pick(2, 4, 4, false, false), pg_temp.pick(2, 1, 1, false)];
   if v <> array['This interview has already started. Ask an admin to change it.', 'ok',
                 'This interview has already started. Ask an admin to change it.', 'ok', 'ok', 'ok']
-     or pg_temp.who(4) <> '1' or pg_temp.who(1) <> '1' then
+     or pg_temp.who(4) <> '1' or pg_temp.who(1) <> '15678' then
     raise exception '  [FAIL] P4: %', v;
   end if;
   raise notice '  [PASS] P4: members until it starts, admins any time';
@@ -95,22 +93,10 @@ begin
   raise notice '  [PASS] P5: a moved or cancelled interview has no interviewers';
 
   update public.users set is_active = false where id = '6b000000-0000-4000-8000-000000000001';
-  if pg_temp.who(1) <> '' or pg_temp.who(4) <> '1' then
+  if pg_temp.who(1) <> '5678' or pg_temp.who(4) <> '1' then
     raise exception '  [FAIL] P6: % %', pg_temp.who(1), pg_temp.who(4);
   end if;
   raise notice '  [PASS] P6: leaving the staff gives up only interviews to come';
-
-  v := '{}';
-  begin
-    update cycles set interviewers_min = 3 where id = '6b000000-0000-4000-8000-0000000000c1';
-  exception when check_violation then v := v || 'order'::text;
-  end;
-  begin
-    update cycles set interviewers_max = 6 where id = '6b000000-0000-4000-8000-0000000000c1';
-  exception when check_violation then v := v || 'most'::text;
-  end;
-  if v <> array['order', 'most'] then raise exception '  [FAIL] P7: %', v; end if;
-  raise notice '  [PASS] P7: limits stay between 1 and 5';
 end;
 $$;
 

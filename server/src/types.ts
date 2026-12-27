@@ -305,14 +305,6 @@ export const InterviewBookingSchema = z.object({
   application_id: z.string().uuid(),
   slot_id: z.string().uuid().nullable(),
 })
-/** Fewest and most interviewers per interview. */
-export const InterviewerLimitsSchema = z
-  .object({
-    cycle_id: z.string().uuid(),
-    min: z.number().int().min(1).max(5),
-    max: z.number().int().min(1).max(5),
-  })
-  .refine((v) => v.min <= v.max, { message: 'The fewest cannot be more than the most.' })
 /** `slot_id` is the time the caller saw. `user_id` is for admins; everyone else changes only their own. */
 export const InterviewerSchema = z.object({
   application_id: z.string().uuid(),
