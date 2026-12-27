@@ -167,7 +167,10 @@ export async function setSessionSignup(env: Bindings, actor: Actor, applicationI
 export async function mySession(env: Bindings, actor: Actor, cycleId: string) {
   requireSignedIn(actor)
   const [cycle, app] = await Promise.all([findSessionCycle(env, cycleId), findOwn(env, actor, cycleId)])
-  if (!app || GONE.includes(app.status) || app.stage !== cycle.current_stage) return null
+  if (!app || app.status === 'withdrawn' || app.stage !== cycle.current_stage) return null
+  // Not announced until the Decision round, so they still see their session, as
+  // anyone undecided does, but have nothing to pick (see myInterview).
+  const rejected = app.status === 'rejected'
 
   const db = serviceClient(env)
   const [sessions, attendance] = await Promise.all([
@@ -205,8 +208,8 @@ export async function mySession(env: Bindings, actor: Actor, cycleId: string) {
   const over = !!mine && Date.parse(mine.starts_at) + mine.minutes * 60_000 <= now
   // A make-up is the one way back after missing a regular session.
   const missed = !checkedIn && over && !mine.is_makeup
-  const canChange = !checkedIn && !!mine && isOpen(mine) && Date.parse(mine.starts_at) - now >= CHANGE_NOTICE_MS
-  const canPick = !checkedIn && (!mine || missed || canChange)
+  const canChange = !rejected && !checkedIn && !!mine && isOpen(mine) && Date.parse(mine.starts_at) - now >= CHANGE_NOTICE_MS
+  const canPick = !rejected && !checkedIn && (!mine || missed || canChange)
   return {
     stage: app.stage as SessionStage,
     open: cycle[openColumn(app.stage, false)] || (app.stage === 'coffee_chat' && cycle.makeups_open),
@@ -233,5 +236,6 @@ export async function setMySession(env: Bindings, actor: Actor, cycleId: string,
   requireSignedIn(actor)
   const app = await findOwn(env, actor, cycleId)
   if (!app) throw notFound('application not found for this cycle')
+  if (sessionId && app.status === 'rejected') throw conflict('That session is no longer available. Pick another.')
   await signUp(env, actor, app.id, sessionId, true)
 }

@@ -236,12 +236,16 @@ export async function findOwn(env: Bindings, actor: Actor, cycleId: string) {
 /**
  * The caller's own interview and, while sign-up is open, the times they could
  * take. Says nothing about who or how many others are booked.
+ *
+ * A rejection is not announced until the Decision round (applicantFacingStatus),
+ * so a rejected applicant still gets this, with no times to take: a card that
+ * vanished would tell them.
  */
 export async function myInterview(env: Bindings, actor: Actor, cycleId: string) {
   requireSignedIn(actor)
   const none = { open: false, booking: null, slots: [] }
   const [cycle, app] = await Promise.all([findCycle(env, cycleId), findOwn(env, actor, cycleId)])
-  if (!app || GONE.includes(app.status) || !FINAL_COHORT.includes(app.stage) || !inFinalRound(cycle)) {
+  if (!app || app.status === 'withdrawn' || !FINAL_COHORT.includes(app.stage) || !inFinalRound(cycle)) {
     return none
   }
 
@@ -266,7 +270,7 @@ export async function myInterview(env: Bindings, actor: Actor, cycleId: string) 
   return {
     open: cycle.interviews_open,
     booking: mine ? shown(mine) : null,
-    slots: cycle.interviews_open
+    slots: cycle.interviews_open && app.status !== 'rejected'
       ? rows
           .filter((s) => s !== mine && s.interview_bookings.length < s.capacity && Date.parse(s.starts_at) > Date.now())
           .map(shown)
@@ -279,5 +283,7 @@ export async function setMyInterview(env: Bindings, actor: Actor, cycleId: strin
   requireSignedIn(actor)
   const app = await findOwn(env, actor, cycleId)
   if (!app) throw notFound('application not found for this cycle')
+  // The database's refusal would say they are out before that is announced.
+  if (slotId && app.status === 'rejected') throw conflict('That time is no longer available. Pick another.')
   await book(env, actor, app.id, slotId, true)
 }
