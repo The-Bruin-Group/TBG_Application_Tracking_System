@@ -358,7 +358,7 @@ export async function computeAdminOverview(cycleId: string, db: Db): Promise<Adm
       count: awaiting_review,
       severity: awaiting_review > 0 ? 'warning' : 'info',
       tone: awaiting_review > 0 ? 'warn' : 'ok',
-      action_label: currentStage === 'application' ? 'Pairwise Queue' : 'Grading Screen',
+      action_label: currentStage === 'application' ? 'Pairwise Queue' : 'Grading',
       action_url: reviewRoute,
       to: reviewRoute,
     })

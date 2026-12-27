@@ -1,6 +1,6 @@
 /**
- * Nav icons. Hand-rolled 20px strokes rather than an icon package — there are
- * seven of them and none need to be configurable.
+ * Nav icons. Hand-rolled 20px strokes rather than an icon package: there are
+ * few of them and none need to be configurable.
  */
 
 type IconProps = { className?: string }
@@ -190,9 +190,57 @@ export function ChevronRightIcon(props: IconProps) {
 
 export function ClipboardIcon(props: IconProps) {
   return (
-    <Svg className="h-[1em] w-[1em]" {...props}>
+    <Svg {...props}>
       <rect x="8" y="4" width="8" height="4" rx="1" />
       <path d="M9 6H6a1 1 0 0 0-1 1v13a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V7a1 1 0 0 0-1-1h-3" />
+    </Svg>
+  )
+}
+
+export function CalendarIcon(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <rect x="4" y="5" width="16" height="16" rx="2" />
+      <path d="M4 10h16M8 3v4M16 3v4" />
+    </Svg>
+  )
+}
+
+/** Three heads around a table, apart from UsersIcon's two people. */
+export function GroupIcon(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <circle cx="12" cy="6" r="2.5" />
+      <circle cx="5.5" cy="16" r="2.5" />
+      <circle cx="18.5" cy="16" r="2.5" />
+      <path d="M10.4 8.6 7 13.5M13.6 8.6 17 13.5M8.5 16.5h7" />
+    </Svg>
+  )
+}
+
+export function InterviewIcon(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <path d="M4 5h11a1 1 0 0 1 1 1v7a1 1 0 0 1-1 1H9l-4 3v-3H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z" />
+      <path d="M19 9h1a1 1 0 0 1 1 1v7a1 1 0 0 1-1 1h-1v3l-4-3h-3" />
+    </Svg>
+  )
+}
+
+export function GradeIcon(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <path d="M4 20h4L19 9a2.1 2.1 0 0 0-3-3L5 17z" />
+      <path d="m14 8 3 3M13 20h7" />
+    </Svg>
+  )
+}
+
+export function MailIcon(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <rect x="3" y="5" width="18" height="14" rx="2" />
+      <path d="m4 7 8 6 8-6" />
     </Svg>
   )
 }

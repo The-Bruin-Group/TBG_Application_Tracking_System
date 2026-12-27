@@ -301,7 +301,7 @@ export function interviewScheduleQuery(cycleId: string | undefined) {
   }
 }
 
-/** Booked interviews and who is on them. Read by the pick-up page, member home and Round Grading. */
+/** Booked interviews and who is on them. Read by the pick-up page, member home and Grading. */
 export function bookedInterviewsQuery(cycleId: string | undefined) {
   return {
     queryKey: ['booked-interviews', cycleId] as const,

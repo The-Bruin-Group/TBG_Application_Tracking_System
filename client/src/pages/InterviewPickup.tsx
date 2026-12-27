@@ -5,6 +5,7 @@ import { Button, Card, EmptyState, SectionHeading, Spinner } from '../components
 import { useCycle } from '../context/CycleContext'
 import { useAuthedSession } from '../context/SessionContext'
 import { byInterviewDay, interviewTimeRange, interviewerNeed, interviewsOverlap } from '../lib/interviews'
+import { pageTitle } from '../lib/pageTitles'
 import { bookedInterviewsQuery } from '../lib/queries'
 
 /** Members put themselves on the interviews applicants have booked. */
@@ -71,7 +72,7 @@ export default function InterviewPickup() {
   return (
     <div className="space-y-6">
       <SectionHeading
-        title="Interviews"
+        title={pageTitle('/interviews')!}
         subtitle={`You're on ${mine.length} · ${needed} still need${needed === 1 ? 's' : ''} interviewers`}
       />
       <p className="text-sm text-slate-600">

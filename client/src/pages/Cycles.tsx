@@ -81,7 +81,7 @@ export default function Cycles() {
   return (
     <div className="space-y-6">
       <SectionHeading
-        title="Recruitment cycles"
+        title="Cycles"
         subtitle="One live cycle at a time"
       />
 

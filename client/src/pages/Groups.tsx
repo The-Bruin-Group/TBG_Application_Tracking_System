@@ -35,6 +35,7 @@ import { MoveApplicantMenu } from '../components/groups/MoveApplicantMenu'
 import { countSeatedNoShows, type MoveTargetGroup } from '../lib/groupMoves'
 import { confirmingNotes } from '../lib/confirmingNotes'
 import { interviewDay, interviewShortTime, interviewTimeRange } from '../lib/interviews'
+import { pageTitle } from '../lib/pageTitles'
 import { planGroups } from '../lib/groupPlan'
 import { checkInTimes, isUpcomingGroup, MAKEUP_STAGES } from '../lib/makeups'
 import { useCycle } from '../context/CycleContext'
@@ -383,7 +384,7 @@ export default function Groups() {
       <Card className="p-8">
         <EmptyState
           title="Groups are not active for this round"
-          hint="PNM groups are used during Coffee Chat and Group Showcase."
+          hint="Groups are used during Coffee Chat and Showcase & Final Round."
         />
       </Card>
     )
@@ -405,10 +406,14 @@ export default function Groups() {
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <h1 className="font-display text-2xl font-bold tracking-tight text-slate-900">
-            {STAGE_LABELS[stage]} Groups
+            {pageTitle('/groups', stage)}
           </h1>
           <p className="mt-1 text-sm text-slate-500">
-            Drawn groups keep Freshman and Sophomore+ apart, unless there are only one or two of either. You can also make groups by hand, then draw the rest.
+            {!isAdmin
+              ? 'Choose a group to host it and grade its applicants.'
+              : bySession
+                ? 'Draw each session’s groups, or make some by hand first.'
+                : 'Drawn groups keep Freshman and Sophomore+ apart, unless there are only one or two of either. You can also make groups by hand, then draw the rest.'}
           </p>
           {/* Only where identity is revealed: anywhere else the gates below hide
               photos regardless, and a control that changes nothing is worse
