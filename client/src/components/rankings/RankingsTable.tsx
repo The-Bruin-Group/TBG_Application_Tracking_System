@@ -100,12 +100,16 @@ export function ApplicationRankingsTable({
                     {ranking.wins}-{ranking.losses}
                   </td>
                   <td className="px-4 py-3 text-right">
-                    <CoverageBadge
-                      assigned={assignedCounts?.get(ranking.application_id) ?? 0}
-                      judged={ranking.comparison_count}
-                      target={targetCoverage}
-                      uncertainty={ranking.uncertainty}
-                    />
+                    {assignedCounts ? (
+                      <CoverageBadge
+                        assigned={assignedCounts.get(ranking.application_id) ?? 0}
+                        judged={ranking.comparison_count}
+                        target={targetCoverage}
+                        uncertainty={ranking.uncertainty}
+                      />
+                    ) : (
+                      '–'
+                    )}
                   </td>
                 </tr>
               ))}

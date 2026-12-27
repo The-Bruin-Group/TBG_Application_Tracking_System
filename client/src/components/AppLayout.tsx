@@ -4,6 +4,7 @@ import { useSession } from '../context/SessionContext'
 import { useCycle } from '../context/CycleContext'
 import type { Cycle, Role, Stage } from '../types'
 import { ROLE_LABELS, roundLabel } from '../types'
+import { ErrorBoundary } from './ErrorBoundary'
 import { Avatar, Drawer, LoadError, Spinner } from './ui'
 import { FloatingMenuButton, useHideOnScroll } from './FloatingMenuButton'
 import { pageTitle } from '../lib/pageTitles'
@@ -376,7 +377,11 @@ export default function AppLayout() {
             ) : cyclesError && cycles.length === 0 ? (
               <LoadError title="Couldn't load the recruitment cycle" onRetry={reloadCycles} />
             ) : (
-              <Outlet />
+              // Inside the layout, so a page that breaks leaves the sidebar working,
+              // and keyed by page, so moving to another one clears the error.
+              <ErrorBoundary key={location.pathname}>
+                <Outlet />
+              </ErrorBoundary>
             )}
           </div>
         </main>

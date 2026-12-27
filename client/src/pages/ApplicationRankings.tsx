@@ -35,7 +35,8 @@ import { toCohortStage } from '../api/deliberation'
 import { COHORT_ORDER, type CohortFilter } from '../lib/rosterFilters'
 import { usePersistedToggle } from '../components/usePersistedToggle'
 import { ROSTER_HEADSHOTS_KEY } from '../lib/headshots'
-import { ShowPhotosToggle } from '../components/ui'
+import { Card, LoadError, LoadWarning, ShowPhotosToggle } from '../components/ui'
+import { failedLoads } from '../lib/failedLoads'
 import {
   ApplicationRankingsTable,
   CoffeeChatRankingsTable,
@@ -77,10 +78,11 @@ export default function ApplicationRankings() {
 
   // Shared with Applicants and Check-in (lib/queries.ts): the same cohort, the
   // same key, fetched once across all three.
-  const { data: apps, isLoading: appsLoading } = useQuery({
+  const appsLoad = useQuery({
     ...applicationsQuery(cycle?.id),
     enabled: !!cycle,
   })
+  const { data: apps, isLoading: appsLoading } = appsLoad
 
   // The cohort dropdown only filters the ranked-pool table below; generation,
   // rebalance, and the coverage summary all operate across every cohort.
@@ -93,10 +95,11 @@ export default function ApplicationRankings() {
   // and the two can disagree (e.g. a freshman-cohort applicant stored in the
   // sophomore_plus pool) — scoping the fetch would hide those rows.
   // Shared with the roster (lib/queries.ts).
-  const { data: rankings, isLoading: rankingsLoading } = useQuery({
+  const rankingsLoad = useQuery({
     ...rankingsQuery(cycle?.id),
     enabled: pairwiseEnabled,
   })
+  const { data: rankings, isLoading: rankingsLoading } = rankingsLoad
 
   // 2b. Reviewer-bias-adjusted coffee chat scores. The plain mean conflates a
   // candidate with the leniency of whoever happened to review them; the additive
@@ -105,34 +108,38 @@ export default function ApplicationRankings() {
   // Shared per stage with the applicant drawer and deliberation (lib/queries.ts).
   // Disabled rather than resolving [], which under a shared key would serve this
   // screen's empty answer to theirs.
-  const { data: coffeeChatAdjusted } = useQuery({
+  const coffeeChatAdjustedLoad = useQuery({
     ...adjustedScoresQuery(cycle?.id, 'coffee_chat'),
     enabled: !!cycle && currentStage === 'coffee_chat',
   })
+  const { data: coffeeChatAdjusted } = coffeeChatAdjustedLoad
 
   // 2. Multi-Stage Rubric Scores. Shared with the roster (lib/queries.ts). Only
   // the coffee chat and final round views read it.
-  const { data: appScores, isLoading: scoresLoading } = useQuery({
+  const scoresLoad = useQuery({
     ...scoresQuery(cycle?.id),
     enabled: !!cycle && !isApplicationReview,
   })
+  const { data: appScores, isLoading: scoresLoading } = scoresLoad
 
   // 3. Assigned comparisons per candidate (how many each one currently gets,
   // judged or not). Distinct from the ranking's submitted-only comparison_count.
   // The pairwise keys below all start ['pairwise', cycleId] so one invalidation
   // after a generate/prune/rebalance refreshes them together.
-  const { data: assignedCounts } = useQuery({
+  const assignedCountsLoad = useQuery({
     queryKey: ['pairwise', cycle?.id, 'assigned-counts'],
     queryFn: () => getAssignedComparisonCounts(cycle!.id, 'all'),
     enabled: pairwiseEnabled,
   })
+  const { data: assignedCounts } = assignedCountsLoad
 
   // 4. Total comparisons generated across all cohorts.
-  const { data: poolComparisonCount } = useQuery({
+  const poolCountLoad = useQuery({
     queryKey: ['pairwise', cycle?.id, 'pool-count'],
     queryFn: () => getPoolComparisonCount(cycle!.id, 'all'),
     enabled: pairwiseEnabled,
   })
+  const { data: poolComparisonCount } = poolCountLoad
 
   const [mode, setMode] = useState<'full' | 'top_up'>('full')
   const [generating, setGenerating] = useState(false)
@@ -143,14 +150,16 @@ export default function ApplicationRankings() {
   const [actionSuccess, setActionSuccess] = useState<string | null>(null)
 
   // Team reviewers & active reviewer selection
-  const { data: teamMembers } = useQuery({
+  const teamLoad = useQuery({
     ...teamQuery(cycle?.id, 'application'),
     enabled: pairwiseEnabled,
   })
-  const { data: signups, error: signupsError } = useQuery({
+  const { data: teamMembers } = teamLoad
+  const signupsLoad = useQuery({
     ...roundSignupsQuery(cycle?.id),
     enabled: pairwiseEnabled,
   })
+  const { data: signups, error: signupsError } = signupsLoad
   // null = the default (whoever signed up); a list = this admin's own pick,
   // which lasts for this visit only.
   const [activeReviewerIds, setActiveReviewerIds] = useState<string[] | null>(null)
@@ -221,11 +230,12 @@ export default function ApplicationRankings() {
     setPreviewResult(null)
   }, [targetCoverage, mode, reviewerKey])
 
-  const { data: assignmentSummary, isLoading: summaryLoading } = useQuery({
+  const summaryLoad = useQuery({
     queryKey: ['pairwise', cycle?.id, 'summary', targetCoverage],
     queryFn: () => getPairwiseSummary(cycle!.id, 'all', targetCoverage),
     enabled: pairwiseEnabled,
   })
+  const { data: assignmentSummary, isLoading: summaryLoading } = summaryLoad
 
   /**
    * After a generate, prune, reassign or rebalance. Replaces the four refetch
@@ -358,6 +368,22 @@ export default function ApplicationRankings() {
   }, [apps, appScores, cohortFilter])
 
   const loading = appsLoading || rankingsLoading || scoresLoading
+
+  // Without these the table would say nobody is ranked. The rest only leave gaps.
+  type Load = { data: unknown; isError: boolean; refetch: () => unknown }
+  const tableFailed = failedLoads<Load>([appsLoad, isApplicationReview ? rankingsLoad : scoresLoad])
+  const missing = failedLoads<Load>(
+    isApplicationReview
+      ? [assignedCountsLoad, poolCountLoad, teamLoad, signupsLoad, summaryLoad]
+      : currentStage === 'coffee_chat'
+        ? [coffeeChatAdjustedLoad]
+        : [],
+  )
+  const tableError = (
+    <Card>
+      <LoadError title="Couldn't load the rankings" onRetry={() => tableFailed.forEach((load) => void load.refetch())} />
+    </Card>
+  )
 
   async function handleGenerateAssignments() {
     if (!cycle) return
@@ -572,6 +598,14 @@ export default function ApplicationRankings() {
         </div>
       </div>
 
+      {missing.length > 0 && (
+        <LoadWarning onRetry={() => missing.forEach((load) => void load.refetch())}>
+          {isApplicationReview
+            ? 'Some reviewer and coverage numbers didn’t load.'
+            : 'The bias-adjusted scores didn’t load.'}
+        </LoadWarning>
+      )}
+
       {/* ========================================================================= */}
       {/* STAGE 1: APPLICATION (RESUME) ROUND */}
       {/* ========================================================================= */}
@@ -611,22 +645,27 @@ export default function ApplicationRankings() {
           />
 
           {/* Rankings Table */}
-          <ApplicationRankingsTable
-            applicationRows={applicationRows}
-            targetCoverage={targetCoverage}
-            assignedCounts={assignedCounts}
-            cohortSelect={cohortSelect}
-            photoToggle={photoToggle}
-            showHeadshots={showHeadshots}
-            loading={loading}
-          />
+          {tableFailed.length > 0 ? (
+            tableError
+          ) : (
+            <ApplicationRankingsTable
+              applicationRows={applicationRows}
+              targetCoverage={targetCoverage}
+              assignedCounts={assignedCounts}
+              cohortSelect={cohortSelect}
+              photoToggle={photoToggle}
+              showHeadshots={showHeadshots}
+              loading={loading}
+            />
+          )}
         </div>
       )}
 
       {/* ========================================================================= */}
       {/* STAGE 2: COFFEE CHATS ROUND */}
       {/* ========================================================================= */}
-      {currentStage === 'coffee_chat' && (
+      {(currentStage === 'coffee_chat' || currentStage === 'group_showcase') && tableFailed.length > 0 && tableError}
+      {currentStage === 'coffee_chat' && tableFailed.length === 0 && (
         <div className="space-y-6">
           <div className="grid gap-4 sm:grid-cols-3">
             <Metric label="Candidates in Round" value={coffeeChatRows.length} />
@@ -653,7 +692,7 @@ export default function ApplicationRankings() {
       {/* ========================================================================= */}
       {/* STAGE 3: SHOWCASE & FINAL ROUND */}
       {/* ========================================================================= */}
-      {currentStage === 'group_showcase' && (
+      {currentStage === 'group_showcase' && tableFailed.length === 0 && (
         <div className="space-y-6">
           <div className="grid gap-4 sm:grid-cols-3">
             <Metric label="Finalists" value={finalRoundRows.length} />

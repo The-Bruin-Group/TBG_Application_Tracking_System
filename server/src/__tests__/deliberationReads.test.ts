@@ -152,6 +152,14 @@ describe('deliberation votes', () => {
     assert.equal(rpcs[0].body.p_stage, 'group_showcase')
   })
 
+  it('the Decision round reads and saves the showcase votes it is settling', async () => {
+    phase = 'deliberation'
+    await vote(MEMBER.id, { stage: 'decision' })
+    assert.equal(writes[0].body.stage, 'group_showcase')
+    await call('GET', `/api/deliberation/votes/tally?cycle_id=${CYCLE_ID}&stage=decision`, MEMBER.id)
+    assert.equal(rpcs[0].body.p_stage, 'group_showcase')
+  })
+
   it('"my votes" is scoped to the caller', async () => {
     await call('GET', `/api/deliberation/votes/mine?cycle_id=${CYCLE_ID}&user_id=${ADMIN.id}`, MEMBER.id)
     const [r] = reads.filter((u) => u.pathname.endsWith('deliberation_votes'))

@@ -9,9 +9,9 @@ import {
 } from '../lib/queries'
 import { useAuthedSession } from '../context/SessionContext'
 import { useCycle } from '../context/CycleContext'
-import type { Stage } from '../types'
-import { isLiveRound, reviewRouteForStage, roundLabel } from '../types'
-import { summarizeMemberQueue, type MemberQueueStats } from '../lib/memberQueue'
+import { isLiveRound, reviewRouteForStage } from '../types'
+import { failedLoads } from '../lib/failedLoads'
+import { roundBrief, summarizeMemberQueue, type MemberQueueStats } from '../lib/memberQueue'
 import RoundTimeline from '../components/RoundTimeline'
 import { YourInterviews } from '../components/interviews/YourInterviews'
 import RoundSignups from '../components/RoundSignups'
@@ -70,11 +70,7 @@ export default function MemberHome() {
 
   const reads = [pairwise, gradingQueue, myReviews, categories]
   const statsLoading = reads.some((q) => q.isLoading)
-  const failed = reads.find((q) => q.error)?.error
-  const error = failed ? (failed instanceof Error ? failed.message : 'Something went wrong.') : null
-  const refetch = () => {
-    for (const q of reads) if (q.error) q.refetch()
-  }
+  const failed = failedLoads<(typeof reads)[number]>(reads)
 
   const stats = useMemo<MemberQueueStats | null>(() => {
     if (!stage) return null
@@ -115,14 +111,14 @@ export default function MemberHome() {
     )
   }
 
-  if (error) {
+  if (failed.length > 0) {
     return (
       <Centered name={name}>
         <WelcomeBox>
           <p className="text-lg font-semibold text-slate-900">Couldn't load your queue</p>
-          <p className="mt-1 text-sm text-slate-500">{error}</p>
+          <p className="mt-1 text-sm text-slate-500">Check your connection and try again.</p>
           <div className="mt-5">
-            <Button variant="secondary" onClick={refetch}>
+            <Button variant="secondary" onClick={() => failed.forEach((load) => void load.refetch())}>
               Retry
             </Button>
           </div>
@@ -131,8 +127,7 @@ export default function MemberHome() {
     )
   }
 
-  const caughtUp = (stats?.remaining ?? 0) === 0
-  const { headline, hint, cta } = roundBrief(stage, caughtUp)
+  const { headline, hint, cta } = roundBrief(stage, stats)
 
   return (
     <Centered name={name}>
@@ -185,36 +180,4 @@ function WelcomeBox({ children }: { children: ReactNode }) {
       {children}
     </div>
   )
-}
-
-/** What this round asks of a member, and the words for it. */
-function roundBrief(stage: Stage, caughtUp: boolean) {
-  switch (stage) {
-    case 'application':
-      return {
-        headline: 'Welcome to Resume Review',
-        hint: caughtUp
-          ? 'You have finished every comparison assigned to you.'
-          : 'Start your comparisons below.',
-        cta: caughtUp ? 'Review your comparisons' : 'Get started',
-      }
-
-    case 'coffee_chat':
-    case 'group_showcase':
-    case 'final_round':
-      return {
-        headline: `Welcome to ${roundLabel(stage)}`,
-        hint: caughtUp
-          ? 'You have reviewed everyone assigned to you.'
-          : 'Pick your group first, then start your review.',
-        cta: caughtUp ? 'View your groups' : 'Pick your group',
-      }
-
-    case 'decision':
-      return {
-        headline: 'Deliberation round',
-        hint: 'There is nothing to review right now.',
-        cta: null,
-      }
-  }
 }

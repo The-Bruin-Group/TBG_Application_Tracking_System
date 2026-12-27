@@ -275,10 +275,13 @@ export async function candidateDeliberationDetail(env: Bindings, actor: Actor, a
   }
 }
 
-/** Yes and No votes per candidate for one round (staff). Candidates with none are left out. */
+/**
+ * Yes and No votes per candidate for one round (staff). Candidates with none are
+ * left out. The Decision round has no vote of its own: it settles the showcase's.
+ */
 export async function deliberationVoteTally(env: Bindings, actor: Actor, cycleId: string, stage: Stage) {
   requireStaff(actor)
-  const { data, error } = await serviceClient(env).rpc('deliberation_vote_tally', { p_cycle: cycleId, p_stage: cohortStage(stage) })
+  const { data, error } = await serviceClient(env).rpc('deliberation_vote_tally', { p_cycle: cycleId, p_stage: decisionRound(stage) })
   if (error) throw new Error(`deliberation votes read failed: ${error.message}`)
   return data ?? []
 }
@@ -317,7 +320,8 @@ export async function advanceToNextRound(env: Bindings, actor: Actor, appId: str
  * checks are the ones that hold:
  *   - the voter is always the caller (the browser used to send user_id);
  *   - the cycle is the application's own, never taken from the request;
- *   - Group Showcase and Final Round are one round, so they share one vote;
+ *   - Group Showcase and Final Round are one round, so they share one vote, and
+ *     a vote during the Decision round is about that round too;
  *   - members vote only during the deliberation phase; admins any time.
  */
 export async function castVote(
@@ -344,7 +348,7 @@ export async function castVote(
         cycle_id: app.cycle_id,
         application_id: input.application_id,
         user_id: actor.id,
-        stage: cohortStage(input.stage),
+        stage: decisionRound(input.stage),
         vote: input.vote,
         updated_at: new Date().toISOString(),
       },

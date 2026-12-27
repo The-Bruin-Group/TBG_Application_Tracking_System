@@ -22,6 +22,7 @@ import {
   Card,
   EmptyState,
   LoadError,
+  LoadWarning,
   NumberField,
   ShowPhotosToggle,
   Spinner,
@@ -253,15 +254,20 @@ export default function Groups() {
     setWantedGroups(null)
     setGenerating(true)
     setMessage(null)
+    let cleared = false
     try {
       if (!(await confirmingNotes((deleteNotes) => resetPnmGroups(cycle.id, stage, deleteNotes)))) return
+      cleared = true
       const result = await generatePnmGroups(cycle.id, stage, count)
       setMessage(
         `Regenerated ${result.groups_created} groups for ${result.applicants_assigned} applicants.`,
       )
       await refreshGroups()
     } catch (err) {
-      setMessage(err instanceof Error ? err.message : 'Failed to regenerate groups.')
+      const why = err instanceof Error ? err.message : 'Failed to regenerate groups.'
+      setMessage(cleared ? `The old groups were deleted, but new ones weren’t drawn. Generate groups to try again. (${why})` : why)
+      // The reset can have gone through even if its answer was lost.
+      await refreshGroups()
     } finally {
       setGenerating(false)
     }
@@ -557,10 +563,7 @@ export default function Groups() {
       )}
 
       {failedLoads([attendanceLoad]).length > 0 && (
-        <Card className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
-          <p role="alert" className="text-sm text-slate-700">Couldn’t load who has checked in.</p>
-          <Button variant="secondary" size="sm" onClick={() => void attendanceLoad.refetch()}>Retry</Button>
-        </Card>
+        <LoadWarning onRetry={() => void attendanceLoad.refetch()}>Couldn’t load who has checked in.</LoadWarning>
       )}
 
       {isAdmin && bySession && (

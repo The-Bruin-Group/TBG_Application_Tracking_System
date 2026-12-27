@@ -36,7 +36,8 @@ import {
 } from '../lib/rosterFilters'
 import { analytics } from '../lib/analytics'
 import { ApiError } from '../lib/api'
-import { Button, SectionHeading } from '../components/ui'
+import { failedLoads } from '../lib/failedLoads'
+import { Button, Card, LoadError, LoadWarning, SectionHeading } from '../components/ui'
 import { ExportDecisionsMenu, type DecisionExportGroup } from '../components/ExportDecisionsMenu'
 import { correctionNotice, sendSummary } from '../lib/emailRecipients'
 import { exportDecisionCsv, partitionByDecision } from '../lib/decisionExport'
@@ -124,11 +125,8 @@ export default function Deliberation() {
    * every visit to the page.
    */
   const rosterKey = deliberationRosterQuery(cycle?.id, currentStage).queryKey
-  const {
-    data: stageData,
-    isLoading: loading,
-    refetch,
-  } = useQuery({ ...deliberationRosterQuery(cycle?.id, currentStage), enabled: !!cycle })
+  const rosterLoad = useQuery({ ...deliberationRosterQuery(cycle?.id, currentStage), enabled: !!cycle })
+  const { data: stageData, isLoading: loading, refetch } = rosterLoad
 
   /**
    * After a decision lands. Refetches the roster on screen, and marks the
@@ -152,15 +150,17 @@ export default function Deliberation() {
   // (lib/queries.ts), so arriving here from either reuses what they loaded.
   // Disabled rather than resolving [], which under a shared key would serve this
   // screen's empty answer to theirs.
-  const { data: adjustedRows } = useQuery({
+  const adjustedLoad = useQuery({
     ...adjustedScoresQuery(cycle?.id, currentStage),
     enabled: !!cycle,
   })
 
-  const { data: finalRoundAdjustedRows } = useQuery({
+  const finalRoundAdjustedLoad = useQuery({
     ...adjustedScoresQuery(cycle?.id, 'final_round'),
     enabled: !!cycle && currentStage === 'group_showcase',
   })
+  const adjustedRows = adjustedLoad.data
+  const finalRoundAdjustedRows = finalRoundAdjustedLoad.data
 
   const adjustedByApp = useMemo(() => {
     const map = new Map<string, { raw_mean: number | null; adjusted_mean: number | null; n_reviews: number }>()
@@ -193,18 +193,20 @@ export default function Deliberation() {
   }, [finalRoundAdjustedRows])
 
   // Yes and No votes. Cast from the applicant drawer, which invalidates this key.
-  const { data: voteRows } = useQuery({
+  const votesLoad = useQuery({
     ...deliberationVoteTallyQuery(cycle?.id, currentStage),
     enabled: !!cycle,
   })
+  const voteRows = votesLoad.data
   const votesByApp = useMemo(() => (voteRows ? talliesByApp(voteRows) : null), [voteRows])
 
   // Make-up scores rank with everyone else's; the badge only says where they
   // came from (#175).
-  const { data: makeupIds } = useQuery({
+  const makeupLoad = useQuery({
     ...makeupQuery(cycle?.id, currentStage),
     enabled: !!cycle && MAKEUP_STAGES.includes(currentStage),
   })
+  const makeupIds = makeupLoad.data
   const makeupAppIds = useMemo(() => new Set(makeupIds ?? []), [makeupIds])
 
   const [selectedId, setSelectedId] = useState<string | null>(null)
@@ -292,13 +294,14 @@ export default function Deliberation() {
   // staleTime matches what the Map gave: a candidate opened once is not
   // refetched for the rest of the meeting. Thirty minutes keeps the signed
   // resume link (valid an hour) well inside its life.
-  const { data: activeDetailData, isLoading: detailLoading } = useQuery({
+  const detailLoad = useQuery({
     ...deliberationDetailQuery(selectedId),
     enabled: !!selectedId,
     staleTime: DETAIL_STALE_MS,
     gcTime: DETAIL_STALE_MS,
   })
-  const activeDetail = activeDetailData ?? null
+  const detailLoading = detailLoad.isLoading
+  const activeDetail = detailLoad.data ?? null
   const [selectedTerm, setSelectedTerm] = useState<WordFrequency | null>(null)
 
   // Every candidate detail already in the cache, for the keyword corpus below.
@@ -639,6 +642,14 @@ export default function Deliberation() {
     setSelectedAppIds(next)
   }
 
+  const rosterFailed = failedLoads([rosterLoad]).length > 0
+  const missing = failedLoads<{ data: unknown; isError: boolean; refetch: () => unknown }>([
+    adjustedLoad,
+    finalRoundAdjustedLoad,
+    votesLoad,
+    makeupLoad,
+  ])
+
   return (
     <div className="flex h-[calc(100vh-7.5rem)] flex-col space-y-4">
       <SectionHeading
@@ -693,7 +704,18 @@ export default function Deliberation() {
         </div>
       )}
 
-      {/* Main Interface: 3-column when the right rail (headshot and/or numbers) is open, 2-column when collapsed */}
+      {missing.length > 0 && !rosterFailed && (
+        <LoadWarning onRetry={() => missing.forEach((load) => void load.refetch())}>
+          Some scores, votes or make-up badges didn’t load, so they may be missing below.
+        </LoadWarning>
+      )}
+
+      {rosterFailed ? (
+        <Card>
+          <LoadError title="Couldn't load the candidates" onRetry={() => void refetch()} />
+        </Card>
+      ) : (
+      /* Main Interface: 3-column when the right rail (headshot and/or numbers) is open, 2-column when collapsed */
       <div
         className={`grid min-h-0 flex-1 grid-cols-1 gap-3.5 ${
           showRightRail
@@ -741,6 +763,8 @@ export default function Deliberation() {
           adjustedFinalRoundByApp={adjustedFinalRoundByApp}
           activeDetail={activeDetail}
           detailLoading={detailLoading}
+          detailFailed={failedLoads([detailLoad]).length > 0}
+          onRetryDetail={() => void detailLoad.refetch()}
           onOpenResume={openResume}
           candidateKeywords={candidateKeywords}
           selectedTerm={selectedTerm}
@@ -782,6 +806,7 @@ export default function Deliberation() {
           </div>
         )}
       </div>
+      )}
 
       <BatchDecisionModal
         action={pendingBatch}

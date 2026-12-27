@@ -1,4 +1,6 @@
 import React from 'react'
+import { isMissingChunk } from '../lib/missingChunk'
+import { Card, LoadError } from './ui'
 
 interface Props {
   children: React.ReactNode
@@ -28,6 +30,20 @@ export class ErrorBoundary extends React.Component<Props, State> {
     if (this.state.hasError) {
       if (this.props.fallback) {
         return this.props.fallback
+      }
+      // Trying again can't help: React remembers that the import failed. Not
+      // automatic, because offline a reload would lose the page altogether.
+      if (isMissingChunk(this.state.error)) {
+        return (
+          <Card>
+            <LoadError
+              title="Couldn't open this page"
+              hint="The site may have just been updated, or you may be offline. Reload to try again."
+              action="Reload"
+              onRetry={() => window.location.reload()}
+            />
+          </Card>
+        )
       }
       return (
         <div className="flex flex-col items-center justify-center p-8 text-center bg-red-50 text-red-800 rounded-lg border border-red-200" role="alert">

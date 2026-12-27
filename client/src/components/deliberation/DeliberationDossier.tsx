@@ -9,7 +9,7 @@ import { WordCloud } from '../WordCloud'
 import { HighlightedText } from '../HighlightedText'
 import { yesPercent, type VoteTally } from '../../lib/deliberationVotes'
 import type { DeliberationNote } from '../../lib/deliberationNotes'
-import { Avatar, Button, Card, EmptyState, Spinner, formatDate } from '../ui'
+import { Avatar, Button, Card, EmptyState, LoadError, Spinner, formatDate } from '../ui'
 import { CheckIcon, XIcon, FlagIcon } from '../icons'
 import { DeliberationGroupNotes } from './DeliberationGroupNotes'
 import { DeliberationResumePanel, showsResume } from './DeliberationResumePanel'
@@ -62,6 +62,8 @@ export function DeliberationDossier({
   adjustedFinalRoundByApp,
   activeDetail,
   detailLoading,
+  detailFailed,
+  onRetryDetail,
   onOpenResume,
   candidateKeywords,
   selectedTerm,
@@ -87,6 +89,8 @@ export function DeliberationDossier({
   adjustedFinalRoundByApp?: Map<string, CandidateAdjustedSummary>
   activeDetail: DeliberationCandidateDetail | null
   detailLoading: boolean
+  detailFailed: boolean
+  onRetryDetail: () => void
   /**
    * Resolves to a resume URL that is good to load right now. The page owns this
    * because it owns the detail cache, and so knows when a signed URL it handed
@@ -451,7 +455,14 @@ export function DeliberationDossier({
             </section>
 
             {/* 2. Stage-Specific Lower Panel: Written Responses (Application) vs Word Cloud & Member Notes (Coffee Chats & Beyond) */}
-            {currentStage === 'application' ? (
+            {detailFailed ? (
+              <section className="border-t border-slate-200 pt-5">
+                <LoadError
+                  title={currentStage === 'application' ? "Couldn't load their application" : "Couldn't load the member notes"}
+                  onRetry={onRetryDetail}
+                />
+              </section>
+            ) : currentStage === 'application' ? (
               <section className="border-t border-slate-200 pt-5">
                 {showsResume(currentStage, activeDetail?.resumeUrl) && (
                   <div className="mb-5">

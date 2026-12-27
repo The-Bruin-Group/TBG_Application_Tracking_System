@@ -20,6 +20,7 @@ import {
   Card,
   EmptyState,
   LoadError,
+  LoadWarning,
   SectionHeading,
   formatDateTime,
   ShowPhotosToggle,
@@ -245,17 +246,7 @@ export default function CheckIn() {
         title={pageTitle('/check-in', stage)!}
       />
 
-      {notice && (
-        <div
-          role="alert"
-          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-warning/30 bg-warning-bg px-4 py-3 text-sm text-warning-fg"
-        >
-          <span>{notice}</span>
-          <Button variant="secondary" size="sm" onClick={retry}>
-            Retry
-          </Button>
-        </div>
-      )}
+      {notice && <LoadWarning onRetry={retry}>{notice}</LoadWarning>}
 
       <Card className="overflow-hidden">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 bg-white px-5 py-4">
