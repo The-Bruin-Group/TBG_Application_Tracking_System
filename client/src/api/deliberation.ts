@@ -83,39 +83,43 @@ export async function setCandidateFlag(applicationId: string, stage: Stage, flag
 }
 
 /**
- * Advances a single candidate to the next cohort stage. The Worker reads their
- * stage and records the transition in one request.
+ * Advances a single candidate from `fromStage`, the round on screen, to the one
+ * after it. A 409 if they are no longer in that round.
  */
-export async function advanceCandidate(applicationId: string): Promise<void> {
-  await apiPost(`/api/deliberation/candidates/${applicationId}/advance`)
+export async function advanceCandidate(applicationId: string, fromStage: Stage): Promise<void> {
+  await apiPost(`/api/deliberation/candidates/${applicationId}/advance`, { from_stage: toCohortStage(fromStage) })
 }
 
+/**
+ * Advances everyone still in `fromStage`. Returns how many moved: anyone who has
+ * already moved on, or withdrawn, is skipped.
+ */
 export async function batchAdvanceStage(
   applicationIds: string[],
+  fromStage: Stage,
   targetStage: Stage,
 ): Promise<number> {
   if (applicationIds.length === 0) return 0
-  const cohortTarget = toCohortStage(targetStage)
-  
-  await apiPost('/api/deliberation/advance', {
+
+  const { changed } = (await apiPost('/api/deliberation/advance', {
     appIds: applicationIds,
-    targetStage: cohortTarget,
-  })
-  return applicationIds.length
+    from_stage: toCohortStage(fromStage),
+    targetStage: toCohortStage(targetStage),
+  })) as { changed: number }
+  return changed
 }
 
+/** Sets one candidate's decision. Throws if they have withdrawn, since nothing changes. */
 export async function setCandidateStatus(
   applicationId: string,
   status: DecisionStatus,
   note?: string,
 ): Promise<void> {
-  await apiPost('/api/deliberation/status', {
-    appIds: [applicationId],
-    status,
-    note,
-  })
+  const changed = await batchSetStatus([applicationId], status, note)
+  if (changed === 0) throw new Error('They have withdrawn.')
 }
 
+/** Returns how many decisions were set: anyone who has withdrawn is skipped. */
 export async function batchSetStatus(
   applicationIds: string[],
   status: DecisionStatus,
@@ -123,22 +127,27 @@ export async function batchSetStatus(
 ): Promise<number> {
   if (applicationIds.length === 0) return 0
 
-  await apiPost('/api/deliberation/status', {
+  const { changed } = (await apiPost('/api/deliberation/status', {
     appIds: applicationIds,
     status,
     note,
-  })
-  return applicationIds.length
+  })) as { changed: number }
+  return changed
 }
 
+/**
+ * Puts a candidate back to undecided in `stage`. A 409 if they have withdrawn
+ * and `restoreWithdrawn` is false.
+ */
 export async function resetCandidateStageStatus(
   applicationId: string,
   stage: Stage,
+  restoreWithdrawn = false,
 ): Promise<void> {
-  const cohortStage = toCohortStage(stage)
   await apiPost('/api/deliberation/reset', {
     appId: applicationId,
-    stage: cohortStage,
+    stage: toCohortStage(stage),
+    restore_withdrawn: restoreWithdrawn,
   })
 }
 

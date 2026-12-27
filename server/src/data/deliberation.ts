@@ -6,10 +6,10 @@ import type {
   Stage,
 } from '../types'
 import type { Actor } from '../authz/actor'
-import { HttpError, notFound } from '../authz/errors'
+import { conflict, HttpError, notFound } from '../authz/errors'
 import { requirePhase, type RoundPhase } from '../authz/phase'
 import { isAdmin, requireAdmin, requireStaff, storagePathBelongsTo } from '../authz/policies'
-import { COHORT_STAGES, cohortStage } from '../lib/stages'
+import { COHORT_STAGES, STAGE_LABELS, cohortStage } from '../lib/stages'
 import { serviceClient } from './client'
 import { signObjects } from './documents'
 import { refusal } from './refusal'
@@ -18,7 +18,7 @@ import { chunks } from './shape'
 /**
  * Advance candidates to a stage (admin only). The actor is recorded against
  * every application in application_events (migration 20260911180000). Returns
- * how many applications moved.
+ * how many moved: anyone no longer in `from_stage`, or withdrawn, is skipped.
  */
 export async function advanceCandidates(env: Bindings, actor: Actor, input: DeliberationAdvancePayload): Promise<number> {
   requireAdmin(actor)
@@ -26,32 +26,42 @@ export async function advanceCandidates(env: Bindings, actor: Actor, input: Deli
     p_app_ids: input.app_ids,
     p_target_stage: input.target_stage,
     p_actor: actor.id,
+    p_from_stage: input.from_stage,
   })
   if (error) throw refusal('advance', error)
   return data as number
 }
 
-/** Set candidates' status — a decision (admin only). The actor is recorded. */
-export async function setCandidateStatus(env: Bindings, actor: Actor, input: DeliberationStatusPayload) {
+/**
+ * Set candidates' status — a decision (admin only). The actor is recorded.
+ * Returns how many changed: a withdrawn candidate is skipped.
+ */
+export async function setCandidateStatus(env: Bindings, actor: Actor, input: DeliberationStatusPayload): Promise<number> {
   requireAdmin(actor)
-  const { error } = await serviceClient(env).rpc('batch_set_candidate_status_for_actor', {
+  const { data, error } = await serviceClient(env).rpc('batch_set_candidate_status_for_actor', {
     p_app_ids: input.app_ids,
     p_status: input.status,
     p_note: input.note,
     p_actor: actor.id,
   })
   if (error) throw refusal('status change', error)
+  return data as number
 }
 
-/** Put one candidate back to in_progress at a stage (admin only). The actor is recorded. */
+/**
+ * Put one candidate back to in_progress at a stage (admin only). The actor is
+ * recorded. A 409 if they have withdrawn and restore_withdrawn is false.
+ */
 export async function resetCandidate(env: Bindings, actor: Actor, input: DeliberationResetPayload) {
   requireAdmin(actor)
-  const { error } = await serviceClient(env).rpc('reset_candidate_stage_status_for_actor', {
+  const { data: found, error } = await serviceClient(env).rpc('reset_candidate_stage_status_for_actor', {
     p_app_id: input.app_id,
     p_stage: input.stage,
     p_actor: actor.id,
+    p_restore_withdrawn: input.restore_withdrawn,
   })
   if (error) throw refusal('reset', error)
+  if (!found) throw notFound('application not found')
 }
 
 export interface NotifyTarget {
@@ -204,21 +214,24 @@ export async function deliberationAdjustedScores(env: Bindings, actor: Actor, cy
 }
 
 /**
- * Move one candidate to the next cohort round (admin only), through the same
- * recorded transition as a batch advance. The browser used to read the stage
- * itself and then ask for the advance; now one request does both.
+ * Move one candidate from `fromStage` to the cohort round after it (admin
+ * only), through the same recorded transition as a batch advance. The round
+ * comes from the page the admin was looking at, not from the database: reading
+ * it here would let a second click move them on a second round.
  */
-export async function advanceToNextRound(env: Bindings, actor: Actor, appId: string): Promise<Stage | null> {
+export async function advanceToNextRound(env: Bindings, actor: Actor, appId: string, fromStage: Stage): Promise<Stage | null> {
   requireAdmin(actor)
-  const { data: app, error } = await serviceClient(env).from('applications').select('stage').eq('id', appId).maybeSingle()
+  const next = COHORT_STAGES[COHORT_STAGES.indexOf(cohortStage(fromStage)) + 1]
+  if (!next) return null
+  const moved = await advanceCandidates(env, actor, { app_ids: [appId], target_stage: next, from_stage: fromStage })
+  if (moved > 0) return next
+
+  // Nothing moved. Look up why, only to say so.
+  const { data: app, error } = await serviceClient(env).from('applications').select('stage, status').eq('id', appId).maybeSingle()
   if (error) throw new Error(`application lookup failed: ${error.message}`)
   if (!app) throw notFound('application not found')
-  const next = COHORT_STAGES[COHORT_STAGES.indexOf(cohortStage(app.stage as Stage)) + 1]
-  if (!next) return null
-  const moved = await advanceCandidates(env, actor, { app_ids: [appId], target_stage: next } as DeliberationAdvancePayload)
-  // Deleted between the lookup and the move.
-  if (moved === 0) throw notFound('application not found')
-  return next
+  if (app.status === 'withdrawn') throw conflict('They have withdrawn.')
+  throw conflict(`They are now in the ${STAGE_LABELS[app.stage as Stage]} round.`)
 }
 
 // ---------------------------------------------------------------------------

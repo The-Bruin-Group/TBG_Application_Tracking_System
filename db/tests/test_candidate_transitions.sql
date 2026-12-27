@@ -15,6 +15,11 @@
 --       admin it is given.
 --   T7. A withdrawal (status_for_actor, 'withdrawn') keeps the round — even
 --       group_showcase, which a decision would move to 'decision'.
+--   T8. An advance from a round the candidate has left changes nothing.
+--   T9. In a batch, only those still in the round move, and the count says so;
+--       final_round counts as the group_showcase cohort.
+--  T10. Advancing or deciding a withdrawn candidate changes nothing.
+--  T11. A reset refuses a withdrawn candidate (PT409) until it is confirmed.
 -- ===========================================================================
 
 begin;
@@ -188,6 +193,75 @@ begin
     v_passed := v_passed + 1; raise notice '  [PASS] T7: a withdrawal keeps the round and records the actor and reason';
   else
     raise exception '  [FAIL] T7: returned %', v_int;
+  end if;
+
+  -- T8 (a2 is at coffee_chat after T3)
+  v_tests := v_tests + 1;
+  perform ats_test._test_as('service_role');
+  v_int := public.batch_advance_candidates_for_actor(array[v_a2], 'coffee_chat', v_admin, 'application');
+  perform ats_test._test_reset();
+  if v_int = 0
+     and (select stage::text || '/' || status::text from applications where id = v_a2) = 'coffee_chat/in_progress'
+     and not exists (select 1 from application_events where application_id = v_a2 and from_stage = 'coffee_chat'
+                       and note = 'Deliberation RPC: batch advanced to coffee_chat') then
+    v_passed := v_passed + 1; raise notice '  [PASS] T8: an advance from a round they have left changes nothing';
+  else
+    raise exception '  [FAIL] T8: returned %', v_int;
+  end if;
+
+  -- T9
+  v_tests := v_tests + 1;
+  update applications set stage = 'application', status = 'in_progress' where id = v_a1;
+  perform ats_test._test_as('service_role');
+  v_int := public.batch_advance_candidates_for_actor(array[v_a1, v_a2], 'group_showcase', v_admin, 'coffee_chat');
+  perform ats_test._test_reset();
+  v_bool := v_int = 1
+     and (select stage from applications where id = v_a1) = 'application'
+     and (select stage from applications where id = v_a2) = 'group_showcase';
+  perform ats_test._test_as('service_role');
+  v_int := public.batch_advance_candidates_for_actor(array[v_a2], 'decision', v_admin, 'final_round');
+  perform ats_test._test_reset();
+  if v_bool and v_int = 1 and (select stage from applications where id = v_a2) = 'decision' then
+    v_passed := v_passed + 1; raise notice '  [PASS] T9: a batch moves only those still in the round';
+  else
+    raise exception '  [FAIL] T9: returned %', v_int;
+  end if;
+
+  -- T10
+  v_tests := v_tests + 1;
+  update applications set status = 'withdrawn' where id = v_a1;
+  perform ats_test._test_as('service_role');
+  v_int := public.batch_advance_candidates_for_actor(array[v_a1], 'coffee_chat', v_admin, 'application')
+         + public.batch_advance_candidates_for_actor(array[v_a1], 'coffee_chat', v_admin)
+         + public.batch_set_candidate_status_for_actor(array[v_a1], 'accepted', null, v_admin)
+         + public.batch_set_candidate_status_for_actor(array[v_a1], 'rejected', null, v_admin);
+  perform ats_test._test_reset();
+  if v_int = 0
+     and (select stage::text || '/' || status::text from applications where id = v_a1) = 'application/withdrawn' then
+    v_passed := v_passed + 1; raise notice '  [PASS] T10: a withdrawn candidate cannot be advanced, accepted or rejected';
+  else
+    raise exception '  [FAIL] T10: returned %', v_int;
+  end if;
+
+  -- T11
+  v_tests := v_tests + 1; v_state := null;
+  perform ats_test._test_as('service_role');
+  begin
+    perform public.reset_candidate_stage_status_for_actor(v_a1, 'application', v_admin);
+  exception when others then v_state := sqlstate;
+  end;
+  perform ats_test._test_reset();
+  v_bool := v_state = 'PT409' and (select status from applications where id = v_a1) = 'withdrawn';
+  perform ats_test._test_as('service_role');
+  v_bool := v_bool and public.reset_candidate_stage_status_for_actor(v_a1, 'application', v_admin, true);
+  perform ats_test._test_reset();
+  if v_bool
+     and (select status from applications where id = v_a1) = 'in_progress'
+     and exists (select 1 from application_events
+                  where application_id = v_a1 and from_status = 'withdrawn' and to_status = 'in_progress') then
+    v_passed := v_passed + 1; raise notice '  [PASS] T11: a reset restores a withdrawn candidate only when confirmed';
+  else
+    raise exception '  [FAIL] T11: sqlstate=%', v_state;
   end if;
 
   raise notice '=======================================================';
