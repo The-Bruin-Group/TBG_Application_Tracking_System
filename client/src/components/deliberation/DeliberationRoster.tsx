@@ -252,7 +252,7 @@ export function DeliberationRoster({
                         Make-up
                       </span>
                     )}
-                    {c.application.decision_notified_at && (
+                    {c.notified_at && (
                       <span className="inline-flex items-center gap-1 rounded-full bg-blue-50 px-2 py-0.5 text-[11px] font-medium text-blue-700">
                         Notified
                       </span>

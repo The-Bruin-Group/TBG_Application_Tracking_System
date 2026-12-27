@@ -91,10 +91,10 @@ describe('templates', () => {
   })
 
   describe('GET /api/templates/:cycleId', () => {
-    it('lists a cycle\'s templates by cycle id, with named columns', async () => {
+    it('reads a cycle\'s templates and the global ones, with named columns', async () => {
       const res = await call('GET', `/api/templates/${CYCLE_ID}`, ADMIN.id)
       assert.equal(res.status, 200)
-      assert.equal(eqFilter(captured.reads[0], 'cycle_id'), CYCLE_ID)
+      assert.equal(new URL(captured.reads[0]).searchParams.get('or'), `(cycle_id.eq.${CYCLE_ID},cycle_id.is.null)`)
       assert.notEqual(new URL(captured.reads[0]).searchParams.get('select'), '*')
     })
 

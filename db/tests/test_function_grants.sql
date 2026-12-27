@@ -49,7 +49,7 @@ declare
     'clear_not_checked_in_pnm_members_for_actor', 'remove_pnm_group_member_for_actor',
     'swap_pnm_group_members_for_actor', 'create_makeup_pnm_group_for_actor',
     'create_pnm_group_for_actor', 'delete_pnm_group_for_actor',
-    'update_cycle_field_config'
+    'update_cycle_field_config', 'set_interview_booking_for_actor', 'set_interviewer'
   ];
 begin
   -- F1

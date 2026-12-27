@@ -12,6 +12,7 @@ import {
 } from '../api/applications'
 import type { Application, TimelineEvent } from '../types'
 import { STAGE_LABELS } from '../types'
+import { MyInterviewCard } from '../components/interviews/MyInterviewCard'
 import { useAsync } from '../components/useAsync'
 import {
   Button,
@@ -282,6 +283,13 @@ export default function ApplicantProgress() {
 
         <Timeline app={app} decisionsReleaseAt={cycle?.decisions_release_at} />
       </Card>
+
+      {/* Showcase and final round are one cohort, so candidates sit at either. */}
+      {cycle?.current_stage === 'final_round' &&
+        app.status === 'in_progress' &&
+        (app.stage === 'group_showcase' || app.stage === 'final_round') && (
+          <MyInterviewCard cycleId={cycle.id} userId={user.id} />
+        )}
 
       <Card className="px-6 py-5">
         <div className="flex flex-wrap items-center justify-between gap-4">
