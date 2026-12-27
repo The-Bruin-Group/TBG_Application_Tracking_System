@@ -124,6 +124,12 @@ export interface ProfileFields {
   gpa: number
 }
 
+/** A message for the applicant, and the fields it is about. */
+export interface ProfileProblem {
+  message: string
+  fields: (keyof ProfileFields)[]
+}
+
 /**
  * What is wrong with step 1, in words that name the field, or null when it is
  * ready. Empty fields are listed together; a bad value is explained on its own.
@@ -136,38 +142,48 @@ export function profileProblem(
   config: Cycle['field_config'],
   cycleYear: number,
   savedGradYear?: number,
-): string | null {
-  const missing = [
-    !form.first_name.trim() && 'first name',
-    !form.last_name.trim() && 'last name',
-    !form.email.trim() && 'email address',
-    fieldEnabled(config, 'phone') && !form.phone.trim() && 'phone number',
-    !form.standing && 'years at UCLA',
-    !form.grad_year && 'graduation year',
-    !form.majors.trim() && 'primary major',
-    fieldEnabled(config, 'gpa') && !form.gpa && 'GPA',
-  ].filter(Boolean)
-  if (missing.length > 0) return `Please fill in: ${missing.join(', ')}.`
-
-  // The Worker's limits (ApplicationSubmissionSchema), said before step 4.
-  for (const [label, value, max] of [
-    ['first name', form.first_name, 100],
-    ['middle name', form.middle_name, 100],
-    ['last name', form.last_name, 100],
-    ['email address', form.email, 254],
-    ['phone number', form.phone, 40],
-  ] as const) {
-    if (value.length > max) return `Your ${label} is too long. Use ${max} characters or fewer.`
+): ProfileProblem | null {
+  const required: [keyof ProfileFields, string, boolean][] = [
+    ['first_name', 'first name', !form.first_name.trim()],
+    ['last_name', 'last name', !form.last_name.trim()],
+    ['email', 'email address', !form.email.trim()],
+    ['phone', 'phone number', fieldEnabled(config, 'phone') && !form.phone.trim()],
+    ['standing', 'years at UCLA', !form.standing],
+    ['grad_year', 'graduation year', !form.grad_year],
+    ['majors', 'primary major', !form.majors.trim()],
+    ['gpa', 'GPA', fieldEnabled(config, 'gpa') && !form.gpa],
+  ]
+  const missing = required.filter(([, , empty]) => empty)
+  if (missing.length > 0) {
+    return {
+      message: `Please fill in: ${missing.map(([, label]) => label).join(', ')}.`,
+      fields: missing.map(([field]) => field),
+    }
   }
 
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim())) return 'Enter a valid email address.'
+  // The Worker's limits (ApplicationSubmissionSchema), said before step 4.
+  for (const [field, label, max] of [
+    ['first_name', 'first name', 100],
+    ['middle_name', 'middle name', 100],
+    ['last_name', 'last name', 100],
+    ['email', 'email address', 254],
+    ['phone', 'phone number', 40],
+  ] as const) {
+    if (form[field].length > max) {
+      return { message: `Your ${label} is too long. Use ${max} characters or fewer.`, fields: [field] }
+    }
+  }
+
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim())) {
+    return { message: 'Enter a valid email address.', fields: ['email'] }
+  }
 
   const { min, max } = gradYearRange(cycleYear)
   if (form.grad_year !== savedGradYear && (form.grad_year < min || form.grad_year > max)) {
-    return `Enter a graduation year between ${min} and ${max}.`
+    return { message: `Enter a graduation year between ${min} and ${max}.`, fields: ['grad_year'] }
   }
   if (fieldEnabled(config, 'gpa') && (form.gpa < 0 || form.gpa > 4)) {
-    return 'Enter your unweighted GPA, which can be at most 4.00.'
+    return { message: 'Enter your unweighted GPA, which can be at most 4.00.', fields: ['gpa'] }
   }
   return null
 }

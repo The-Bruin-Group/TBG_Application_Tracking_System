@@ -7,15 +7,20 @@ export function AnswerField({
   question: q,
   answer,
   onChange,
+  problemId,
 }: {
   question: Question
   answer: string
   onChange: (answer: string) => void
+  /** The id of the message saying this answer is not acceptable, when it isn't. */
+  problemId?: string
 }) {
   const id = `question-${q.id}`
   const words = countWords(answer)
   const isOver = q.type === 'text' && words > wordLimit(q)
   const isGroup = q.type === 'multiple_choice' || q.type === 'checkbox'
+
+  const invalid = problemId ? { 'aria-invalid': true, 'aria-describedby': problemId } : undefined
 
   const title = (
     <>
@@ -23,7 +28,7 @@ export function AnswerField({
       {q.is_required ? (
         <span className="ml-1 text-danger">*</span>
       ) : (
-        <span className="ml-1 text-xs font-normal text-slate-400">(optional)</span>
+        <span className="ml-1 text-xs font-normal text-slate-500">(optional)</span>
       )}
     </>
   )
@@ -35,7 +40,7 @@ export function AnswerField({
             point at one control. */}
         {isGroup ? <span id={id}>{title}</span> : <label htmlFor={id}>{title}</label>}
         {q.type === 'text' && (
-          <span className={`shrink-0 font-mono text-xs ${isOver ? 'font-bold text-danger' : 'text-slate-400'}`}>
+          <span className={`shrink-0 font-mono text-xs ${isOver ? 'font-bold text-danger' : 'text-slate-500'}`}>
             {words} / {wordLimit(q)} words{isOver ? ' · OVER LIMIT' : ''}
           </span>
         )}
@@ -45,6 +50,7 @@ export function AnswerField({
       {q.type === 'text' && (
         <textarea
           id={id}
+          {...invalid}
           value={answer}
           onChange={(e) => onChange(e.target.value)}
           rows={6}
@@ -60,6 +66,7 @@ export function AnswerField({
       {q.type === 'dropdown' && (
         <select
           id={id}
+          {...invalid}
           value={q.options.includes(answer) ? answer : ''}
           onChange={(e) => onChange(e.target.value)}
           className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:ring-1 focus:ring-bruin-500"
@@ -74,7 +81,7 @@ export function AnswerField({
       )}
 
       {isGroup && (
-        <div role={q.type === 'checkbox' ? 'group' : 'radiogroup'} aria-labelledby={id} className="space-y-2 pt-1">
+        <div role={q.type === 'checkbox' ? 'group' : 'radiogroup'} aria-labelledby={id} {...invalid} className="space-y-2 pt-1">
           {q.options.map((o) => (
             <label key={o} className="flex items-center gap-2 text-sm font-normal text-slate-700">
               <input

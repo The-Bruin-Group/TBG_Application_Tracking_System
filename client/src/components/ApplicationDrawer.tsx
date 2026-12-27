@@ -289,6 +289,12 @@ export default function ApplicationDrawer({
             <span className="text-xs text-slate-400">Applied {formatDate(app.submitted_at)}</span>
           </div>
 
+          {app.withdrawal_reason && (
+            <p className="mt-2 break-words text-sm text-slate-600">
+              <span className="font-medium text-slate-800">Reason for withdrawing:</span> {app.withdrawal_reason}
+            </p>
+          )}
+
           {/* Where they heard about TBG. Collected on every application, served
               on every payload that feeds this drawer, and until now rendered
               nowhere a staff member could see it. It says nothing about who the

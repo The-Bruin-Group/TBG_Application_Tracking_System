@@ -1,5 +1,6 @@
 import {
   useEffect,
+  useId,
   useRef,
   useState,
   type ButtonHTMLAttributes,
@@ -497,35 +498,11 @@ const FOCUSABLE = [
 ].join(',')
 
 /**
- * A slide-over panel. Mounting it opens it; unmount to close.
- *
- * Every overlay in the app used to hand-roll this — a `fixed inset-0` flex row,
- * a full-bleed backdrop button, and whatever subset of the modal contract the
- * author remembered. They disagreed on z-index, only one of them closed on
- * Escape, none of them trapped focus, and all of them let the page scroll away
- * underneath on touch.
- *
- * `className` sizes the panel (the callers differ: max-w-sm through max-w-xl);
- * everything else is fixed, because the parts that varied were the parts that
- * were wrong.
- *
- * `side="bottom"` is a phone bottom sheet: full width, content-height up to 80%
- * of the screen, and padded clear of the iPhone home indicator.
+ * What every modal owes the keyboard: focus moves in and later goes back, Tab
+ * stays inside, Escape closes, and the page behind doesn't scroll. Put the
+ * returned ref on the panel.
  */
-export function Drawer({
-  side = 'right',
-  label,
-  onClose,
-  className = 'max-w-md',
-  children,
-}: {
-  side?: 'left' | 'right' | 'bottom'
-  /** Accessible name for the dialog. */
-  label: string
-  onClose: () => void
-  className?: string
-  children: ReactNode
-}) {
+function useDialog(onClose: () => void) {
   const panelRef = useRef<HTMLDivElement>(null)
   useBodyScrollLock(true)
 
@@ -574,6 +551,41 @@ export function Drawer({
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [onClose])
 
+  return panelRef
+}
+
+/**
+ * A slide-over panel. Mounting it opens it; unmount to close.
+ *
+ * Every overlay in the app used to hand-roll this — a `fixed inset-0` flex row,
+ * a full-bleed backdrop button, and whatever subset of the modal contract the
+ * author remembered. They disagreed on z-index, only one of them closed on
+ * Escape, none of them trapped focus, and all of them let the page scroll away
+ * underneath on touch.
+ *
+ * `className` sizes the panel (the callers differ: max-w-sm through max-w-xl);
+ * everything else is fixed, because the parts that varied were the parts that
+ * were wrong.
+ *
+ * `side="bottom"` is a phone bottom sheet: full width, content-height up to 80%
+ * of the screen, and padded clear of the iPhone home indicator.
+ */
+export function Drawer({
+  side = 'right',
+  label,
+  onClose,
+  className = 'max-w-md',
+  children,
+}: {
+  side?: 'left' | 'right' | 'bottom'
+  /** Accessible name for the dialog. */
+  label: string
+  onClose: () => void
+  className?: string
+  children: ReactNode
+}) {
+  const panelRef = useDialog(onClose)
+
   return (
     <div
       className={`fixed inset-0 z-50 flex ${
@@ -600,6 +612,45 @@ export function Drawer({
             : 'h-full'
         } ${className}`}
       >
+        {children}
+      </div>
+    </div>
+  )
+}
+
+/**
+ * A small centred dialog. Mounting it opens it; unmount to close. Clicking
+ * outside does nothing, because these hold things people have typed.
+ */
+export function Modal({
+  title,
+  onClose,
+  tone = 'default',
+  children,
+}: {
+  title: string
+  onClose: () => void
+  tone?: 'default' | 'danger'
+  children: ReactNode
+}) {
+  const panelRef = useDialog(onClose)
+  const titleId = useId()
+  const danger = tone === 'danger'
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4 backdrop-blur-xs">
+      <div
+        ref={panelRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        tabIndex={-1}
+        className={`max-h-full w-full max-w-md space-y-4 overflow-y-auto rounded-2xl border bg-white p-6 shadow-xl outline-none ${
+          danger ? 'border-danger/30' : 'border-slate-200'
+        }`}
+      >
+        <h3 id={titleId} className={`text-base font-bold ${danger ? 'text-danger-fg' : 'text-slate-900'}`}>
+          {title}
+        </h3>
         {children}
       </div>
     </div>

@@ -2616,13 +2616,17 @@ create trigger release_former_interviewer_trg after update of role, is_active on
   for each row when (not new.is_active or new.role = 'applicant')
   execute function release_former_interviewer();
 
--- Body kept byte-for-byte as migration 035 wrote it, so the schema-drift check
--- sees the same function a migrated database has.
+-- Blanking actor_id is the one update allowed: it is what deleting a person's
+-- account does to their history (actor_id is ON DELETE SET NULL).
 create or replace function prevent_audit_mutation()
 returns trigger as $$
-BEGIN
-    RAISE EXCEPTION 'application_events is append-only';
-END;
+begin
+  if old.actor_id is not null and new.actor_id is null
+     and to_jsonb(new) - 'actor_id' = to_jsonb(old) - 'actor_id' then
+    return new;
+  end if;
+  raise exception 'application_events is append-only';
+end;
 $$ language plpgsql;
 
 create trigger trg_prevent_audit_mutation

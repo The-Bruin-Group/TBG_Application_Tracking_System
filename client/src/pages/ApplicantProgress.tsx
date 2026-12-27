@@ -21,6 +21,7 @@ import {
   Card,
   EmptyState,
   LoadError,
+  Modal,
   SectionHeading,
   Spinner,
   StatusBadge,
@@ -104,7 +105,7 @@ export default function ApplicantProgress() {
       status === 'open' && activeCycle
         ? `Apply to ${activeCycle.name} by ${formatDeadline(activeCycle.applications_close_at)}. Your progress will appear here once you submit.`
         : status === 'upcoming' && activeCycle
-          ? `Applications for ${activeCycle.name} open ${formatDateTime(activeCycle.applications_open_at)}.`
+          ? `Applications for ${activeCycle.name} open ${formatDeadline(activeCycle.applications_open_at)}.`
           : status === 'closed' && activeCycle
             ? `Applications for ${activeCycle.name} are closed.`
             : 'Applications are not open right now. Check back when the next recruitment cycle begins.'
@@ -124,7 +125,7 @@ export default function ApplicantProgress() {
               setDeleteError(null)
               setDeleteModalOpen(true)
             }}
-            className="text-xs text-slate-400 hover:text-danger transition underline underline-offset-2"
+            className="text-xs text-slate-500 hover:text-danger transition underline underline-offset-2"
           >
             Delete Account
           </button>
@@ -181,15 +182,11 @@ export default function ApplicantProgress() {
 
   function renderDeleteModal() {
     return (
-      <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4">
-        <div className="w-full max-w-md rounded-2xl border border-danger/30 bg-white p-6 shadow-2xl space-y-4">
-          <div className="space-y-1">
-            <h3 className="text-base font-bold text-danger-fg">Delete account</h3>
-            <p className="text-xs leading-relaxed text-slate-600">
-              This deletes your login, applications, responses, and uploaded documents. It cannot
-              be undone.
-            </p>
-          </div>
+      <Modal title="Delete account" tone="danger" onClose={() => !deletingAccount && setDeleteModalOpen(false)}>
+          <p className="text-xs leading-relaxed text-slate-600">
+            This deletes your login, applications, responses, and uploaded documents. It cannot
+            be undone.
+          </p>
 
           <div className="rounded-lg border border-danger/30 bg-danger-bg/50 p-3 text-xs text-danger-fg space-y-1">
             <p className="font-semibold text-danger-fg">What will be permanently erased:</p>
@@ -214,7 +211,7 @@ export default function ApplicantProgress() {
             />
           </label>
 
-          {deleteError && <p className="text-xs text-danger font-medium">{deleteError}</p>}
+          {deleteError && <p role="alert" className="text-xs text-danger font-medium">{deleteError}</p>}
 
           <div className="flex items-center justify-end gap-3 pt-2">
             <Button
@@ -234,8 +231,7 @@ export default function ApplicantProgress() {
               {deletingAccount ? 'Deleting Account…' : 'Permanently Delete'}
             </button>
           </div>
-        </div>
-      </div>
+      </Modal>
     )
   }
 
@@ -385,16 +381,14 @@ export default function ApplicantProgress() {
 
       {/* Withdraw Application Confirmation Modal */}
       {withdrawModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 backdrop-blur-xs p-4">
-          <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-xl space-y-4">
-            <h3 className="text-base font-bold text-slate-900">Withdraw application</h3>
+        <Modal title="Withdraw application" onClose={() => !withdrawing && setWithdrawModalOpen(false)}>
             <p className="text-xs text-slate-600">
               Withdraw your application for <strong>{cycle?.name}</strong>? This ends your
-              consideration for the cycle and notifies the team.
+              consideration for the cycle.
             </p>
 
             <label className="block space-y-1 text-xs font-medium text-slate-700">
-              Reason <span className="font-normal text-slate-400">(optional)</span>
+              Reason <span className="font-normal text-slate-500">(optional, the team can read it)</span>
               <textarea
                 value={withdrawReason}
                 onChange={(e) => setWithdrawReason(e.target.value)}
@@ -404,7 +398,7 @@ export default function ApplicantProgress() {
               />
             </label>
 
-            {withdrawError && <p className="text-xs text-danger font-medium">{withdrawError}</p>}
+            {withdrawError && <p role="alert" className="text-xs text-danger font-medium">{withdrawError}</p>}
 
             <div className="flex items-center justify-end gap-3 pt-2">
               <Button
@@ -424,18 +418,13 @@ export default function ApplicantProgress() {
                 {withdrawing ? 'Withdrawing…' : 'Confirm Withdrawal'}
               </Button>
             </div>
-          </div>
-        </div>
+        </Modal>
       )}
 
       {/* Edit Contact Info Modal */}
       {contactModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 backdrop-blur-xs p-4">
-          <form
-            onSubmit={handleSaveContact}
-            className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-xl space-y-4"
-          >
-            <h3 className="text-base font-bold text-slate-900">Update contact details</h3>
+        <Modal title="Update contact details" onClose={() => !savingContact && setContactModalOpen(false)}>
+          <form onSubmit={handleSaveContact} className="space-y-4">
             <p className="text-xs text-slate-600">Keep these current so we can reach you.</p>
 
             <div className="space-y-3">
@@ -461,7 +450,7 @@ export default function ApplicantProgress() {
               </label>
             </div>
 
-            {contactError && <p className="text-xs text-danger font-medium">{contactError}</p>}
+            {contactError && <p role="alert" className="text-xs text-danger font-medium">{contactError}</p>}
 
             <div className="flex items-center justify-end gap-3 pt-2">
               <Button
@@ -477,7 +466,7 @@ export default function ApplicantProgress() {
               </Button>
             </div>
           </form>
-        </div>
+        </Modal>
       )}
 
       {/* Delete Account Modal */}
@@ -516,7 +505,7 @@ function Timeline({
                   ? 'bg-bruin-500 text-white'
                   : event.state === 'current'
                     ? 'bg-gold-500 text-bruin-900 ring-4 ring-gold-100'
-                    : 'border-2 border-slate-200 bg-white text-slate-400'
+                    : 'border-2 border-slate-200 bg-white text-slate-500'
               }`}
               aria-hidden
             >
@@ -527,7 +516,7 @@ function Timeline({
               <div className="flex flex-wrap items-baseline gap-x-3">
                 <span
                   className={`text-sm font-semibold ${
-                    event.state === 'upcoming' ? 'text-slate-400' : 'text-slate-900'
+                    event.state === 'upcoming' ? 'text-slate-500' : 'text-slate-900'
                   }`}
                 >
                   {stepLabel(event.stage)}

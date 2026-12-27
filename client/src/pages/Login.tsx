@@ -79,7 +79,7 @@ export default function Login() {
   }
 
   const field =
-    'w-full rounded-md border border-slate-300 bg-white px-3.5 py-2 text-sm text-slate-800 outline-none placeholder:text-slate-400 focus:border-bruin-500 transition-colors'
+    'w-full rounded-md border border-slate-300 bg-white px-3.5 py-2 text-sm text-slate-800 outline-none placeholder:text-slate-500 focus:border-bruin-500 transition-colors'
 
   return (
     <div className="flex min-h-screen items-center justify-center bg-bruin-50 px-4 py-12">

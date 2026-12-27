@@ -43,6 +43,12 @@ export function MySessionCard({ cycleId, userId }: { cycleId: string; userId: st
 
   const title = signup?.is_makeup ? 'Make-up coffee chat' : !signup && kinds.length > 1 ? 'Choose your coffee chat' : name
 
+  function startChanging() {
+    setChanging(true)
+    // The list may be from when the page opened, and places free up.
+    void refetch()
+  }
+
   async function save(sessionId: string | null) {
     setSaving(true)
     setError(null)
@@ -126,7 +132,7 @@ export function MySessionCard({ cycleId, userId }: { cycleId: string; userId: st
       ) : can_change ? (
         <div className="flex flex-wrap items-center gap-2">
           {!changing && (
-            <Button variant="secondary" size="sm" onClick={() => setChanging(true)} disabled={saving}>
+            <Button variant="secondary" size="sm" onClick={startChanging} disabled={saving}>
               Change time
             </Button>
           )}

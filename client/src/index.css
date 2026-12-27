@@ -41,7 +41,7 @@
   --color-slate-200: #e1e7ee;
   --color-slate-300: #cad3de;
   --color-slate-400: #9aa7b7;
-  --color-slate-500: #6b7a8d;
+  --color-slate-500: #5f6d80; /* lightest grey that reads as text (4.5:1) on every surface */
   --color-slate-600: #4e5b6b;
   --color-slate-700: #37424f;
   --color-slate-800: #232c36;
@@ -89,6 +89,12 @@ body {
   @apply bg-bruin-50 text-slate-800 antialiased;
   font-size: 14px;
   line-height: 1.5;
+}
+
+/* The browser default is half-opacity text, too faint to read. */
+::placeholder {
+  color: var(--color-slate-500);
+  opacity: 1;
 }
 
 /* Quality floor (§8): a visible focus ring on every interactive element. */

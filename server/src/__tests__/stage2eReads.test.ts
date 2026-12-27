@@ -17,6 +17,8 @@ let rpcs: { name: string; body: any }[]
 let reads: URL[]
 let writes: { url: URL; method: string; body: any }[]
 let headers: Headers[]
+let roster: Record<string, unknown>[]
+let events: Record<string, unknown>[]
 const APP_ID = crypto.randomUUID()
 
 const realFetch = globalThis.fetch
@@ -26,6 +28,8 @@ function installStub() {
   reads = []
   writes = []
   headers = []
+  roster = []
+  events = []
   globalThis.fetch = (async (input: any, init?: RequestInit): Promise<Response> => {
     const url = typeof input === 'string' ? input : input.url
     headers.push(new Headers(init?.headers))
@@ -49,6 +53,8 @@ function installStub() {
     if (u.pathname.endsWith('/applications') && u.searchParams.get('id') === `eq.${APP_ID}`) {
       return Response.json([{ id: APP_ID, applicant_id: APPLICANT.id }])
     }
+    if (u.pathname.endsWith('/applications')) return Response.json(roster)
+    if (u.pathname.endsWith('/application_events') && u.searchParams.get('to_status') === 'eq.withdrawn') return Response.json(events)
     return Response.json([])
   }) as typeof fetch
 }
@@ -144,6 +150,29 @@ describe('stage 2e reads and admin functions', () => {
     const stranger = user('applicant')
     USERS.push(stranger)
     assert.equal((await call('GET', `/api/applications/${APP_ID}/responses`, stranger.id)).status, 404)
+  })
+
+  it('why someone withdrew: admins only, in their own words, the latest one', async () => {
+    const app = (id: string, status: string) => ({ id, applicant_id: `person-${id}`, full_name: id, status })
+    roster = [app('told', 'withdrawn'), app('silent', 'withdrawn'), app('by-staff', 'withdrawn'), app('active', 'in_progress')]
+    const event = (application_id: string, note: string, actor_id = `person-${application_id}`) => ({ application_id, actor_id, note })
+    events = [
+      event('told', 'Old reason'),
+      event('told', 'Took another offer'),
+      event('silent', 'Application withdrawn by candidate'),
+      event('by-staff', 'Asked us by email', ADMIN.id),
+    ]
+    const reasons = async (who: string) => {
+      const rows = (await (await call('GET', `/api/applications?cycle_id=${CYCLE_ID}`, who)).json()) as { id: string; withdrawal_reason?: string }[]
+      return Object.fromEntries(rows.filter((r) => 'withdrawal_reason' in r).map((r) => [r.id, r.withdrawal_reason]))
+    }
+    assert.deepEqual(await reasons(ADMIN.id), { told: 'Took another offer' })
+    const asked = reads.find((u) => u.pathname.endsWith('/application_events') && u.searchParams.get('to_status'))!
+    assert.equal(asked.searchParams.get('application_id'), 'in.(told,silent,by-staff)')
+
+    reads = []
+    assert.deepEqual(await reasons(MEMBER.id), {})
+    assert.ok(!reads.some((u) => u.pathname.endsWith('/application_events')))
   })
 
   it('your own name: staff only, trimmed, only the name columns, a first name required', async () => {
