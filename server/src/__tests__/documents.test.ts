@@ -22,7 +22,7 @@ const OPEN = new Date(Date.now() + 86_400_000).toISOString()
 const CLOSED = new Date(Date.now() - 86_400_000).toISOString()
 
 let cycle: { current_stage: string; applications_close_at: string }
-let apps: Record<string, { id: string; applicant_id: string | null }>
+let apps: Record<string, { id: string; applicant_id: string | null; status?: string }>
 let docs: { kind: string; storage_path: string; application_id: string }[]
 let uploadsSigned: string[]
 let readsSigned: string[]
@@ -99,6 +99,14 @@ describe('POST /api/documents/upload-url', () => {
 
   it('401 without a token', async () => {
     assert.equal((await uploadUrl(null, { kind: 'resume', ext: 'pdf' })).status, 401)
+  })
+
+  it('a withdrawn applicant cannot replace a file: 409; an admin still can', async () => {
+    apps[APP_ID].status = 'withdrawn'
+    const body = { kind: 'resume', ext: 'pdf', application_id: APP_ID }
+    assert.equal((await uploadUrl(APPLICANT.id, body)).status, 409)
+    assert.deepEqual(uploadsSigned, [])
+    assert.equal((await uploadUrl(ADMIN.id, body)).status, 200)
   })
 
   it('before the application exists, the file goes in the caller\'s own folder', async () => {

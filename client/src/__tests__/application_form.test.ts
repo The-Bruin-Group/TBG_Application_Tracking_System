@@ -4,9 +4,13 @@ import {
   answerIsValid,
   applicationWindow,
   fieldEnabled,
+  gradYearRange,
+  majorOptions,
   selectedOptions,
+  splitMajors,
   toggleOption,
 } from '../lib/applicationForm'
+import { UCLA_MAJORS } from '../lib/uclaData'
 
 describe('applicationWindow', () => {
   const cycle = {
@@ -32,6 +36,28 @@ describe('fieldEnabled', () => {
     assert.equal(fieldEnabled({}, 'gpa'), true)
     assert.equal(fieldEnabled({ gpa: {} }, 'gpa'), true)
     assert.equal(fieldEnabled({ gpa: { enabled: false } }, 'gpa'), false)
+  })
+})
+
+describe('splitMajors', () => {
+  it('gives back every major, alone and as either half of a double major', () => {
+    for (const m of UCLA_MAJORS) {
+      assert.deepEqual(splitMajors(m), { primary: m, secondary: '' })
+      assert.deepEqual(splitMajors(`${m}, Economics`), { primary: m, secondary: 'Economics' })
+      assert.deepEqual(splitMajors(`Economics, ${m}`), { primary: 'Economics', secondary: m })
+    }
+  })
+  it('keeps text it does not know whole, and the select can still show it', () => {
+    assert.deepEqual(splitMajors('Underwater, Basketry'), { primary: 'Underwater, Basketry', secondary: '' })
+    assert.equal(majorOptions('Underwater, Basketry')[0], 'Underwater, Basketry')
+    assert.equal(majorOptions('Economics'), UCLA_MAJORS)
+    assert.equal(majorOptions(''), UCLA_MAJORS)
+  })
+})
+
+describe('gradYearRange', () => {
+  it('runs from the cycle year to six years on', () => {
+    assert.deepEqual(gradYearRange(2026), { min: 2026, max: 2032 })
   })
 })
 

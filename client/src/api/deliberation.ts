@@ -17,6 +17,8 @@ export interface DeliberationCandidate {
   reviewsCount: number
   /** Flagged by an admin in this round's deliberation (#165). Absent = not. */
   flagged?: boolean
+  /** When they were emailed this round's decision; null if they haven't been. */
+  notified_at?: string | null
 }
 
 export interface DeliberationStageData {
@@ -83,39 +85,43 @@ export async function setCandidateFlag(applicationId: string, stage: Stage, flag
 }
 
 /**
- * Advances a single candidate to the next cohort stage. The Worker reads their
- * stage and records the transition in one request.
+ * Advances a single candidate from `fromStage`, the round on screen, to the one
+ * after it. A 409 if they are no longer in that round.
  */
-export async function advanceCandidate(applicationId: string): Promise<void> {
-  await apiPost(`/api/deliberation/candidates/${applicationId}/advance`)
+export async function advanceCandidate(applicationId: string, fromStage: Stage): Promise<void> {
+  await apiPost(`/api/deliberation/candidates/${applicationId}/advance`, { from_stage: toCohortStage(fromStage) })
 }
 
+/**
+ * Advances everyone still in `fromStage`. Returns how many moved: anyone who has
+ * already moved on, or withdrawn, is skipped.
+ */
 export async function batchAdvanceStage(
   applicationIds: string[],
+  fromStage: Stage,
   targetStage: Stage,
 ): Promise<number> {
   if (applicationIds.length === 0) return 0
-  const cohortTarget = toCohortStage(targetStage)
-  
-  await apiPost('/api/deliberation/advance', {
+
+  const { changed } = (await apiPost('/api/deliberation/advance', {
     appIds: applicationIds,
-    targetStage: cohortTarget,
-  })
-  return applicationIds.length
+    from_stage: toCohortStage(fromStage),
+    targetStage: toCohortStage(targetStage),
+  })) as { changed: number }
+  return changed
 }
 
+/** Sets one candidate's decision. Throws if they have withdrawn, since nothing changes. */
 export async function setCandidateStatus(
   applicationId: string,
   status: DecisionStatus,
   note?: string,
 ): Promise<void> {
-  await apiPost('/api/deliberation/status', {
-    appIds: [applicationId],
-    status,
-    note,
-  })
+  const changed = await batchSetStatus([applicationId], status, note)
+  if (changed === 0) throw new Error('They have withdrawn.')
 }
 
+/** Returns how many decisions were set: anyone who has withdrawn is skipped. */
 export async function batchSetStatus(
   applicationIds: string[],
   status: DecisionStatus,
@@ -123,51 +129,86 @@ export async function batchSetStatus(
 ): Promise<number> {
   if (applicationIds.length === 0) return 0
 
-  await apiPost('/api/deliberation/status', {
+  const { changed } = (await apiPost('/api/deliberation/status', {
     appIds: applicationIds,
     status,
     note,
-  })
-  return applicationIds.length
+  })) as { changed: number }
+  return changed
 }
 
+/**
+ * Puts a candidate back to undecided in `stage`. A 409 if they have withdrawn
+ * and `restoreWithdrawn` is false.
+ */
 export async function resetCandidateStageStatus(
   applicationId: string,
   stage: Stage,
+  restoreWithdrawn = false,
 ): Promise<void> {
-  const cohortStage = toCohortStage(stage)
   await apiPost('/api/deliberation/reset', {
     appId: applicationId,
-    stage: cohortStage,
+    stage: toCohortStage(stage),
+    restore_withdrawn: restoreWithdrawn,
   })
 }
 
-export async function notifyCandidates(applicationIds: string[]): Promise<{ sent: number; skipped: number; errors: number }> {
-  if (applicationIds.length === 0) return { sent: 0, skipped: 0, errors: 0 }
-  
-  return await apiPost('/api/deliberation/notify', {
-    appIds: applicationIds,
-  }) as { sent: number; skipped: number; errors: number }
+export interface EmailCopy {
+  subject: string
+  html_body: string
+  text_body?: string | null
 }
 
-export async function notifyRoundDecisions(payload: {
-  cycleId?: string
+export interface RoundEmailRequest {
+  cycleId: string
   stage: Stage
   advancingAppIds: string[]
   rejectedAppIds: string[]
-  advancingTemplateOverride?: { subject: string; html_body: string }
-  rejectedTemplateOverride?: { subject: string; html_body: string }
-  skipAlreadyNotified?: boolean
-}): Promise<{ sent: number; skipped: number; errors: number }> {
-  return (await apiPost('/api/deliberation/notify-round', {
-    cycle_id: payload.cycleId,
-    stage: payload.stage,
-    advancing_app_ids: payload.advancingAppIds,
-    rejected_app_ids: payload.rejectedAppIds,
-    advancing_template_override: payload.advancingTemplateOverride,
-    rejected_template_override: payload.rejectedTemplateOverride,
-    skip_already_notified: payload.skipAlreadyNotified ?? true,
-  })) as { sent: number; skipped: number; errors: number }
+  /** Left out, the server uses the saved templates. */
+  advancingTemplate?: EmailCopy
+  rejectedTemplate?: EmailCopy
+  skipAlreadyNotified: boolean
+}
+
+/** Why someone on the list gets no email. */
+interface LeftOut {
+  already_notified: number
+  no_email: number
+  /** Deleted, withdrawn, or decided differently since the page loaded. */
+  changed: number
+}
+
+export interface RoundEmailResult extends LeftOut {
+  sent: number
+  errors: number
+  /** Sent, but the record of it failed, so they would be emailed again. */
+  unrecorded: number
+}
+
+export interface RoundEmailPreview extends LeftOut {
+  to_send: number
+  /** The first email of each kind exactly as it would go out; null if there is none. */
+  advancing: { to: string; subject: string; html: string } | null
+  rejected: { to: string; subject: string; html: string } | null
+}
+
+const roundEmailBody = (r: RoundEmailRequest) => ({
+  cycle_id: r.cycleId,
+  stage: r.stage,
+  advancing_app_ids: r.advancingAppIds,
+  rejected_app_ids: r.rejectedAppIds,
+  advancing_template_override: r.advancingTemplate,
+  rejected_template_override: r.rejectedTemplate,
+  skip_already_notified: r.skipAlreadyNotified,
+})
+
+export async function sendRoundEmails(request: RoundEmailRequest): Promise<RoundEmailResult> {
+  return (await apiPost('/api/deliberation/notify-round', roundEmailBody(request))) as RoundEmailResult
+}
+
+/** What sendRoundEmails would do with the same request. Sends nothing. */
+export async function previewRoundEmails(request: RoundEmailRequest): Promise<RoundEmailPreview> {
+  return (await apiPost('/api/deliberation/notify-round/preview', roundEmailBody(request))) as RoundEmailPreview
 }
 
 export interface DeliberationVote {

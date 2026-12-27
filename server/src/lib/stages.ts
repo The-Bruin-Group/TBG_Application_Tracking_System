@@ -18,3 +18,10 @@ export const COHORT_STAGES: Stage[] = ['application', 'coffee_chat', 'group_show
  * the same rule; client/src/__tests__/deliberation_stages.test.ts keeps them equal.
  */
 export const cohortStage = (stage: Stage): Stage => (stage === 'final_round' ? 'group_showcase' : stage)
+
+/**
+ * The round whose decision is being announced at `stage`. Deciding someone in
+ * the showcase moves them to 'decision', so the Decision stage announces the
+ * showcase's decisions rather than any of its own.
+ */
+export const decisionRound = (stage: Stage): Stage => (stage === 'decision' ? 'group_showcase' : cohortStage(stage))

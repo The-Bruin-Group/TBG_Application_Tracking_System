@@ -147,6 +147,13 @@ create table cycles (
   is_active             boolean not null default false,
   created_at            timestamptz not null default now(),
   updated_at            timestamptz not null default now(),
+  -- Whether applicants can see and book interview times.
+  interviews_open       boolean not null default false,
+  -- How many interviewers each interview needs, and how many it can take.
+  interviewers_min      smallint not null default 1,
+  interviewers_max      smallint not null default 5,
+  constraint cycles_interviewers_check
+    check (interviewers_min >= 1 and interviewers_min <= interviewers_max and interviewers_max <= 5),
   unique (season, year)
 );
 
@@ -634,6 +641,48 @@ alter table round_participants enable row level security;
 
 comment on table round_participants is
   'Staff signed up for a round of a cycle (#183). Row = signed up. Written only by the Worker.';
+
+-- Times an applicant can book a Final Round interview, and who booked them.
+-- `capacity` is how many interviews run at once in that slot. Only the Worker
+-- reads or writes these; the rules are in set_interview_booking_for_actor and
+-- server/src/data/interviews.ts.
+create table interview_slots (
+  id         uuid primary key default gen_random_uuid(),
+  cycle_id   uuid not null references cycles(id) on delete cascade,
+  starts_at  timestamptz not null,
+  minutes    smallint not null check (minutes between 5 and 240),
+  location   text not null default '',
+  capacity   smallint not null default 1 check (capacity between 1 and 50),
+  created_at timestamptz not null default now(),
+  unique (cycle_id, starts_at, location)
+);
+
+-- One interview per applicant. A booked slot can't be deleted.
+create table interview_bookings (
+  application_id uuid primary key references applications(id) on delete cascade,
+  slot_id        uuid not null references interview_slots(id),
+  created_at     timestamptz not null default now()
+);
+
+create index interview_bookings_slot_idx on interview_bookings (slot_id);
+
+revoke all on table interview_slots, interview_bookings from public, anon, authenticated;
+alter table interview_slots enable row level security;
+alter table interview_bookings enable row level security;
+
+-- Staff interviewing a booked applicant. Goes with the booking, so cancelling an
+-- interview frees its interviewers. Written only through set_interviewer.
+create table interview_interviewers (
+  application_id uuid not null references interview_bookings(application_id) on delete cascade,
+  user_id        uuid not null references users(id) on delete cascade,
+  created_at     timestamptz not null default now(),
+  primary key (application_id, user_id)
+);
+
+create index interview_interviewers_user_idx on interview_interviewers (user_id);
+
+revoke all on table interview_interviewers from public, anon, authenticated;
+alter table interview_interviewers enable row level security;
 
 create or replace function check_group_capacity() returns trigger
 language plpgsql as $$
@@ -1960,6 +2009,210 @@ create table application_events (
 );
 
 create index application_events_idx on application_events (application_id, occurred_at);
+
+-- Book, move or (with no slot) cancel one applicant's interview, in one step so
+-- two people can't take the last place. p_self is the applicant doing it
+-- themselves: only while sign-up is open, and not within 24 hours of the
+-- interview they already have. Otherwise it is an admin.
+create or replace function set_interview_booking_for_actor(
+  p_application uuid,
+  p_slot        uuid,
+  p_actor       uuid,
+  p_self        boolean
+)
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_app     applications%rowtype;
+  v_cycle   cycles%rowtype;
+  v_current interview_slots%rowtype;
+  v_slot    interview_slots%rowtype;
+begin
+  if coalesce(nullif(current_setting('request.jwt.claims', true), '')::jsonb ->> 'role', '') <> 'service_role' then
+    raise exception 'set_interview_booking_for_actor is callable only by the service role' using errcode = '42501';
+  end if;
+
+  -- The lock makes a double click, or a withdrawal at the same moment, wait.
+  select * into v_app from applications where id = p_application for update;
+  if not found then
+    raise exception 'Application not found.' using errcode = 'P0001';
+  end if;
+  select * into v_cycle from cycles where id = v_app.cycle_id;
+  if v_cycle.current_stage <> 'final_round' then
+    raise exception 'Interviews can only be booked during the final round.' using errcode = 'P0001';
+  end if;
+  if p_self and not v_cycle.interviews_open then
+    raise exception 'Interview sign-up is closed.' using errcode = 'P0001';
+  end if;
+
+  select s.* into v_current
+    from interview_bookings b join interview_slots s on s.id = b.slot_id
+   where b.application_id = p_application;
+  if p_self and v_current.starts_at < now() + interval '24 hours' then
+    raise exception 'Your interview is less than 24 hours away. Contact us to change it.' using errcode = 'P0001';
+  end if;
+
+  if p_slot is null then
+    if v_current.id is not null then
+      delete from interview_bookings where application_id = p_application;
+      insert into application_events (application_id, actor_id, note)
+      values (p_application, p_actor, 'Interview cancelled');
+    end if;
+    return;
+  end if;
+
+  -- Showcase and final round are one cohort, so candidates sit at either.
+  if v_app.status in ('withdrawn', 'rejected') or v_app.stage not in ('group_showcase', 'final_round') then
+    raise exception 'This applicant is not in the final round.' using errcode = 'P0001';
+  end if;
+  if v_current.id = p_slot then
+    return;
+  end if;
+
+  select * into v_slot from interview_slots where id = p_slot and cycle_id = v_app.cycle_id for update;
+  if not found or (p_self and v_slot.starts_at <= now()) then
+    raise exception 'That time is no longer available. Pick another.' using errcode = 'P0001';
+  end if;
+  if (select count(*) from interview_bookings where slot_id = p_slot) >= v_slot.capacity then
+    raise exception 'That time was just taken. Pick another.' using errcode = 'P0001';
+  end if;
+
+  insert into interview_bookings (application_id, slot_id) values (p_application, p_slot)
+  on conflict (application_id) do update set slot_id = excluded.slot_id, created_at = now();
+  insert into application_events (application_id, actor_id, note)
+  values (p_application, p_actor, 'Interview booked for '
+          || to_char(v_slot.starts_at at time zone 'America/Los_Angeles', 'FMMon FMDD, FMHH12:MI AM'));
+end;
+$$;
+
+revoke all on function set_interview_booking_for_actor(uuid, uuid, uuid, boolean) from public, anon, authenticated;
+grant execute on function set_interview_booking_for_actor(uuid, uuid, uuid, boolean) to service_role;
+
+-- Someone who leaves the final round gives up an interview still to come. One
+-- that has happened stays on record.
+create or replace function release_interview_booking() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if new.status in ('withdrawn', 'rejected') or new.stage in ('application', 'coffee_chat') then
+    delete from interview_bookings b using interview_slots s
+     where b.application_id = new.id and s.id = b.slot_id and s.starts_at > now();
+  end if;
+  return new;
+end;
+$$;
+
+revoke all on function release_interview_booking() from public, anon, authenticated;
+
+create trigger release_interview_booking_trg after update of status, stage on applications
+  for each row execute function release_interview_booking();
+
+-- Put someone on an interview or take them off, in one step so two people can't
+-- take the last spot. p_slot is the time the caller was looking at: an interview
+-- that has moved since is refused, not silently accepted at its new time.
+-- p_self is a member doing it for themselves, only until the interview starts.
+create or replace function set_interviewer(
+  p_application uuid,
+  p_slot        uuid,
+  p_user        uuid,
+  p_on          boolean,
+  p_self        boolean
+)
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_slot  interview_slots%rowtype;
+  v_cycle cycles%rowtype;
+begin
+  if coalesce(nullif(current_setting('request.jwt.claims', true), '')::jsonb ->> 'role', '') <> 'service_role' then
+    raise exception 'set_interviewer is callable only by the service role' using errcode = '42501';
+  end if;
+
+  perform 1 from interview_bookings where application_id = p_application and slot_id = p_slot for update;
+  if not found then
+    raise exception 'This interview was moved or cancelled. Check the list again.' using errcode = 'P0001';
+  end if;
+  select * into v_slot from interview_slots where id = p_slot;
+  select * into v_cycle from cycles where id = v_slot.cycle_id;
+  if v_cycle.current_stage <> 'final_round' then
+    raise exception 'Interviewers can only be changed during the final round.' using errcode = 'P0001';
+  end if;
+  if p_self and v_slot.starts_at <= now() then
+    raise exception 'This interview has already started. Ask an admin to change it.' using errcode = 'P0001';
+  end if;
+
+  if not p_on then
+    delete from interview_interviewers where application_id = p_application and user_id = p_user;
+    return;
+  end if;
+
+  -- The lock keeps one person from taking two overlapping interviews at once.
+  perform 1 from users
+    where id = p_user and is_active and role in ('admin', 'member') for no key update;
+  if not found then
+    raise exception 'Only active staff can interview.' using errcode = 'P0001';
+  end if;
+  if exists (select 1 from interview_interviewers where application_id = p_application and user_id = p_user) then
+    return;
+  end if;
+  if (select count(*) from interview_interviewers where application_id = p_application) >= v_cycle.interviewers_max then
+    raise exception 'This interview already has all its interviewers.' using errcode = 'P0001';
+  end if;
+  if exists (
+    select 1
+      from interview_interviewers i
+      join interview_bookings b on b.application_id = i.application_id
+      join interview_slots s on s.id = b.slot_id
+     where i.user_id = p_user
+       and s.starts_at < v_slot.starts_at + make_interval(mins => v_slot.minutes)
+       and v_slot.starts_at < s.starts_at + make_interval(mins => s.minutes)
+  ) then
+    raise exception 'That overlaps another interview they are on.' using errcode = 'P0001';
+  end if;
+
+  insert into interview_interviewers (application_id, user_id) values (p_application, p_user);
+end;
+$$;
+
+revoke all on function set_interviewer(uuid, uuid, uuid, boolean, boolean) from public, anon, authenticated;
+grant execute on function set_interviewer(uuid, uuid, uuid, boolean, boolean) to service_role;
+
+-- An interview at a new time needs interviewers who can make that time.
+create or replace function release_moved_interviewers() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  delete from interview_interviewers where application_id = new.application_id;
+  return new;
+end;
+$$;
+
+revoke all on function release_moved_interviewers() from public, anon, authenticated;
+
+create trigger release_moved_interviewers_trg after update of slot_id on interview_bookings
+  for each row when (new.slot_id is distinct from old.slot_id)
+  execute function release_moved_interviewers();
+
+-- Someone who is no longer active staff gives up interviews still to come.
+create or replace function release_former_interviewer() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  delete from interview_interviewers i using interview_bookings b, interview_slots s
+   where i.user_id = new.id and b.application_id = i.application_id
+     and s.id = b.slot_id and s.starts_at > now();
+  return new;
+end;
+$$;
+
+revoke all on function release_former_interviewer() from public, anon, authenticated;
+
+create trigger release_former_interviewer_trg after update of role, is_active on users
+  for each row when (not new.is_active or new.role = 'applicant')
+  execute function release_former_interviewer();
 
 -- Body kept byte-for-byte as migration 035 wrote it, so the schema-drift check
 -- sees the same function a migrated database has.
@@ -3400,6 +3653,26 @@ alter table deliberation_flags enable row level security;
 comment on table deliberation_flags is
   'Admin flags on candidates during one round''s deliberation (#165). Row = flagged. Written only by the Worker.';
 
+-- Which rounds' decisions each candidate has been emailed about, so an email for
+-- one round doesn't count as the next one's. The Final Round's decision moves
+-- people on to 'decision', so all three last stages share the group_showcase row.
+-- Written only by the Worker (server/src/data/deliberation.ts recordNotified).
+create table if not exists application_notifications (
+  application_id uuid not null references applications(id) on delete cascade,
+  stage          stage not null check (stage in ('application', 'coffee_chat', 'group_showcase')),
+  sent_at        timestamptz not null default now(),
+  sent_by        uuid references users(id) on delete set null,
+  primary key (application_id, stage)
+);
+
+create index if not exists application_notifications_sent_by_idx on application_notifications (sent_by);
+
+revoke all on table application_notifications from public, anon, authenticated;
+alter table application_notifications enable row level security;
+
+comment on table application_notifications is
+  'One row per candidate and round whose decision email has gone out; sent_at is the latest. Written only by the Worker.';
+
 -- Likely duplicates are worked out on read; only an admin's "not a duplicate" is kept.
 create table if not exists duplicate_dismissals (
   application_a_id uuid not null references applications(id) on delete cascade,
@@ -3752,12 +4025,18 @@ grant execute on function get_candidate_deliberation_detail(uuid) to service_rol
 -- group_showcase moves to 'decision', everyone else stays put. A non-null target
 -- is applied to every row, mapped through cohort_stage() so that 'final_round'
 -- lands on the 'group_showcase' cohort.
+--
+-- Two kinds of row are left alone, and so left out of the returned count:
+-- one no longer in `p_from_stage`, when that is given, because someone else
+-- has already moved it; and a withdrawn one, unless `p_restore_withdrawn`.
 create or replace function apply_candidate_transition(
-  p_app_ids      uuid[],
-  p_target_stage stage,
-  p_status       application_status,
-  p_note         text,
-  p_actor        uuid
+  p_app_ids           uuid[],
+  p_target_stage      stage,
+  p_status            application_status,
+  p_note              text,
+  p_actor             uuid,
+  p_from_stage        stage,
+  p_restore_withdrawn boolean
 )
 returns integer
 -- INVOKER: reached through the definer entry points it runs as the table owner;
@@ -3766,6 +4045,7 @@ language plpgsql security invoker set search_path = public as $$
 declare
   v_actor   uuid    := p_actor;
   v_target  stage   := cohort_stage(p_target_stage);
+  v_from    stage   := cohort_stage(p_from_stage);
   v_decided boolean := p_status in ('accepted', 'rejected');
   v_count   integer;
 begin
@@ -3773,10 +4053,21 @@ begin
     return 0;
   end if;
 
-  -- The self-join reads `prev` from the statement snapshot, so it carries the
-  -- pre-update stage/status into application_events while `a.*` in RETURNING
-  -- carries the post-update values.
-  with moved as (
+  -- `prev` locks each row before reading it, so when two admins act at once the
+  -- second waits, then sees what the first one did. Read from the statement's
+  -- snapshot instead, it would check, and record, the round from before that.
+  -- It carries the old stage/status into application_events, while `a.*` in
+  -- RETURNING carries the new. The order stops overlapping batches deadlocking.
+  with prev as (
+    select id, stage, status
+    from applications
+    where id = any(p_app_ids)
+      and (v_from is null or stage = v_from)
+      and (status <> 'withdrawn' or p_status = 'withdrawn' or p_restore_withdrawn)
+    order by id
+    for update
+  ),
+  moved as (
     update applications a
     set stage = case
                   when v_target is not null                        then v_target
@@ -3785,9 +4076,8 @@ begin
                 end,
         status     = p_status,
         updated_at = now()
-    from applications prev
+    from prev
     where prev.id = a.id
-      and a.id = any(p_app_ids)
     returning a.id        as application_id,
               prev.stage  as from_stage,
               prev.status as from_status,
@@ -3805,17 +4095,20 @@ begin
 end;
 $$;
 
-revoke all on function apply_candidate_transition(uuid[], stage, application_status, text, uuid)
+revoke all on function apply_candidate_transition(uuid[], stage, application_status, text, uuid, stage, boolean)
   from public, anon, authenticated, service_role;
 
-comment on function apply_candidate_transition(uuid[], stage, application_status, text, uuid) is
+comment on function apply_candidate_transition(uuid[], stage, application_status, text, uuid, stage, boolean) is
   'Internal core shared by the candidate-transition entry points; records p_actor in application_events. Not granted to any client role.';
 
 
+-- Moves only the candidates still in p_from_stage, the round the admin was
+-- looking at, and returns how many that was. Null moves them from any round.
 create or replace function batch_advance_candidates_for_actor(
   p_app_ids      uuid[],
   p_target_stage stage,
-  p_actor        uuid
+  p_actor        uuid,
+  p_from_stage   stage default null
 )
 returns integer
 language plpgsql security definer set search_path = public as $$
@@ -3829,13 +4122,15 @@ begin
     p_target_stage,
     'in_progress',
     'Deliberation RPC: batch advanced to ' || cohort_stage(p_target_stage)::text,
-    p_actor
+    p_actor,
+    p_from_stage,
+    false
   );
 end;
 $$;
 
-revoke all on function batch_advance_candidates_for_actor(uuid[], stage, uuid) from public, anon, authenticated;
-grant execute on function batch_advance_candidates_for_actor(uuid[], stage, uuid) to service_role;
+revoke all on function batch_advance_candidates_for_actor(uuid[], stage, uuid, stage) from public, anon, authenticated;
+grant execute on function batch_advance_candidates_for_actor(uuid[], stage, uuid, stage) to service_role;
 
 
 create or replace function batch_set_candidate_status_for_actor(
@@ -3856,7 +4151,9 @@ begin
     null,
     p_status,
     coalesce(p_note, 'Deliberation RPC: status set to ' || p_status::text),
-    p_actor
+    p_actor,
+    null,
+    false
   );
 end;
 $$;
@@ -3865,10 +4162,13 @@ revoke all on function batch_set_candidate_status_for_actor(uuid[], application_
 grant execute on function batch_set_candidate_status_for_actor(uuid[], application_status, text, uuid) to service_role;
 
 
+-- The one way back for a withdrawn candidate, and only once the admin has
+-- confirmed it: without p_restore_withdrawn it is refused as PT409.
 create or replace function reset_candidate_stage_status_for_actor(
-  p_app_id uuid,
-  p_stage  stage,
-  p_actor  uuid
+  p_app_id            uuid,
+  p_stage             stage,
+  p_actor             uuid,
+  p_restore_withdrawn boolean default false
 )
 returns boolean
 language plpgsql security definer set search_path = public as $$
@@ -3877,19 +4177,29 @@ begin
     raise exception 'reset_candidate_stage_status_for_actor is callable only by the service role' using errcode = '42501';
   end if;
 
-  -- False when the id matched no application.
-  return apply_candidate_transition(
+  if apply_candidate_transition(
     array[p_app_id],
     p_stage,
     'in_progress',
     'Deliberation RPC: reset to ' || cohort_stage(p_stage)::text || ' in_progress',
-    p_actor
-  ) > 0;
+    p_actor,
+    null,
+    p_restore_withdrawn
+  ) > 0 then
+    return true;
+  end if;
+
+  if exists (select 1 from applications where id = p_app_id and status = 'withdrawn') then
+    raise exception 'This candidate has withdrawn.' using errcode = 'PT409';
+  end if;
+
+  -- The id matched no application.
+  return false;
 end;
 $$;
 
-revoke all on function reset_candidate_stage_status_for_actor(uuid, stage, uuid) from public, anon, authenticated;
-grant execute on function reset_candidate_stage_status_for_actor(uuid, stage, uuid) to service_role;
+revoke all on function reset_candidate_stage_status_for_actor(uuid, stage, uuid, boolean) from public, anon, authenticated;
+grant execute on function reset_candidate_stage_status_for_actor(uuid, stage, uuid, boolean) to service_role;
 
 -- Foreign Key B-Tree Indexes (Performance & Integrity)
 create index if not exists idx_pnm_group_hosts_member on pnm_group_hosts(member_id);

@@ -290,6 +290,40 @@ export const NOTE_MAX_LENGTH = 20000
 export const GroupNoteSaveSchema = z.object({ notes: z.string().max(NOTE_MAX_LENGTH) })
 export const GroupNotesQuerySchema = z.object({ application_id: z.string().uuid() })
 
+/** Add interview times (admin). One location and length for all of `starts_at`. */
+export const InterviewSlotsSchema = z.object({
+  cycle_id: z.string().uuid(),
+  starts_at: z.array(z.string().datetime({ offset: true })).min(1).max(100),
+  minutes: z.number().int().min(5).max(240),
+  location: z.string().trim().max(200),
+  capacity: z.number().int().min(1).max(50),
+})
+export const InterviewOpenSchema = z.object({ cycle_id: z.string().uuid(), open: z.boolean() })
+/** No slot cancels. */
+export const InterviewBookingSchema = z.object({
+  application_id: z.string().uuid(),
+  slot_id: z.string().uuid().nullable(),
+})
+/** Fewest and most interviewers per interview. */
+export const InterviewerLimitsSchema = z
+  .object({
+    cycle_id: z.string().uuid(),
+    min: z.number().int().min(1).max(5),
+    max: z.number().int().min(1).max(5),
+  })
+  .refine((v) => v.min <= v.max, { message: 'The fewest cannot be more than the most.' })
+/** `slot_id` is the time the caller saw. `user_id` is for admins; everyone else changes only their own. */
+export const InterviewerSchema = z.object({
+  application_id: z.string().uuid(),
+  slot_id: z.string().uuid(),
+  user_id: z.string().uuid().optional(),
+  on: z.boolean(),
+})
+export const MyInterviewSchema = z.object({
+  cycle_id: z.string().uuid(),
+  slot_id: z.string().uuid().nullable(),
+})
+
 export const ReviewSaveSchema = z.object({
   applicationId: z.string().uuid().optional(),
   application_id: z.string().uuid().optional(),
@@ -488,6 +522,9 @@ export const DeliberationAdvanceSchema = z.object({
   app_ids: z.array(z.string().uuid()).optional(),
   targetStage: StageEnum.optional(),
   target_stage: StageEnum.optional(),
+  // The round the admin was looking at. Required, so that a page loaded before
+  // it was asked for is refused rather than allowed to skip someone past a round.
+  from_stage: StageEnum,
 }).transform((data) => {
   const appIds = data.appIds || data.app_ids
   const targetStage = data.targetStage || data.target_stage
@@ -495,9 +532,13 @@ export const DeliberationAdvanceSchema = z.object({
   return {
     app_ids: appIds,
     target_stage: targetStage,
+    from_stage: data.from_stage,
   }
 })
 export type DeliberationAdvancePayload = z.infer<typeof DeliberationAdvanceSchema>
+
+/** One candidate's advance: the round it is from decides the round it is to. */
+export const CandidateAdvanceSchema = z.object({ from_stage: StageEnum })
 
 export const DeliberationStatusSchema = z.object({
   appIds: z.array(z.string().uuid()).optional(),
@@ -519,12 +560,14 @@ export const DeliberationResetSchema = z.object({
   appId: z.string().uuid().optional(),
   app_id: z.string().uuid().optional(),
   stage: StageEnum,
+  restore_withdrawn: z.boolean().optional(),
 }).transform((data) => {
   const appId = data.appId || data.app_id
   if (!appId) throw new Error('Missing appId')
   return {
     app_id: appId,
     stage: data.stage,
+    restore_withdrawn: data.restore_withdrawn ?? false,
   }
 })
 export type DeliberationResetPayload = z.infer<typeof DeliberationResetSchema>
@@ -671,21 +714,10 @@ export type CreateMakeupGroupPayload = z.infer<typeof CreateMakeupGroupSchema>
 export const UpdateMakeupGroupSchema = z.object(MakeupDetails)
 export type UpdateMakeupGroupPayload = z.infer<typeof UpdateMakeupGroupSchema>
 
-export const NotifyCandidatesSchema = z.object({
-  appIds: z.array(z.string().uuid()).max(2000).optional(),
-  app_ids: z.array(z.string().uuid()).max(2000).optional(),
-}).transform((data) => {
-  const appIds = data.appIds || data.app_ids
-  if (!appIds) throw new Error('Missing appIds')
-  return {
-    app_ids: appIds,
-  }
-})
-
 const TemplateOverrideSchema = z.object({
   subject: z.string().min(1).max(500),
   html_body: z.string().min(1).max(100000),
-  text_body: z.string().max(100000).optional(),
+  text_body: z.string().max(100000).nullish(),
 })
 
 export const NotifyRoundCandidatesSchema = z.object({
@@ -717,6 +749,7 @@ export const NotifyRoundCandidatesSchema = z.object({
   rejected_template_override: data.rejected_template_override || data.rejectedTemplateOverride,
   skip_already_notified: data.skipAlreadyNotified !== undefined ? data.skipAlreadyNotified : data.skip_already_notified,
 }))
+export type NotifyRoundCandidatesPayload = z.infer<typeof NotifyRoundCandidatesSchema>
 
 export const EmailTemplateSchema = z.object({
   id: z.string().uuid().optional(),

@@ -51,6 +51,15 @@ describe('getNavGroups: stages', () => {
     }
   })
 
+  it('shows Interviews in the final round only', () => {
+    for (const stage of ['application', ...LATER] as Stage[]) {
+      for (const role of ['admin', 'member'] as const) {
+        assert.equal(routes(getNavGroups(role, stage)).includes('/interviews'), stage === 'final_round', `${role} ${stage}`)
+      }
+      assert.ok(!routes(getNavGroups('applicant', stage)).includes('/interviews'), stage)
+    }
+  })
+
   it('shows Groups from Coffee Chat on, not in the resume round', () => {
     assert.ok(!routes(getNavGroups('admin', 'application')).includes('/groups'))
     assert.ok(routes(getNavGroups('admin', 'coffee_chat')).includes('/groups'))

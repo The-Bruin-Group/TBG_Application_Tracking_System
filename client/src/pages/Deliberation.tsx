@@ -3,8 +3,8 @@ import {
   advanceCandidate,
   batchAdvanceStage,
   batchSetStatus,
-  notifyCandidates,
   resetCandidateStageStatus,
+  sendRoundEmails,
   setCandidateFlag,
   setCandidateStatus,
   toCohortStage,
@@ -34,8 +34,10 @@ import {
   selectAllState,
 } from '../lib/rosterFilters'
 import { analytics } from '../lib/analytics'
+import { ApiError } from '../lib/api'
 import { Button, SectionHeading } from '../components/ui'
 import { ExportDecisionsMenu, type DecisionExportGroup } from '../components/ExportDecisionsMenu'
+import { sendSummary } from '../lib/emailRecipients'
 import { exportDecisionCsv, partitionByDecision } from '../lib/decisionExport'
 import { ChartIcon, PersonIcon } from '../components/icons'
 import {
@@ -491,7 +493,7 @@ export default function Deliberation() {
       if (isFinalStage) {
         await setCandidateStatus(appId, 'accepted')
       } else {
-        await advanceCandidate(appId)
+        await advanceCandidate(appId, currentStage)
       }
       analytics.advanceCandidate({ stage: currentStage, candidate_id: appId })
     })
@@ -505,25 +507,50 @@ export default function Deliberation() {
   }
 
   async function handleResetSingle(appId: string) {
-    await decide(`Couldn't reset ${nameOf(appId)}.`, () => resetCandidateStageStatus(appId, currentStage))
+    await decide(`Couldn't reset ${nameOf(appId)}.`, async () => {
+      try {
+        await resetCandidateStageStatus(appId, currentStage)
+      } catch (err) {
+        if (!(err instanceof ApiError && err.status === 409)) throw err
+        // They withdrew after this roster loaded; it leaves out anyone who had.
+        if (window.confirm(`${nameOf(appId)} has withdrawn. Bring them back as undecided in this round?`)) {
+          await resetCandidateStageStatus(appId, currentStage, true)
+        }
+      }
+    })
   }
 
-  async function advanceMany(ids: string[]) {
-    if (isFinalStage) {
-      await batchSetStatus(ids, 'accepted')
-    } else if (nextCohortStage) {
-      await batchAdvanceStage(ids, nextCohortStage)
-    }
+  /** How many moved, which is fewer than asked if some had already moved on or withdrawn. */
+  async function advanceMany(ids: string[]): Promise<number> {
+    if (isFinalStage) return batchSetStatus(ids, 'accepted')
+    if (nextCohortStage) return batchAdvanceStage(ids, currentStage, nextCohortStage)
+    return 0
   }
 
   async function handleBatchNotify() {
-    const ids = Array.from(selectedAppIds)
-    if (ids.length === 0) return
-    if (!window.confirm(`Are you sure you want to send emails to ${ids.length} selected candidate(s)?`)) return
+    if (!cycle) return
+    const selected = (group: typeof candidates) =>
+      group.map((c) => c.application.id).filter((id) => selectedAppIds.has(id))
+    const advancingAppIds = selected(decisionGroups.advancing)
+    const rejectedAppIds = selected(decisionGroups.rejected)
+    const decided = advancingAppIds.length + rejectedAppIds.length
+    const undecided = selectedAppIds.size - decided
+    if (decided === 0) {
+      alert('None of the selected candidates has a decision in this round yet, so there is nothing to email.')
+      return
+    }
+    const question = `Email ${decided} selected candidate${decided === 1 ? '' : 's'} this round's decision? Anyone already emailed is skipped.`
+    if (!window.confirm(undecided > 0 ? `${question} ${undecided} with no decision yet will not be emailed.` : question)) return
     setBusy(true)
     try {
-      const result = await notifyCandidates(ids)
-      alert(`Sent ${result.sent} emails. Skipped ${result.skipped} (no decision or no template). Errors: ${result.errors}`)
+      const result = await sendRoundEmails({
+        cycleId: cycle.id,
+        stage: currentStage,
+        advancingAppIds,
+        rejectedAppIds,
+        skipAlreadyNotified: true,
+      })
+      alert(sendSummary(result).join('\n'))
       setSelectedAppIds(new Set())
       await refreshAfterDecision()
     } catch (e: any) {
@@ -589,18 +616,26 @@ export default function Deliberation() {
     const ids = Array.from(selectedAppIds)
     if (!action || ids.length === 0) return
     const verb = action === 'reject' ? 'reject' : advanceVerb
+    let changed = 0
     const done = await decide(`Couldn't ${verb} the selected candidates.`, async () => {
       if (action === 'reject') {
-        await batchSetStatus(ids, 'rejected')
+        changed = await batchSetStatus(ids, 'rejected')
       } else {
-        await advanceMany(ids)
-        analytics.batchAdvance({ stage: currentStage, count: ids.length })
+        changed = await advanceMany(ids)
+        analytics.batchAdvance({ stage: currentStage, count: changed })
       }
     })
     // On failure the dialog stays, with the reason and the selection intact.
     if (!done) return
     setSelectedAppIds(new Set())
     setPendingBatch(null)
+    const skipped = ids.length - changed
+    if (skipped > 0) {
+      const why = action === 'reject' || isFinalStage ? 'withdrew' : 'had already moved on or withdrawn'
+      setActionError(
+        `${changed} of ${ids.length} ${action === 'reject' ? 'rejected' : isFinalStage ? 'accepted' : 'advanced'}. The other ${skipped} ${why}, so nothing changed for them.`,
+      )
+    }
   }
 
   function openBatch(action: 'advance' | 'reject') {

@@ -32,9 +32,11 @@ let writes: Write[]
 let headers: Headers[]
 let gets: string[]
 let state: {
-  cycle: { current_stage: string; applications_close_at: string; applications_open_at?: string; is_active?: boolean } | null
+  cycle: { year: number; field_config?: Record<string, unknown>; current_stage: string; applications_close_at: string; applications_open_at?: string; is_active?: boolean } | null
   app: Record<string, any> | null
   fail: { table: string; method: string; error: { code: string; message: string } } | null
+  /** Ids of the cycle's required questions. */
+  required?: string[]
   /** The cohort the database would derive for an inserted row (#171). */
   cohort?: string
 }
@@ -73,6 +75,7 @@ function installStub() {
 
     gets.push(url)
     if (table === 'cycles') return pgrst(init, state.cycle)
+    if (table === 'questions') return Response.json((state.required ?? []).map((id) => ({ id })))
     if (table === 'applications') {
       if (!state.app) return pgrst(init, null)
       return pgrst(init, { ...state.app, cycle: state.cycle })
@@ -95,6 +98,10 @@ const SUBMISSION = {
   responses: [{ prompt_id: crypto.randomUUID(), answer: 'Because.' }],
   resume_filename: 'Jo Bruin.pdf',
   resume_url: `${APPLICANT.id}/resume.pdf`,
+  name_blocked_resume_filename: 'blind.pdf',
+  name_blocked_resume_url: `${APPLICANT.id}/name_blocked_resume.pdf`,
+  headshot_filename: 'me.jpg',
+  headshot_url: `${APPLICANT.id}/headshot.jpg`,
 }
 
 const writesTo = (table: string, method?: string) =>
@@ -104,7 +111,7 @@ describe('applications: submit', () => {
   beforeEach(() => {
     clearActorCache()
     state = {
-      cycle: { current_stage: 'application', is_active: true, applications_open_at: CLOSED, applications_close_at: OPEN },
+      cycle: { year: 2026, current_stage: 'application', is_active: true, applications_open_at: CLOSED, applications_close_at: OPEN },
       app: null,
       fail: null,
     }
@@ -144,6 +151,40 @@ describe('applications: submit', () => {
     const res = await call('POST', '/api/applications', APPLICANT.id, SUBMISSION)
     assert.equal(res.status, 409)
     assert.match(((await res.json()) as any).detail, /contact us/)
+  })
+
+  it('refuses a graduation year outside the cycle\'s range and writes nothing', async () => {
+    for (const grad_year of [2025, 2033]) {
+      const res = await call('POST', '/api/applications', APPLICANT.id, { ...SUBMISSION, grad_year })
+      assert.equal(res.status, 422)
+      assert.match(((await res.json()) as any).detail, /between 2026 and 2032/)
+    }
+    assert.deepEqual(writes, [])
+    for (const grad_year of [2026, 2032]) {
+      assert.equal((await call('POST', '/api/applications', APPLICANT.id, { ...SUBMISSION, grad_year })).status, 201)
+    }
+  })
+
+  it('refuses a missing file, unless the designer switched it off', async () => {
+    const { headshot_url: _url, ...noHeadshot } = SUBMISSION
+    const res = await call('POST', '/api/applications', APPLICANT.id, noHeadshot)
+    assert.equal(res.status, 422)
+    assert.match(((await res.json()) as any).detail, /Missing: headshot\./)
+    assert.deepEqual(writes, [])
+
+    state.cycle!.field_config = { headshot: { enabled: false } }
+    assert.equal((await call('POST', '/api/applications', APPLICANT.id, noHeadshot)).status, 201)
+  })
+
+  it('refuses a required question left out or blank', async () => {
+    const id = crypto.randomUUID()
+    state.required = [id]
+    for (const responses of [[], [{ prompt_id: id, answer: '  ' }]]) {
+      assert.equal((await call('POST', '/api/applications', APPLICANT.id, { ...SUBMISSION, responses })).status, 422)
+    }
+    assert.deepEqual(writes, [])
+    const responses = [{ prompt_id: id, answer: 'Because.' }]
+    assert.equal((await call('POST', '/api/applications', APPLICANT.id, { ...SUBMISSION, responses })).status, 201)
   })
 
   it('401 without a token', async () => {
@@ -285,8 +326,8 @@ describe('applications: edit', () => {
   beforeEach(() => {
     clearActorCache()
     state = {
-      cycle: { current_stage: 'application', applications_close_at: OPEN },
-      app: { id: APP_ID, applicant_id: APPLICANT.id, standing: 'freshman', stage: 'application', status: 'in_progress' },
+      cycle: { year: 2026, current_stage: 'application', applications_close_at: OPEN },
+      app: { id: APP_ID, applicant_id: APPLICANT.id, cycle_id: CYCLE_ID, grad_year: 2029, standing: 'freshman', stage: 'application', status: 'in_progress' },
       fail: null,
     }
     installStub()
@@ -326,6 +367,39 @@ describe('applications: edit', () => {
     assert.equal(res.status, 403)
     assert.deepEqual(await res.json(), { detail: 'applications are closed for this cycle.' })
     assert.deepEqual(writes, [])
+  })
+
+  it('a withdrawn application cannot be edited by the applicant: 409; an admin still can', async () => {
+    state.app!.status = 'withdrawn'
+    assert.equal((await call('PATCH', `/api/applications/${APP_ID}`, APPLICANT.id, EDIT)).status, 409)
+    assert.deepEqual(writes, [])
+    assert.equal((await call('PATCH', `/api/applications/${APP_ID}`, ADMIN.id, EDIT)).status, 200)
+  })
+
+  it('an email another applicant uses is a 409 that says so', async () => {
+    const message = 'duplicate key value violates unique constraint "applications_cycle_email_idx"'
+    state.fail = { table: 'applications', method: 'PATCH', error: { code: '23505', message } }
+    for (const path of ['', '/contact']) {
+      const res = await call('PATCH', `/api/applications/${APP_ID}${path}`, APPLICANT.id, { email: 'taken@ucla.edu' })
+      assert.equal(res.status, 409)
+      assert.match(((await res.json()) as any).detail, /this email already exists/)
+    }
+  })
+
+  it('holds a changed graduation year to the range, and leaves an old one alone', async () => {
+    assert.equal((await call('PATCH', `/api/applications/${APP_ID}`, APPLICANT.id, { grad_year: 2001 })).status, 422)
+    assert.deepEqual(writes, [])
+    state.app!.grad_year = 2001
+    assert.equal((await call('PATCH', `/api/applications/${APP_ID}`, APPLICANT.id, { grad_year: 2001 })).status, 200)
+  })
+
+  it('refuses to blank a required answer, but not to leave it out', async () => {
+    const id = crypto.randomUUID()
+    state.required = [id]
+    const blank = { responses: [{ prompt_id: id, answer: '' }] }
+    assert.equal((await call('PATCH', `/api/applications/${APP_ID}`, APPLICANT.id, blank)).status, 422)
+    assert.deepEqual(writes, [])
+    assert.equal((await call('PATCH', `/api/applications/${APP_ID}`, APPLICANT.id, EDIT)).status, 200)
   })
 
   it('an admin edits after the deadline', async () => {
@@ -404,7 +478,7 @@ describe('applications: the applicant\'s own', () => {
   beforeEach(() => {
     clearActorCache()
     state = {
-      cycle: { current_stage: 'application', applications_close_at: CLOSED },
+      cycle: { year: 2026, current_stage: 'application', applications_close_at: CLOSED },
       app: { id: APP_ID, applicant_id: APPLICANT.id, stage: 'coffee_chat', status: 'in_progress', gpa: '3.80' },
       fail: null,
     }

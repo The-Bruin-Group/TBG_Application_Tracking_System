@@ -1,6 +1,6 @@
 import type { Bindings, DocumentKind, Stage, UploadUrlPayload } from '../types'
 import type { Actor } from '../authz/actor'
-import { HttpError, forbidden, notFound } from '../authz/errors'
+import { HttpError, conflict, forbidden, notFound } from '../authz/errors'
 import {
   UPLOAD_EXTENSIONS,
   canEditApplication,
@@ -10,6 +10,7 @@ import {
   ownsApplication,
   storagePathBelongsTo,
 } from '../authz/policies'
+import { WITHDRAWN } from './applications'
 import { serviceClient } from './client'
 import { chunks } from './shape'
 
@@ -120,19 +121,21 @@ export async function createUploadUrl(env: Bindings, actor: Actor, input: Upload
   if (input.application_id) {
     const { data, error } = await serviceClient(env)
       .from('applications')
-      .select('id, applicant_id, cycle:cycles(current_stage, applications_close_at)')
+      .select('id, applicant_id, status, cycle:cycles(current_stage, applications_close_at)')
       .eq('id', input.application_id)
       .maybeSingle()
     if (error) throw new Error(`application lookup failed: ${error.message}`)
     const app = data as unknown as {
       id: string
       applicant_id: string | null
+      status: string
       cycle: { current_stage: Stage; applications_close_at: string | null }
     } | null
     if (!app || !(ownsApplication(actor, app) || isStaff(actor))) throw notFound('application not found')
     if (!canEditApplication(actor, app, app.cycle)) {
       throw forbidden(ownsApplication(actor, app) ? 'applications are closed for this cycle.' : 'admin only')
     }
+    if (app.status === 'withdrawn' && !isAdmin(actor)) throw conflict(WITHDRAWN)
     folder = app.id
   }
 
