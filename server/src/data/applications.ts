@@ -21,6 +21,7 @@ import {
 import { numericOrNull, pick } from './shape'
 import { applicantFacingStatus, autoRejectByCohort } from './autoReject'
 import { serviceClient } from './client'
+import { copyUploads, draftsIn, isOwnUpload, removeFiles, type FileCopy } from './draftFiles'
 
 /**
  * An application plus the cycle facts every policy needs about it.
@@ -110,8 +111,13 @@ const CONTENT_TYPES: Record<string, string> = {
  * did. Anything else must name an object in this application's own folders
  * (storagePathBelongsTo); a path into someone else's folder is refused rather
  * than quietly replaced, because a legitimate client never sends one.
+ * `belongs` is that check; a first submission's files are elsewhere.
  */
-function documentRows(payload: DocumentFields, owner: StoragePathOwner) {
+function documentRows(
+  payload: DocumentFields,
+  owner: StoragePathOwner,
+  belongs = (path: string, kind: DocumentKind) => storagePathBelongsTo(path, kind, owner),
+) {
   const kinds: { kind: DocumentKind; filename?: string | null; path?: string | null; size?: number | null; ext: string }[] = [
     { kind: 'resume', filename: payload.resume_filename, path: payload.resume_url, size: payload.resume_byte_size, ext: 'pdf' },
     { kind: 'name_blocked_resume', filename: payload.name_blocked_resume_filename, path: payload.name_blocked_resume_url, size: payload.name_blocked_resume_byte_size, ext: 'pdf' },
@@ -124,7 +130,7 @@ function documentRows(payload: DocumentFields, owner: StoragePathOwner) {
       const requested = (path || '').trim()
       const useDefault = !requested || requested.startsWith('http') || requested.startsWith('blob:')
       const storagePath = useDefault ? `${owner.id}/${kind}.${ext}` : requested
-      if (!useDefault && !storagePathBelongsTo(storagePath, kind, owner)) {
+      if (!useDefault && !belongs(storagePath, kind)) {
         throw new HttpError(422, 'That upload does not belong to this application; upload the file again.')
       }
       const actualExt = storagePath.slice(storagePath.lastIndexOf('.') + 1).toLowerCase()
@@ -264,8 +270,9 @@ function duplicateRefusal(message: string): HttpError {
  * type someone else's.
  *
  * The id is generated here so every document path can be checked before the
- * first write. The five writes are not one transaction; if a later one fails the
- * application is deleted again, as before.
+ * first write. The files are copied into the application's own folder, so later
+ * uploads cannot change what was submitted. The writes are not one transaction;
+ * if a later one fails the application and its files are deleted again.
  */
 export async function submitApplication(env: Bindings, actor: Actor, payload: ApplicationSubmissionPayload) {
   if (payload.applicant_id !== actor.id) {
@@ -288,7 +295,13 @@ export async function submitApplication(env: Bindings, actor: Actor, payload: Ap
   await requireAnswers(env, payload.cycle_id, payload.responses)
 
   const appId = crypto.randomUUID()
-  const docs = documentRows(payload, { id: appId, applicant_id: actor.id })
+  const copies: FileCopy[] = []
+  const docs = documentRows(payload, { id: appId, applicant_id: actor.id }, (path, kind) => isOwnUpload(path, kind, actor.id))
+    .map((doc) => {
+      const to = `${appId}/${doc.kind}.${doc.storage_path.split('.').pop()}`
+      if (doc.storage_path !== to) copies.push({ kind: doc.kind, from: doc.storage_path, to })
+      return { ...doc, storage_path: to }
+    })
 
   const { error: appError } = await db.from('applications').insert({
     id: appId,
@@ -306,6 +319,8 @@ export async function submitApplication(env: Bindings, actor: Actor, payload: Ap
   }
 
   try {
+    await copyUploads(env, copies)
+
     const responses = responseRows(appId, payload.responses ?? [])
     if (responses.length > 0) {
       const { error } = await db.from('application_responses').insert(responses)
@@ -328,8 +343,10 @@ export async function submitApplication(env: Bindings, actor: Actor, payload: Ap
   } catch (err) {
     const { error: cleanupErr } = await db.from('applications').delete().eq('id', appId)
     if (cleanupErr) console.error('submit: failed to remove the partial application', appId, cleanupErr.message)
+    await removeFiles(env, copies.map((c) => c.to))
     throw err
   }
+  await removeFiles(env, draftsIn(copies))
 
   // #171: a junior or senior is rejected as the application lands. Held back
   // from the applicant's own view until the Decision round, like any decision.
