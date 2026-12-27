@@ -246,7 +246,7 @@ export default function ApplicationDesigner() {
         <div>
           <p className="font-semibold text-slate-800 mb-1">Standard fields</p>
           <p>
-            First/Last Name, Email, Major/Pre-Major, and UCLA UID are always collected. 
+            First/Last Name, Email, and Major/Pre-Major are always collected. 
             Toggle the remaining optional fields below.
           </p>
           <div className="mt-4 grid grid-cols-2 md:grid-cols-3 gap-y-4 gap-x-2">

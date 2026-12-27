@@ -28,7 +28,6 @@ interface SessionValue {
     password: string
     firstName: string
     lastName: string
-    uclaUid: string
   }) => Promise<{ error: string | null; needsConfirmation: boolean }>
   resetPassword: (email: string) => Promise<{ error: string | null }>
   updatePassword: (password: string) => Promise<{ error: string | null }>
@@ -112,7 +111,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         return { error: error ? friendlyAuthError(error.message) : null }
       },
 
-      signUp: async ({ email, password, firstName, lastName, uclaUid }) => {
+      signUp: async ({ email, password, firstName, lastName }) => {
         const { data, error } = await supabase.auth.signUp({
           email: email.trim(),
           password,
@@ -122,7 +121,6 @@ export function SessionProvider({ children }: { children: ReactNode }) {
             data: {
               first_name: firstName.trim(),
               last_name: lastName.trim(),
-              ucla_uid: uclaUid.trim(),
             },
           },
         })
