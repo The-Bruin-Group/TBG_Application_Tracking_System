@@ -60,7 +60,6 @@ function installStub() {
             first_name: 'Test',
             last_name: 'Applicant',
             email: `${u.id}@g.ucla.edu`,
-            ucla_uid: null,
           }))
         return pgrst(init, applicants)
       }

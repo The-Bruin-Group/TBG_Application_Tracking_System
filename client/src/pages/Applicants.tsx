@@ -20,6 +20,7 @@ import {
   type SortKey,
 } from '../lib/rosterSort'
 import ApplicationDrawer from '../components/ApplicationDrawer'
+import DuplicateWarnings from '../components/DuplicateWarnings'
 import ReferralCell from '../components/ReferralCell'
 import { ErrorBoundary } from '../components/ErrorBoundary'
 import { MOBILE_QUERY, useMediaQuery } from '../lib/useMediaQuery'
@@ -304,6 +305,7 @@ export default function Applicants() {
   return (
     <div className={ROSTER_PAGE}>
       <SectionHeading title="Applicants" />
+      {isAdmin && <DuplicateWarnings key={cycle.id} cycleId={cycle.id} />}
       <ErrorBoundary>
         <Suspense fallback={<RosterSkeleton columns={columns} />}>
           <Roster

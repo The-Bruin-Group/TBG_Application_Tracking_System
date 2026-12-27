@@ -21,7 +21,6 @@ import {
 import { numericOrNull, pick } from './shape'
 import { applicantFacingStatus, autoRejectByCohort } from './autoReject'
 import { serviceClient } from './client'
-import { findUclaUid } from './users'
 
 /**
  * An application plus the cycle facts every policy needs about it.
@@ -167,14 +166,14 @@ function formRefusal(what: string, error: { code?: string; message: string }): E
 }
 
 /**
- * An application is unique per cycle by account, by UCLA UID and by email. Only
- * the first is certainly the caller's own; the others can be a row an admin
- * imported that no account is linked to, which the applicant cannot see, so
- * "you already have one" would send them looking for something not there.
+ * An application is unique per cycle by account and by email. Only the first is
+ * certainly the caller's own; the other can belong to a different account, or be
+ * a row an admin imported, which the applicant cannot see, so "you already have
+ * one" would send them looking for something not there.
  */
 function duplicateRefusal(message: string): HttpError {
-  if (/ucla_uid|email/i.test(message)) {
-    return conflict('An application with your UCLA UID or email already exists in this cycle. Please contact us.')
+  if (/email/i.test(message)) {
+    return conflict('An application with this email already exists in this cycle. Please contact us.')
   }
   return conflict('You already have an application in this cycle.')
 }
@@ -211,11 +210,6 @@ export async function submitApplication(env: Bindings, actor: Actor, payload: Ap
   if (!cycle.is_active || !applicantCanEdit(actor, { applicant_id: actor.id }, cycle)) throw forbidden(CLOSED)
   if (cycle.applications_open_at && new Date() < new Date(cycle.applications_open_at)) throw forbidden(NOT_OPEN)
 
-  const uclaUid = await findUclaUid(env, actor.id)
-  if (!uclaUid) {
-    throw new HttpError(422, 'Your account has no UCLA UID, which an application needs. Please contact us to add it.')
-  }
-
   const appId = crypto.randomUUID()
   const docs = documentRows(payload, { id: appId, applicant_id: actor.id })
 
@@ -223,7 +217,6 @@ export async function submitApplication(env: Bindings, actor: Actor, payload: Ap
     id: appId,
     cycle_id: payload.cycle_id,
     applicant_id: actor.id,
-    ucla_uid: uclaUid,
     ...pick(payload, PROFILE_COLUMNS),
     standing: payload.standing,
     stage: 'application',

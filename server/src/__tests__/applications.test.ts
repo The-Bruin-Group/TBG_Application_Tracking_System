@@ -8,8 +8,7 @@ import { SERVICE_KEY, answerUsers, call, pgrst, pgrstError, user } from './suppo
 // process against a stubbed PostgREST. These pin who may write what; whether
 // the rows satisfy the schema is the database suite's job.
 
-const UID = '123456789'
-const APPLICANT = { ...user('applicant'), ucla_uid: UID as string | null }
+const APPLICANT = user('applicant')
 const OTHER_APPLICANT = user('applicant')
 const MEMBER = user('member')
 const ADMIN = user('admin')
@@ -109,7 +108,6 @@ describe('applications: submit', () => {
       app: null,
       fail: null,
     }
-    APPLICANT.ucla_uid = UID
     installStub()
   })
   afterEach(() => {
@@ -128,18 +126,10 @@ describe('applications: submit', () => {
     assert.deepEqual(writes, [])
   })
 
-  it('records the UCLA UID from the account, whatever the body says', async () => {
+  it('needs no UCLA UID, and ignores one sent in the body', async () => {
     const res = await call('POST', '/api/applications', APPLICANT.id, { ...SUBMISSION, ucla_uid: '999999999' })
     assert.equal(res.status, 201)
-    assert.equal(writesTo('applications', 'POST')[0].body.ucla_uid, UID)
-  })
-
-  it('an account with no UCLA UID gets a 422 it can act on, and nothing is written', async () => {
-    APPLICANT.ucla_uid = null
-    const res = await call('POST', '/api/applications', APPLICANT.id, SUBMISSION)
-    assert.equal(res.status, 422)
-    assert.match(((await res.json()) as any).detail, /UCLA UID/)
-    assert.deepEqual(writes, [])
+    assert.equal('ucla_uid' in writesTo('applications', 'POST')[0].body, false)
   })
 
   it('a form with GPA switched off records it as not reported, never 0', async () => {
@@ -148,8 +138,8 @@ describe('applications: submit', () => {
     assert.equal(writesTo('applications', 'POST')[0].body.gpa, null)
   })
 
-  it('a clash with an imported application says so, rather than "you already have one"', async () => {
-    const message = 'duplicate key value violates unique constraint "applications_cycle_ucla_uid_idx"'
+  it('an email already used in this cycle says so, rather than "you already have one"', async () => {
+    const message = 'duplicate key value violates unique constraint "applications_cycle_email_idx"'
     state.fail = { table: 'applications', method: 'POST', error: { code: '23505', message } }
     const res = await call('POST', '/api/applications', APPLICANT.id, SUBMISSION)
     assert.equal(res.status, 409)

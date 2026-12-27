@@ -75,6 +75,7 @@ create table users (
   -- btrim so a mononym (empty last_name) is "Cher", not "Cher ".
   full_name   text generated always as (btrim(first_name || ' ' || last_name)) stored,
   email       citext not null unique,
+  -- No longer collected (#178); kept for accounts that gave one.
   ucla_uid    varchar(9) unique check (ucla_uid ~ '^[0-9]{9}$'),
   role        role not null default 'applicant',
   -- Object name in the private `avatars` bucket: staff/{id}.{png|jpg|webp},
@@ -1897,11 +1898,6 @@ create unique index if not exists applications_cycle_email_idx
   on applications (cycle_id, lower(email));
 
 -- ---------------------------------------------------------------------------
--- Signup: assign role from the allowlist, and claim any imported application
--- ---------------------------------------------------------------------------
-
-
--- ---------------------------------------------------------------------------
 -- Application designer: save a cycle's prompt set (admin only)
 -- ---------------------------------------------------------------------------
 
@@ -2251,38 +2247,24 @@ create trigger users_staff_domain
 create or replace function handle_new_user() returns trigger
 language plpgsql security definer set search_path = public, pg_temp as $$
 declare
-  first_name   text := btrim(coalesce(new.raw_user_meta_data ->> 'first_name', ''));
-  last_name    text := btrim(coalesce(new.raw_user_meta_data ->> 'last_name', ''));
-  new_ucla_uid varchar(9) := new.raw_user_meta_data ->> 'ucla_uid';
+  first_name text := btrim(coalesce(new.raw_user_meta_data ->> 'first_name', ''));
+  last_name  text := btrim(coalesce(new.raw_user_meta_data ->> 'last_name', ''));
 begin
   -- Every signup is an applicant. Staff roles are granted afterwards by an admin
   -- updating users.role, never at account creation. Names come only from the
   -- signup form.
-  insert into public.users (id, first_name, last_name, email, role, ucla_uid)
+  --
+  -- Nothing is claimed here: the address is not proven to be theirs, so an
+  -- imported application that matches it stays unlinked (#178).
+  insert into public.users (id, first_name, last_name, email, role)
   values (
     new.id,
     coalesce(nullif(first_name, ''), split_part(new.email, '@', 1)),
-    coalesce(last_name, ''),
+    last_name,
     new.email,
-    'applicant',
-    new_ucla_uid
+    'applicant'
   )
   on conflict (id) do nothing;
-
-  if new_ucla_uid is not null then
-    update applications
-       set applicant_id = new.id
-     where applicant_id is null
-       and ucla_uid = new_ucla_uid
-       and lower(email) = lower(new.email::text)
-       and cycle_id = (select id from cycles where is_active limit 1);
-  else
-    update applications
-       set applicant_id = new.id
-     where applicant_id is null
-       and lower(email) = lower(new.email::text)
-       and cycle_id = (select id from cycles where is_active limit 1);
-  end if;
 
   return new;
 end;
@@ -3267,6 +3249,26 @@ alter table deliberation_flags enable row level security;
 
 comment on table deliberation_flags is
   'Admin flags on candidates during one round''s deliberation (#165). Row = flagged. Written only by the Worker.';
+
+-- Likely duplicates are worked out on read; only an admin's "not a duplicate" is kept.
+create table if not exists duplicate_dismissals (
+  application_a_id uuid not null references applications(id) on delete cascade,
+  application_b_id uuid not null references applications(id) on delete cascade,
+  dismissed_by     uuid references users(id) on delete set null,
+  created_at       timestamptz not null default now(),
+  primary key (application_a_id, application_b_id),
+  -- One spelling per pair, so it cannot be recorded twice the other way round.
+  constraint duplicate_dismissals_ordered_ck check (application_a_id < application_b_id)
+);
+
+create index if not exists duplicate_dismissals_b_idx on duplicate_dismissals (application_b_id);
+create index if not exists duplicate_dismissals_dismissed_by_idx on duplicate_dismissals (dismissed_by);
+
+revoke all on table duplicate_dismissals from public, anon, authenticated;
+alter table duplicate_dismissals enable row level security;
+
+comment on table duplicate_dismissals is
+  'Pairs of applications an admin marked as different people (#178). Row = hidden from the duplicate warnings. Written only by the Worker.';
 
 -- Bias-adjusted deliberation votes: the same model as the rubric rounds,
 -- fit_candidate_scores(), with voters as the scorers.

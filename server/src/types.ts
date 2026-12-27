@@ -147,6 +147,17 @@ export const WithdrawSchema = z.object({
   reason: z.string().max(1000).nullable().optional(),
 })
 
+/** Two applications that turned out to be different people (#178). */
+export const DuplicateDismissSchema = z.object({
+  application_ids: z.tuple([z.string().uuid().toLowerCase(), z.string().uuid().toLowerCase()]),
+})
+
+/** Two applications from one person: which stays and which is withdrawn (#178). */
+export const DuplicateKeepSchema = z.object({
+  keep_id: z.string().uuid().toLowerCase(),
+  withdraw_id: z.string().uuid().toLowerCase(),
+})
+
 export const ContactInfoSchema = z.object({
   email: z.string().trim().toLowerCase().email().max(254),
   phone: z.string().max(40).nullable().optional().transform((v) => (v?.trim() ? v.trim() : null)),

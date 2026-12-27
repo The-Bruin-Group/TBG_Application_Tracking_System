@@ -361,7 +361,6 @@ function PromoteExistingForm({ onPromoted }: { onPromoted: () => void }) {
                 </div>
                 <p className="truncate text-sm text-slate-500">
                   {row.email}
-                  {row.ucla_uid ? ` · UID ${row.ucla_uid}` : ''}
                 </p>
               </div>
 

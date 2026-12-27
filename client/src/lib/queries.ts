@@ -3,6 +3,7 @@ import { listAttendance, type AttendanceRecord } from '../api/attendance'
 import { listGroupableApplicants, listGroupNotes, listMakeupApplicationIds, listPnmGroups, type PnmGroup, type PnmGroupMember } from '../api/groups'
 import { listReferrals } from '../api/referrals'
 import { listRoundSignups, type RoundSignup } from '../api/roundSignups'
+import { listDuplicates } from '../api/duplicates'
 import { listTeam, type TeamRow } from '../api/team'
 import type { QueryClient } from '@tanstack/react-query'
 import { listGradingQueue, listReviewsForReviewer } from '../api/reviews'
@@ -89,6 +90,14 @@ export function applicationsQuery(cycleId: string | undefined) {
   return {
     queryKey: ['applications', cycleId] as const,
     queryFn: (): Promise<Application[]> => listApplications(cycleId!),
+  }
+}
+
+/** Applications in a cycle that look like the same person (admin, #178). */
+export function duplicatesQuery(cycleId: string) {
+  return {
+    queryKey: ['duplicates', cycleId] as const,
+    queryFn: () => listDuplicates(cycleId),
   }
 }
 

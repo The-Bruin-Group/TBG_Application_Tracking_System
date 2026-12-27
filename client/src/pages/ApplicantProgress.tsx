@@ -263,7 +263,7 @@ export default function ApplicantProgress() {
           <div className="border-b border-slate-200 bg-slate-100/70 px-6 py-5">
             <h3 className="text-sm font-semibold text-slate-800">Application withdrawn</h3>
             <p className="mt-1.5 text-xs leading-relaxed text-slate-600">
-              You withdrew this application. Thank you for your interest in The Bruin Group.
+              This application has been withdrawn. Thank you for your interest in The Bruin Group.
             </p>
           </div>
         )}

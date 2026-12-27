@@ -14,8 +14,7 @@ import { ROLE_LABELS } from '../types'
  * Exists because names used to be write-once: an admin typed one into the invite
  * form, the signup trigger split it into first/last, and nothing in the app could
  * change it afterwards. Only the name is editable here — `email` is the key the
- * staff allowlist joins on, and `ucla_uid` is what ties an account to its
- * application row, so both stay with admins.
+ * staff allowlist joins on, so it stays with admins.
  */
 export default function Settings() {
   const { user, role, refreshProfile } = useSession()
@@ -238,10 +237,10 @@ export default function Settings() {
 
       <Card>
         <div className="space-y-2 p-5 text-sm text-slate-600 sm:p-6">
-          <h3 className="font-semibold text-slate-800">Email and UCLA ID</h3>
+          <h3 className="font-semibold text-slate-800">Email</h3>
           <p>
-            Your email is how staff access is granted. For applicants your UCLA ID links you to your
-            application. Ask an admin if either needs to change (Lowkey don't that gonna be a pain).
+            Your email is how you sign in. Ask an admin if it needs to change (Lowkey don't that
+            gonna be a pain).
           </p>
         </div>
       </Card>
