@@ -3,6 +3,7 @@ import type { DeliberationCandidate } from '../../api/deliberation'
 import type { GradeCohort, Stage } from '../../types'
 import { GRADE_COHORT_LABELS } from '../../types'
 import { COHORT_ORDER, type SelectAllState } from '../../lib/rosterFilters'
+import { toldLabel } from '../../lib/emailRecipients'
 import { Button, Card, EmptyState, Spinner } from '../ui'
 import { CheckIcon, FlagIcon, XIcon } from '../icons'
 
@@ -255,6 +256,11 @@ export function DeliberationRoster({
                     {c.notified_at && (
                       <span className="inline-flex items-center gap-1 rounded-full bg-blue-50 px-2 py-0.5 text-[11px] font-medium text-blue-700">
                         Notified
+                      </span>
+                    )}
+                    {c.told_decision && (
+                      <span className="inline-flex items-center rounded-full bg-warning-bg px-2 py-0.5 text-[11px] font-semibold text-warning-fg">
+                        {toldLabel(c.told_decision, currentStage)}
                       </span>
                     )}
                   </div>

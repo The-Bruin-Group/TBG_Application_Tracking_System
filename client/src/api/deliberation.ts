@@ -18,8 +18,10 @@ export interface DeliberationCandidate {
   reviewsCount: number
   /** Flagged by an admin in this round's deliberation (#165). Absent = not. */
   flagged?: boolean
-  /** When they were emailed this round's decision; null if they haven't been. */
+  /** When they were emailed this round's decision; null if they haven't been, or it has changed since. */
   notified_at?: string | null
+  /** What they were emailed, if this round's decision is different now. */
+  told_decision?: 'advancing' | 'rejected' | null
 }
 
 export interface DeliberationStageData {
@@ -188,6 +190,8 @@ export interface RoundEmailResult extends LeftOut {
 
 export interface RoundEmailPreview extends LeftOut {
   to_send: number
+  /** Of those, how many were emailed a different decision for this round before. */
+  corrected: number
   /** The first email of each kind exactly as it would go out; null if there is none. */
   advancing: { to: string; subject: string; html: string } | null
   rejected: { to: string; subject: string; html: string } | null

@@ -4123,6 +4123,9 @@ create table if not exists application_notifications (
   stage          stage not null check (stage in ('application', 'coffee_chat', 'group_showcase')),
   sent_at        timestamptz not null default now(),
   sent_by        uuid references users(id) on delete set null,
+  -- What the latest email said, so a corrected decision is emailed again. Null
+  -- when that isn't known, which still counts as notified.
+  decision       text check (decision in ('advancing', 'rejected')),
   primary key (application_id, stage)
 );
 
