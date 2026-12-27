@@ -242,11 +242,11 @@ export async function candidateDeliberationDetail(env: Bindings, actor: Actor, a
   }
 }
 
-/** Reviewer-bias-adjusted deliberation scores (staff, as its old is_staff() guard required). */
-export async function deliberationAdjustedScores(env: Bindings, actor: Actor, cycleId: string, stage: Stage) {
+/** Yes and No votes per candidate for one round (staff). Candidates with none are left out. */
+export async function deliberationVoteTally(env: Bindings, actor: Actor, cycleId: string, stage: Stage) {
   requireStaff(actor)
-  const { data, error } = await serviceClient(env).rpc('deliberation_scores_adjusted', { p_cycle: cycleId, p_stage: stage })
-  if (error) throw new Error(`deliberation scores read failed: ${error.message}`)
+  const { data, error } = await serviceClient(env).rpc('deliberation_vote_tally', { p_cycle: cycleId, p_stage: stage })
+  if (error) throw new Error(`deliberation votes read failed: ${error.message}`)
   return data ?? []
 }
 
@@ -276,7 +276,8 @@ export async function advanceToNextRound(env: Bindings, actor: Actor, appId: str
 // ---------------------------------------------------------------------------
 
 /**
- * Cast or change the caller's own 1-5 vote on a candidate for a round (staff).
+ * Cast, change or remove (null) the caller's own Yes/No vote on a candidate for
+ * a round (staff). Any old 1-5 `score` on the same row is left as it is (#198).
  *
  * The TypeScript successor to the deliberation_votes policies and the
  * protect_deliberation_vote_phase trigger (dropped in stage 3d), so these
@@ -288,7 +289,7 @@ export async function advanceToNextRound(env: Bindings, actor: Actor, appId: str
 export async function castVote(
   env: Bindings,
   actor: Actor,
-  input: { application_id: string; stage: Stage; score: number },
+  input: { application_id: string; stage: Stage; vote: 'yes' | 'no' | null },
 ) {
   requireStaff(actor)
   const db = serviceClient(env)
@@ -310,12 +311,12 @@ export async function castVote(
         application_id: input.application_id,
         user_id: actor.id,
         stage: input.stage,
-        score: input.score,
+        vote: input.vote,
         updated_at: new Date().toISOString(),
       },
       { onConflict: 'application_id,user_id,stage' },
     )
-    .select('id, cycle_id, application_id, user_id, stage, score, created_at, updated_at')
+    .select('id, cycle_id, application_id, user_id, stage, vote, created_at, updated_at')
     .single()
   if (voteErr) throw new Error(`vote failed: ${voteErr.message}`)
   return vote
@@ -382,7 +383,7 @@ export async function myVotes(env: Bindings, actor: Actor, cycleId: string) {
   requireStaff(actor)
   const { data, error } = await serviceClient(env)
     .from('deliberation_votes')
-    .select('id, cycle_id, application_id, user_id, stage, score, created_at, updated_at')
+    .select('id, cycle_id, application_id, user_id, stage, vote, created_at, updated_at')
     .eq('cycle_id', cycleId)
     .eq('user_id', actor.id)
   if (error) throw new Error(`votes read failed: ${error.message}`)

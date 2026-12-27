@@ -7,6 +7,7 @@ import { ROUND_CONFIG, STAGE_LABELS, reviewCategories } from '../../types'
 import type { WordFrequency } from '../../lib/wordCloud'
 import { WordCloud } from '../WordCloud'
 import { HighlightedText } from '../HighlightedText'
+import { yesPercent, type VoteTally } from '../../lib/deliberationVotes'
 import type { DeliberationNote } from '../../lib/deliberationNotes'
 import { Avatar, Button, Card, EmptyState, Spinner, formatDate } from '../ui'
 import { CheckIcon, XIcon, FlagIcon } from '../icons'
@@ -19,8 +20,35 @@ export interface CandidateAdjustedSummary {
   raw_mean: number | null
   adjusted_mean: number | null
   n_reviews: number
-  low_score?: number | null
-  high_score?: number | null
+}
+
+/** Yes votes, No votes and % Yes. Dashes until loaded, so a failed read never looks like zero votes. */
+function VoteCounts({
+  votesByApp,
+  applicationId,
+}: {
+  votesByApp: Map<string, VoteTally> | null
+  applicationId: string
+}) {
+  const tally = votesByApp && (votesByApp.get(applicationId) ?? { yes: 0, no: 0 })
+  const cells = [
+    { label: 'Yes votes', value: tally?.yes, color: 'text-success' },
+    { label: 'No votes', value: tally?.no, color: 'text-slate-800' },
+    { label: '% Yes', value: tally ? yesPercent(tally) : undefined, color: 'text-bruin-800' },
+  ]
+  const hasVotes = !!tally && tally.yes + tally.no > 0
+  return (
+    <div className="grid grid-cols-3 gap-3">
+      {cells.map(({ label, value, color }) => (
+        <div key={label}>
+          <div className={`tabular text-2xl font-bold ${hasVotes ? color : 'text-slate-400'}`}>{value ?? '–'}</div>
+          <div className={`text-[11px] font-semibold uppercase ${hasVotes ? 'text-slate-500' : 'text-slate-400'}`}>
+            {label}
+          </div>
+        </div>
+      ))}
+    </div>
+  )
 }
 
 export function DeliberationDossier({
@@ -29,7 +57,7 @@ export function DeliberationDossier({
   currentStage,
   nextCohortStage,
   isFinalStage,
-  delibByApp,
+  votesByApp,
   adjustedByApp,
   adjustedFinalRoundByApp,
   activeDetail,
@@ -53,7 +81,8 @@ export function DeliberationDossier({
   currentStage: Stage
   nextCohortStage: Stage | null
   isFinalStage: boolean
-  delibByApp: Map<string, CandidateAdjustedSummary>
+  /** null until the votes have loaded. */
+  votesByApp: Map<string, VoteTally> | null
   adjustedByApp: Map<string, CandidateAdjustedSummary>
   adjustedFinalRoundByApp?: Map<string, CandidateAdjustedSummary>
   activeDetail: DeliberationCandidateDetail | null
@@ -232,54 +261,7 @@ export function DeliberationDossier({
                     <div className="text-xs font-bold uppercase tracking-wider text-bruin-800 mb-2">
                       Deliberation vote
                     </div>
-                    {(() => {
-                      const voteData = delibByApp.get(activeCandidate.application.id)
-                      const hasMean = voteData?.raw_mean !== null && voteData?.raw_mean !== undefined
-                      const hasAdj = hasMean && voteData?.adjusted_mean !== null && voteData?.adjusted_mean !== undefined
-                      const hasCount = voteData && voteData.n_reviews > 0
-                      return (
-                        <div className="grid grid-cols-3 gap-3">
-                          <div>
-                            <div className="flex items-center gap-2">
-                              <span
-                                className={`tabular text-2xl font-bold ${
-                                  hasMean ? 'text-success' : 'text-slate-400'
-                                }`}
-                              >
-                                {hasMean ? voteData.raw_mean!.toFixed(2) : 'N/A'}
-                              </span>
-                            </div>
-                            <div className={`text-[11px] font-semibold uppercase ${hasMean ? 'text-slate-500' : 'text-slate-400'}`}>
-                              Consensus mean
-                            </div>
-                          </div>
-                          <div>
-                            <div
-                              className={`tabular text-2xl font-bold ${
-                                hasAdj ? 'text-bruin-800' : 'text-slate-400'
-                              }`}
-                            >
-                              {hasAdj ? voteData.adjusted_mean!.toFixed(2) : 'N/A'}
-                            </div>
-                            <div className={`text-[11px] font-semibold uppercase ${hasAdj ? 'text-slate-500' : 'text-slate-400'}`}>
-                              Bias-Adjusted
-                            </div>
-                          </div>
-                          <div>
-                            <div
-                              className={`tabular text-xl font-semibold ${
-                                hasCount ? 'text-slate-800' : 'text-slate-400'
-                              }`}
-                            >
-                              {hasCount ? `${voteData.n_reviews} completed` : 'N/A'}
-                            </div>
-                            <div className={`text-[11px] font-semibold uppercase ${hasCount ? 'text-slate-500' : 'text-slate-400'}`}>
-                              Votes cast
-                            </div>
-                          </div>
-                        </div>
-                      )
-                    })()}
+                    <VoteCounts votesByApp={votesByApp} applicationId={activeCandidate.application.id} />
                   </div>
                 </div>
               ) : (() => {
@@ -296,11 +278,6 @@ export function DeliberationDossier({
                 const hasFinalRoundMean = finalRoundMean !== null && finalRoundMean !== undefined
                 const hasFinalRoundAdj = hasFinalRoundMean && finalRoundAdj?.adjusted_mean !== null && finalRoundAdj?.adjusted_mean !== undefined
                 const hasFinalRoundCount = finalRoundCount > 0
-
-                const voteData = delibByApp.get(activeCandidate.application.id)
-                const hasVoteMean = voteData?.raw_mean !== null && voteData?.raw_mean !== undefined
-                const hasVoteAdj = hasVoteMean && voteData?.adjusted_mean !== null && voteData?.adjusted_mean !== undefined
-                const hasVoteCount = voteData && voteData.n_reviews > 0
 
                 return (
                   <div className="mt-3 rounded-lg border border-slate-200 bg-slate-50 p-4 space-y-4">
@@ -405,46 +382,7 @@ export function DeliberationDossier({
                       <div className="text-xs font-bold uppercase tracking-wider text-bruin-800 mb-2">
                         Deliberation vote
                       </div>
-                      <div className="grid grid-cols-3 gap-3">
-                        <div>
-                          <div className="flex items-center gap-2">
-                            <span
-                              className={`tabular text-2xl font-bold ${
-                                hasVoteMean ? 'text-success' : 'text-slate-400'
-                              }`}
-                            >
-                              {hasVoteMean ? voteData.raw_mean!.toFixed(2) : 'N/A'}
-                            </span>
-                          </div>
-                          <div className={`text-[11px] font-semibold uppercase ${hasVoteMean ? 'text-slate-500' : 'text-slate-400'}`}>
-                            Consensus mean
-                          </div>
-                        </div>
-                        <div>
-                          <div
-                            className={`tabular text-2xl font-bold ${
-                              hasVoteAdj ? 'text-bruin-800' : 'text-slate-400'
-                            }`}
-                          >
-                            {hasVoteAdj ? voteData.adjusted_mean!.toFixed(2) : 'N/A'}
-                          </div>
-                          <div className={`text-[11px] font-semibold uppercase ${hasVoteAdj ? 'text-slate-500' : 'text-slate-400'}`}>
-                            Bias-Adjusted
-                          </div>
-                        </div>
-                        <div>
-                          <div
-                            className={`tabular text-xl font-semibold ${
-                              hasVoteCount ? 'text-slate-800' : 'text-slate-400'
-                            }`}
-                          >
-                            {hasVoteCount ? `${voteData.n_reviews} completed` : 'N/A'}
-                          </div>
-                          <div className={`text-[11px] font-semibold uppercase ${hasVoteCount ? 'text-slate-500' : 'text-slate-400'}`}>
-                            Votes cast
-                          </div>
-                        </div>
-                      </div>
+                      <VoteCounts votesByApp={votesByApp} applicationId={activeCandidate.application.id} />
                     </div>
                   </div>
                 )

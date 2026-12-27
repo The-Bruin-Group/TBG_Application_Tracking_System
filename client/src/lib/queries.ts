@@ -23,10 +23,10 @@ import {
 } from '../api/scoring'
 import {
   getCandidateDeliberationDetail,
-  getDeliberationAdjustedScores,
+  getDeliberationVoteTally,
   getStageDeliberationData,
   toCohortStage,
-  type DeliberationAdjustedScore,
+  type DeliberationVoteTally,
   type DeliberationCandidateDetail,
   type DeliberationStageData,
 } from '../api/deliberation'
@@ -273,22 +273,22 @@ export function deliberationRosterQuery(cycleId: string | undefined, stage: Stag
 }
 
 /**
- * Vote-adjusted deliberation scores for a round. Group Showcase reads its own
+ * Yes and No votes per candidate for a round. Group Showcase reads its own
  * round and the final round together, as the deliberation screen shows them.
  *
  * Votes are cast from the applicant drawer, which invalidates this key by its
- * ['deliberation-adjusted-scores', cycleId] prefix.
+ * ['deliberation-vote-tally', cycleId] prefix.
  */
-export function deliberationAdjustedScoresQuery(cycleId: string | undefined, stage: Stage) {
+export function deliberationVoteTallyQuery(cycleId: string | undefined, stage: Stage) {
   return {
-    queryKey: ['deliberation-adjusted-scores', cycleId, stage] as const,
-    queryFn: (): Promise<DeliberationAdjustedScore[]> =>
+    queryKey: ['deliberation-vote-tally', cycleId, stage] as const,
+    queryFn: (): Promise<DeliberationVoteTally[]> =>
       stage === 'group_showcase'
         ? Promise.all([
-            getDeliberationAdjustedScores(cycleId!, 'group_showcase'),
-            getDeliberationAdjustedScores(cycleId!, 'final_round'),
+            getDeliberationVoteTally(cycleId!, 'group_showcase'),
+            getDeliberationVoteTally(cycleId!, 'final_round'),
           ]).then(([a, b]) => [...a, ...b])
-        : getDeliberationAdjustedScores(cycleId!, stage),
+        : getDeliberationVoteTally(cycleId!, stage),
   }
 }
 

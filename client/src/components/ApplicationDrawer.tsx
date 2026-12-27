@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { Application, Stage, User } from '../types'
-import { HEAR_ABOUT_LABELS, ROUND_CONFIG, STAGE_LABELS, VOTE_LEVELS, isLiveRound, reviewCategories } from '../types'
+import { HEAR_ABOUT_LABELS, ROUND_CONFIG, STAGE_LABELS, VOTE_LABELS, isLiveRound, reviewCategories, type VoteChoice } from '../types'
 import {
   Avatar,
   Drawer,
@@ -209,28 +209,27 @@ export default function ApplicationDrawer({
     const v = (myVotes ?? []).find(
       (vote) => vote.application_id === app.id && vote.stage === scorecardStage,
     )
-    return v?.score ?? null
+    return v?.vote ?? null
   }, [myVotes, app.id, scorecardStage])
 
-  async function handleVote(score: number) {
+  /** Clicking the vote already cast removes it. */
+  async function handleVote(choice: VoteChoice) {
     if (!user || !cycle || savingVote) return
+    const vote = choice === existingVote ? null : choice
     setSavingVote(true)
     setVoteMsg(null)
     try {
       await castDeliberationVote({
-        cycleId: cycle.id,
         applicationId: app.id,
-        userId: user.id,
         stage: scorecardStage,
-        score,
+        vote,
       })
       await refetchVotes()
-      // Deliberation's vote-adjusted scores are cached now, not refetched per
-      // visit; mark them stale so the next look at that screen includes this
-      // vote. Nothing is fetched here unless that screen is open.
-      queryClient.invalidateQueries({ queryKey: ['deliberation-adjusted-scores', cycle.id] })
-      const level = VOTE_LEVELS.find((l) => l.score === score)
-      setVoteMsg(`Vote saved: ${level?.label ?? score}`)
+      // Deliberation's vote counts are cached, not refetched per visit; mark
+      // them stale so the next look at that screen includes this vote.
+      // Nothing is fetched here unless that screen is open.
+      queryClient.invalidateQueries({ queryKey: ['deliberation-vote-tally', cycle.id] })
+      setVoteMsg(vote ? `Vote saved: ${VOTE_LABELS[vote]}. Click it again to remove it.` : 'Vote removed')
     } catch (err: any) {
       setVoteMsg(err.message || 'Failed to submit vote')
     } finally {
@@ -314,7 +313,7 @@ export default function ApplicationDrawer({
                 </div>
                 {existingVote ? (
                   <span className="rounded-full bg-bruin-800 px-2.5 py-0.5 text-xs font-semibold text-white">
-                    Voted: {VOTE_LEVELS.find((v) => v.score === existingVote)?.label}
+                    Voted: {VOTE_LABELS[existingVote]}
                   </span>
                 ) : (
                   <span className="rounded-full bg-slate-100 border border-slate-200 px-2.5 py-0.5 text-xs font-medium text-slate-400">
@@ -323,26 +322,19 @@ export default function ApplicationDrawer({
                 )}
               </div>
 
-              <div className="mt-3 grid grid-cols-5 gap-2">
-                {VOTE_LEVELS.map((level) => {
-                  const isSelected = existingVote === level.score
-                  return (
-                    <button
-                      key={level.score}
-                      type="button"
-                      disabled={savingVote}
-                      onClick={() => handleVote(level.score)}
-                      className={`flex flex-col items-center justify-center rounded-xl border p-2 text-center transition-all cursor-pointer ${getVoteButtonClasses(level.score, isSelected)}`}
-                    >
-                      <span className="text-base font-bold">
-                        {level.score}
-                      </span>
-                      <span className="mt-0.5 text-[10px] font-semibold tracking-wide opacity-90">
-                        {level.label}
-                      </span>
-                    </button>
-                  )
-                })}
+              <div className="mt-3 grid grid-cols-2 gap-2">
+                {(['yes', 'no'] as const).map((choice) => (
+                  <button
+                    key={choice}
+                    type="button"
+                    disabled={savingVote}
+                    aria-pressed={existingVote === choice}
+                    onClick={() => handleVote(choice)}
+                    className={`cursor-pointer rounded-xl border p-3 text-center text-base font-bold transition-all ${getVoteButtonClasses(choice, existingVote === choice)}`}
+                  >
+                    {VOTE_LABELS[choice]}
+                  </button>
+                ))}
               </div>
               {voteMsg && (
                 <p className="mt-2 text-xs font-medium text-bruin-700">{voteMsg}</p>

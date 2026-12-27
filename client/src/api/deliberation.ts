@@ -5,6 +5,7 @@ import type {
   EssayResponse,
   Review,
   Stage,
+  VoteChoice,
 } from '../types'
 import type { RankingRow } from './scoring'
 
@@ -217,37 +218,32 @@ export interface DeliberationVote {
   application_id: string
   user_id: string
   stage: Stage
-  score: number
+  /** null once removed, or when only an old 1-5 vote was cast (#198). */
+  vote: VoteChoice | null
   created_at: string
   updated_at: string
 }
 
-export interface DeliberationAdjustedScore {
+export interface DeliberationVoteTally {
   application_id: string
-  raw_mean: number | null
-  adjusted_mean: number | null
-  adjustment: number | null
-  n_reviews: number
-  low_score: number | null
-  high_score: number | null
+  yes_votes: number
+  no_votes: number
 }
 
 /**
- * Cast or change the caller's own vote. The Worker records the signed-in user
- * as the voter and takes the cycle from the application; `cycleId` and
- * `userId` are kept so call sites stay unchanged.
+ * Cast or change the caller's own vote, or remove it with null. The Worker
+ * records the signed-in user as the voter and takes the cycle from the
+ * application.
  */
 export async function castDeliberationVote(input: {
-  cycleId: string
   applicationId: string
-  userId: string
   stage: Stage
-  score: number
+  vote: VoteChoice | null
 }): Promise<DeliberationVote> {
   return apiPut<DeliberationVote>('/api/deliberation/votes', {
     application_id: input.applicationId,
     stage: input.stage,
-    score: input.score,
+    vote: input.vote,
   })
 }
 
@@ -259,19 +255,11 @@ export async function getMyDeliberationVotes(
   return apiGet<DeliberationVote[]>(`/api/deliberation/votes/mine?cycle_id=${encodeURIComponent(cycleId)}`)
 }
 
-export async function getDeliberationAdjustedScores(
+/** Yes and No votes per candidate for one round. Candidates with none are left out. */
+export async function getDeliberationVoteTally(
   cycleId: string,
   stage: Stage,
-): Promise<DeliberationAdjustedScore[]> {
+): Promise<DeliberationVoteTally[]> {
   const params = new URLSearchParams({ cycle_id: cycleId, stage })
-  const data = await apiGet<DeliberationAdjustedScore[]>(`/api/deliberation/adjusted?${params}`)
-  return data.map((r) => ({
-    ...r,
-    raw_mean: r.raw_mean !== null ? Number(r.raw_mean) : null,
-    adjusted_mean: r.adjusted_mean !== null ? Number(r.adjusted_mean) : null,
-    adjustment: r.adjustment !== null ? Number(r.adjustment) : null,
-    low_score: r.low_score !== null ? Number(r.low_score) : null,
-    high_score: r.high_score !== null ? Number(r.high_score) : null,
-  }))
+  return apiGet<DeliberationVoteTally[]>(`/api/deliberation/votes/tally?${params}`)
 }
-

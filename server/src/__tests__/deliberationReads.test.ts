@@ -94,7 +94,7 @@ describe('deliberation votes', () => {
   })
 
   const vote = (who: string | null, body: Record<string, unknown> = {}) =>
-    call('PUT', '/api/deliberation/votes', who, { application_id: APP_ID, stage: 'coffee_chat', score: 4, ...body })
+    call('PUT', '/api/deliberation/votes', who, { application_id: APP_ID, stage: 'coffee_chat', vote: 'yes', ...body })
 
   it('401 without a token; 403 for applicants and deactivated members, with nothing written', async () => {
     assert.equal((await vote(null)).status, 401)
@@ -123,13 +123,23 @@ describe('deliberation votes', () => {
     assert.equal(w.table, 'deliberation_votes')
     assert.equal(w.body.user_id, MEMBER.id)
     assert.equal(w.body.cycle_id, CYCLE_ID)
-    assert.equal(w.body.score, 4)
+    assert.equal(w.body.vote, 'yes')
   })
 
-  it('a score outside 1-5 is 422', async () => {
+  it('anything but yes, no or null is 422, including the old 1-5 score', async () => {
     phase = 'deliberation'
-    for (const score of [0, 6, 2.5]) assert.equal((await vote(MEMBER.id, { score })).status, 422, String(score))
+    for (const bad of ['maybe', 'Yes', 1, true, undefined]) {
+      assert.equal((await vote(MEMBER.id, { vote: bad, score: 4 })).status, 422, String(bad))
+    }
     assert.deepEqual(writes, [])
+  })
+
+  it('null removes the vote, and no vote ever writes the old score', async () => {
+    phase = 'deliberation'
+    assert.equal((await vote(MEMBER.id, { vote: null })).status, 200)
+    await vote(MEMBER.id, { vote: 'no', score: 4 })
+    assert.deepEqual(writes.map((w) => w.body.vote), [null, 'no'])
+    for (const w of writes) assert.equal('score' in w.body, false)
   })
 
   it('"my votes" is scoped to the caller', async () => {
@@ -201,10 +211,10 @@ describe('deliberation reads', () => {
     assert.deepEqual(body.reviews, [{ id: 'r1' }])
   })
 
-  it('adjusted scores are for staff; a member may read them', async () => {
-    assert.equal((await call('GET', `/api/deliberation/adjusted?cycle_id=${CYCLE_ID}&stage=coffee_chat`, APPLICANT.id)).status, 403)
-    assert.equal((await call('GET', `/api/deliberation/adjusted?cycle_id=${CYCLE_ID}&stage=coffee_chat`, MEMBER.id)).status, 200)
-    assert.deepEqual(rpcs, [{ name: 'deliberation_scores_adjusted', body: { p_cycle: CYCLE_ID, p_stage: 'coffee_chat' } }])
+  it('the vote tally is for staff; a member may read it', async () => {
+    assert.equal((await call('GET', `/api/deliberation/votes/tally?cycle_id=${CYCLE_ID}&stage=coffee_chat`, APPLICANT.id)).status, 403)
+    assert.equal((await call('GET', `/api/deliberation/votes/tally?cycle_id=${CYCLE_ID}&stage=coffee_chat`, MEMBER.id)).status, 200)
+    assert.deepEqual(rpcs, [{ name: 'deliberation_vote_tally', body: { p_cycle: CYCLE_ID, p_stage: 'coffee_chat' } }])
   })
 
   const advance = (from_stage?: string, who = ADMIN) =>

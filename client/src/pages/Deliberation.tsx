@@ -16,11 +16,12 @@ import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   adjustedScoresQuery,
   applicationsQuery,
-  deliberationAdjustedScoresQuery,
+  deliberationVoteTallyQuery,
   deliberationDetailQuery,
   deliberationRosterQuery,
   makeupQuery,
 } from '../lib/queries'
+import { talliesByApp } from '../lib/deliberationVotes'
 import { MAKEUP_STAGES } from '../lib/makeups'
 import { usePersistedToggle } from '../components/usePersistedToggle'
 import { extractKeywords, type WordFrequency } from '../lib/wordCloud'
@@ -191,38 +192,12 @@ export default function Deliberation() {
     return map
   }, [finalRoundAdjustedRows])
 
-  // Deliberation voting bias-adjusted scores. Votes are cast from the applicant
-  // drawer, which invalidates this key.
-  const { data: delibAdjustedRows } = useQuery({
-    ...deliberationAdjustedScoresQuery(cycle?.id, currentStage),
+  // Yes and No votes. Cast from the applicant drawer, which invalidates this key.
+  const { data: voteRows } = useQuery({
+    ...deliberationVoteTallyQuery(cycle?.id, currentStage),
     enabled: !!cycle,
   })
-
-  const delibByApp = useMemo(() => {
-    const map = new Map<
-      string,
-      {
-        raw_mean: number | null
-        adjusted_mean: number | null
-        n_reviews: number
-        low_score: number | null
-        high_score: number | null
-      }
-    >()
-    for (const r of delibAdjustedRows ?? []) {
-      const existing = map.get(r.application_id)
-      if (!existing || (r.raw_mean !== null && (existing.raw_mean === null || r.n_reviews > existing.n_reviews))) {
-        map.set(r.application_id, {
-          raw_mean: r.raw_mean,
-          adjusted_mean: r.adjusted_mean,
-          n_reviews: r.n_reviews,
-          low_score: r.low_score,
-          high_score: r.high_score,
-        })
-      }
-    }
-    return map
-  }, [delibAdjustedRows])
+  const votesByApp = useMemo(() => (voteRows ? talliesByApp(voteRows) : null), [voteRows])
 
   // Make-up scores rank with everyone else's; the badge only says where they
   // came from (#175).
@@ -753,7 +728,7 @@ export default function Deliberation() {
           currentStage={currentStage}
           nextCohortStage={nextCohortStage}
           isFinalStage={isFinalStage}
-          delibByApp={delibByApp}
+          votesByApp={votesByApp}
           adjustedByApp={adjustedByApp}
           adjustedFinalRoundByApp={adjustedFinalRoundByApp}
           activeDetail={activeDetail}

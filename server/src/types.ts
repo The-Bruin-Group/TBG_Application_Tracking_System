@@ -167,7 +167,8 @@ export const PairwiseQueueQuerySchema = z.object({
 export const DeliberationVoteSchema = z.object({
   application_id: z.string().uuid(),
   stage: StageEnum,
-  score: z.number().int().min(1).max(5),
+  /** null removes the caller's vote. Required, so leaving it out never does. */
+  vote: z.enum(['yes', 'no']).nullable(),
 })
 
 /** PUT /api/deliberation/candidates/:id/flag — set or clear a round's flag (#165). */
