@@ -629,14 +629,15 @@ export const GenerateGroupsSchema = z.object({
   cycleId: z.string().uuid().optional(),
   cycle_id: z.string().uuid().optional(),
   stage: AttendanceStageEnum,
-  size: z.number().int().min(2).max(12).default(5),
+  // Left out, the database draws about one group per five people.
+  groups: z.number().int().min(1).max(1000).optional(),
 }).transform((data) => {
   const cycleId = data.cycleId || data.cycle_id
   if (!cycleId) throw new Error('Missing cycleId')
   return {
     cycle_id: cycleId,
     stage: data.stage,
-    size: data.size,
+    groups: data.groups,
   }
 })
 export type GenerateGroupsPayload = z.infer<typeof GenerateGroupsSchema>

@@ -40,7 +40,6 @@ import { exportDecisionCsv, partitionByDecision } from '../lib/decisionExport'
 import { ChartIcon, PersonIcon } from '../components/icons'
 import {
   BatchDecisionModal,
-  CutoffAdvanceModal,
   DeliberationDossier,
   DeliberationHeadshotPanel,
   DeliberationRoster,
@@ -237,8 +236,6 @@ export default function Deliberation() {
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all')
   const [selectedAppIds, setSelectedAppIds] = useState<Set<string>>(new Set())
   const [busy, setBusy] = useState(false)
-  const [cutoffCount, setCutoffCount] = useState<number>(10)
-  const [showCutoffModal, setShowCutoffModal] = useState(false)
   // The bulk decision waiting on its confirm dialog, if any.
   const [pendingBatch, setPendingBatch] = useState<'advance' | 'reject' | null>(null)
   const [showStats, toggleStats] = usePersistedToggle(
@@ -529,24 +526,6 @@ export default function Deliberation() {
     }
   }
 
-  async function handleCutoffAdvance() {
-    const topCandidates = filteredCandidates.slice(0, cutoffCount)
-    const ids = topCandidates.map((c) => c.application.id)
-    if (ids.length === 0) return
-    setBusy(true)
-    try {
-      if (isFinalStage) {
-        await batchSetStatus(ids, 'accepted')
-      } else if (nextCohortStage) {
-        await batchAdvanceStage(ids, nextCohortStage)
-      }
-      setShowCutoffModal(false)
-      await refreshAfterDecision()
-    } finally {
-      setBusy(false)
-    }
-  }
-
   async function handleBatchNotify() {
     const ids = Array.from(selectedAppIds)
     if (ids.length === 0) return
@@ -696,7 +675,6 @@ export default function Deliberation() {
           onStatusFilterChange={setStatusFilter}
           currentStage={currentStage}
           isFinalStage={isFinalStage}
-          onOpenCutoffModal={() => setShowCutoffModal(true)}
           onBatchAdvance={() => setPendingBatch('advance')}
           onBatchReject={() => setPendingBatch('reject')}
           onBatchNotify={handleBatchNotify}
@@ -765,16 +743,6 @@ export default function Deliberation() {
         isFinalStage={isFinalStage}
         onClose={() => setPendingBatch(null)}
         onConfirm={confirmPendingBatch}
-        busy={busy}
-      />
-
-      <CutoffAdvanceModal
-        isOpen={showCutoffModal}
-        onClose={() => setShowCutoffModal(false)}
-        cutoffCount={cutoffCount}
-        setCutoffCount={setCutoffCount}
-        maxAvailable={filteredCandidates.length}
-        onConfirm={handleCutoffAdvance}
         busy={busy}
       />
     </div>

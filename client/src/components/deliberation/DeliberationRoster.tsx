@@ -32,7 +32,6 @@ export function DeliberationRoster({
   onStatusFilterChange,
   currentStage,
   isFinalStage,
-  onOpenCutoffModal,
   onBatchAdvance,
   onBatchReject,
   onBatchNotify,
@@ -62,7 +61,6 @@ export function DeliberationRoster({
   onStatusFilterChange: (s: StatusFilter) => void
   currentStage: Stage
   isFinalStage: boolean
-  onOpenCutoffModal: () => void
   onBatchAdvance: () => void
   onBatchReject: () => void
   onBatchNotify: () => void
@@ -105,14 +103,6 @@ export function DeliberationRoster({
             <option value="flagged">Flagged</option>
           </select>
         </div>
-        <Button
-          variant="secondary"
-          size="sm"
-          onClick={onOpenCutoffModal}
-          className="w-full text-[11px] py-1 justify-center"
-        >
-          Advance top N
-        </Button>
 
         {/* Batch Selection Action Bar */}
         {selectedAppIds.size > 0 && (

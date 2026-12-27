@@ -26,7 +26,7 @@ export async function generateGroups(env: Bindings, actor: Actor, input: Generat
   const { data, error } = await serviceClient(env).rpc('generate_pnm_groups', {
     p_cycle: input.cycle_id,
     p_stage: input.stage,
-    p_size: input.size,
+    p_groups: input.groups ?? null,
   })
   if (error) throw refusal('group generation', error)
 

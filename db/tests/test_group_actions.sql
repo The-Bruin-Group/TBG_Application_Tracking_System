@@ -40,6 +40,8 @@
 --   H3. Refused: already grouped, rejected, nobody or too many chosen, a locked
 --       phase, a non-service caller. Nothing is left behind.
 --   H4. The draw takes only who is left, numbering on from the groups there.
+--   H5. The draw makes the number of groups asked for, shared between the pools,
+--       and brings an impossible count into range.
 -- ===========================================================================
 
 begin;
@@ -676,8 +678,8 @@ begin
   v_tests := v_tests + 1; v_state := null;
   update cycles set current_phase = 'setup' where id = v_cycle;
   perform ats_test._test_as('service_role');
-  v_result := public.generate_pnm_groups(v_cycle, 'group_showcase', 5);
-  begin perform public.generate_pnm_groups(v_cycle, 'group_showcase', 5);
+  v_result := public.generate_pnm_groups(v_cycle, 'group_showcase', 2);
+  begin perform public.generate_pnm_groups(v_cycle, 'group_showcase', 2);
   exception when others then v_state := sqlerrm; end;
   perform ats_test._test_reset();
   if v_result = '{"groups_created": 2, "applicants_assigned": 3}'
@@ -690,6 +692,25 @@ begin
     v_passed := v_passed + 1; raise notice '  [PASS] H4: the draw takes only who is left';
   else
     raise exception '  [FAIL] H4: % %', v_result, v_state;
+  end if;
+
+  -- H5. Thirteen freshmen and two sophomores, drawn afresh with each count. The
+  -- fewest is 3 (thirteen don't fit in one group) and the most is 7 (pairs).
+  v_tests := v_tests + 1; v_states := '{}';
+  foreach v_n in array array[4, 1, 99, null] loop
+    perform ats_test._test_as('service_role');
+    perform public.reset_pnm_groups(v_cycle, 'group_showcase');
+    perform public.generate_pnm_groups(v_cycle, 'group_showcase', v_n);
+    perform ats_test._test_reset();
+    v_states := v_states || (
+      select string_agg(left(pool::text, 1) || n, ' ' order by pool::text, n desc)
+      from (select g.pool, count(*) n from pnm_groups g join pnm_group_members m on m.group_id = g.id
+             where g.cycle_id = v_cycle and g.stage = 'group_showcase' group by g.id) sizes);
+  end loop;
+  if v_states = array['f5 f4 f4 s2', 'f7 f6 s2', 'f3 f2 f2 f2 f2 f2 s2', 'f5 f4 f4 s2'] then
+    v_passed := v_passed + 1; raise notice '  [PASS] H5: the draw makes the number of groups asked for';
+  else
+    raise exception '  [FAIL] H5: %', v_states;
   end if;
 
   raise notice '=======================================================';

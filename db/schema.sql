@@ -644,18 +644,17 @@ create trigger pnm_group_members_capacity before insert or update on pnm_group_m
 -- preferences so the assigner can honor them; `rank` is 1-based.
 --
 
--- p_size is the target group size (default 5). Each pool is partitioned into
--- balanced groups of size p_size ± 1 (G = max(1, round(N / p_size))), guaranteeing
--- pure Freshman and pure Sophomore+ groups without cross-pool mixing. Capacity is
--- stored per group so check_group_capacity() keeps enforcing whatever size the
--- group was drawn at.
+-- Draws p_groups groups, or about one per five people when it is null. The count is
+-- split between Freshman and Sophomore+ by headcount, so every group is one pool,
+-- and each pool's people are spread evenly over its groups. A count that would make
+-- a group bigger than 12, or smaller than 2, is brought into range.
 --
 -- Draws only people who are not in a group yet, so an admin can make some groups
 -- by hand and generate the rest.
 create or replace function generate_pnm_groups(
   p_cycle uuid,
   p_stage stage,
-  p_size integer default 5
+  p_groups integer default null
 )
 returns jsonb
 language plpgsql
@@ -663,30 +662,24 @@ security definer
 set search_path = public
 as $$
 declare
-  freshman_ids uuid[] := '{}';
-  sophomore_ids uuid[] := '{}';
-  batch uuid[];
-  group_id uuid;
-  group_n integer := 0;
-  created_n integer := 0;
-  assigned_n integer := 0;
-  label_prefix text;
-  
-  n_fresh integer;
-  g_fresh integer;
-  base_fresh integer;
-  extra_fresh integer;
-  take_fresh integer;
-  i integer;
-
-  n_soph integer;
-  g_soph integer;
-  base_soph integer;
-  extra_soph integer;
-  take_soph integer;
   v_phase round_phase;
+  v_prefix text;
+  v_label_n integer;
+  v_fresh integer;
+  v_soph integer;
+  v_fresh_min integer;
+  v_fresh_max integer;
+  v_soph_min integer;
+  v_soph_max integer;
+  v_groups integer;
+  v_fresh_groups integer;
+  v_pool applicant_pool;
+  v_pool_groups integer;
+  v_ids uuid[];
+  v_take integer;
+  v_from integer;
+  v_group uuid;
 begin
-
   -- The lock keeps a group being made by hand from taking the same label.
   select current_phase into v_phase from cycles where id = p_cycle for update;
 
@@ -698,101 +691,80 @@ begin
     raise exception 'PNM groups can only be generated for coffee_chat or group_showcase';
   end if;
 
-  if p_size < 2 or p_size > 12 then
-    raise exception 'group size must be between 2 and 12, got %', p_size;
-  end if;
-
-  label_prefix := case
+  v_prefix := case
     when p_stage = 'coffee_chat' then 'Coffee Chat Group '
     else 'Group Showcase Group '
   end;
 
   -- Number on from the groups already there.
-  select coalesce(max(substring(label from '\d+$')::integer), 0) into group_n
+  select coalesce(max(substring(label from '\d+$')::integer), 0) into v_label_n
   from pnm_groups
-  where cycle_id = p_cycle and stage = p_stage and label like label_prefix || '%';
+  where cycle_id = p_cycle and stage = p_stage and label like v_prefix || '%';
 
-  select coalesce(array_agg(id order by random()), '{}')
-    into freshman_ids
-  from applications
+  select count(*) filter (where pool = 'freshman'), count(*) filter (where pool = 'sophomore_plus')
+    into v_fresh, v_soph
+  from applications a
   where cycle_id = p_cycle
     and stage = p_stage
     and status not in ('withdrawn', 'rejected')
-    and pool = 'freshman'
     and not exists (
-      select 1 from pnm_group_members m where m.application_id = applications.id and m.stage = p_stage
+      select 1 from pnm_group_members m where m.application_id = a.id and m.stage = p_stage
     );
 
-  select coalesce(array_agg(id order by random()), '{}')
-    into sophomore_ids
-  from applications
-  where cycle_id = p_cycle
-    and stage = p_stage
-    and status not in ('withdrawn', 'rejected')
-    and pool = 'sophomore_plus'
-    and not exists (
-      select 1 from pnm_group_members m where m.application_id = applications.id and m.stage = p_stage
-    );
-
-  if cardinality(freshman_ids) + cardinality(sophomore_ids) = 0
-     and exists (select 1 from pnm_groups where cycle_id = p_cycle and stage = p_stage) then
-    raise exception 'everyone in this round is already in a group' using errcode = 'P0001';
+  if v_fresh + v_soph = 0 then
+    if exists (select 1 from pnm_groups where cycle_id = p_cycle and stage = p_stage) then
+      raise exception 'everyone in this round is already in a group' using errcode = 'P0001';
+    end if;
+    return jsonb_build_object('groups_created', 0, 'applicants_assigned', 0);
   end if;
 
-  -- 1. Balanced partitioning for pure Freshman groups
-  n_fresh := coalesce(array_length(freshman_ids, 1), 0);
-  if n_fresh > 0 then
-    g_fresh := greatest(1, round(n_fresh::numeric / p_size::numeric)::integer);
-    base_fresh := n_fresh / g_fresh;
-    extra_fresh := n_fresh % g_fresh;
-
-    for i in 1..g_fresh loop
-      take_fresh := case when i <= extra_fresh then base_fresh + 1 else base_fresh end;
-      batch := freshman_ids[1:take_fresh];
-      freshman_ids := freshman_ids[take_fresh + 1:coalesce(array_length(freshman_ids, 1), 0)];
-      group_n := group_n + 1;
-
-      insert into pnm_groups (cycle_id, stage, label, pool, capacity)
-      values (p_cycle, p_stage, label_prefix || group_n, 'freshman', greatest(p_size, take_fresh))
-      returning id into group_id;
-
-      insert into pnm_group_members (group_id, stage, application_id)
-      select group_id, p_stage, unnest(batch);
-
-      created_n := created_n + 1;
-      assigned_n := assigned_n + coalesce(array_length(batch, 1), 0);
-    end loop;
-  end if;
-
-  -- 2. Balanced partitioning for pure Sophomore+ groups
-  n_soph := coalesce(array_length(sophomore_ids, 1), 0);
-  if n_soph > 0 then
-    g_soph := greatest(1, round(n_soph::numeric / p_size::numeric)::integer);
-    base_soph := n_soph / g_soph;
-    extra_soph := n_soph % g_soph;
-
-    for i in 1..g_soph loop
-      take_soph := case when i <= extra_soph then base_soph + 1 else base_soph end;
-      batch := sophomore_ids[1:take_soph];
-      sophomore_ids := sophomore_ids[take_soph + 1:coalesce(array_length(sophomore_ids, 1), 0)];
-      group_n := group_n + 1;
-
-      insert into pnm_groups (cycle_id, stage, label, pool, capacity)
-      values (p_cycle, p_stage, label_prefix || group_n, 'sophomore_plus', greatest(p_size, take_soph))
-      returning id into group_id;
-
-      insert into pnm_group_members (group_id, stage, application_id)
-      select group_id, p_stage, unnest(batch);
-
-      created_n := created_n + 1;
-      assigned_n := assigned_n + coalesce(array_length(batch, 1), 0);
-    end loop;
-  end if;
-
-  return jsonb_build_object(
-    'groups_created', created_n,
-    'applicants_assigned', assigned_n
+  -- Mirrored by planGroups in the client, which previews the split.
+  v_fresh_min := ceil(v_fresh / 12.0);
+  v_fresh_max := greatest(v_fresh_min, v_fresh / 2);
+  v_soph_min := ceil(v_soph / 12.0);
+  v_soph_max := greatest(v_soph_min, v_soph / 2);
+  v_groups := coalesce(p_groups,
+    case when v_fresh > 0 then greatest(1, round(v_fresh / 5.0)::integer) else 0 end
+    + case when v_soph > 0 then greatest(1, round(v_soph / 5.0)::integer) else 0 end);
+  v_groups := least(greatest(v_groups, v_fresh_min + v_soph_min), v_fresh_max + v_soph_max);
+  v_fresh_groups := round(v_groups::numeric * v_fresh / (v_fresh + v_soph));
+  v_fresh_groups := least(
+    greatest(v_fresh_groups, v_fresh_min, v_groups - v_soph_max),
+    v_fresh_max,
+    v_groups - v_soph_min
   );
+
+  foreach v_pool in array array['freshman', 'sophomore_plus']::applicant_pool[] loop
+    v_pool_groups := case when v_pool = 'freshman' then v_fresh_groups else v_groups - v_fresh_groups end;
+
+    select coalesce(array_agg(id order by random()), '{}') into v_ids
+    from applications a
+    where cycle_id = p_cycle
+      and stage = p_stage
+      and status not in ('withdrawn', 'rejected')
+      and pool = v_pool
+      and not exists (
+        select 1 from pnm_group_members m where m.application_id = a.id and m.stage = p_stage
+      );
+
+    v_from := 1;
+    for i in 1..v_pool_groups loop
+      v_take := cardinality(v_ids) / v_pool_groups
+        + case when i <= cardinality(v_ids) % v_pool_groups then 1 else 0 end;
+      v_label_n := v_label_n + 1;
+
+      insert into pnm_groups (cycle_id, stage, label, pool, capacity)
+      values (p_cycle, p_stage, v_prefix || v_label_n, v_pool::text::group_pool, greatest(5, v_take))
+      returning id into v_group;
+
+      insert into pnm_group_members (group_id, stage, application_id)
+      select v_group, p_stage, unnest(v_ids[v_from:v_from + v_take - 1]);
+
+      v_from := v_from + v_take;
+    end loop;
+  end loop;
+
+  return jsonb_build_object('groups_created', v_groups, 'applicants_assigned', v_fresh + v_soph);
 end;
 $$;
 
@@ -1066,7 +1038,7 @@ declare
   v_app_stage stage;
   v_app_status application_status;
   v_filled    integer;
-  -- As large as generate_pnm_groups will draw.
+  -- As large as a group can get.
   v_max       constant integer := 12;
   v_removed   integer := 0;
   v_created   integer := 0;

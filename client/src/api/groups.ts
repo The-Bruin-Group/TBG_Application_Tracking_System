@@ -51,20 +51,19 @@ export async function listPnmGroups(cycleId: string, stage: Stage): Promise<PnmG
   return apiGet<PnmGroup[]>(`/api/groups?${params}`)
 }
 
-/** The smallest target size generate_pnm_groups takes; MAX_GROUP_SIZE is the largest. */
-export const MIN_GROUP_SIZE = 2
-export const DEFAULT_GROUP_SIZE = 5
-
-/** Draw groups for everyone in the round who isn't in one yet. */
+/**
+ * Draw this many groups for everyone in the round who isn't in one yet. See
+ * planGroups for how the count is shared out; left out, it is about one per five.
+ */
 export async function generatePnmGroups(
   cycleId: string,
   stage: Stage,
-  size: number = DEFAULT_GROUP_SIZE,
+  groups?: number,
 ): Promise<GenerateGroupsResult> {
   return await apiPost<GenerateGroupsResult>('/api/groups/generate', {
     cycleId,
     stage,
-    size,
+    groups,
   })
 }
 
