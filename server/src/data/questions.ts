@@ -1,11 +1,12 @@
-import type { Bindings } from '../types'
+import type { Bindings, FormSavePayload } from '../types'
 import type { Actor } from '../authz/actor'
 import { requireAdmin } from '../authz/policies'
+import { checkForm } from '../lib/formLayout'
 import { serviceClient } from './client'
 import { refusal } from './refusal'
 
 /**
- * A cycle's application questions, in form order. Anyone signed in — the
+ * The questions on a cycle's application form, in order. Anyone signed in — the
  * applicant form renders them, and the old questions_read policy was
  * auth.uid() is not null.
  */
@@ -14,25 +15,33 @@ export async function listQuestions(env: Bindings, _actor: Actor, cycleId: strin
     .from('questions')
     .select('id, cycle_id, key, position, prompt, help_text, is_scored, is_required, word_limit, type, options, blind_visible')
     .eq('cycle_id', cycleId)
+    .is('archived_at', null)
     .order('position', { ascending: true })
   if (error) throw new Error(`questions read failed: ${error.message}`)
   return data ?? []
 }
 
-/**
- * Save a cycle's whole ordered question set in one call (admin only):
- * save_cycle_questions updates, inserts and deletes to match.
- */
-export async function saveQuestions(env: Bindings, actor: Actor, cycleId: string, questions: unknown[]) {
+/** The form as the builder edits it: archived questions, which are answered, and how many applied (admin only). */
+export async function readForm(env: Bindings, actor: Actor, cycleId: string) {
   requireAdmin(actor)
-  const { data, error } = await serviceClient(env).rpc('save_cycle_questions', { p_cycle: cycleId, p_questions: questions })
-  if (error) throw refusal('save questions', error)
-  return data ?? []
+  const { data, error } = await serviceClient(env).rpc('read_application_form', { p_cycle: cycleId })
+  if (error) throw refusal('read form', error)
+  return data
 }
 
-/** Replace a cycle's form field configuration (admin only). */
-export async function updateFieldConfig(env: Bindings, actor: Actor, cycleId: string, config: Record<string, unknown>) {
+/**
+ * Save a cycle's whole application form in one transaction (admin only). Questions
+ * left out are deleted, or archived if anyone has answered them.
+ */
+export async function saveForm(env: Bindings, actor: Actor, cycleId: string, form: FormSavePayload) {
   requireAdmin(actor)
-  const { error } = await serviceClient(env).rpc('update_cycle_field_config', { p_cycle: cycleId, p_config: config })
-  if (error) throw refusal('update field config', error)
+  const fieldConfig = checkForm(form)
+  const { error } = await serviceClient(env).rpc('save_application_form', {
+    p_cycle: cycleId,
+    p_layout: { steps: form.steps, help: form.help },
+    p_field_config: fieldConfig,
+    p_questions: form.questions,
+  })
+  if (error) throw refusal('save form', error)
+  return readForm(env, actor, cycleId)
 }

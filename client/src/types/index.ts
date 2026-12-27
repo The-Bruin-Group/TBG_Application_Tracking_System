@@ -572,6 +572,19 @@ export const ROUND_PHASE_LABELS: Record<RoundPhase, string> = {
   closed: 'Closed',
 }
 
+export interface FormStep {
+  id: string
+  title: string
+  description: string
+  fields: string[]
+}
+
+export interface FormLayout {
+  steps: FormStep[]
+  /** Help text an admin changed on a standard field, by field name. */
+  help?: Record<string, string>
+}
+
 export interface Cycle {
   id: string
   name: string
@@ -593,6 +606,8 @@ export interface Cycle {
   round_ends_at: string
   decisions_release_at: string
   field_config?: Record<string, any>
+  /** The application form's steps. Null means the standard ones (lib/formLayout.ts). */
+  form_layout?: FormLayout | null
 }
 
 /** Where a stage sits relative to the cycle's current round. */

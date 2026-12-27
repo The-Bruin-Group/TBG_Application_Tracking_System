@@ -12,10 +12,10 @@ import {
   listCycles,
   updateCycleRound,
 } from '../data/cycles'
-import { listQuestions, saveQuestions, updateFieldConfig } from '../data/questions'
+import { listQuestions, readForm, saveForm } from '../data/questions'
 import { roundCategories, rubricBands } from '../data/scoring'
 import { readQuery } from '../lib/http'
-import { FieldConfigSchema, QuestionsSaveSchema, StageQuerySchema } from '../types'
+import { FormSaveSchema, StageQuerySchema } from '../types'
 
 const router = new Hono<AppContext>()
 
@@ -27,19 +27,14 @@ router.get('/', async (c) => c.json(await listCycles(c.env, c.get('actor'))))
 /** GET /api/cycles/:id/questions — the cycle's application questions (anyone signed in). */
 router.get('/:id/questions', async (c) => c.json(await listQuestions(c.env, c.get('actor'), c.req.param('id'))))
 
-/** PUT /api/cycles/:id/questions — save the whole ordered question set (admin). */
-router.put('/:id/questions', async (c) => {
-  const [payload, err] = await readBody(c, QuestionsSaveSchema)
-  if (err) return err
-  return c.json(await saveQuestions(c.env, c.get('actor'), c.req.param('id'), payload.questions))
-})
+/** GET /api/cycles/:id/form — the form as the builder edits it, archived questions included (admin). */
+router.get('/:id/form', async (c) => c.json(await readForm(c.env, c.get('actor'), c.req.param('id'))))
 
-/** PUT /api/cycles/:id/field-config — replace the form's field configuration (admin). */
-router.put('/:id/field-config', async (c) => {
-  const [payload, err] = await readBody(c, FieldConfigSchema)
+/** PUT /api/cycles/:id/form — save the whole application form (admin). Answers with the form as saved. */
+router.put('/:id/form', async (c) => {
+  const [payload, err] = await readBody(c, FormSaveSchema)
   if (err) return err
-  await updateFieldConfig(c.env, c.get('actor'), c.req.param('id'), payload.config)
-  return c.body(null, 204)
+  return c.json(await saveForm(c.env, c.get('actor'), c.req.param('id'), payload))
 })
 
 /** GET /api/cycles/:id/categories?stage — what each round scores (anyone signed in). */

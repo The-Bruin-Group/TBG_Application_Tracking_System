@@ -63,14 +63,15 @@ describe('splitMajors', () => {
 describe('profileProblem', () => {
   const form = {
     first_name: 'Jo', middle_name: '', last_name: 'Bruin', email: 'jo@ucla.edu', phone: '310', standing: 'freshman',
-    grad_year: 2030, majors: 'Economics', gpa: 3.5,
+    grad_year: 2030, primary_major: 'Economics', gpa: 3.5,
   }
-  const problem = (change: Partial<typeof form>, config = {}, saved?: number) =>
-    profileProblem({ ...form, ...change }, config, 2026, saved)?.message ?? null
+  const ALL = ['first_name', 'middle_name', 'last_name', 'email', 'phone', 'standing', 'grad_year', 'major', 'gpa']
+  const problem = (change: Partial<typeof form>, asked = ALL, saved?: number) =>
+    profileProblem({ ...form, ...change }, asked, 2026, saved)?.message ?? null
 
   it('names the fields to mark, whether empty or wrong', () => {
-    const fields = (change: Partial<typeof form>) => profileProblem({ ...form, ...change }, {}, 2026)?.fields
-    assert.deepEqual(fields({ first_name: ' ', majors: '' }), ['first_name', 'majors'])
+    const fields = (change: Partial<typeof form>) => profileProblem({ ...form, ...change }, ALL, 2026)?.fields
+    assert.deepEqual(fields({ first_name: ' ', primary_major: '' }), ['first_name', 'major'])
     assert.deepEqual(fields({ email: 'nope' }), ['email'])
     assert.deepEqual(fields({ grad_year: 1999 }), ['grad_year'])
     assert.equal(fields({}), undefined)
@@ -80,15 +81,15 @@ describe('profileProblem', () => {
     assert.equal(problem({}), null)
     assert.equal(problem({ gpa: 4, grad_year: 2032 }), null)
   })
-  it('names every empty field, but not one the cycle does not ask for', () => {
-    assert.equal(problem({ phone: ' ', majors: '', gpa: 0 }), 'Please fill in: phone number, primary major, GPA.')
-    assert.equal(problem({ phone: '', gpa: 0 }, { phone: { enabled: false }, gpa: { enabled: false } }), null)
+  it('names every empty field, but not one the step does not ask for', () => {
+    assert.equal(problem({ phone: ' ', primary_major: '', gpa: 0 }), 'Please fill in: phone number, primary major, GPA.')
+    assert.equal(problem({ phone: '', gpa: 0 }, ALL.filter((f) => f !== 'phone' && f !== 'gpa')), null)
   })
   it('explains a value that is not allowed', () => {
     assert.match(problem({ gpa: 4.3 })!, /unweighted GPA.*4\.00/)
     assert.match(problem({ email: 'jo@ucla' })!, /valid email/)
     assert.match(problem({ grad_year: 2001 })!, /between 2026 and 2032/)
-    assert.equal(problem({ grad_year: 2001 }, {}, 2001), null)
+    assert.equal(problem({ grad_year: 2001 }, ALL, 2001), null)
     assert.equal(problem({ first_name: 'a'.repeat(100) }), null)
     assert.match(problem({ first_name: 'a'.repeat(101) })!, /first name is too long.*100/)
     assert.match(problem({ middle_name: 'a'.repeat(101) })!, /middle name is too long/)
@@ -164,10 +165,14 @@ describe('answersProblem', () => {
 
 describe('filesProblem', () => {
   const form = { resume_filename: 'r.pdf', name_blocked_resume_filename: '', headshot_filename: '' }
-  it('names the missing files, but not one the cycle does not ask for', () => {
-    assert.equal(filesProblem(form, {}), 'Please upload: name-blocked resume, headshot photo.')
-    assert.equal(filesProblem(form, { headshot: { enabled: false } }), 'Please upload: name-blocked resume.')
-    assert.equal(filesProblem({ ...form, name_blocked_resume_filename: 'b', headshot_filename: 'h' }, {}), null)
+  it('names the missing files, but not one the step does not ask for', () => {
+    const all = ['resume', 'name_blocked_resume', 'headshot']
+    assert.deepEqual(filesProblem(form, all), {
+      message: 'Please upload: name-blocked resume, headshot photo.',
+      fields: ['name_blocked_resume', 'headshot'],
+    })
+    assert.equal(filesProblem(form, ['resume']), null)
+    assert.equal(filesProblem({ ...form, name_blocked_resume_filename: 'b', headshot_filename: 'h' }, all), null)
   })
 })
 
@@ -182,6 +187,19 @@ describe('answerIsValid', () => {
     assert.equal(answerIsValid(text, '...'), false)
     assert.equal(answerIsValid({ ...text, is_required: false }, ''), true)
     assert.equal(answerIsValid({ ...text, is_required: false }, 'one two three four'), false)
+  })
+  it('leaves a written answer unlimited when there is no word limit', () => {
+    assert.equal(answerIsValid({ ...text, word_limit: null }, 'word '.repeat(900)), true)
+  })
+  it('checks links, dates and one-line answers', () => {
+    const ask = (type: 'link' | 'date' | 'short_text', answer: string) => answerIsValid({ ...text, type }, answer)
+    assert.equal(ask('link', 'https://linkedin.com/in/jo'), true)
+    assert.equal(ask('link', 'linkedin.com/in/jo'), false)
+    assert.equal(ask('link', 'javascript:alert(1)'), false)
+    assert.equal(ask('date', '2027-01-15'), true)
+    assert.equal(ask('date', 'soon'), false)
+    assert.equal(ask('short_text', 'a'.repeat(300)), true)
+    assert.equal(ask('short_text', 'a'.repeat(301)), false)
   })
   it('accepts only options that are still offered', () => {
     assert.equal(answerIsValid(choice, 'A'), true)

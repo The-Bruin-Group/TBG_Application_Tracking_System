@@ -16,7 +16,7 @@ import { chunks } from './shape'
  * column added to the table stays private until it is named here.
  */
 export const CYCLE_COLUMNS =
-  'id, name, season, year, is_active, current_stage, current_phase, applications_open_at, applications_close_at, round_started_at, round_ends_at, decisions_release_at, field_config'
+  'id, name, season, year, is_active, current_stage, current_phase, applications_open_at, applications_close_at, round_started_at, round_ends_at, decisions_release_at, field_config, form_layout'
 
 /**
  * Every cycle, newest first. Anyone signed in — applicants need the name and

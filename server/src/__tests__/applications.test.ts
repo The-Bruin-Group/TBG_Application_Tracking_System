@@ -38,8 +38,8 @@ let state: {
   cycle: { year: number; field_config?: Record<string, unknown>; current_stage: string; applications_close_at: string; applications_open_at?: string; is_active?: boolean } | null
   app: Record<string, any> | null
   fail: { table: string; method: string; error: { code: string; message: string } } | null
-  /** Ids of the cycle's required questions. */
-  required?: string[]
+  /** The questions on the cycle's form. */
+  questions?: Record<string, unknown>[]
   /** The cohort the database would derive for an inserted row (#171). */
   cohort?: string
 }
@@ -98,7 +98,7 @@ function installStub() {
 
     gets.push(url)
     if (table === 'cycles') return pgrst(init, state.cycle)
-    if (table === 'questions') return Response.json((state.required ?? []).map((id) => ({ id })))
+    if (table === 'questions') return Response.json(state.questions ?? [])
     if (table === 'applications') {
       if (!state.app) return pgrst(init, null)
       return pgrst(init, { ...state.app, cycle: state.cycle })
@@ -113,6 +113,7 @@ const SUBMISSION = {
   first_name: 'Jo',
   last_name: 'Bruin',
   email: 'jo@ucla.edu',
+  phone: '3105550100',
   grad_year: 2029,
   standing: 'freshman',
   majors: 'Economics',
@@ -126,6 +127,9 @@ const SUBMISSION = {
   headshot_filename: 'me.jpg',
   headshot_url: `${APPLICANT.id}/draft-headshot.jpg`,
 }
+
+const question = (id: string, more = {}) =>
+  ({ id, prompt: 'Why?', type: 'text', options: [], is_required: true, word_limit: null, ...more })
 
 const writesTo = (table: string, method?: string) =>
   writes.filter((w) => w.table === table && (!method || w.method === method))
@@ -164,6 +168,8 @@ describe('applications: submit', () => {
 
   it('a form with GPA switched off records it as not reported, never 0', async () => {
     const { gpa: _gpa, ...noGpa } = SUBMISSION
+    assert.equal((await call('POST', '/api/applications', APPLICANT.id, noGpa)).status, 422)
+    state.cycle!.field_config = { gpa: { enabled: false } }
     assert.equal((await call('POST', '/api/applications', APPLICANT.id, noGpa)).status, 201)
     assert.equal(writesTo('applications', 'POST')[0].body.gpa, null)
   })
@@ -202,13 +208,33 @@ describe('applications: submit', () => {
 
   it('refuses a required question left out or blank', async () => {
     const id = crypto.randomUUID()
-    state.required = [id]
+    state.questions = [question(id)]
     for (const responses of [[], [{ prompt_id: id, answer: '  ' }]]) {
       assert.equal((await call('POST', '/api/applications', APPLICANT.id, { ...SUBMISSION, responses })).status, 422)
     }
     assert.deepEqual(writes, [])
     const responses = [{ prompt_id: id, answer: 'Because.' }]
     assert.equal((await call('POST', '/api/applications', APPLICANT.id, { ...SUBMISSION, responses })).status, 201)
+  })
+
+  it('refuses an answer the form would not accept', async () => {
+    const id = crypto.randomUUID()
+    const cases: [Record<string, unknown>, string, number][] = [
+      [{ word_limit: 2 }, 'one two three', 422],
+      [{ word_limit: 3 }, 'one two three', 201],
+      [{ type: 'dropdown', options: ['A'] }, 'B', 422],
+      [{ type: 'checkbox', options: ['A', 'B, C'] }, 'A\nB, C', 201],
+      [{ type: 'link' }, 'javascript:alert(1)', 422],
+      [{ type: 'link' }, 'https://linkedin.com/in/jo', 201],
+      [{ type: 'date' }, 'tomorrow', 422],
+      [{ type: 'date', is_required: false }, '', 201],
+    ]
+    for (const [rules, answer, status] of cases) {
+      installStub()
+      state.questions = [question(id, rules)]
+      const res = await call('POST', '/api/applications', APPLICANT.id, { ...SUBMISSION, responses: [{ prompt_id: id, answer }] })
+      assert.equal(res.status, status, `${JSON.stringify(rules)} ${answer}`)
+    }
   })
 
   it('401 without a token', async () => {
@@ -456,7 +482,7 @@ describe('applications: edit', () => {
 
   it('refuses to blank a required answer, but not to leave it out', async () => {
     const id = crypto.randomUUID()
-    state.required = [id]
+    state.questions = [question(id)]
     const blank = { responses: [{ prompt_id: id, answer: '' }] }
     assert.equal((await call('PATCH', `/api/applications/${APP_ID}`, APPLICANT.id, blank)).status, 422)
     assert.deepEqual(writes, [])

@@ -1,5 +1,5 @@
 import type { Question } from '../api/applications'
-import type { Cycle, GpaType } from '../types'
+import type { Cycle, GpaType, HearAbout, Standing } from '../types'
 import { UCLA_MAJORS } from './uclaData'
 import { countWords } from './wordCount'
 
@@ -82,19 +82,8 @@ export function gpaQuestion(
   }
 }
 
-/** The profile fields an admin can switch off in the Application Designer. */
-export type OptionalField =
-  | 'middle_name'
-  | 'phone'
-  | 'minor'
-  | 'gpa'
-  | 'hear_about'
-  | 'resume'
-  | 'name_blocked_resume'
-  | 'headshot'
-
-/** On unless the designer switched it off, which is how the designer reads it too. */
-export function fieldEnabled(config: Cycle['field_config'], field: OptionalField): boolean {
+/** On unless an admin took it off the form. */
+export function fieldEnabled(config: Cycle['field_config'], field: string): boolean {
   return config?.[field]?.enabled !== false
 }
 
@@ -111,49 +100,77 @@ export function toggleOption(answer: string, option: string, options: string[]):
   return options.filter((o) => chosen.has(o)).join('\n')
 }
 
-/** What step 1 needs to know about the form; a slice of the page's form state. */
-export interface ProfileFields {
-  first_name: string
-  middle_name: string
-  last_name: string
-  email: string
-  phone: string
-  standing: string
-  grad_year: number
-  majors: string
-  gpa: number
+/** The standard fields as the form holds them while someone fills it in. */
+export const blankApplication = {
+  first_name: '',
+  middle_name: '',
+  last_name: '',
+  email: '',
+  phone: '',
+  // Empty, not a guess: with years at UCLA it decides who counts as a transfer.
+  grad_year: 0,
+  standing: '' as Standing | '',
+  primary_major: '',
+  secondary_major: '',
+  majors: '',
+  minor: '',
+  gpa: 0,
+  hear_about: [] as HearAbout[],
+  resume_filename: '',
+  resume_storage_path: '',
+  resume_preview_url: '',
+  resume_byte_size: 0,
+  name_blocked_resume_filename: '',
+  name_blocked_resume_storage_path: '',
+  name_blocked_resume_preview_url: '',
+  name_blocked_resume_byte_size: 0,
+  headshot_filename: '',
+  headshot_storage_path: '',
+  headshot_preview_url: '',
+  headshot_byte_size: 0,
+}
+export type ApplicationFormState = typeof blankApplication
+
+/** The change that sets both majors, which are stored as one string. */
+export function setMajors(primary: string, secondary: string): Partial<ApplicationFormState> {
+  const second = secondary === 'None' ? '' : secondary
+  return { primary_major: primary, secondary_major: second, majors: [primary, second].filter(Boolean).join(', ') }
 }
 
-/** A message for the applicant, and the fields it is about. */
-export interface ProfileProblem {
+/** A message for the applicant, and the fields on the form it is about. */
+export interface FormProblem {
   message: string
-  fields: (keyof ProfileFields)[]
+  fields: string[]
 }
 
 /**
- * What is wrong with step 1, in words that name the field, or null when it is
- * ready. Empty fields are listed together; a bad value is explained on its own.
+ * What is wrong with the profile fields on a step, in words that name the field, or
+ * null when they are ready. Empty ones are listed together; a bad value is
+ * explained on its own. `fields` is what the step asks for.
  *
  * `savedGradYear` is the year already on a submitted application, which is
  * accepted even outside the range so it cannot block an unrelated edit.
  */
 export function profileProblem(
-  form: ProfileFields,
-  config: Cycle['field_config'],
+  form: Pick<ApplicationFormState,
+    'first_name' | 'middle_name' | 'last_name' | 'email' | 'phone' | 'grad_year' | 'primary_major' | 'gpa'
+  > & { standing: string },
+  fields: string[],
   cycleYear: number,
   savedGradYear?: number,
-): ProfileProblem | null {
-  const required: [keyof ProfileFields, string, boolean][] = [
+): FormProblem | null {
+  const asked = (field: string) => fields.includes(field)
+  const required: [string, string, boolean][] = [
     ['first_name', 'first name', !form.first_name.trim()],
     ['last_name', 'last name', !form.last_name.trim()],
     ['email', 'email address', !form.email.trim()],
-    ['phone', 'phone number', fieldEnabled(config, 'phone') && !form.phone.trim()],
+    ['phone', 'phone number', !form.phone.trim()],
     ['standing', 'years at UCLA', !form.standing],
     ['grad_year', 'graduation year', !form.grad_year],
-    ['majors', 'primary major', !form.majors.trim()],
-    ['gpa', 'GPA', fieldEnabled(config, 'gpa') && !form.gpa],
+    ['major', 'primary major', !form.primary_major.trim()],
+    ['gpa', 'GPA', !form.gpa],
   ]
-  const missing = required.filter(([, , empty]) => empty)
+  const missing = required.filter(([field, , empty]) => empty && asked(field))
   if (missing.length > 0) {
     return {
       message: `Please fill in: ${missing.map(([, label]) => label).join(', ')}.`,
@@ -161,7 +178,7 @@ export function profileProblem(
     }
   }
 
-  // The Worker's limits (ApplicationSubmissionSchema), said before step 4.
+  // The Worker's limits (ApplicationSubmissionSchema), said before the last step.
   for (const [field, label, max] of [
     ['first_name', 'first name', 100],
     ['middle_name', 'middle name', 100],
@@ -169,20 +186,20 @@ export function profileProblem(
     ['email', 'email address', 254],
     ['phone', 'phone number', 40],
   ] as const) {
-    if (form[field].length > max) {
+    if (asked(field) && form[field].length > max) {
       return { message: `Your ${label} is too long. Use ${max} characters or fewer.`, fields: [field] }
     }
   }
 
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim())) {
+  if (asked('email') && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim())) {
     return { message: 'Enter a valid email address.', fields: ['email'] }
   }
 
   const { min, max } = gradYearRange(cycleYear)
-  if (form.grad_year !== savedGradYear && (form.grad_year < min || form.grad_year > max)) {
+  if (asked('grad_year') && form.grad_year !== savedGradYear && (form.grad_year < min || form.grad_year > max)) {
     return { message: `Enter a graduation year between ${min} and ${max}.`, fields: ['grad_year'] }
   }
-  if (fieldEnabled(config, 'gpa') && (form.gpa < 0 || form.gpa > 4)) {
+  if (asked('gpa') && (form.gpa < 0 || form.gpa > 4)) {
     return { message: 'Enter your unweighted GPA, which can be at most 4.00.', fields: ['gpa'] }
   }
   return null
@@ -215,30 +232,43 @@ export function readDraft<Form>(raw: string | null, base?: string): ApplicationD
   }
 }
 
-export const wordLimit = (q: Pick<Question, 'word_limit'>): number => q.word_limit || 250
-
 type AnswerRules = Pick<Question, 'type' | 'options' | 'is_required' | 'word_limit'>
 
+/** The Worker's limit for a one-line answer (server/src/lib/answers.ts). */
+export const SHORT_TEXT_MAX = 300
+
 /**
- * What is wrong with an answer, or null when it may be submitted. Only written
- * answers have a word limit; a choice must be one of the options as they stand
- * now, so an answer restored from an old draft is caught if the admin has since
- * reworded the question.
+ * What is wrong with an answer, or null when it may be submitted. A choice must be
+ * one of the options as they stand now, so an answer restored from an old draft is
+ * caught if the admin has since changed the question.
  */
 function answerProblem(q: AnswerRules, answer: string): string | null {
-  if (!answer.trim()) return q.is_required ? 'Please answer' : null
-  if (q.type === 'text') {
-    const words = countWords(answer)
-    if (words > wordLimit(q)) return `Your answer is ${words} words, over the ${wordLimit(q)}-word limit, for`
-    return words === 0 && q.is_required ? 'Please answer' : null
+  const text = answer.trim()
+  if (!text) return q.is_required ? 'Please answer' : null
+  switch (q.type) {
+    case 'text': {
+      const words = countWords(answer)
+      if (q.word_limit && words > q.word_limit) {
+        return `Your answer is ${words} words, over the ${q.word_limit}-word limit, for`
+      }
+      return words === 0 && q.is_required ? 'Please answer' : null
+    }
+    case 'short_text':
+      return text.length > SHORT_TEXT_MAX ? `Use ${SHORT_TEXT_MAX} characters or fewer for` : null
+    case 'link':
+      return /^https?:\/\/\S+\.\S+$/i.test(text) ? null : 'Enter a full link, starting with https://, for'
+    case 'date':
+      return /^\d{4}-\d{2}-\d{2}$/.test(text) ? null : 'Enter a date for'
+    default: {
+      const chosen = q.type === 'checkbox' ? selectedOptions(answer) : [answer]
+      return chosen.every((c) => q.options.includes(c)) ? null : 'The options have changed, so please answer again:'
+    }
   }
-  const chosen = q.type === 'checkbox' ? selectedOptions(answer) : [answer]
-  return chosen.every((c) => q.options.includes(c)) ? null : 'The options have changed, so please answer again:'
 }
 
 export const answerIsValid = (q: AnswerRules, answer: string): boolean => answerProblem(q, answer) === null
 
-/** The first problem in step 2, naming its question, or null when it is ready. */
+/** The first problem among these answers, naming its question, or null when they are ready. */
 export function answersProblem(
   questions: (AnswerRules & Pick<Question, 'id' | 'prompt'>)[],
   responses: Record<string, string>,
@@ -250,15 +280,16 @@ export function answersProblem(
   return null
 }
 
-/** Which files step 3 still needs, or null when it is ready. */
+/** Which of a step's files are still needed, or null when it has them all. */
 export function filesProblem(
-  form: { resume_filename: string; name_blocked_resume_filename: string; headshot_filename: string },
-  config: Cycle['field_config'],
-): string | null {
-  const missing = [
-    fieldEnabled(config, 'resume') && !form.resume_filename && 'resume',
-    fieldEnabled(config, 'name_blocked_resume') && !form.name_blocked_resume_filename && 'name-blocked resume',
-    fieldEnabled(config, 'headshot') && !form.headshot_filename && 'headshot photo',
-  ].filter(Boolean)
-  return missing.length > 0 ? `Please upload: ${missing.join(', ')}.` : null
+  form: Pick<ApplicationFormState, 'resume_filename' | 'name_blocked_resume_filename' | 'headshot_filename'>,
+  fields: string[],
+): FormProblem | null {
+  const missing = ([
+    ['resume', 'resume'],
+    ['name_blocked_resume', 'name-blocked resume'],
+    ['headshot', 'headshot photo'],
+  ] as const).filter(([kind]) => fields.includes(kind) && !form[`${kind}_filename`])
+  if (missing.length === 0) return null
+  return { message: `Please upload: ${missing.map(([, label]) => label).join(', ')}.`, fields: missing.map(([kind]) => kind) }
 }

@@ -48,6 +48,8 @@ export async function listReviews(applicationId: string): Promise<Review[]> {
   return apiGet<Review[]>(`/api/applications/${applicationId}/reviews`)
 }
 
+export type QuestionType = 'text' | 'short_text' | 'multiple_choice' | 'checkbox' | 'dropdown' | 'link' | 'date'
+
 export interface Question {
   id: string
   cycle_id: string
@@ -60,7 +62,7 @@ export interface Question {
   /** Whether a name-blind reviewer may read the answer. Not is_scored. */
   blind_visible: boolean
   word_limit?: number | null
-  type: 'text' | 'multiple_choice' | 'checkbox' | 'dropdown'
+  type: QuestionType
   options: string[]
 }
 

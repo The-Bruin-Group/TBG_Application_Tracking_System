@@ -1,23 +1,25 @@
 import type { Question } from '../api/applications'
-import { selectedOptions, toggleOption, wordLimit } from '../lib/applicationForm'
+import { SHORT_TEXT_MAX, selectedOptions, toggleOption } from '../lib/applicationForm'
 import { countWords } from '../lib/wordCount'
 
-/** One application question, drawn as the type the admin chose in the designer. */
+/** One application question, drawn as the type the admin chose. */
 export function AnswerField({
   question: q,
   answer,
   onChange,
   problemId,
+  rows = 6,
 }: {
   question: Question
   answer: string
   onChange: (answer: string) => void
   /** The id of the message saying this answer is not acceptable, when it isn't. */
   problemId?: string
+  rows?: number
 }) {
   const id = `question-${q.id}`
   const words = countWords(answer)
-  const isOver = q.type === 'text' && words > wordLimit(q)
+  const isOver = q.type === 'text' && !!q.word_limit && words > q.word_limit
   const isGroup = q.type === 'multiple_choice' || q.type === 'checkbox'
 
   const invalid = problemId ? { 'aria-invalid': true, 'aria-describedby': problemId } : undefined
@@ -41,7 +43,7 @@ export function AnswerField({
         {isGroup ? <span id={id}>{title}</span> : <label htmlFor={id}>{title}</label>}
         {q.type === 'text' && (
           <span className={`shrink-0 font-mono text-xs ${isOver ? 'font-bold text-danger' : 'text-slate-500'}`}>
-            {words} / {wordLimit(q)} words{isOver ? ' · OVER LIMIT' : ''}
+            {words}{q.word_limit ? ` / ${q.word_limit}` : ''} words{isOver ? ' · OVER LIMIT' : ''}
           </span>
         )}
       </div>
@@ -53,12 +55,27 @@ export function AnswerField({
           {...invalid}
           value={answer}
           onChange={(e) => onChange(e.target.value)}
-          rows={6}
+          rows={rows}
           maxLength={20000}
           className={`w-full rounded-lg border px-3 py-2 text-sm outline-none transition ${
             isOver
               ? 'border-danger/30 bg-danger-bg/20 focus:ring-1 focus:ring-danger'
               : 'border-slate-300 focus:ring-1 focus:ring-bruin-500'
+          }`}
+        />
+      )}
+
+      {(q.type === 'short_text' || q.type === 'link' || q.type === 'date') && (
+        <input
+          id={id}
+          {...invalid}
+          type={q.type === 'link' ? 'url' : q.type === 'date' ? 'date' : 'text'}
+          value={answer}
+          onChange={(e) => onChange(e.target.value)}
+          placeholder={q.type === 'link' ? 'https://' : undefined}
+          maxLength={q.type === 'short_text' ? SHORT_TEXT_MAX : 2000}
+          className={`rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:ring-1 focus:ring-bruin-500 ${
+            q.type === 'date' ? 'block' : 'w-full'
           }`}
         />
       )}

@@ -45,11 +45,11 @@ declare
     'pairwise_admin_snapshot', 'pairwise_reviewer_progress', 'prune_pairwise_comparisons',
     'reassign_pairwise_reviewer', 'rebalance_pairwise_comparisons',
     'reset_candidate_stage_status_for_actor', 'reset_pnm_groups',
-    'round_review_notes', 'save_cycle_questions',
+    'read_application_form', 'round_review_notes', 'save_application_form',
     'clear_not_checked_in_pnm_members_for_actor', 'remove_pnm_group_member_for_actor',
     'swap_pnm_group_members_for_actor', 'create_makeup_pnm_group_for_actor',
     'create_pnm_group_for_actor', 'delete_pnm_group_for_actor',
-    'update_cycle_field_config', 'set_interview_booking_for_actor', 'set_interviewer', 'set_session_signup_for_actor'
+    'set_interview_booking_for_actor', 'set_interviewer', 'set_session_signup_for_actor'
   ];
 begin
   -- F1
@@ -90,8 +90,8 @@ begin
     and not exists (select 1 from pg_depend d where d.objid = p.oid and d.deptype = 'e')
     and not has_function_privilege('service_role', p.oid, 'execute');
   if v_got = 'apply_candidate_transition, claim_pnm_group_core, '
-             'clear_not_checked_in_pnm_members_core, fit_candidate_scores, move_pnm_group_member_core, '
-             'reconcile_pnm_group_assignments, remove_pnm_group_member_core, '
+             'clear_not_checked_in_pnm_members_core, fit_candidate_scores, hear_about_as_question, move_pnm_group_member_core, '
+             'question_is_answered, reconcile_pnm_group_assignments, remove_pnm_group_member_core, '
              'swap_pnm_group_members_core' then
     v_passed := v_passed + 1;
     raise notice '  [PASS] F3: the internal cores stay closed to the service role (%)', v_got;

@@ -185,13 +185,31 @@ export const CycleStageQuerySchema = z.object({
 export const CycleQuerySchema = z.object({ cycle_id: z.string().uuid() })
 
 
-export const QuestionsSaveSchema = z.object({
-  questions: z.array(z.record(z.string(), z.unknown())).max(200),
-})
+export const QuestionTypeEnum = z.enum(['text', 'short_text', 'multiple_choice', 'checkbox', 'dropdown', 'link', 'date'])
 
-export const FieldConfigSchema = z.object({
-  config: z.record(z.string(), z.unknown()),
+/** The whole application form, as the builder saves it. lib/formLayout.ts checks that it hangs together. */
+export const FormSaveSchema = z.object({
+  steps: z.array(z.object({
+    id: z.string().regex(/^[a-z0-9_-]{1,40}$/i),
+    title: z.string().trim().min(1).max(120),
+    description: z.string().trim().max(500),
+    fields: z.array(z.string().max(80)).max(200),
+  })).min(1).max(20),
+  /** Help text for standard fields, by field name. */
+  help: z.record(z.string().max(40), z.string().trim().max(500)),
+  questions: z.array(z.object({
+    key: z.string().regex(/^[a-z0-9_]{1,60}$/),
+    prompt: z.string().trim().min(1).max(2000),
+    help_text: z.string().trim().max(1000).nullable(),
+    type: QuestionTypeEnum,
+    // One line each: a checkbox answer is stored as its options, one per line.
+    options: z.array(z.string().trim().min(1).max(300).regex(/^[^\n]*$/)).max(100),
+    is_required: z.boolean(),
+    blind_visible: z.boolean(),
+    word_limit: z.number().int().min(1).max(5000).nullable(),
+  })).max(100),
 })
+export type FormSavePayload = z.infer<typeof FormSaveSchema>
 
 export const NameSchema = z.object({
   first_name: z.string().max(200),
