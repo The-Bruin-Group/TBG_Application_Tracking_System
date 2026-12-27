@@ -219,12 +219,15 @@ export default function Team() {
                     <p className="truncate text-sm text-slate-500">{row.user.email}</p>
                   </div>
 
-                  <div className="text-right text-sm text-slate-600">
-                    <div className="tabular text-slate-800">
-                      {row.complete}/{row.assigned}
+                  {/* Only the resume round hands out work to count. */}
+                  {cycle?.current_stage === 'application' && (
+                    <div className="text-right text-sm text-slate-600">
+                      <div className="tabular text-slate-800">
+                        {row.complete}/{row.assigned}
+                      </div>
+                      <div className="text-xs text-slate-500">reviews done</div>
                     </div>
-                    <div className="text-xs text-slate-500">reviews done</div>
-                  </div>
+                  )}
 
                   <div className="flex flex-col items-end gap-1">
                     <select

@@ -20,7 +20,7 @@ import {
 } from '../authz/policies'
 import { answerProblem } from '../lib/answers'
 import { numericOrNull, pick } from './shape'
-import { applicantFacingStatus, autoRejectByCohort } from './autoReject'
+import { applicantFacingStage, applicantFacingStatus, autoRejectByCohort } from './autoReject'
 import { serviceClient } from './client'
 import { copyUploads, draftsIn, isOwnUpload, removeFiles, type FileCopy } from './draftFiles'
 
@@ -496,6 +496,8 @@ async function loadApplicationView(env: Bindings, appId: string, viewer: Actor) 
     .sort((a, b) => a.position - b.position)
     .map(({ position: _position, ...rest }) => rest)
 
+  const cycleStage = (app as unknown as { cycle: { current_stage: string } | null }).cycle?.current_stage
+
   const byKind: Record<string, { storage_path: string; filename: string; sync_status: string }> = {}
   for (const d of docs || []) byKind[d.kind] = d
 
@@ -517,12 +519,10 @@ async function loadApplicationView(env: Bindings, appId: string, viewer: Actor) 
     gpa_type: app.gpa_type,
     hear_about: app.hear_about || [],
     submitted_at: app.submitted_at,
-    stage: app.stage,
-    // Staff see the real status; the applicant sees a decision only once the
-    // cycle reaches the Decision round (#171).
-    status: isStaff(viewer)
-      ? app.status
-      : applicantFacingStatus(app.status, (app as unknown as { cycle: { current_stage: string } | null }).cycle?.current_stage),
+    // Staff see the real stage and status; the applicant sees a decision, or the
+    // round it moved them to, only once the cycle gets there (#171).
+    stage: isStaff(viewer) ? app.stage : applicantFacingStage(app.stage, cycleStage),
+    status: isStaff(viewer) ? app.status : applicantFacingStatus(app.status, cycleStage),
     resume_url: byKind['resume']?.storage_path || '',
     resume_filename: byKind['resume']?.filename || '',
     resume_sync_status: byKind['resume']?.sync_status,

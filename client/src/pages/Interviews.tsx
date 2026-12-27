@@ -9,6 +9,7 @@ import {
 import { ActionMessage } from '../components/ActionMessage'
 import { InterviewerEditor } from '../components/interviews/InterviewerEditor'
 import { InterviewSlotForm } from '../components/interviews/InterviewSlotForm'
+import { RejectedTag } from '../components/RejectedTag'
 import { Button, Card, EmptyState, SectionHeading, Spinner } from '../components/ui'
 import { SlotPicker } from '../components/interviews/SlotPicker'
 import { useCycle } from '../context/CycleContext'
@@ -145,7 +146,10 @@ export default function Interviews() {
           <ul className="mt-2 divide-y divide-slate-100">
             {unbooked.map((person) => (
               <li key={person.application_id} className="flex flex-wrap items-center justify-between gap-2 py-2">
-                <span className="text-sm text-slate-800">{person.full_name}</span>
+                <span className="min-w-0 text-sm text-slate-800">
+                  {person.full_name}
+                  <span className="block truncate text-xs text-slate-500">{person.email}</span>
+                </span>
                 <SlotPicker label={`Book ${person.full_name}`} prompt="Book for…" slots={free} disabled={busy} onPick={(id) => book(person, id)} />
               </li>
             ))}
@@ -184,7 +188,10 @@ export default function Interviews() {
                       {slot.applicants.map((person) => (
                         <li key={person.application_id} className="space-y-2">
                           <div className="flex flex-wrap items-center gap-2 sm:justify-end">
-                            <span className="w-full text-sm font-medium text-slate-800 sm:w-auto sm:font-normal">{person.full_name}</span>
+                            <span className="w-full text-sm font-medium text-slate-800 sm:w-auto sm:font-normal">
+                              {person.full_name}
+                              {person.rejected && <RejectedTag />}
+                            </span>
                             <SlotPicker
                               label={`Move ${person.full_name}`}
                               prompt="Move to…"

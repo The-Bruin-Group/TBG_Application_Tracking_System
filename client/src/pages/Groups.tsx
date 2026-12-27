@@ -367,6 +367,9 @@ export default function Groups() {
     setMessage(null)
     try {
       await claimPnmGroupReviews(group.id)
+      // Grading opens next, and both read who is hosting what.
+      void queryClient.invalidateQueries({ queryKey: groupsQuery(cycle?.id, stage).queryKey })
+      void queryClient.invalidateQueries({ queryKey: ['grading-queue', cycle?.id] })
       navigate(`/grade?group=${group.id}`)
     } catch (err) {
       setMessage(err instanceof Error ? err.message : 'Failed to choose group.')

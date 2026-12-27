@@ -219,9 +219,9 @@ describe('stage 2e reads and admin functions', () => {
     assert.equal(writes[0].url.searchParams.get('id'), `eq.${MEMBER.id}`)
   })
 
-  it('the team roster takes pairwise progress in the resume round, rubric progress after', async () => {
+  it('the team roster counts comparisons in the resume round, and nothing after it', async () => {
     await call('GET', `/api/team/members?cycle_id=${CYCLE_ID}&stage=application`, MEMBER.id)
     await call('GET', `/api/team/members?cycle_id=${CYCLE_ID}&stage=coffee_chat`, MEMBER.id)
-    assert.deepEqual(rpcs.map((r) => r.name), ['pairwise_reviewer_progress', 'reviewer_progress'])
+    assert.deepEqual(rpcs.map((r) => r.name), ['pairwise_reviewer_progress'])
   })
 })

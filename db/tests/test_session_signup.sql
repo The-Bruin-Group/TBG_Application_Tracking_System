@@ -10,6 +10,7 @@
 --   G6. A session and an interview can't overlap, whichever comes second.
 --   G7. Leaving the round gives up only a session to come.
 --   G8. A picked session can't be deleted, but goes with its cycle.
+--   G9. A decision, not announced yet, changes nothing about signing up.
 -- ===========================================================================
 
 begin;
@@ -105,11 +106,14 @@ begin
           'ok', v_locked, 'ok', 'You have already checked in for this round.']);
 
   v := array[pg_temp.pick(1, 6, false), pg_temp.pick(1, 7, false)];
-  update applications set stage = 'group_showcase' where id = '6c000000-0000-4000-8000-0000000000a1';
-  v := v || pg_temp.pick(1, 2, false);
   perform pg_temp.expect('G5: only sessions of their own round', v,
-    array['That session is no longer available. Pick another.', 'That session is no longer available. Pick another.',
-          'This applicant is not in a round with sessions.']);
+    array['That session is no longer available. Pick another.', 'That session is no longer available. Pick another.']);
+
+  -- Advanced to the showcase while the cycle is still on coffee chats.
+  update applications set stage = 'group_showcase' where id = '6c000000-0000-4000-8000-0000000000a1';
+  perform pg_temp.expect('G9: advanced early, they still have their coffee chat to change',
+    array[pg_temp.held(1), pg_temp.pick(1, 2, true), pg_temp.held(1), pg_temp.pick(1, 3, true), pg_temp.held(1)],
+    array['3', 'ok', '2', 'ok', '3']);
 
   update applications set stage = 'group_showcase' where id = '6c000000-0000-4000-8000-0000000000a3';
   update cycles set current_stage = 'group_showcase' where id = c1;
@@ -118,6 +122,20 @@ begin
           pg_temp.interview(3, 1), pg_temp.pick(3, 6, true), pg_temp.interview(3, 0), pg_temp.pick(3, 6, true)],
     array['ok', 'That overlaps another session. Pick another time.', 'ok',
           'ok', 'That overlaps the interview. Pick another time.', 'ok', 'ok']);
+
+  perform pg_temp.expect('G5: nobody left behind in an earlier round',
+    array[pg_temp.pick(2, 6, false)], array['This applicant is not in a round with sessions.']);
+
+  -- Through the function Deliberation calls, which moves them to 'decision' too.
+  v := '{}';
+  for i in 1..2 loop
+    perform public.batch_set_candidate_status_for_actor(
+      array['6c000000-0000-4000-8000-0000000000a3']::uuid[], (array['rejected', 'accepted'])[i]::application_status, null, null);
+    v := v || array[(select stage::text from applications where id = '6c000000-0000-4000-8000-0000000000a3'),
+                    pg_temp.held(3), pg_temp.pick(3, 0, true), pg_temp.pick(3, 6, true)];
+  end loop;
+  perform pg_temp.expect('G9: a decision leaves the session and the choice alone', v,
+    array['decision', '2,6', 'ok', 'ok', 'decision', '2,6', 'ok', 'ok']);
 
   -- 1 holds a make-up and a showcase, 6 a session that is over.
   update applications set stage = 'coffee_chat' where id = '6c000000-0000-4000-8000-0000000000a1';

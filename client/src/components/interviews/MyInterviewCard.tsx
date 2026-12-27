@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { setMyInterview, type InterviewTime } from '../../api/interviews'
 import { CHANGE_NOTICE_MS, interviewDay, interviewTimeRange } from '../../lib/interviews'
@@ -19,6 +19,10 @@ export function MyInterviewCard({ cycleId, userId }: { cycleId: string; userId: 
   const [chosen, setChosen] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  /** What just happened, for a screen reader. */
+  const [said, setSaid] = useState('')
+  // The buttons pressed here go away, so the focus moves to the heading.
+  const heading = useRef<HTMLHeadingElement>(null)
 
   if (!data) {
     return (
@@ -44,6 +48,7 @@ export function MyInterviewCard({ cycleId, userId }: { cycleId: string; userId: 
 
   function startChanging() {
     setChanging(true)
+    heading.current?.focus()
     // The list may be from when the page opened, and places free up.
     void refetch()
   }
@@ -51,9 +56,12 @@ export function MyInterviewCard({ cycleId, userId }: { cycleId: string; userId: 
   async function save(slotId: string | null) {
     setSaving(true)
     setError(null)
+    setSaid('')
+    let done = ''
     try {
       await setMyInterview(cycleId, slotId)
       setChanging(false)
+      done = !slotId ? 'Your interview is cancelled.' : booking ? 'Your interview is moved.' : 'Your interview is booked.'
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not save. Try again.')
     } finally {
@@ -61,13 +69,20 @@ export function MyInterviewCard({ cycleId, userId }: { cycleId: string; userId: 
       // After a failure too: it usually means someone else took the time.
       await queryClient.invalidateQueries({ queryKey: query.queryKey })
       setSaving(false)
+      setSaid(done)
+      heading.current?.focus()
     }
   }
 
   return (
     <Card className="space-y-4 px-6 py-5">
       <div>
-        <h3 className="text-sm font-semibold text-slate-900">Final Round interview</h3>
+        <h3 ref={heading} tabIndex={-1} className="w-fit rounded text-sm font-semibold text-slate-900 outline-none focus-visible:ring-2 focus-visible:ring-bruin-500 focus-visible:ring-offset-2">
+          Final Round interview
+        </h3>
+        <p role="status" className="sr-only">
+          {said}
+        </p>
         {booking ? (
           <>
             <p className="mt-1.5 text-sm text-slate-800">
@@ -83,10 +98,11 @@ export function MyInterviewCard({ cycleId, userId }: { cycleId: string; userId: 
         ) : (
           <p className="mt-1.5 text-xs leading-relaxed text-slate-600">
             {!open
-              ? 'Interview sign-up is not open yet. You’ll pick a time here.'
+              ? 'Interview sign-up isn’t open right now. When it is, you’ll pick a time here.'
               : slots.length === 0
                 ? 'No times are free right now. Check back, or contact us.'
-                : 'Pick a time. All times are Los Angeles time.'}
+                : 'Pick a time. All times are Los Angeles time.'}{' '}
+            This is separate from your Group Showcase.
           </p>
         )}
       </div>
@@ -114,7 +130,10 @@ export function MyInterviewCard({ cycleId, userId }: { cycleId: string; userId: 
                 {saving ? 'Saving…' : booking ? 'Move my interview' : 'Book this time'}
               </Button>
               {booking && (
-                <Button variant="secondary" onClick={() => setChanging(false)} disabled={saving}>
+                <Button variant="secondary" onClick={() => {
+                  setChanging(false)
+                  heading.current?.focus()
+                }} disabled={saving}>
                   Keep my time
                 </Button>
               )}

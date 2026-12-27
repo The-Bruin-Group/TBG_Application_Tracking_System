@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { setMySession } from '../../api/sessions'
 import { CHANGE_NOTICE_MS, interviewDay, interviewTimeRange } from '../../lib/interviews'
@@ -16,6 +16,10 @@ export function MySessionCard({ cycleId, userId }: { cycleId: string; userId: st
   const [chosen, setChosen] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  /** What just happened, for a screen reader. */
+  const [said, setSaid] = useState('')
+  // The buttons pressed here go away, so the focus moves to the heading.
+  const heading = useRef<HTMLHeadingElement>(null)
 
   if (isError && !data) {
     return (
@@ -45,6 +49,7 @@ export function MySessionCard({ cycleId, userId }: { cycleId: string; userId: st
 
   function startChanging() {
     setChanging(true)
+    heading.current?.focus()
     // The list may be from when the page opened, and places free up.
     void refetch()
   }
@@ -52,9 +57,12 @@ export function MySessionCard({ cycleId, userId }: { cycleId: string; userId: st
   async function save(sessionId: string | null) {
     setSaving(true)
     setError(null)
+    setSaid('')
+    let done = ''
     try {
       await setMySession(cycleId, sessionId)
       setChanging(false)
+      done = !sessionId ? 'You gave up your spot.' : signup && !missed ? 'Your time is changed.' : 'You’re signed up.'
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not save. Try again.')
     } finally {
@@ -62,13 +70,20 @@ export function MySessionCard({ cycleId, userId }: { cycleId: string; userId: st
       // After a failure too: it usually means the session filled up.
       await queryClient.invalidateQueries({ queryKey: query.queryKey })
       setSaving(false)
+      setSaid(done)
+      heading.current?.focus()
     }
   }
 
   return (
     <Card className="space-y-4 px-6 py-5">
       <div>
-        <h3 className="text-sm font-semibold text-slate-900">{title}</h3>
+        <h3 ref={heading} tabIndex={-1} className="w-fit rounded text-sm font-semibold text-slate-900 outline-none focus-visible:ring-2 focus-visible:ring-bruin-500 focus-visible:ring-offset-2">
+          {title}
+        </h3>
+        <p role="status" className="sr-only">
+          {said}
+        </p>
         {signup && (
           <p className="mt-1.5 text-sm text-slate-800">
             {interviewDay(signup.starts_at)}, {interviewTimeRange(signup.starts_at, signup.minutes)}
@@ -87,11 +102,14 @@ export function MySessionCard({ cycleId, userId }: { cycleId: string; userId: st
                   ? 'Los Angeles time. You can change this until 24 hours before.'
                   : 'Los Angeles time. Contact us if you need to change this.'
                 : !open
-                  ? 'Sign-up is not open yet. You’ll pick a time here.'
+                  ? 'Sign-up isn’t open right now. When it is, you’ll pick a time here.'
                   : sessions.length === 0
                     ? 'No sessions have room right now. Check back, or contact us.'
                     : 'Pick one time. All times are Los Angeles time.'}
         </p>
+        {stage === 'group_showcase' && !signup && (
+          <p className="mt-1 text-xs text-slate-600">This round also has an interview, which you book separately.</p>
+        )}
       </div>
 
       {error && (
@@ -124,7 +142,10 @@ export function MySessionCard({ cycleId, userId }: { cycleId: string; userId: st
             {saving ? 'Saving…' : signup && !missed ? 'Change my time' : 'Sign up'}
           </Button>
           {signup && !missed && (
-            <Button variant="secondary" onClick={() => setChanging(false)} disabled={saving}>
+            <Button variant="secondary" onClick={() => {
+                setChanging(false)
+                heading.current?.focus()
+              }} disabled={saving}>
               Keep my time
             </Button>
           )}

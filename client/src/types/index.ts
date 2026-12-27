@@ -486,7 +486,7 @@ export const ROUND_CONFIG: Record<Stage, RoundConfig> = {
     ],
     guidance: INTERVIEW_RUBRIC,
     noteFields: [
-      { id: 'notes', label: 'Notes', placeholder: 'Your Notes big bro' },
+      { id: 'notes', label: 'Notes', placeholder: 'Your notes' },
     ],
   },
   group_showcase: {
@@ -497,7 +497,7 @@ export const ROUND_CONFIG: Record<Stage, RoundConfig> = {
     ],
     guidance: INTERVIEW_RUBRIC,
     noteFields: [
-      { id: 'notes', label: 'Notes', placeholder: 'Your notes big bro' },
+      { id: 'notes', label: 'Notes', placeholder: 'Your notes' },
     ],
   },
   final_round: {
@@ -509,7 +509,7 @@ export const ROUND_CONFIG: Record<Stage, RoundConfig> = {
       { id: 'case', label: 'Case' },
     ],
     guidance: INTERVIEW_RUBRIC,
-    noteFields: [{ id: 'notes', label: 'Notes', placeholder: 'Your Notes big bro.' }],
+    noteFields: [{ id: 'notes', label: 'Notes', placeholder: 'Your notes' }],
   },
   decision: {
     title: 'Decision',

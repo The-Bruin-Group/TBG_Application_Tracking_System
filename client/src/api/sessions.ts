@@ -22,7 +22,8 @@ export interface SessionTime extends InterviewTime {
 
 export interface RoundSession extends SessionTime {
   capacity: number
-  applicants: { application_id: string; full_name: string }[]
+  /** `rejected`: decided, but not told, so they still hold the spot. */
+  applicants: { application_id: string; full_name: string; rejected: boolean }[]
 }
 
 export interface SessionSchedule {
@@ -30,7 +31,7 @@ export interface SessionSchedule {
   makeups_open: boolean
   sessions: RoundSession[]
   /** Active in the round with no session. */
-  unsigned: { application_id: string; full_name: string }[]
+  unsigned: { application_id: string; full_name: string; email: string }[]
 }
 
 /** The caller's own session, and the ones they could pick right now. */

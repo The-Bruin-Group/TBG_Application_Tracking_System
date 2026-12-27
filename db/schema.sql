@@ -2277,8 +2277,9 @@ begin
     return;
   end if;
 
-  -- Showcase and final round are one cohort, so candidates sit at either.
-  if v_app.status in ('withdrawn', 'rejected') or v_app.stage not in ('group_showcase', 'final_round') then
+  -- A decision moves someone on, or out, before it is announced. Until the cycle
+  -- moves too they book like anyone else: a refusal would tell them.
+  if v_app.status = 'withdrawn' or least(v_app.stage, v_cycle.current_stage) <> 'group_showcase' then
     raise exception 'This applicant is not in the final round.' using errcode = 'P0001';
   end if;
   if v_current.id = p_slot then
@@ -2313,12 +2314,14 @@ $$;
 revoke all on function set_interview_booking_for_actor(uuid, uuid, uuid, boolean) from public, anon, authenticated;
 grant execute on function set_interview_booking_for_actor(uuid, uuid, uuid, boolean) to service_role;
 
--- Someone who leaves the final round gives up an interview still to come. One
--- that has happened stays on record.
+-- Someone who withdraws, or is put back a round, gives up an interview still to
+-- come. One that has happened stays on record. Being rejected gives up nothing:
+-- it isn't announced until the Decision round, and a booking that vanished would
+-- tell them.
 create or replace function release_interview_booking() returns trigger
 language plpgsql security definer set search_path = public as $$
 begin
-  if new.status in ('withdrawn', 'rejected') or new.stage in ('application', 'coffee_chat') then
+  if new.status = 'withdrawn' or new.stage in ('application', 'coffee_chat') then
     delete from interview_bookings b using interview_slots s
      where b.application_id = new.id and s.id = b.slot_id and s.starts_at > now();
   end if;
@@ -2453,7 +2456,10 @@ begin
     raise exception 'Application not found.' using errcode = 'P0001';
   end if;
   select * into v_cycle from cycles where id = v_app.cycle_id;
-  if v_app.status in ('withdrawn', 'rejected') or v_app.stage <> v_cycle.current_stage
+  -- A decision moves someone on, or out, before it is announced. Until the cycle
+  -- moves too they sign up like anyone else: a refusal would tell them.
+  v_app.stage := least(v_app.stage, v_cycle.current_stage);
+  if v_app.status = 'withdrawn' or v_app.stage <> v_cycle.current_stage
      or v_app.stage not in ('coffee_chat', 'group_showcase') then
     raise exception 'This applicant is not in a round with sessions.' using errcode = 'P0001';
   end if;
@@ -2545,8 +2551,10 @@ $$;
 revoke all on function set_session_signup_for_actor(uuid, uuid, uuid, boolean) from public, anon, authenticated;
 grant execute on function set_session_signup_for_actor(uuid, uuid, uuid, boolean) to service_role;
 
--- Someone who leaves the round gives up a session still to come, and their place
--- in its groups. One that has happened stays on record.
+-- Someone who withdraws, or is put back a round, gives up a session still to come
+-- and their place in its groups. One that has happened stays on record. Being
+-- rejected gives up only the place in a group, which they never see: the session
+-- is theirs until the Decision round, or its loss would tell them.
 create or replace function release_session_signup() returns trigger
 language plpgsql security definer set search_path = public as $$
 begin
@@ -2558,7 +2566,7 @@ begin
       and (new.status in ('withdrawn', 'rejected') or new.stage < m.stage);
   delete from session_signups g using round_sessions s
    where g.application_id = new.id and s.id = g.session_id and s.starts_at > now()
-     and (new.status in ('withdrawn', 'rejected') or new.stage < g.stage);
+     and (new.status = 'withdrawn' or new.stage < g.stage);
   return new;
 end;
 $$;
