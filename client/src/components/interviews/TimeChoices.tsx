@@ -3,11 +3,14 @@ import { byInterviewDay, interviewTimeRange } from '../../lib/interviews'
 
 /** The free times an applicant can pick from, by day. */
 export function TimeChoices({
+  name,
   slots,
   chosen,
   onChoose,
   disabled,
 }: {
+  /** Shared by every list the applicant picks one from, so arrow keys move through them all. */
+  name: string
   slots: InterviewTime[]
   chosen: string | null
   onChoose: (id: string) => void
@@ -24,7 +27,7 @@ export function TimeChoices({
               chosen === slot.id ? 'border-bruin-800 bg-bruin-50' : 'border-slate-300 bg-white hover:bg-slate-50'
             }`}
           >
-            <input type="radio" checked={chosen === slot.id} onChange={() => onChoose(slot.id)} />
+            <input type="radio" name={name} checked={chosen === slot.id} onChange={() => onChoose(slot.id)} />
             <span>
               {interviewTimeRange(slot.starts_at, slot.minutes)}
               {slot.location && <span className="block text-xs text-slate-500">{slot.location}</span>}

@@ -94,7 +94,7 @@ export function MyInterviewCard({ cycleId, userId }: { cycleId: string; userId: 
       {picking && booking && slots.length === 0 && (
         <p className="text-sm text-slate-600">No other times are free right now.</p>
       )}
-      {picking && <TimeChoices slots={slots} chosen={chosen} onChoose={setChosen} disabled={saving} />}
+      {picking && <TimeChoices name="interview-time" slots={slots} chosen={chosen} onChoose={setChosen} disabled={saving} />}
 
       {picking && pick && Date.parse(pick.starts_at) - Date.now() <= CHANGE_NOTICE_MS && (
         <p className="text-xs text-warning-fg">This is less than 24 hours away, so you won’t be able to change it here.</p>

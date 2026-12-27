@@ -41,6 +41,8 @@ export function MySessionCard({ cycleId, userId }: { cycleId: string; userId: st
     { label: 'Make-up coffee chat', sessions: sessions.filter((s) => s.is_makeup) },
   ].filter((k) => k.sessions.length > 0)
 
+  const title = signup?.is_makeup ? 'Make-up coffee chat' : !signup && kinds.length > 1 ? 'Choose your coffee chat' : name
+
   async function save(sessionId: string | null) {
     setSaving(true)
     setError(null)
@@ -60,7 +62,7 @@ export function MySessionCard({ cycleId, userId }: { cycleId: string; userId: st
   return (
     <Card className="space-y-4 px-6 py-5">
       <div>
-        <h3 className="text-sm font-semibold text-slate-900">{signup?.is_makeup ? 'Make-up coffee chat' : name}</h3>
+        <h3 className="text-sm font-semibold text-slate-900">{title}</h3>
         {signup && (
           <p className="mt-1.5 text-sm text-slate-800">
             {interviewDay(signup.starts_at)}, {interviewTimeRange(signup.starts_at, signup.minutes)}
@@ -102,7 +104,7 @@ export function MySessionCard({ cycleId, userId }: { cycleId: string; userId: st
             {(kinds.length > 1 || kind.label !== name) && (
               <h4 className="border-t border-slate-100 pt-3 text-sm font-semibold text-slate-900">{kind.label}</h4>
             )}
-            <TimeChoices slots={kind.sessions} chosen={chosen} onChoose={setChosen} disabled={saving} />
+            <TimeChoices name="session" slots={kind.sessions} chosen={chosen} onChoose={setChosen} disabled={saving} />
           </section>
         ))}
 
