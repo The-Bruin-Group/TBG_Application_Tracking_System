@@ -4,7 +4,13 @@ import { STAGE_LABELS, overallScore } from '../../types'
 import { matchesPerson } from '../../lib/personSearch'
 import { Avatar, Drawer } from '../ui'
 
-export type QueueRow = { app: Application; review: Review | null; done: boolean }
+export type QueueRow = {
+  app: Application
+  review: Review | null
+  done: boolean
+  /** When you are interviewing them, if you are. */
+  interview?: string
+}
 
 /**
  * A real PNM group and the queue rows belonging to it. Groups are drawn on the
@@ -22,7 +28,7 @@ export function QueueRowButton({
   selectedId: string
   onSelect: (id: string) => void
 }) {
-  const { app, review, done } = row
+  const { app, review, done, interview } = row
   const score = review ? overallScore(review) : null
 
   return (
@@ -48,7 +54,7 @@ export function QueueRowButton({
           )}
         </span>
         <span className="block truncate text-xs text-slate-500">
-          {app.major || STAGE_LABELS[app.stage]}
+          {interview ?? (app.major || STAGE_LABELS[app.stage])}
         </span>
       </span>
     </button>

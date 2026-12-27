@@ -5,6 +5,8 @@ import {
   InterviewBookingSchema,
   InterviewOpenSchema,
   InterviewSlotsSchema,
+  InterviewerLimitsSchema,
+  InterviewerSchema,
   MyInterviewSchema,
 } from '../types'
 import { authMiddleware } from '../middleware/auth'
@@ -12,10 +14,13 @@ import { actorMiddleware } from '../authz/actor'
 import { readBody, readQuery } from '../lib/http'
 import {
   addInterviewSlots,
+  bookedInterviews,
   deleteInterviewSlot,
   interviewSchedule,
   myInterview,
   setInterviewBooking,
+  setInterviewer,
+  setInterviewerLimits,
   setInterviewsOpen,
   setMyInterview,
 } from '../data/interviews'
@@ -58,6 +63,29 @@ router.put('/booking', async (c) => {
   const [payload, err] = await readBody(c, InterviewBookingSchema)
   if (err) return err
   await setInterviewBooking(c.env, c.get('actor'), payload.application_id, payload.slot_id)
+  return c.body(null, 204)
+})
+
+/** GET /api/interviews/booked?cycle_id — booked interviews and who is on them (staff). */
+router.get('/booked', async (c) => {
+  const [q, err] = readQuery(c, CycleQuerySchema)
+  if (err) return err
+  return c.json(await bookedInterviews(c.env, c.get('actor'), q.cycle_id))
+})
+
+/** PUT /api/interviews/interviewers — pick up or drop an interview; admins, for anyone. */
+router.put('/interviewers', async (c) => {
+  const [payload, err] = await readBody(c, InterviewerSchema)
+  if (err) return err
+  await setInterviewer(c.env, c.get('actor'), payload)
+  return c.body(null, 204)
+})
+
+/** PUT /api/interviews/limits — fewest and most interviewers per interview (admin). */
+router.put('/limits', async (c) => {
+  const [payload, err] = await readBody(c, InterviewerLimitsSchema)
+  if (err) return err
+  await setInterviewerLimits(c.env, c.get('actor'), payload)
   return c.body(null, 204)
 })
 

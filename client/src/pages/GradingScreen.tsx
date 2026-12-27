@@ -18,12 +18,14 @@ import { ROUND_CONFIG, STAGE_LABELS, isComplete } from '../types'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   attendanceQuery,
+  bookedInterviewsQuery,
   gradingQueueQuery,
   groupsQuery,
   myReviewsQuery,
   roundCategoriesQuery,
   rubricBandsQuery,
 } from '../lib/queries'
+import { interviewShortTime, ownInterviewsFirst } from '../lib/interviews'
 import { Button, Card, EmptyState, LoadError, Spinner } from '../components/ui'
 import { ArrowRightIcon } from '../components/icons'
 import {
@@ -189,9 +191,28 @@ export default function GradingScreen() {
     [categoryIds],
   )
 
+  // Final Round: who this grader is interviewing, soonest first. A failed read
+  // only costs the ordering, so it never blocks grading.
+  const { data: booked, isLoading: interviewsLoading } = useQuery({
+    ...bookedInterviewsQuery(cycle?.id),
+    enabled: hasRound && stage === 'final_round',
+  })
+  const ownInterviews = useMemo(
+    () =>
+      new Map(
+        (booked?.interviews ?? [])
+          .filter((i) => i.interviewers.some((p) => p.user_id === user.id))
+          .map((i) => [
+            i.application_id,
+            `Your interview: ${interviewShortTime(i.starts_at)}`,
+          ]),
+      ),
+    [booked, user.id],
+  )
+
   const unorderedQueue = useMemo(() => {
     if (!stage) return []
-    return (apps ?? [])
+    const rows = (apps ?? [])
       .filter((app) => {
         if (stage === 'final_round') {
           return app.stage === 'group_showcase' || app.stage === 'final_round'
@@ -205,9 +226,10 @@ export default function GradingScreen() {
       })
       .map((app) => {
         const review = reviewFor.get(app.id) ?? null
-        return { app, review, done: isDone(review) }
+        return { app, review, done: isDone(review), interview: ownInterviews.get(app.id) }
       })
-  }, [apps, reviewFor, stage, isGroupStage, isDone])
+    return ownInterviewsFirst(rows, [...ownInterviews.keys()])
+  }, [apps, reviewFor, stage, isGroupStage, isDone, ownInterviews])
 
   const queueGroups: QueueGroup[] | null = useMemo(
     () => buildQueueGroups(isGroupStage ? pnmGroups : null, unorderedQueue),
@@ -245,9 +267,9 @@ export default function GradingScreen() {
   }, [selectedGroupId])
 
   useEffect(() => {
-    if (selectedId || queue.length === 0) return
+    if (selectedId || queue.length === 0 || interviewsLoading) return
     setSelectedId((queue.find((q) => !q.done) ?? queue[0]).app.id)
-  }, [queue, selectedId])
+  }, [queue, selectedId, interviewsLoading])
 
   const groupComplete = isGroupStage && queue.length > 0 && doneCount === queue.length
 
@@ -314,7 +336,7 @@ export default function GradingScreen() {
       (isGroupStage ? !queue.some((q) => q.app.id === owner.appId) : owner.appId !== selectedId),
   )
 
-  if (loading || reviewsLoading || !cycle || !stage) {
+  if (loading || reviewsLoading || interviewsLoading || !cycle || !stage) {
     return (
       <Card>
         <Spinner label="Loading grading queue" />

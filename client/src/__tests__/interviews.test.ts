@@ -1,6 +1,15 @@
 import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
-import { byInterviewDay, fromCampusTime, interviewDay, interviewStarts, interviewTimeRange } from '../lib/interviews'
+import {
+  byInterviewDay,
+  fromCampusTime,
+  interviewDay,
+  interviewStarts,
+  interviewTimeRange,
+  interviewerNeed,
+  interviewsOverlap,
+  ownInterviewsFirst,
+} from '../lib/interviews'
 
 describe('interview times', () => {
   it('are Los Angeles time on either side of the clock change', () => {
@@ -35,5 +44,28 @@ describe('interview times', () => {
       ['Thursday, October 15', 2],
       ['Friday, October 16', 1],
     ])
+  })
+})
+
+describe('interviewers', () => {
+  it('says what an interview still needs', () => {
+    assert.deepEqual([0, 1, 2, 3, 4].map((n) => interviewerNeed(n, 2, 3).text), ['Needs 2', 'Needs 1', 'Room for 1', 'Full', 'Full'])
+    assert.deepEqual([1, 2].map((n) => interviewerNeed(n, 2, 3).short), [true, false])
+  })
+
+  it('back to back is not an overlap', () => {
+    const at = (time: string) => ({ starts_at: `2026-10-15T${time}:00.000Z`, minutes: 30 })
+    assert.equal(interviewsOverlap(at('21:00'), at('21:30')), false)
+    assert.equal(interviewsOverlap(at('21:30'), at('21:00')), false)
+    assert.equal(interviewsOverlap(at('21:00'), at('21:15')), true)
+    assert.equal(interviewsOverlap(at('21:00'), at('21:00')), true)
+  })
+
+  it('puts your own interviews first and keeps everyone else in order', () => {
+    const rows = ['a', 'b', 'c', 'd'].map((id) => ({ app: { id } }))
+    const ids = (own: string[]) => ownInterviewsFirst(rows, own).map((r) => r.app.id).join('')
+    assert.equal(ids(['d', 'b']), 'dbac')
+    assert.equal(ids(['gone']), 'abcd')
+    assert.equal(ids([]), 'abcd')
   })
 })

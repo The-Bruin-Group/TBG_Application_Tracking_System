@@ -13,7 +13,7 @@ const OTHER_APP = crypto.randomUUID()
 const [FREE, FULL, PAST, MINE] = Array.from({ length: 4 }, () => crypto.randomUUID())
 const at = (hours: number) => new Date(Date.now() + hours * 3_600_000).toISOString()
 
-let cycle: { current_stage: string; interviews_open: boolean }
+let cycle: { current_stage: string; interviews_open: boolean; interviewers_min: number; interviewers_max: number }
 let app: { id: string; stage: string; status: string } | null
 let booked: string | null
 let writeError: { code: string; message: string } | null
@@ -23,7 +23,13 @@ const realFetch = globalThis.fetch
 const slots = () => {
   const slot = (id: string, hours: number, capacity: number, apps: string[]) => ({
     id, starts_at: at(hours), minutes: 30, location: 'Room A', capacity,
-    interview_bookings: apps.map((a) => ({ application_id: a, applications: { full_name: `Name ${a.slice(0, 4)}` } })),
+    interview_bookings: apps.map((a) => ({
+      application_id: a, applications: { full_name: `Name ${a.slice(0, 4)}` },
+      interview_interviewers: [
+        { user_id: MEMBER.id, users: { full_name: 'Mel' } },
+        { user_id: ADMIN.id, users: { full_name: 'Ada' } },
+      ],
+    })),
   })
   return [
     slot(PAST, -1, 5, []),
@@ -38,7 +44,7 @@ const SLOTS = { cycle_id: CYCLE, starts_at: [at(24), at(25)], minutes: 30, locat
 describe('interviews', () => {
   beforeEach(() => {
     clearActorCache()
-    cycle = { current_stage: 'final_round', interviews_open: true }
+    cycle = { current_stage: 'final_round', interviews_open: true, interviewers_min: 1, interviewers_max: 5 }
     app = { id: MY_APP, stage: 'group_showcase', status: 'in_progress' }
     booked = MY_APP
     writeError = null
@@ -76,6 +82,7 @@ describe('interviews', () => {
         ['DELETE', `/slots/${FREE}`, undefined],
         ['PUT', '/open', { cycle_id: CYCLE, open: true }],
         ['PUT', '/booking', { application_id: OTHER_APP, slot_id: FREE }],
+        ['PUT', '/limits', { cycle_id: CYCLE, min: 1, max: 2 }],
       ] as const) {
         assert.equal((await call(method, `/api/interviews${path}`, who.id, body)).status, 403, `${method} ${path}`)
       }
@@ -99,6 +106,7 @@ describe('interviews', () => {
     assert.deepEqual(shown(got.booking), shown(own))
     assert.deepEqual(Object.keys(got.slots[0]).sort(), ['id', 'location', 'minutes', 'starts_at'])
     assert.ok(!JSON.stringify(got).includes(OTHER_APP))
+    assert.ok(!JSON.stringify(got).includes('Mel'))
   })
 
   it('closing sign-up hides the times but not their own interview', async () => {
@@ -164,6 +172,45 @@ describe('interviews', () => {
     assert.equal((await call('DELETE', `/api/interviews/slots/${FREE}`, ADMIN.id)).status, 204)
     writeError = { code: '23503', message: 'violates foreign key' }
     assert.equal((await call('DELETE', `/api/interviews/slots/${FREE}`, ADMIN.id)).status, 409)
+  })
+
+  it('staff see each booked interview and who is on it, in the final round only', async () => {
+    const booked = async (who: { id: string }) => call('GET', `/api/interviews/booked?cycle_id=${CYCLE}`, who.id)
+    assert.equal((await booked(APPLICANT)).status, 403)
+    const got: any = await (await booked(MEMBER)).json()
+    assert.deepEqual([got.min, got.max], [1, 5])
+    const own = got.interviews.find((i: any) => i.application_id === MY_APP)
+    assert.equal(own.slot_id, MINE)
+    assert.deepEqual(own.interviewers.map((i: any) => i.full_name), ['Ada', 'Mel'])
+    cycle.current_stage = 'decision'
+    assert.deepEqual(((await (await booked(MEMBER)).json()) as any).interviews, [])
+  })
+
+  it('members pick up and drop only for themselves; admins, for anyone', async () => {
+    const put = (who: { id: string }, over = {}) =>
+      call('PUT', '/api/interviews/interviewers', who.id, { application_id: MY_APP, slot_id: MINE, on: true, ...over })
+    const sent = (p_user: string, p_on: boolean, p_self: boolean) =>
+      ({ p_application: MY_APP, p_slot: MINE, p_user, p_on, p_self })
+    assert.equal((await put(APPLICANT)).status, 403)
+    assert.equal((await put(MEMBER, { user_id: ADMIN.id })).status, 403)
+    assert.equal((await put(MEMBER, { user_id: ADMIN.id, on: false })).status, 403)
+    assert.equal(writes.length, 0)
+
+    assert.equal((await put(MEMBER)).status, 204)
+    assert.equal((await put(MEMBER, { on: false })).status, 204)
+    assert.equal((await put(ADMIN, { user_id: MEMBER.id })).status, 204)
+    assert.match(writes[0].url, /rpc\/set_interviewer$/)
+    assert.deepEqual(writes.map((w) => w.body), [
+      sent(MEMBER.id, true, true), sent(MEMBER.id, false, true), sent(MEMBER.id, true, false),
+    ])
+  })
+
+  it('interviewer limits run from 1 to 5, in order', async () => {
+    const put = (min: number, max: number) => call('PUT', '/api/interviews/limits', ADMIN.id, { cycle_id: CYCLE, min, max })
+    for (const [min, max] of [[0, 3], [1, 6], [3, 2]]) assert.equal((await put(min, max)).status, 422)
+    assert.equal(writes.length, 0)
+    assert.equal((await put(2, 4)).status, 204)
+    assert.deepEqual(writes[0].body, { interviewers_min: 2, interviewers_max: 4 })
   })
 
   it('sign-up opens in the final round only, and can always be closed', async () => {

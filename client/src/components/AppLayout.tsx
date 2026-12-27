@@ -125,6 +125,7 @@ export const NAV_BY_ROLE: Record<Role, NavGroup[]> = {
           icon: CompareIcon,
           stages: ['application'],
         },
+        { to: '/interviews', label: 'Interviews', icon: ClockIcon, stages: ['final_round'] },
         {
           to: '/grade',
           label: 'Round Grading',

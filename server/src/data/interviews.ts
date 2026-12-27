@@ -1,14 +1,15 @@
 import type { z } from 'zod'
-import type { Bindings, InterviewSlotsSchema } from '../types'
+import type { Bindings, InterviewSlotsSchema, InterviewerLimitsSchema, InterviewerSchema } from '../types'
 import type { Actor } from '../authz/actor'
-import { HttpError, conflict, notFound } from '../authz/errors'
-import { requireAdmin, requireSignedIn } from '../authz/policies'
+import { HttpError, conflict, forbidden, notFound } from '../authz/errors'
+import { isAdmin, requireAdmin, requireSignedIn, requireStaff } from '../authz/policies'
 import { serviceClient } from './client'
 import { refusal } from './refusal'
 
 /**
  * Final Round interview times and who booked them. Admins set the times;
- * applicants book their own while sign-up is open. Who may book what until when
+ * applicants book their own while sign-up is open; staff then pick up the booked
+ * interviews, one set_interviewer call at a time. Who may book what until when
  * is set_interview_booking_for_actor's to decide, so the last place in a slot
  * can't go to two people.
  */
@@ -20,13 +21,25 @@ const GONE = ['withdrawn', 'rejected']
 async function findCycle(env: Bindings, cycleId: string) {
   const { data, error } = await serviceClient(env)
     .from('cycles')
-    .select('current_stage, interviews_open')
+    .select('current_stage, interviews_open, interviewers_min, interviewers_max')
     .eq('id', cycleId)
     .maybeSingle()
   if (error) throw new Error(`cycle lookup failed: ${error.message}`)
   if (!data) throw notFound('cycle not found')
-  return data as { current_stage: string; interviews_open: boolean }
+  return data as {
+    current_stage: string
+    interviews_open: boolean
+    interviewers_min: number
+    interviewers_max: number
+  }
 }
+
+const INTERVIEWERS = 'interview_interviewers ( user_id, users ( full_name ) )'
+type InterviewerRow = { user_id: string; users: { full_name: string } }
+const interviewerNames = (rows: InterviewerRow[]) =>
+  rows
+    .map((r) => ({ user_id: r.user_id, full_name: r.users.full_name }))
+    .sort((a, b) => a.full_name.localeCompare(b.full_name))
 
 function requireFinalRound(cycle: { current_stage: string }) {
   if (cycle.current_stage !== 'final_round') throw conflict('Interviews are set up during the final round.')
@@ -40,7 +53,7 @@ export async function interviewSchedule(env: Bindings, actor: Actor, cycleId: st
     findCycle(env, cycleId),
     db
       .from('interview_slots')
-      .select('id, starts_at, minutes, location, capacity, interview_bookings ( application_id, applications ( full_name ) )')
+      .select('id, starts_at, minutes, location, capacity, interview_bookings ( application_id, applications ( full_name ), ' + INTERVIEWERS + ' )')
       .eq('cycle_id', cycleId)
       .order('starts_at')
       .order('location'),
@@ -60,14 +73,24 @@ export async function interviewSchedule(env: Bindings, actor: Actor, cycleId: st
     minutes: number
     location: string
     capacity: number
-    interview_bookings: { application_id: string; applications: { full_name: string } }[]
+    interview_bookings: {
+      application_id: string
+      applications: { full_name: string }
+      interview_interviewers: InterviewerRow[]
+    }[]
   }[]
   const booked = new Set(rows.flatMap((s) => s.interview_bookings.map((b) => b.application_id)))
   return {
     open: cycle.interviews_open,
+    min: cycle.interviewers_min,
+    max: cycle.interviewers_max,
     slots: rows.map(({ interview_bookings, ...slot }) => ({
       ...slot,
-      applicants: interview_bookings.map((b) => ({ application_id: b.application_id, full_name: b.applications.full_name })),
+      applicants: interview_bookings.map((b) => ({
+        application_id: b.application_id,
+        full_name: b.applications.full_name,
+        interviewers: interviewerNames(b.interview_interviewers),
+      })),
     })),
     unbooked: (people.data ?? [])
       .filter((a) => !GONE.includes(a.status) && !booked.has(a.id))
@@ -120,6 +143,81 @@ async function book(env: Bindings, actor: Actor, applicationId: string, slotId: 
 export async function setInterviewBooking(env: Bindings, actor: Actor, applicationId: string, slotId: string | null) {
   requireAdmin(actor)
   await book(env, actor, applicationId, slotId, false)
+}
+
+/** Every booked interview and who is on it, for staff to pick up. Empty outside the final round. */
+export async function bookedInterviews(env: Bindings, actor: Actor, cycleId: string) {
+  requireStaff(actor)
+  const [cycle, slots] = await Promise.all([
+    findCycle(env, cycleId),
+    serviceClient(env)
+      .from('interview_slots')
+      .select(
+        'id, starts_at, minutes, location, interview_bookings!inner ( application_id, applications ( full_name ), ' +
+          INTERVIEWERS +
+          ' )',
+      )
+      .eq('cycle_id', cycleId)
+      .order('starts_at')
+      .order('location'),
+  ])
+  if (slots.error) throw new Error(`booked interviews read failed: ${slots.error.message}`)
+
+  const rows = slots.data as unknown as {
+    id: string
+    starts_at: string
+    minutes: number
+    location: string
+    interview_bookings: {
+      application_id: string
+      applications: { full_name: string }
+      interview_interviewers: InterviewerRow[]
+    }[]
+  }[]
+  return {
+    min: cycle.interviewers_min,
+    max: cycle.interviewers_max,
+    interviews:
+      cycle.current_stage !== 'final_round'
+        ? []
+        : rows.flatMap((s) =>
+            s.interview_bookings.map((b) => ({
+              application_id: b.application_id,
+              full_name: b.applications.full_name,
+              slot_id: s.id,
+              starts_at: s.starts_at,
+              minutes: s.minutes,
+              location: s.location,
+              interviewers: interviewerNames(b.interview_interviewers),
+            })),
+          ),
+  }
+}
+
+/** Pick up or drop an interview. Members change only themselves; admins, anyone. */
+export async function setInterviewer(env: Bindings, actor: Actor, input: z.infer<typeof InterviewerSchema>) {
+  requireStaff(actor)
+  const userId = input.user_id ?? actor.id
+  if (userId !== actor.id && !isAdmin(actor)) throw forbidden('You can only change your own interviews.')
+  const { error } = await serviceClient(env).rpc('set_interviewer', {
+    p_application: input.application_id,
+    p_slot: input.slot_id,
+    p_user: userId,
+    p_on: input.on,
+    p_self: !isAdmin(actor),
+  })
+  if (error) throw refusal('interviewer change', error)
+}
+
+/** Set how many interviewers each interview needs and can take (admin). Nobody already on one is removed. */
+export async function setInterviewerLimits(env: Bindings, actor: Actor, input: z.infer<typeof InterviewerLimitsSchema>) {
+  requireAdmin(actor)
+  requireFinalRound(await findCycle(env, input.cycle_id))
+  const { error } = await serviceClient(env)
+    .from('cycles')
+    .update({ interviewers_min: input.min, interviewers_max: input.max })
+    .eq('id', input.cycle_id)
+  if (error) throw new Error(`interviewer limits change failed: ${error.message}`)
 }
 
 async function findOwn(env: Bindings, actor: Actor, cycleId: string) {
