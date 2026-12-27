@@ -4,8 +4,11 @@ import {
   answerIsValid,
   applicationWindow,
   fieldEnabled,
+  gpaQuestion,
   gradYearRange,
   majorOptions,
+  profileProblem,
+  readDraft,
   selectedOptions,
   splitMajors,
   toggleOption,
@@ -52,6 +55,61 @@ describe('splitMajors', () => {
     assert.equal(majorOptions('Underwater, Basketry')[0], 'Underwater, Basketry')
     assert.equal(majorOptions('Economics'), UCLA_MAJORS)
     assert.equal(majorOptions(''), UCLA_MAJORS)
+  })
+})
+
+describe('profileProblem', () => {
+  const form = {
+    first_name: 'Jo', last_name: 'Bruin', email: 'jo@ucla.edu', phone: '310', standing: 'freshman',
+    grad_year: 2030, majors: 'Economics', gpa: 3.5,
+  }
+  const problem = (change: Partial<typeof form>, config = {}, saved?: number) =>
+    profileProblem({ ...form, ...change }, config, 2026, saved)
+
+  it('is null when step 1 is ready, including at the limits', () => {
+    assert.equal(problem({}), null)
+    assert.equal(problem({ gpa: 4, grad_year: 2032 }), null)
+  })
+  it('names every empty field, but not one the cycle does not ask for', () => {
+    assert.equal(problem({ phone: ' ', majors: '', gpa: 0 }), 'Please fill in: phone number, primary major, GPA.')
+    assert.equal(problem({ phone: '', gpa: 0 }, { phone: { enabled: false }, gpa: { enabled: false } }), null)
+  })
+  it('explains a value that is not allowed', () => {
+    assert.match(problem({ gpa: 4.3 })!, /unweighted GPA.*4\.00/)
+    assert.match(problem({ email: 'jo@ucla' })!, /valid email/)
+    assert.match(problem({ grad_year: 2001 })!, /between 2026 and 2032/)
+    assert.equal(problem({ grad_year: 2001 }, {}, 2001), null)
+  })
+})
+
+describe('readDraft', () => {
+  const raw = (base?: string) => JSON.stringify({ form: { a: 1 }, responses: {}, currentStep: 2, base })
+  it('restores a draft made against the same application, or against none', () => {
+    assert.equal(readDraft(raw())?.currentStep, 2)
+    assert.equal(readDraft(raw('v1'), 'v1')?.currentStep, 2)
+  })
+  it('ignores one made against an older version, a pre-submission one once submitted, and junk', () => {
+    assert.equal(readDraft(raw('v1'), 'v2'), null)
+    assert.equal(readDraft(raw(), 'v1'), null)
+    assert.equal(readDraft(raw('v1')), null)
+    assert.equal(readDraft('{nope'), null)
+    assert.equal(readDraft(null), null)
+  })
+})
+
+describe('gpaQuestion', () => {
+  const ask = (season: 'fall' | 'winter', standing: string, gradYear: number) => {
+    const { type, label } = gpaQuestion({ season, year: 2026 }, standing, gradYear)
+    return [type, label]
+  }
+  it('asks fall freshmen for high school and fall transfers for community college', () => {
+    assert.deepEqual(ask('fall', 'freshman', 2030), ['high_school', 'High school GPA'])
+    assert.deepEqual(ask('fall', 'freshman', 2029), ['high_school', 'High school GPA'])
+    assert.deepEqual(ask('fall', 'freshman', 2028), ['college', 'Community college GPA'])
+  })
+  it('asks everyone else for their college GPA', () => {
+    assert.deepEqual(ask('fall', 'sophomore', 2028), ['college', 'Cumulative college GPA'])
+    assert.deepEqual(ask('winter', 'freshman', 2028), ['college', 'Cumulative college GPA'])
   })
 })
 

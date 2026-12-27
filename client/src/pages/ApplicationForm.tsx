@@ -14,7 +14,7 @@ import { uploadApplicationDocument } from '../lib/documents'
 import { IMAGE_ACCEPT } from '../lib/imageUploads'
 import { UCLA_MINORS } from '../lib/uclaData'
 import { useAsync } from '../components/useAsync'
-import { Card, EmptyState, SectionHeading, Skeleton, formatDateTime } from '../components/ui'
+import { Card, EmptyState, LoadError, SectionHeading, Skeleton, formatDateTime } from '../components/ui'
 import { CheckIcon } from '../components/icons'
 import {
   HEAR_ABOUT_LABELS,
@@ -31,8 +31,11 @@ import {
   answerIsValid,
   applicationWindow,
   fieldEnabled,
+  gpaQuestion,
   gradYearRange,
   majorOptions,
+  profileProblem,
+  readDraft,
   splitMajors,
   wordLimit,
   type OptionalField,
@@ -101,19 +104,64 @@ function documentStatusLabel(
   return filename || (path ? 'Uploaded' : 'Not provided')
 }
 
+/** A submitted application as the form holds it: what editing starts from. */
+function fromApplication(app: Application): { form: FormState; responses: Record<string, string> } {
+  const rawMajors = app.majors ?? app.major ?? ''
+  const { primary, secondary } = splitMajors(rawMajors)
+  const responses: Record<string, string> = {}
+  for (const r of app.responses) {
+    if (r.prompt_id) responses[r.prompt_id] = r.answer
+  }
+  return {
+    responses,
+    form: {
+      first_name: app.first_name ?? '',
+      middle_name: app.middle_name ?? '',
+      last_name: app.last_name ?? '',
+      email: app.email ?? '',
+      phone: app.phone ?? '',
+      grad_year: app.grad_year ?? DEFAULT_GRAD_YEAR,
+      standing: app.standing ?? '',
+      primary_major: primary,
+      secondary_major: secondary,
+      majors: rawMajors,
+      minor: app.minor ?? '',
+      gpa: app.gpa ?? 0,
+      hear_about: app.hear_about ?? [],
+      resume_filename: app.resume_filename ?? '',
+      resume_storage_path: app.resume_url ?? '',
+      resume_preview_url: app.resume_url ?? '',
+      resume_byte_size: 0,
+      name_blocked_resume_filename: app.name_blocked_resume_filename ?? '',
+      name_blocked_resume_storage_path: app.name_blocked_resume_url ?? '',
+      name_blocked_resume_preview_url: app.name_blocked_resume_url ?? '',
+      name_blocked_resume_byte_size: 0,
+      headshot_filename: app.headshot_filename ?? '',
+      headshot_storage_path: app.headshot_url ?? '',
+      headshot_preview_url: '',
+      headshot_byte_size: 0,
+    },
+  }
+}
+
 export default function ApplicationForm() {
   const { user } = useAuthedSession()
   // The live cycle, not whichever one this browser last looked at: only the
   // live cycle takes applications.
-  const { activeCycle: cycle, loading: cycleLoading } = useCycle()
+  const { activeCycle: cycle, loading: cycleLoading, error: cycleError, refetch: refetchCycles } = useCycle()
   const navigate = useNavigate()
 
-  const { data: existingApp, loading: appLoading, error: appError } = useAsync<Application | null>(
+  const { data: existingApp, loading: appLoading, error: appError, refetch: refetchApp } = useAsync<Application | null>(
     () => (cycle?.id ? getMyApplication(cycle.id) : Promise.resolve(null)),
     [user.id, cycle?.id],
   )
 
-  const { data: dynamicQuestions, loading: questionsLoading, error: questionsError } = useAsync<Question[]>(
+  const {
+    data: dynamicQuestions,
+    loading: questionsLoading,
+    error: questionsError,
+    refetch: refetchQuestions,
+  } = useAsync<Question[]>(
     () => (cycle?.id ? getQuestions(cycle.id) : Promise.resolve([])),
     [cycle?.id],
   )
@@ -158,78 +206,46 @@ export default function ApplicationForm() {
   const isPastDeadline = status !== 'open'
   const editing = Boolean(existingApp)
 
-  // Pre-fill existing submission or load local draft
+  // What the form holds with nothing changed: the submitted application, or blank.
+  const start = useMemo(
+    () => (existingApp ? fromApplication(existingApp) : { form: blankForm, responses: {} as Record<string, string> }),
+    [existingApp, blankForm],
+  )
+  const draftBase = useMemo(() => (existingApp ? JSON.stringify(start) : undefined), [existingApp, start])
+  const isDirty =
+    JSON.stringify(form) !== JSON.stringify(start.form) ||
+    Object.keys({ ...start.responses, ...responses }).some((id) => (responses[id] ?? '') !== (start.responses[id] ?? '')) ||
+    (!editing && currentStep > 1)
+
+  // Whether an application exists is not known until it has loaded. Acting on a
+  // failed load would save a blank form over someone's unsaved edits.
+  const ready = !appLoading && !appError
+
+  // Start from the submission (or blank), then put back any unsaved draft.
   useEffect(() => {
-    if (existingApp) {
-      const rawMajors = existingApp.majors ?? existingApp.major ?? ''
-      const { primary, secondary } = splitMajors(rawMajors)
+    if (!ready) return
+    const draft = draftKey ? readDraft<FormState>(localStorage.getItem(draftKey), draftBase) : null
+    setForm({ ...start.form, ...draft?.form })
+    setResponses(draft?.responses ?? start.responses)
+    if (draft?.currentStep) setCurrentStep(draft.currentStep)
+    setRestoredDraft(Boolean(draft))
+  }, [ready, start, draftKey, draftBase])
 
-      setForm({
-        first_name: existingApp.first_name ?? '',
-        middle_name: existingApp.middle_name ?? '',
-        last_name: existingApp.last_name ?? '',
-        email: existingApp.email ?? '',
-        phone: existingApp.phone ?? '',
-        grad_year: existingApp.grad_year ?? DEFAULT_GRAD_YEAR,
-        standing: existingApp.standing ?? '',
-        primary_major: primary,
-        secondary_major: secondary,
-        majors: rawMajors,
-        minor: existingApp.minor ?? '',
-        gpa: existingApp.gpa ?? 0,
-        hear_about: existingApp.hear_about ?? [],
-        resume_filename: existingApp.resume_filename ?? '',
-        resume_storage_path: existingApp.resume_url ?? '',
-        resume_preview_url: existingApp.resume_url ?? '',
-        resume_byte_size: 0,
-        name_blocked_resume_filename: existingApp.name_blocked_resume_filename ?? '',
-        name_blocked_resume_storage_path: existingApp.name_blocked_resume_url ?? '',
-        name_blocked_resume_preview_url: existingApp.name_blocked_resume_url ?? '',
-        name_blocked_resume_byte_size: 0,
-        headshot_filename: existingApp.headshot_filename ?? '',
-        headshot_storage_path: existingApp.headshot_url ?? '',
-        headshot_preview_url: '',
-        headshot_byte_size: 0,
-      })
-
-      const respMap: Record<string, string> = {}
-      for (const r of existingApp.responses) {
-        if (r.prompt_id) respMap[r.prompt_id] = r.answer
-      }
-      setResponses(respMap)
-    } else if (draftKey) {
-      try {
-        const raw = localStorage.getItem(draftKey)
-        if (raw) {
-          const parsed = JSON.parse(raw)
-          if (parsed.form) setForm((prev) => ({ ...prev, ...parsed.form }))
-          if (parsed.responses) setResponses(parsed.responses)
-          if (parsed.currentStep) setCurrentStep(parsed.currentStep)
-          setRestoredDraft(true)
-        }
-      } catch (err) {
-        console.warn('Failed to restore draft:', err)
-      }
-    }
-  }, [existingApp, draftKey])
-
-  // Debounced auto-save to localStorage
+  // Debounced auto-save to localStorage. Edits to a submitted application are
+  // kept too: the sidebar and the Back button leave without any warning.
   const saveTimeoutRef = useRef<number | null>(null)
   useEffect(() => {
-    if (editing || !draftKey || isPastDeadline) return
+    if (!ready || submitting || !draftKey || isPastDeadline) return
 
     if (saveTimeoutRef.current) clearTimeout(saveTimeoutRef.current)
     saveTimeoutRef.current = window.setTimeout(() => {
       try {
-        localStorage.setItem(
-          draftKey,
-          JSON.stringify({
-            form,
-            responses,
-            currentStep,
-            savedAt: new Date().toISOString(),
-          }),
-        )
+        if (!isDirty) {
+          localStorage.removeItem(draftKey)
+          setLastSaved(null)
+          return
+        }
+        localStorage.setItem(draftKey, JSON.stringify({ form, responses, currentStep, base: draftBase }))
         setLastSaved(new Date())
       } catch (err) {
         console.warn('Draft auto-save error:', err)
@@ -239,25 +255,32 @@ export default function ApplicationForm() {
     return () => {
       if (saveTimeoutRef.current) clearTimeout(saveTimeoutRef.current)
     }
-  }, [form, responses, currentStep, draftKey, editing, isPastDeadline])
+  }, [form, responses, currentStep, draftKey, draftBase, isDirty, isPastDeadline, ready, submitting])
 
-  // Prevent accidental navigation if the form is in progress but not submitted
+  // Closing or reloading the tab with something not submitted
   useEffect(() => {
-    if (submitting || isPastDeadline || editing) return
-    const hasFormChanges = JSON.stringify(form) !== JSON.stringify(blankForm)
-    const isDirty = currentStep > 1 || hasFormChanges || Object.values(responses).some(r => r.length > 0)
-    
-    if (!isDirty) return
+    if (submitting || isPastDeadline || !isDirty) return
 
     const handleBeforeUnload = (e: BeforeUnloadEvent) => {
       e.preventDefault()
-      e.returnValue = 'You have an unsubmitted application draft. Are you sure you want to leave?'
+      e.returnValue = 'You have changes you have not submitted. Are you sure you want to leave?'
     }
     window.addEventListener('beforeunload', handleBeforeUnload)
     return () => window.removeEventListener('beforeunload', handleBeforeUnload)
-  }, [submitting, isPastDeadline, editing, currentStep, responses, form, blankForm])
+  }, [submitting, isPastDeadline, isDirty])
 
-  const isHsGpa = cycle?.season === 'fall' && form.standing === 'freshman'
+  function discardDraft() {
+    if (draftKey) localStorage.removeItem(draftKey)
+    setForm(start.form)
+    setResponses(start.responses)
+    setCurrentStep(1)
+    setRestoredDraft(false)
+    setLastSaved(null)
+    setReviewConfirmed(false)
+    setError(null)
+  }
+
+  const gpaAsked = gpaQuestion(cycle, form.standing, form.grad_year)
 
   function updateField<K extends keyof FormState>(key: K, value: FormState[K]) {
     setForm((prev) => ({ ...prev, [key]: value }))
@@ -333,20 +356,13 @@ export default function ApplicationForm() {
 
   // Step validation rules
   const gradYears = gradYearRange(cycle?.year ?? new Date().getFullYear())
-  const gradYearValid =
-    (form.grad_year >= gradYears.min && form.grad_year <= gradYears.max) ||
-    // Already on file: don't block an unrelated edit over it.
-    form.grad_year === existingApp?.grad_year
-  const hasMajor = Boolean(form.primary_major.trim()) || Boolean(form.majors.trim())
-  const step1Valid =
-    Boolean(form.first_name.trim()) &&
-    Boolean(form.last_name.trim()) &&
-    Boolean(form.email.trim()) &&
-    (!asks('phone') || Boolean(form.phone.trim())) &&
-    gradYearValid &&
-    Boolean(form.standing) &&
-    hasMajor &&
-    (!asks('gpa') || (form.gpa > 0 && form.gpa <= 4.0))
+  const step1Problem = profileProblem(
+    { ...form, majors: form.majors.trim() || form.primary_major },
+    cycle?.field_config,
+    cycle?.year ?? new Date().getFullYear(),
+    existingApp?.grad_year,
+  )
+  const step1Valid = step1Problem === null
 
   const step2Valid = questions.every((q) => answerIsValid(q, responses[q.id] ?? ''))
 
@@ -392,7 +408,7 @@ export default function ApplicationForm() {
         majors: form.majors.trim() || form.primary_major.trim(),
         minor: form.minor && form.minor !== 'None' ? form.minor.trim() : undefined,
         gpa: asks('gpa') ? Number(form.gpa.toFixed(2)) : (existingApp?.gpa ?? null),
-        gpa_type: isHsGpa ? 'high_school' : 'college',
+        gpa_type: gpaAsked.type,
         hear_about: form.hear_about,
         responses: submissionResponses,
         resume_filename: form.resume_filename,
@@ -452,12 +468,17 @@ export default function ApplicationForm() {
 
   // Without the questions the form would look complete with every essay missing,
   // and without knowing about an existing application it would offer a second.
-  if (appError || questionsError) {
+  // A failed cycle load looks the same as no cycle being open.
+  if (cycleError || appError || questionsError) {
     return (
       <Card>
-        <EmptyState
-          title="We couldn't load your application"
-          hint="Check your connection and refresh the page. Nothing you saved has been lost."
+        <LoadError
+          title="We couldn't load your application. Nothing you saved has been lost."
+          onRetry={() => {
+            if (cycleError) void refetchCycles()
+            if (appError) refetchApp()
+            if (questionsError) refetchQuestions()
+          }}
         />
       </Card>
     )
@@ -603,28 +624,28 @@ export default function ApplicationForm() {
               : 'Complete the 4 steps below to apply to The Bruin Group.'
           }
         />
-        {lastSaved && !editing && (
-          <span className="text-xs font-medium text-slate-400 bg-slate-100 px-3 py-1.5 rounded-full">
-            Draft saved {lastSaved.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+        {lastSaved && (
+          <span className="text-xs font-medium text-slate-600 bg-slate-100 px-3 py-1.5 rounded-full">
+            {editing
+              ? 'Changes not submitted yet'
+              : `Draft saved ${lastSaved.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`}
           </span>
         )}
       </div>
 
-      {restoredDraft && !editing && (
-        <div className="flex items-center justify-between rounded-xl bg-bruin-50 border border-bruin-200 px-4 py-3 text-xs text-bruin-900">
-          <span>We restored your previous draft so you can pick up where you left off.</span>
+      {restoredDraft && (
+        <div className="flex items-center justify-between gap-4 rounded-xl bg-bruin-50 border border-bruin-200 px-4 py-3 text-xs text-bruin-900">
+          <span>
+            {editing
+              ? 'We kept the changes you made earlier. They are not submitted until you save them in step 4.'
+              : 'We restored your previous draft so you can pick up where you left off.'}
+          </span>
           <button
             type="button"
-            onClick={() => {
-              if (draftKey) localStorage.removeItem(draftKey)
-              setForm(blankForm)
-              setResponses({})
-              setCurrentStep(1)
-              setRestoredDraft(false)
-            }}
+            onClick={discardDraft}
             className="font-semibold text-bruin-700 hover:underline"
           >
-            Start Fresh
+            {editing ? 'Discard changes' : 'Start Fresh'}
           </button>
         </div>
       )}
@@ -773,7 +794,7 @@ export default function ApplicationForm() {
                   <p className="text-xs font-normal text-slate-400">
                     {editing
                       ? 'Locked after submission — contact an admin if this needs to change.'
-                      : 'Based on how many completed academic years you have attended UCLA.'}
+                      : 'Transfers: count only your years at UCLA, so choose 0 – 1 if this is your first.'}
                   </p>
                 </label>
 
@@ -850,7 +871,7 @@ export default function ApplicationForm() {
               {asks('gpa') && (
               <div className="grid gap-4 sm:grid-cols-2">
                 <label className="space-y-1 text-sm font-medium text-slate-700">
-                  {isHsGpa ? 'High school GPA *' : 'Cumulative college GPA *'}
+                  {gpaAsked.label} *
                   <input
                     required
                     type="number"
@@ -862,7 +883,7 @@ export default function ApplicationForm() {
                     className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:ring-1 focus:ring-bruin-500"
                   />
                   <p className="text-xs font-normal text-slate-400">
-                    {isHsGpa ? 'Freshmen applying in Fall report HS GPA' : 'Overall cumulative UCLA GPA'}
+                    {gpaAsked.hint}
                   </p>
                 </label>
               </div>
@@ -954,6 +975,7 @@ export default function ApplicationForm() {
                         className="sr-only"
                         onChange={(e) => {
                           const file = e.target.files?.[0]
+                          e.target.value = '' // so choosing the same file again retries
                           if (file) handleFileUpload('resume', file)
                         }}
                       />
@@ -995,6 +1017,7 @@ export default function ApplicationForm() {
                         className="sr-only"
                         onChange={(e) => {
                           const file = e.target.files?.[0]
+                          e.target.value = '' // so choosing the same file again retries
                           if (file) handleFileUpload('name_blocked_resume', file)
                         }}
                       />
@@ -1028,6 +1051,7 @@ export default function ApplicationForm() {
                         className="sr-only"
                         onChange={(e) => {
                           const file = e.target.files?.[0]
+                          e.target.value = '' // so choosing the same file again retries
                           if (file) handleFileUpload('headshot', file)
                         }}
                       />
@@ -1089,7 +1113,7 @@ export default function ApplicationForm() {
                   </div>
                   <div>
                     <span className="text-slate-400 block text-[11px]">
-                      {isHsGpa ? 'High School GPA' : 'College GPA'}
+                      {gpaAsked.label}
                     </span>
                     <span className="font-semibold text-slate-800">{asks('gpa') ? form.gpa.toFixed(2) : 'Not asked'}</span>
                   </div>
@@ -1265,14 +1289,8 @@ export default function ApplicationForm() {
                   key={`btn-continue-${currentStep}`}
                   type="button"
                   onClick={() => {
-                    if (currentStep === 1 && !gradYearValid) {
-                      setError(`Enter a graduation year between ${gradYears.min} and ${gradYears.max}.`)
-                      return
-                    }
-                    if (currentStep === 1 && !step1Valid) {
-                      setError(
-                        'Please fill out all required academic and personal details, including your primary major.',
-                      )
+                    if (currentStep === 1 && step1Problem) {
+                      setError(step1Problem)
                       return
                     }
                     if (currentStep === 2 && !step2Valid) {

@@ -18,6 +18,7 @@ import {
   Button,
   Card,
   EmptyState,
+  LoadError,
   SectionHeading,
   Spinner,
   StatusBadge,
@@ -41,12 +42,13 @@ const stepLabel = (stage: Application['stage']) =>
  */
 export default function ApplicantProgress() {
   const { user } = useAuthedSession()
-  const { cycle, activeCycle, loading: cycleLoading } = useCycle()
+  const { cycle, activeCycle, loading: cycleLoading, error: cycleError, refetch: refetchCycles } = useCycle()
   const navigate = useNavigate()
 
   const {
     data: app,
     loading: appLoading,
+    error: appError,
     refetch: refetchApp,
   } = useAsync<Application | null>(
     () => getMyApplication(cycle?.id),
@@ -73,6 +75,21 @@ export default function ApplicantProgress() {
     return (
       <Card>
         <Spinner label="Loading your progress" />
+      </Card>
+    )
+  }
+
+  // Before "No application on file": to someone who applied, that reads as lost.
+  if (cycleError || (appError && !app)) {
+    return (
+      <Card>
+        <LoadError
+          title="We couldn't load your application status"
+          onRetry={() => {
+            if (cycleError) void refetchCycles()
+            if (appError) refetchApp()
+          }}
+        />
       </Card>
     )
   }
