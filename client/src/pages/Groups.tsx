@@ -3,10 +3,8 @@ import { useNavigate } from 'react-router-dom'
 import {
   claimPnmGroupReviews,
   clearNotCheckedInPnmMembers,
-  DEFAULT_GROUP_SIZE,
   deletePnmGroup,
   generatePnmGroups,
-  MIN_GROUP_SIZE,
   movePnmGroupMember,
   removePnmGroupMember,
   resetPnmGroups,
@@ -32,7 +30,9 @@ import { MakeupGroupDetails } from '../components/groups/MakeupGroupDetails'
 import { MakeupGroupForm } from '../components/groups/MakeupGroupForm'
 import { NewGroupForm } from '../components/groups/NewGroupForm'
 import { MoveApplicantMenu } from '../components/groups/MoveApplicantMenu'
-import { countSeatedNoShows, MAX_GROUP_SIZE, type MoveTargetGroup } from '../lib/groupMoves'
+import { countSeatedNoShows, type MoveTargetGroup } from '../lib/groupMoves'
+import { ApiError } from '../lib/api'
+import { planGroups } from '../lib/groupPlan'
 import { checkInTimes, isUpcomingMakeup, MAKEUP_STAGES } from '../lib/makeups'
 import { useCycle } from '../context/CycleContext'
 import { useAuthedSession } from '../context/SessionContext'
@@ -48,6 +48,21 @@ import {
 
 const GROUPABLE_STAGES: Stage[] = ['coffee_chat', 'group_showcase']
 
+/**
+ * Run a deletion the server answers with a 409 when group notes would go too,
+ * and again once the admin agrees. False if they don't.
+ */
+async function confirmingNotes(run: (deleteNotes: boolean) => Promise<unknown>): Promise<boolean> {
+  try {
+    await run(false)
+  } catch (err) {
+    if (!(err instanceof ApiError && err.status === 409)) throw err
+    if (!window.confirm(`${err.message} Delete the notes and go ahead?`)) return false
+    await run(true)
+  }
+  return true
+}
+
 export default function Groups() {
   const { role, user } = useAuthedSession()
   const { cycle } = useCycle()
@@ -58,7 +73,8 @@ export default function Groups() {
   const [busyGroup, setBusyGroup] = useState<string | null>(null)
   const [generating, setGenerating] = useState(false)
   const [confirmingReset, setConfirmingReset] = useState(false)
-  const [groupSize, setGroupSize] = useState(DEFAULT_GROUP_SIZE)
+  // Null until the admin picks a count; planGroups supplies the starting one.
+  const [wantedGroups, setWantedGroups] = useState<number | null>(null)
   const [message, setMessage] = useState<string | null>(null)
   const [movingAppId, setMovingAppId] = useState<string | null>(null)
   const [addingMakeup, setAddingMakeup] = useState(false)
@@ -151,6 +167,12 @@ export default function Groups() {
     [groupable, groupedAppIds],
   )
 
+  // The draw takes whoever is ungrouped; a reshuffle takes everyone.
+  const plan = useMemo(
+    () => planGroups(confirmingReset ? (groupable ?? []) : ungrouped, wantedGroups),
+    [confirmingReset, groupable, ungrouped, wantedGroups],
+  )
+
   // Ungrouped alone isn't "missed": someone checked in can be between groups.
   const missedUngrouped = useMemo(
     () => ungrouped.filter((app) => checkedInAppIds && !checkedInAppIds.has(app.application_id)),
@@ -174,6 +196,7 @@ export default function Groups() {
   async function handleGroupsChanged(note: string) {
     setAddingMakeup(false)
     setAddingGroup(false)
+    setWantedGroups(null)
     setMessage(note)
     await refreshGroups()
   }
@@ -181,7 +204,7 @@ export default function Groups() {
   async function handleDeleteGroup(group: PnmGroup) {
     setDeletingGroupId(group.id)
     try {
-      await deletePnmGroup(group.id)
+      if (!(await confirmingNotes((deleteNotes) => deletePnmGroup(group.id, deleteNotes)))) return
       await handleGroupsChanged(`Deleted ${group.label}.`)
     } catch (err) {
       setMessage(err instanceof Error ? err.message : 'Failed to delete the group.')
@@ -196,8 +219,11 @@ export default function Groups() {
     setGenerating(true)
     setMessage(null)
     try {
-      const result = await generatePnmGroups(cycle.id, stage, groupSize)
-      setMessage(`Created ${result.groups_created} groups for ${result.applicants_assigned} applicants.`)
+      const result = await generatePnmGroups(cycle.id, stage, plan?.groups)
+      setMessage(
+        `Created ${result.groups_created} group${result.groups_created === 1 ? '' : 's'} for ${result.applicants_assigned} applicant${result.applicants_assigned === 1 ? '' : 's'}.`,
+      )
+      setWantedGroups(null)
       await refreshGroups()
     } catch (err) {
       setMessage(err instanceof Error ? err.message : 'Failed to generate groups.')
@@ -210,12 +236,14 @@ export default function Groups() {
   // everyone fresh.
   async function handleRegenerate() {
     if (!cycle || !stage) return
+    const count = plan?.groups
     setConfirmingReset(false)
+    setWantedGroups(null)
     setGenerating(true)
     setMessage(null)
     try {
-      await resetPnmGroups(cycle.id, stage)
-      const result = await generatePnmGroups(cycle.id, stage, groupSize)
+      if (!(await confirmingNotes((deleteNotes) => resetPnmGroups(cycle.id, stage, deleteNotes)))) return
+      const result = await generatePnmGroups(cycle.id, stage, count)
       setMessage(
         `Regenerated ${result.groups_created} groups for ${result.applicants_assigned} applicants.`,
       )
@@ -373,7 +401,7 @@ export default function Groups() {
             {STAGE_LABELS[stage]} Groups
           </h1>
           <p className="mt-1 text-sm text-slate-500">
-            Generated groups target {groupSize} applicants and keep Freshman and Sophomore+ apart. You can also make groups by hand, then generate the rest.
+            Generated groups keep Freshman and Sophomore+ apart. You can also make groups by hand, then generate the rest.
           </p>
           {/* Only where identity is revealed: anywhere else the gates below hide
               photos regardless, and a control that changes nothing is worse
@@ -387,18 +415,19 @@ export default function Groups() {
         </div>
         {isAdmin && (
           <div className="flex flex-wrap items-center justify-end gap-2">
-            <label className="flex items-center gap-2 text-xs font-medium text-slate-600">
-              Group size
-              <NumberField
-                min={MIN_GROUP_SIZE}
-                max={MAX_GROUP_SIZE}
-                value={groupSize}
-                onChange={setGroupSize}
-                disabled={generating}
-                aria-label="Target group size"
-                className="w-16 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm text-slate-800 outline-none transition focus:border-bruin-800 focus:ring-1 focus:ring-bruin-800"
-              />
-            </label>
+            {plan && cycle.current_phase === 'setup' && (
+              <label className="flex items-center gap-2 text-xs font-medium text-slate-600">
+                Groups to generate
+                <NumberField
+                  min={plan.min}
+                  max={plan.max}
+                  value={plan.groups}
+                  onChange={setWantedGroups}
+                  disabled={generating}
+                  className="w-16 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm text-slate-800 outline-none transition focus:border-bruin-800 focus:ring-1 focus:ring-bruin-800"
+                />
+              </label>
+            )}
             {/* Disabled until attendance has loaded and someone is actually
                 missing: before check-in opens this would empty the round, and
                 the server refuses that case outright too. */}
@@ -443,7 +472,10 @@ export default function Groups() {
                 <Button
                   variant="secondary"
                   size="sm"
-                  onClick={() => setConfirmingReset(false)}
+                  onClick={() => {
+                    setConfirmingReset(false)
+                    setWantedGroups(null)
+                  }}
                   disabled={generating}
                 >
                   Cancel
@@ -452,7 +484,10 @@ export default function Groups() {
             ) : (
               <Button
                 variant="secondary"
-                onClick={() => setConfirmingReset(true)}
+                onClick={() => {
+                  setConfirmingReset(true)
+                  setWantedGroups(null)
+                }}
                 // The draw itself only runs in setup, so past it this would
                 // delete every group and then fail to replace them.
                 disabled={generating || cycle.current_phase !== 'setup'}
@@ -464,6 +499,16 @@ export default function Groups() {
               >
                 Regenerate groups
               </Button>
+            )}
+            {plan && cycle.current_phase === 'setup' && (
+              <p className="w-full text-right text-xs text-slate-500">
+                {plan.pools
+                  .map(
+                    (p) =>
+                      `${p.groups} ${GROUP_POOL_LABELS[p.pool]} group${p.groups === 1 ? '' : 's'} of ${p.smallest === p.largest ? p.largest : `${p.smallest}–${p.largest}`}`,
+                  )
+                  .join(', ')}
+              </p>
             )}
           </div>
         )}

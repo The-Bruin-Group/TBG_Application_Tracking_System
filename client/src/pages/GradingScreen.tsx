@@ -29,6 +29,7 @@ import { ArrowRightIcon } from '../components/icons'
 import {
   GradingPane,
   GroupList,
+  GroupNoteCard,
   GroupPicker,
   GroupScoresheet,
   QueuePanel,
@@ -495,6 +496,11 @@ export default function GradingScreen() {
           bands={rubricBands}
           rubricTitle={`${STAGE_LABELS[stage]} Rubric`}
           noteFields={noteFields}
+          groupNote={
+            stage === 'group_showcase' && selectedGroupId ? (
+              <GroupNoteCard userId={user.id} groupId={selectedGroupId} disabled={cycle.current_phase !== 'grading'} />
+            ) : null
+          }
           disabled={cycle.current_phase !== 'grading'}
           onSaved={patchReview}
           renderGroupPicker={(stretch) => (

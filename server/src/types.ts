@@ -287,6 +287,9 @@ export type ApplicationUpdatePayload = z.infer<typeof ApplicationUpdateSchema>
 /** The most one note field may hold. The grading screen's notes box enforces the same. */
 export const NOTE_MAX_LENGTH = 20000
 
+export const GroupNoteSaveSchema = z.object({ notes: z.string().max(NOTE_MAX_LENGTH) })
+export const GroupNotesQuerySchema = z.object({ application_id: z.string().uuid() })
+
 export const ReviewSaveSchema = z.object({
   applicationId: z.string().uuid().optional(),
   application_id: z.string().uuid().optional(),
@@ -530,14 +533,15 @@ export const GenerateGroupsSchema = z.object({
   cycleId: z.string().uuid().optional(),
   cycle_id: z.string().uuid().optional(),
   stage: AttendanceStageEnum,
-  size: z.number().int().min(2).max(12).default(5),
+  // Left out, the database draws about one group per five people.
+  groups: z.number().int().min(1).max(1000).optional(),
 }).transform((data) => {
   const cycleId = data.cycleId || data.cycle_id
   if (!cycleId) throw new Error('Missing cycleId')
   return {
     cycle_id: cycleId,
     stage: data.stage,
-    size: data.size,
+    groups: data.groups,
   }
 })
 export type GenerateGroupsPayload = z.infer<typeof GenerateGroupsSchema>
@@ -558,12 +562,14 @@ export const ResetGroupsSchema = z.object({
   cycleId: z.string().uuid().optional(),
   cycle_id: z.string().uuid().optional(),
   stage: AttendanceStageEnum,
+  delete_notes: z.boolean().default(false),
 }).transform((data) => {
   const cycleId = data.cycleId || data.cycle_id
   if (!cycleId) throw new Error('Missing cycleId')
   return {
     cycle_id: cycleId,
     stage: data.stage,
+    delete_notes: data.delete_notes,
   }
 })
 export type ResetGroupsPayload = z.infer<typeof ResetGroupsSchema>
