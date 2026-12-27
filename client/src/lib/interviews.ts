@@ -48,6 +48,18 @@ export function interviewTimeRange(iso: string, minutes: number): string {
   return format.formatRange(new Date(iso), new Date(Date.parse(iso) + minutes * 60_000))
 }
 
+/** "Thu, Dec 31, 2:45 PM", where there is little room. */
+export function interviewShortTime(iso: string): string {
+  return new Date(iso).toLocaleString('en-US', {
+    timeZone: ZONE,
+    weekday: 'short',
+    month: 'short',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+  })
+}
+
 /** Slots under the day they fall on, in the order given. */
 export function byInterviewDay<T extends { starts_at: string }>(slots: T[]): [string, T[]][] {
   const days = new Map<string, T[]>()
@@ -56,4 +68,28 @@ export function byInterviewDay<T extends { starts_at: string }>(slots: T[]): [st
     days.set(day, [...(days.get(day) ?? []), slot])
   }
   return [...days]
+}
+
+/** "Needs 2" below the fewest, then "Room for 1", then "Full". */
+export function interviewerNeed(count: number, min: number, max: number): { text: string; short: boolean } {
+  if (count < min) return { text: `Needs ${min - count}`, short: true }
+  return { text: count < max ? `Room for ${max - count}` : 'Full', short: false }
+}
+
+interface Timed {
+  starts_at: string
+  minutes: number
+}
+
+const endOf = (t: Timed) => Date.parse(t.starts_at) + t.minutes * 60_000
+
+export function interviewsOverlap(a: Timed, b: Timed): boolean {
+  return Date.parse(a.starts_at) < endOf(b) && Date.parse(b.starts_at) < endOf(a)
+}
+
+/** Move the people someone is interviewing to the front, in the order given. */
+export function ownInterviewsFirst<T extends { app: { id: string } }>(rows: T[], ownIds: string[]): T[] {
+  const place = new Map(ownIds.map((id, i) => [id, i]))
+  const at = (row: T) => place.get(row.app.id) ?? ownIds.length
+  return [...rows].sort((a, b) => at(a) - at(b))
 }

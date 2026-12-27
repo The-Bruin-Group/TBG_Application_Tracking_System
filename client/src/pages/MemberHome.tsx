@@ -13,6 +13,7 @@ import type { Stage } from '../types'
 import { STAGE_LABELS, isLiveRound, reviewRouteForStage } from '../types'
 import { summarizeMemberQueue, type MemberQueueStats } from '../lib/memberQueue'
 import RoundTimeline from '../components/RoundTimeline'
+import { YourInterviews } from '../components/interviews/YourInterviews'
 import RoundSignups from '../components/RoundSignups'
 import { Button, Spinner } from '../components/ui'
 
@@ -157,6 +158,7 @@ export default function MemberHome() {
       </WelcomeBox>
 
       <div className="mx-auto w-full max-w-4xl space-y-6">
+        {stage === 'final_round' && <YourInterviews cycleId={cycle.id} userId={user.id} />}
         <RoundTimeline cycle={cycle} showPhase />
         {/* Nothing left to sign up for once the last round is over. */}
         {stage !== 'decision' && <RoundSignups cycle={cycle} />}

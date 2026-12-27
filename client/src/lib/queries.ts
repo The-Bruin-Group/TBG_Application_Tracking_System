@@ -1,7 +1,7 @@
 import { listApplications, listUsers } from '../api/applications'
 import { listAttendance, type AttendanceRecord } from '../api/attendance'
 import { listGroupableApplicants, listGroupNotes, listMakeupApplicationIds, listPnmGroups, type PnmGroup, type PnmGroupMember } from '../api/groups'
-import { getInterviewSchedule, getMyInterview } from '../api/interviews'
+import { getBookedInterviews, getInterviewSchedule, getMyInterview } from '../api/interviews'
 import { listReferrals } from '../api/referrals'
 import { listRoundSignups, type RoundSignup } from '../api/roundSignups'
 import { listDuplicates } from '../api/duplicates'
@@ -297,6 +297,14 @@ export function interviewScheduleQuery(cycleId: string | undefined) {
   return {
     queryKey: ['interview-schedule', cycleId] as const,
     queryFn: () => getInterviewSchedule(cycleId!),
+  }
+}
+
+/** Booked interviews and who is on them. Read by the pick-up page, member home and Round Grading. */
+export function bookedInterviewsQuery(cycleId: string | undefined) {
+  return {
+    queryKey: ['booked-interviews', cycleId] as const,
+    queryFn: () => getBookedInterviews(cycleId!),
   }
 }
 

@@ -19,6 +19,7 @@ const Cycles = lazy(() => import('./pages/Cycles'))
 const Deliberation = lazy(() => import('./pages/Deliberation'))
 const GradingScreen = lazy(() => import('./pages/GradingScreen'))
 const Groups = lazy(() => import('./pages/Groups'))
+const InterviewPickup = lazy(() => import('./pages/InterviewPickup'))
 const Interviews = lazy(() => import('./pages/Interviews'))
 const MemberHome = lazy(() => import('./pages/MemberHome'))
 const Scoreboard = lazy(() => import('./pages/Scoreboard'))
@@ -61,7 +62,6 @@ const ADMIN_ONLY: { path: string; element: React.ReactNode }[] = [
   { path: '/application', element: <ApplicationDesigner /> },
   { path: '/templates', element: <EmailTemplates /> },
   { path: '/check-in', element: <CheckIn /> },
-  { path: '/interviews', element: <Interviews /> },
   { path: '/cycles', element: <Cycles /> },
   { path: '/team', element: <Team /> },
 ]
@@ -126,6 +126,15 @@ export default function App() {
             element={
               <RequireRole allow={['admin', 'member']}>
                 <Groups />
+              </RequireRole>
+            }
+          />
+          {/* Admins set interviews up; members pick them up. */}
+          <Route
+            path="/interviews"
+            element={
+              <RequireRole allow={['admin', 'member']}>
+                {role === 'admin' ? <Interviews /> : <InterviewPickup />}
               </RequireRole>
             }
           />
