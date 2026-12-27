@@ -80,18 +80,9 @@ To prevent breaking changes, data loss, and access leaks, follow this strict mig
 
 Recruitment runs in cycles (Fall, Winter, Spring). Follow these steps prior to a new recruitment season:
 
-### Step 1: Pre-Populate the Staff Allowlist
-Add all active club members and admins to `staff_allowlist` **before** they register accounts:
-
-```sql
--- Connect via psql or Supabase SQL Editor
-insert into staff_allowlist (email, role, full_name)
-values 
-  ('president@bruingroup.org', 'admin', 'Club President'),
-  ('techdirector@bruingroup.org', 'admin', 'Tech Director'),
-  ('member@bruingroup.org', 'member', 'Active Member');
-```
-*When staff members create an account with these email addresses, the `handle_new_user` trigger automatically assigns their staff role. Unlisted emails default to `applicant`.*
+### Step 1: Promote New Staff
+Everyone who signs up starts as an applicant. Ask new members and admins to create an
+account, then find them on the **Team** screen and give each one a staff role.
 
 ### Step 2: Create a New Recruitment Cycle
 1. Navigate to **Admin $\rightarrow$ Cycles**.
