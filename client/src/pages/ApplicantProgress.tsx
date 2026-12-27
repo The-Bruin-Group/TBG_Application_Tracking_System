@@ -26,6 +26,12 @@ import {
 } from '../components/ui'
 import { CheckIcon } from '../components/icons'
 
+/** Showcase and final round are one step to an applicant: nobody is cut between them. */
+const stepLabel = (stage: Application['stage']) =>
+  stage === 'group_showcase' || stage === 'final_round'
+    ? `${STAGE_LABELS.group_showcase} & ${STAGE_LABELS.final_round}`
+    : STAGE_LABELS[stage]
+
 /**
  * Applicant-facing progress view: where they stand in the recruitment funnel,
  * upcoming interview/event slots, decision release notifications, and candidate self-service.
@@ -230,7 +236,7 @@ export default function ApplicantProgress() {
             Current stage
           </div>
           <div className="mt-1.5 flex flex-wrap items-center gap-3">
-            <span className="text-2xl font-bold tracking-tight">{STAGE_LABELS[app.stage]}</span>
+            <span className="text-2xl font-bold tracking-tight">{stepLabel(app.stage)}</span>
             <StatusBadge status={app.status} />
           </div>
           {cycle?.decisions_release_at && !isDecided && (
@@ -493,7 +499,7 @@ function Timeline({
                     event.state === 'upcoming' ? 'text-slate-400' : 'text-slate-900'
                   }`}
                 >
-                  {STAGE_LABELS[event.stage]}
+                  {stepLabel(event.stage)}
                 </span>
                 {event.state === 'current' && (
                   <span className="rounded-full bg-gold-100 px-2 py-0.5 text-[11px] font-semibold text-gold-800">

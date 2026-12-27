@@ -15,6 +15,15 @@ describe('buildTimeline', () => {
     assert.equal(events[0].occurred_at, '2026-09-02T00:00:00Z')
   })
 
+  it('shows showcase and final round as one step', () => {
+    for (const stage of ['group_showcase', 'final_round'] as const) {
+      const events = buildTimeline({ stage, submitted_at: null })
+      assert.deepEqual(events.map((e) => `${e.stage} ${e.state}`), [
+        'application complete', 'coffee_chat complete', 'group_showcase current', 'decision upcoming',
+      ])
+    }
+  })
+
   it('names the release date once the decision round is current', () => {
     const withDate = buildTimeline({ stage: 'decision', submitted_at: null }, '2026-11-15T20:00:00Z')
     assert.match(withDate.at(-1)!.detail!, /^Decisions release /)
