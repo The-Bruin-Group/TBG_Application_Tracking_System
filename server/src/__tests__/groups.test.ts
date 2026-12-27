@@ -23,12 +23,14 @@ interface Captured {
 let captured: Captured
 /** What a read or write of pnm_groups answers. */
 let groupRows: unknown[]
+let makeupSessions: unknown[]
 /** What the group delete answers: false when there is no such group. */
 let deleteResult: boolean
 let rpcError: { code: string; message: string } | null
 
 const RESULTS: Record<string, unknown> = {
   draw_pnm_groups: { groups_created: 4, applicants_assigned: 19 },
+  draw_session_groups: { groups_created: 2, applicants_assigned: 9 },
   claim_pnm_group_for_actor: { group_id: GROUP_ID, stage: 'coffee_chat', assignments_created: 5 },
   reset_pnm_groups: { groups_removed: 4 },
   move_pnm_group_member_for_actor: {
@@ -72,6 +74,7 @@ function installStub() {
       const result = rpc[1] === 'delete_pnm_group_for_actor' ? deleteResult : RESULTS[rpc[1]] ?? null
       return new Response(JSON.stringify(result), { status: 200, headers: { 'content-type': 'application/json' } })
     }
+    if (url.includes('/rest/v1/round_sessions')) return pgrst(init, makeupSessions)
     if (url.includes('/rest/v1/pnm_groups')) {
       const method = init?.method ?? 'GET'
       if (method !== 'GET') captured.writes.push({ method, url, body: init?.body ? JSON.parse(init.body as string) : null })
@@ -82,6 +85,7 @@ function installStub() {
 }
 
 const GENERATE = { cycle_id: CYCLE_ID, stage: 'coffee_chat', groups: 4 }
+const DRAW_SESSION = { session_id: GROUP_ID, groups: 2 }
 const CLAIM = { group_id: GROUP_ID }
 const RESET = { cycle_id: CYCLE_ID, stage: 'coffee_chat' }
 const MOVE = { application_id: APP_ID, to_group_id: GROUP_ID }
@@ -101,6 +105,7 @@ describe('groups', () => {
     clearActorCache()
     rpcError = null
     groupRows = []
+    makeupSessions = []
     deleteResult = true
     installStub()
   })
@@ -116,7 +121,7 @@ describe('groups', () => {
   it('every write is admin only — a member gets 403 and nothing is called', async () => {
     for (const [path, body] of [
       ['generate', GENERATE], ['reset', RESET], ['move', MOVE],
-      ['remove', REMOVE], ['clear-no-shows', CLEAR], ['swap', SWAP], ['makeup', MAKEUP],
+      ['remove', REMOVE], ['clear-no-shows', CLEAR], ['swap', SWAP], ['makeup', MAKEUP], ['draw-session', DRAW_SESSION],
     ] as const) {
       const res = await call('POST', `/api/groups/${path}`, MEMBER.id, body)
       assert.equal(res.status, 403, path)
@@ -156,6 +161,16 @@ describe('groups', () => {
     assert.deepEqual(await reset.json(), { groups_removed: 4 })
     assert.deepEqual(captured.rpcs.map((r) => r.name), ['draw_pnm_groups', 'reset_pnm_groups'])
     assert.deepEqual(captured.rpcs[0].body, { p_cycle: CYCLE_ID, p_stage: 'coffee_chat', p_groups: 4 })
+  })
+
+  it("a session's draw starts over, and drops notes, only when asked", async () => {
+    const drawn = await call('POST', '/api/groups/draw-session', ADMIN.id, DRAW_SESSION)
+    assert.deepEqual(await drawn.json(), { groups_created: 2, applicants_assigned: 9 })
+    await call('POST', '/api/groups/draw-session', ADMIN.id, { session_id: GROUP_ID, redraw: true, delete_notes: true })
+    assert.deepEqual(captured.rpcs.map((r) => r.body), [
+      { p_session: GROUP_ID, p_groups: 2, p_redraw: false, p_delete_notes: false },
+      { p_session: GROUP_ID, p_groups: null, p_redraw: true, p_delete_notes: true },
+    ])
   })
 
   it('reset keeps group notes unless told otherwise, and says so with a 409', async () => {
@@ -353,9 +368,10 @@ describe('groups', () => {
     const path = `/api/groups/makeup?cycle_id=${CYCLE_ID}&stage=coffee_chat`
     assert.equal((await call('GET', path, APPLICANT.id)).status, 403)
     groupRows = [
-      { pnm_group_members: [{ application_id: APP_ID }] },
-      { pnm_group_members: [{ application_id: APP_B_ID }] },
+      { people: [{ application_id: APP_ID }] },
     ]
+    // Signed up for a make-up session: one of them already in its group.
+    makeupSessions = [{ people: [{ application_id: APP_ID }, { application_id: APP_B_ID }] }]
     const res = await call('GET', path, MEMBER.id)
     assert.deepEqual(await res.json(), [APP_ID, APP_B_ID])
   })

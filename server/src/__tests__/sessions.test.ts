@@ -19,6 +19,7 @@ let mineIs: string | null
 let checkedIn: boolean
 let noSessions: boolean
 let signedUp: number
+let drawn: string[]
 let writeError: { code: string; message: string } | null
 let writes: { method: string; url: string; body: any }[]
 const realFetch = globalThis.fetch
@@ -26,6 +27,7 @@ const realFetch = globalThis.fetch
 const sessions = () => {
   const session = (id: string, hours: number, capacity: number, apps: string[], is_makeup = false) => ({
     id, is_makeup, starts_at: at(hours), minutes: 60, location: 'Room A', capacity,
+    pnm_groups: drawn.includes(id) ? [{ id: 'g' }] : [],
     session_signups: [...apps, ...(mineIs === id ? [MY_APP] : [])].map((a) => ({
       application_id: a, applications: { full_name: `Name ${a.slice(0, 4)}` },
     })),
@@ -53,6 +55,7 @@ describe('sessions', () => {
     checkedIn = false
     noSessions = false
     signedUp = 3
+    drawn = []
     writeError = null
     writes = []
     globalThis.fetch = (async (input: any, init?: RequestInit): Promise<Response> => {
@@ -132,6 +135,18 @@ describe('sessions', () => {
     assert.deepEqual(await state(PAST), [PAST, false, true, [MAKEUP]])
     checkedIn = true
     assert.deepEqual(await state(PAST), [PAST, false, false, []])
+  })
+
+  it('a session whose groups are drawn takes nobody new and lets nobody go', async () => {
+    drawn = [FREE]
+    assert.deepEqual(ids((await mine()).sessions), [SOON, MAKEUP])
+    mineIs = FREE
+    const got = await mine()
+    assert.deepEqual([got.can_change, got.sessions], [false, []])
+    // Missing one that was drawn still leaves the make-ups.
+    drawn = [PAST]
+    mineIs = PAST
+    assert.deepEqual(ids((await mine()).sessions), [MAKEUP])
   })
 
   it('shows nothing out of the round, or in a round without sessions', async () => {

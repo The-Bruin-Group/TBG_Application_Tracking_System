@@ -31,6 +31,9 @@ export interface PnmGroup {
   location: string | null
   /** An extra group for people who missed the round (#175). */
   is_makeup: boolean
+  /** The session it meets in. scheduled_at, minutes and location are then the session's. */
+  session_id: string | null
+  minutes: number | null
   members: PnmGroupMember[]
   hosts: PnmGroupHost[]
 }
@@ -65,6 +68,19 @@ export async function generatePnmGroups(
     stage,
     groups,
   })
+}
+
+/**
+ * Draw groups for whoever in a session has none yet, or with `redraw` start it
+ * over. A 409 if that would delete group notes and `delete_notes` is false.
+ */
+export function drawSessionGroups(input: {
+  session_id: string
+  groups?: number
+  redraw: boolean
+  delete_notes: boolean
+}): Promise<GenerateGroupsResult> {
+  return apiPost<GenerateGroupsResult>('/api/groups/draw-session', input)
 }
 
 export async function claimPnmGroupReviews(groupId: string): Promise<ClaimGroupResult> {

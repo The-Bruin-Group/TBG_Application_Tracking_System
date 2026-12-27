@@ -1,21 +1,23 @@
-import type { ApplicantPool } from '../types'
+import type { ApplicantPool, GroupPool } from '../types'
 import { MAX_GROUP_SIZE } from './groupMoves'
 
 const MIN_GROUP_SIZE = 2
 const DEFAULT_GROUP_SIZE = 5
+/** A pool smaller than this is mixed in with the other. */
+const MIN_POOL = 3
 
 export interface GroupPlan {
   /** The fewest and most groups these people can be drawn into. */
   min: number
   max: number
   groups: number
-  pools: { pool: ApplicantPool; groups: number; smallest: number; largest: number }[]
+  pools: { pool: GroupPool; groups: number; smallest: number; largest: number }[]
 }
 
 /**
  * What drawing these people into `wanted` groups would make, or null with nobody
- * to draw. Mirrors draw_pnm_groups, which does the drawing: each pool gets
- * its own groups, shared out by headcount.
+ * to draw. Mirrors draw_groups_core, which does the drawing: each pool gets
+ * its own groups, shared out by headcount, unless one has too few people.
  */
 export function planGroups(people: { pool: ApplicantPool }[], wanted: number | null): GroupPlan | null {
   if (people.length === 0) return null
@@ -30,6 +32,20 @@ export function planGroups(people: { pool: ApplicantPool }[], wanted: number | n
       usual: n && Math.max(1, Math.round(n / DEFAULT_GROUP_SIZE)),
     }
   }
+  const pool = (name: GroupPool, n: number, count: number) => ({
+    pool: name,
+    groups: count,
+    smallest: Math.floor(n / count),
+    largest: Math.ceil(n / count),
+  })
+
+  const smaller = Math.min(fresh, soph)
+  if (smaller > 0 && smaller < MIN_POOL) {
+    const { min, max, usual } = range(people.length)
+    const groups = Math.min(Math.max(wanted ?? usual, min), max)
+    return { min, max, groups, pools: [pool('mixed', people.length, groups)] }
+  }
+
   const f = range(fresh)
   const s = range(soph)
   const min = f.min + s.min
@@ -39,12 +55,6 @@ export function planGroups(people: { pool: ApplicantPool }[], wanted: number | n
   const share = Math.round((groups * fresh) / people.length)
   const freshGroups = Math.min(Math.max(share, f.min, groups - s.max), f.max, groups - s.min)
 
-  const pool = (name: ApplicantPool, n: number, count: number) => ({
-    pool: name,
-    groups: count,
-    smallest: Math.floor(n / count),
-    largest: Math.ceil(n / count),
-  })
   return {
     min,
     max,

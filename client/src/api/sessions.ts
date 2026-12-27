@@ -10,6 +10,12 @@ export type SessionStage = Extract<Stage, 'coffee_chat' | 'group_showcase'>
 export const isSessionStage = (stage: Stage | null | undefined): stage is SessionStage =>
   stage === 'coffee_chat' || stage === 'group_showcase'
 
+/** The session people are arriving for: the first that isn't over, or once all are, the last. */
+export function sessionAtDoor(sessions: { id: string; starts_at: string; minutes: number }[], now: number): string | null {
+  const next = sessions.find((s) => Date.parse(s.starts_at) + s.minutes * 60_000 > now)
+  return (next ?? sessions.at(-1))?.id ?? null
+}
+
 export interface SessionTime extends InterviewTime {
   is_makeup: boolean
 }

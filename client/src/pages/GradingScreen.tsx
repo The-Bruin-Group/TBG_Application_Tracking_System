@@ -5,6 +5,7 @@ import { checkInTimes } from '../lib/makeups'
 import {
   buildQueueGroups,
   groupProgress,
+  hostedGroupToOpen,
   groupWindow,
   orderQueueByGroups,
   pickNextGroup,
@@ -284,7 +285,7 @@ function RoundGrading({ stage }: { stage: Stage | null }) {
     () => groupProgress(isGroupStage ? pnmGroups : null, (id) => isDone(reviewFor.get(id)), user.id, checkIns),
     [isGroupStage, pnmGroups, reviewFor, isDone, user.id, checkIns],
   )
-  const hostedGroupId = groups.find((g) => g.hosting)?.id ?? null
+  const hostedGroupId = useMemo(() => hostedGroupToOpen(groups, Date.now()), [groups])
   const activeGroupLabel = groups.find((g) => g.id === selectedGroupId)?.label ?? null
 
   const doneCount = queue.filter((q) => q.done).length

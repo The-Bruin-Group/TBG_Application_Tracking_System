@@ -128,7 +128,7 @@ export async function updateSession(
 export async function deleteSession(env: Bindings, actor: Actor, sessionId: string) {
   requireAdmin(actor)
   const { error } = await serviceClient(env).from('round_sessions').delete().eq('id', sessionId)
-  if (error?.code === '23503') throw conflict('Someone has picked this session. Move them first.')
+  if (error?.code === '23503') throw conflict('Someone has picked this session, or it has groups. Clear those first.')
   if (error) throw new Error(`session delete failed: ${error.message}`)
 }
 
@@ -173,7 +173,7 @@ export async function mySession(env: Bindings, actor: Actor, cycleId: string) {
   const [sessions, attendance] = await Promise.all([
     db
       .from('round_sessions')
-      .select('id, is_makeup, starts_at, minutes, location, capacity, session_signups ( application_id )')
+      .select('id, is_makeup, starts_at, minutes, location, capacity, session_signups ( application_id ), pnm_groups ( id )')
       .eq('cycle_id', cycleId)
       .eq('stage', app.stage)
       .order('starts_at')
@@ -191,11 +191,13 @@ export async function mySession(env: Bindings, actor: Actor, cycleId: string) {
     location: string
     capacity: number
     session_signups: { application_id: string }[]
+    pnm_groups: { id: string }[]
   }[]
   if (rows.length === 0) return null
 
   const now = Date.now()
-  const isOpen = (s: { is_makeup: boolean }) => cycle[openColumn(app.stage, s.is_makeup)]
+  // Once its groups are drawn, a session takes nobody new and lets nobody go.
+  const isOpen = (s: (typeof rows)[number]) => s.pnm_groups.length === 0 && cycle[openColumn(app.stage, s.is_makeup)]
   const shown = ({ id, is_makeup, starts_at, minutes, location }: (typeof rows)[number]) =>
     ({ id, is_makeup, starts_at, minutes, location })
   const mine = rows.find((s) => s.session_signups.some((g) => g.application_id === app.id))

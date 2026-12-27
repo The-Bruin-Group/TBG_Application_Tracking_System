@@ -13,7 +13,7 @@ import { SessionRow } from '../components/sessions/SessionRow'
 import { Button, Card, EmptyState, SectionHeading, Spinner } from '../components/ui'
 import { useCycle } from '../context/CycleContext'
 import { byInterviewDay, interviewDay, interviewTimeRange } from '../lib/interviews'
-import { sessionScheduleQuery } from '../lib/queries'
+import { groupsQuery, makeupQuery, sessionScheduleQuery } from '../lib/queries'
 
 /** When this round's coffee chats or showcases run: set them, open sign-up, and place anyone who needs it. */
 export default function Sessions() {
@@ -54,7 +54,13 @@ export default function Sessions() {
     )
   }
 
-  const reload = () => queryClient.invalidateQueries({ queryKey: query.queryKey })
+  // Moving someone between sessions takes them out of their old one's group.
+  const reload = () =>
+    Promise.all([
+      queryClient.invalidateQueries({ queryKey: query.queryKey }),
+      queryClient.invalidateQueries({ queryKey: groupsQuery(cycle.id, stage).queryKey }),
+      queryClient.invalidateQueries({ queryKey: makeupQuery(cycle.id, stage).queryKey }),
+    ])
 
   async function run(action: () => Promise<void>, done: string): Promise<boolean> {
     setBusy(true)

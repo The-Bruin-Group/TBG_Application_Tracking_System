@@ -39,7 +39,7 @@ declare
     'activate_cycle', 'application_rankings', 'application_scores_adjusted',
     'batch_advance_candidates_for_actor', 'batch_set_candidate_status_for_actor',
     'claim_pnm_group_for_actor', 'close_cycle', 'create_cycle', 'delete_applicant_account',
-    'delete_cycle', 'deliberation_vote_tally', 'draw_pnm_groups',
+    'delete_cycle', 'deliberation_vote_tally', 'draw_pnm_groups', 'draw_session_groups',
     'get_candidate_deliberation_detail',
     'get_stage_deliberation_data', 'move_pnm_group_member_for_actor',
     'pairwise_admin_snapshot', 'pairwise_reviewer_progress', 'prune_pairwise_comparisons',

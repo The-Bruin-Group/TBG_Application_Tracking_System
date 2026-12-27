@@ -6,7 +6,9 @@ import { useSession } from '../context/SessionContext'
 import type { Application, Stage } from '../types'
 import { STAGE_LABELS, stageRevealsIdentity } from '../types'
 import { usePersistedToggle } from '../components/usePersistedToggle'
-import { applicationsQuery, attendanceQuery, groupsQuery } from '../lib/queries'
+import { isSessionStage, sessionAtDoor } from '../api/sessions'
+import { interviewShortTime } from '../lib/interviews'
+import { applicationsQuery, attendanceQuery, groupsQuery, sessionScheduleQuery } from '../lib/queries'
 import { ROSTER_HEADSHOTS_KEY } from '../lib/headshots'
 import { matchesPerson } from '../lib/personSearch'
 import {
@@ -61,6 +63,20 @@ export default function CheckIn() {
   const attendanceKey = attendanceQuery(cycle?.id, stage).queryKey
   const { data: attendance } = useQuery({ ...attendanceQuery(cycle?.id, stage), enabled: roundOpen })
 
+  // Where the round runs in sessions, the door list is one session's at a time.
+  const { data: schedule } = useQuery({
+    ...sessionScheduleQuery(cycle?.id, isSessionStage(stage) ? stage : null),
+    enabled: roundOpen && role === 'admin',
+  })
+  const sessions = useMemo(() => schedule?.sessions ?? [], [schedule])
+  // Null until the admin picks: the session on now, or the next one.
+  const [pickedSession, setPickedSession] = useState<string | null>(null)
+  const sessionId = pickedSession ?? sessionAtDoor(sessions, Date.now()) ?? 'all'
+  const sessionByApp = useMemo(
+    () => new Map(sessions.flatMap((s) => s.applicants.map((a) => [a.application_id, s] as const))),
+    [sessions],
+  )
+
   const [query, setQuery] = useState('')
   const [busyId, setBusyId] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -89,7 +105,7 @@ export default function CheckIn() {
         map.set(member.application_id, {
           label: group.label,
           hosts: group.hosts.map((h) => h.full_name),
-          makeup: group.is_makeup
+          makeup: group.is_makeup && !group.session_id
             ? [group.scheduled_at && formatDateTime(group.scheduled_at), group.location]
                 .filter(Boolean)
                 .join(' · ') || 'Time not set'
@@ -105,7 +121,7 @@ export default function CheckIn() {
   // they're still in it. Rejected candidates move to the decision stage and so
   // fall out of `app.stage === stage` already; withdrawn ones linger on their
   // stage, so exclude them explicitly.
-  const roster = useMemo(
+  const inRound = useMemo(
     () =>
       (apps ?? []).filter(
         (app) =>
@@ -114,6 +130,11 @@ export default function CheckIn() {
           app.status !== 'rejected',
       ),
     [apps, stage],
+  )
+
+  const roster = useMemo(
+    () => (sessionId === 'all' ? inRound : inRound.filter((app) => sessionByApp.get(app.id)?.id === sessionId)),
+    [inRound, sessionId, sessionByApp],
   )
 
   const visible = useMemo(() => roster.filter((app) => matchesPerson(app, query)), [roster, query])
@@ -230,6 +251,21 @@ export default function CheckIn() {
               className="w-72 max-w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs outline-none placeholder:text-slate-400 focus:border-bruin-800 focus:ring-1 focus:ring-bruin-800 transition"
             />
             <StageBadge stage={stage} />
+            {sessions.length > 0 && (
+              <select
+                aria-label="Session"
+                value={sessionId}
+                onChange={(e) => setPickedSession(e.target.value)}
+                className="max-w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-800 outline-none focus:border-bruin-800 focus:ring-1 focus:ring-bruin-800"
+              >
+                {sessions.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {[interviewShortTime(s.starts_at), s.is_makeup && 'Make-up', s.location].filter(Boolean).join(' · ')}
+                  </option>
+                ))}
+                <option value="all">Everyone in the round</option>
+              </select>
+            )}
           </div>
           <div className="flex items-center gap-3">
             {/* Only where identity is revealed: anywhere else the gate below
@@ -252,8 +288,12 @@ export default function CheckIn() {
           <Spinner label="Loading roster..." />
         ) : roster.length === 0 ? (
           <EmptyState
-            title="No candidates in this round"
-            hint="Once applicants advance into this round, they'll appear here to check in."
+            title={inRound.length > 0 ? 'Nobody has signed up for this session' : 'No candidates in this round'}
+            hint={
+              inRound.length > 0
+                ? 'Pick another session, or everyone in the round, above.'
+                : "Once applicants advance into this round, they'll appear here to check in."
+            }
           />
         ) : visible.length === 0 ? (
           <EmptyState title="No candidates match" hint="Try clearing the search." />
@@ -271,6 +311,7 @@ export default function CheckIn() {
               <tbody className="divide-y divide-slate-100">
                 {visible.map((app) => {
                   const group = groupByApp.get(app.id)
+                  const session = sessionByApp.get(app.id)
                   const checkedInAt = present.get(app.id)
                   const isPresent = checkedInAt !== undefined
                   const busy = busyId === app.id
@@ -312,6 +353,11 @@ export default function CheckIn() {
                           </div>
                         ) : (
                           <span className="text-xs text-slate-400">Unassigned</span>
+                        )}
+                        {sessions.length > 0 && sessionId === 'all' && (
+                          <div className="mt-1 text-[11px] text-slate-500">
+                            {session ? interviewShortTime(session.starts_at) : 'No session picked'}
+                          </div>
                         )}
                       </td>
                       <td className="px-5 py-3.5">
