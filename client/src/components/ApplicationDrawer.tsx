@@ -21,6 +21,7 @@ import { castDeliberationVote, getMyDeliberationVotes, type DeliberationVote } f
 import { WordCloud } from './WordCloud'
 import { HighlightedText } from './HighlightedText'
 import { extractKeywords, type WordFrequency } from '../lib/wordCloud'
+import { ownReviews } from '../lib/ownReviews'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { adjustedScoresQuery, applicationsQuery, deliberationDetailQuery, referralsQuery } from '../lib/queries'
 
@@ -164,11 +165,8 @@ export default function ApplicationDrawer({
   const nameById = useMemo(() => new Map(users.map((u) => [u.id, u.full_name])), [users])
   const nameFor = (id: string) => nameById.get(id) ?? 'Unknown'
 
-  // Only the signed-in reviewer's own notes for this round — never colleagues'.
-  const myReviews = useMemo(
-    () => (reviews ?? []).filter((r) => r.reviewer_id === user?.id && (scorecardStage === 'group_showcase' ? r.stage === 'group_showcase' || r.stage === 'final_round' : r.stage === scorecardStage)),
-    [reviews, user?.id, scorecardStage],
-  )
+  // Only the signed-in reviewer's own notes, never colleagues'.
+  const myReviews = useMemo(() => ownReviews(reviews ?? [], user?.id), [reviews, user?.id])
   const appReferrals = useMemo(
     () => (referrals ?? []).filter((r) => r.application_id === app.id),
     [referrals, app.id],
@@ -404,7 +402,7 @@ export default function ApplicationDrawer({
             </>
           )}
 
-          {/* Review rounds: personal notes, the aggregate word cloud, and scores. */}
+          {/* Review rounds: scores and the aggregate word cloud. */}
           {isReviewRound && (
             <>
               {scorecardStage === 'group_showcase' && (
@@ -462,56 +460,57 @@ export default function ApplicationDrawer({
                   />
                 </section>
               )}
-
-              <section>
-                <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500">
-                  Your notes
-                </h3>
-                {myReviews.length > 0 ? (
-                  <div className="mt-2 space-y-4">
-                    {myReviews.map((review) => (
-                      <div key={review.id}>
-                        {scorecardStage === 'group_showcase' && (
-                          <div className="mb-2 text-xs font-bold text-bruin-900">
-                            {STAGE_LABELS[review.stage]}
-                          </div>
-                        )}
-                        <div className="flex flex-wrap gap-1.5">
-                          {reviewCategories(review.stage, review.scores).map((category) => (
-                            <ScoreChip
-                              key={category.id}
-                              label={category.label}
-                              value={review.scores[category.id] ?? null}
-                            />
-                          ))}
-                        </div>
-                        {ROUND_CONFIG[review.stage].noteFields.map((field) => {
-                          const text = review.note_fields[field.id]
-                          if (!text) return null
-                          const labelled = ROUND_CONFIG[review.stage].noteFields.length > 1
-                          return (
-                            <div key={field.id} className="mt-1.5">
-                              {labelled && (
-                                <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">
-                                  {field.label}
-                                </div>
-                              )}
-                              <p className="text-sm leading-relaxed text-slate-600">
-                                <HighlightedText text={text} terms={selectedTerm?.surfaceForms ?? null} />
-                              </p>
-                            </div>
-                          )
-                        })}
-                      </div>
-                    ))}
-                  </div>
-                ) : (
-                  <p className="mt-2 text-sm text-slate-500">
-                    You haven&rsquo;t recorded notes for this round yet.
-                  </p>
-                )}
-              </section>
             </>
+          )}
+
+          {/* Every round's, so they stay readable once the candidate moves on. */}
+          {(isReviewRound || myReviews.length > 0) && (
+            <section>
+              <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+                Your notes
+              </h3>
+              {myReviews.length > 0 ? (
+                <div className="mt-2 space-y-4">
+                  {myReviews.map((review) => (
+                    <div key={review.id}>
+                      <div className="mb-2 text-xs font-bold text-bruin-900">
+                        {STAGE_LABELS[review.stage]}
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {reviewCategories(review.stage, review.scores).map((category) => (
+                          <ScoreChip
+                            key={category.id}
+                            label={category.label}
+                            value={review.scores[category.id] ?? null}
+                          />
+                        ))}
+                      </div>
+                      {ROUND_CONFIG[review.stage].noteFields.map((field) => {
+                        const text = review.note_fields[field.id]
+                        if (!text) return null
+                        const labelled = ROUND_CONFIG[review.stage].noteFields.length > 1
+                        return (
+                          <div key={field.id} className="mt-1.5">
+                            {labelled && (
+                              <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">
+                                {field.label}
+                              </div>
+                            )}
+                            <p className="text-sm leading-relaxed text-slate-600">
+                              <HighlightedText text={text} terms={selectedTerm?.surfaceForms ?? null} />
+                            </p>
+                          </div>
+                        )
+                      })}
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <p className="mt-2 text-sm text-slate-500">
+                  You haven&rsquo;t recorded any notes on this candidate yet.
+                </p>
+              )}
+            </section>
           )}
 
           {isAdmin && (
