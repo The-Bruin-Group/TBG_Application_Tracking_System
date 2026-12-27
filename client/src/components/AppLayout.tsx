@@ -1,5 +1,5 @@
 import { useEffect, useState, type ComponentType } from 'react'
-import { NavLink, Outlet, useLocation } from 'react-router-dom'
+import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { useSession } from '../context/SessionContext'
 import { useCycle } from '../context/CycleContext'
 import type { Cycle, Role, Stage } from '../types'
@@ -173,6 +173,7 @@ export function getNavGroups(role: Role, currentStage?: Stage | null) {
  */
 function AccountBlock() {
   const { user, role, signOut } = useSession()
+  const navigate = useNavigate()
   const [avatarUrl, setAvatarUrl] = useState<string | null>(null)
 
   // The avatars bucket is private, so the stored path needs signing before it
@@ -201,7 +202,11 @@ function AccountBlock() {
         </div>
       </div>
       <button
-        onClick={signOut}
+        onClick={async () => {
+          await signOut()
+          // Whoever signs in next starts at their own home page, not on this one.
+          navigate('/')
+        }}
         className="rounded-md border border-slate-200 px-2 py-1 text-xs font-medium text-slate-600 transition hover:bg-slate-50"
       >
         Sign out

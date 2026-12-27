@@ -24,6 +24,7 @@ import {
   StatusBadge,
   formatDate,
   formatDateTime,
+  formatDeadline,
 } from '../components/ui'
 import { CheckIcon } from '../components/icons'
 
@@ -99,7 +100,7 @@ export default function ApplicantProgress() {
   if (!app) {
     const hint =
       status === 'open' && activeCycle
-        ? `Apply to ${activeCycle.name} by ${formatDateTime(activeCycle.applications_close_at)}. Your progress will appear here once you submit.`
+        ? `Apply to ${activeCycle.name} by ${formatDeadline(activeCycle.applications_close_at)}. Your progress will appear here once you submit.`
         : status === 'upcoming' && activeCycle
           ? `Applications for ${activeCycle.name} open ${formatDateTime(activeCycle.applications_open_at)}.`
           : status === 'closed' && activeCycle
@@ -316,7 +317,14 @@ export default function ApplicantProgress() {
 
       <Card className="px-6 py-5">
         <div className="flex flex-wrap items-center justify-between gap-4">
-          <h4 className="text-xs font-semibold uppercase tracking-wider text-slate-500">Options</h4>
+          <div>
+            <h4 className="text-xs font-semibold uppercase tracking-wider text-slate-500">Options</h4>
+            {!isDecided && status === 'open' && activeCycle && cycle?.id === activeCycle.id && (
+              <p className="mt-1 text-xs text-slate-500">
+                You can edit your application until {formatDeadline(activeCycle.applications_close_at)}.
+              </p>
+            )}
+          </div>
           <div className="flex flex-wrap items-center gap-3">
             {!isDecided && (
               <>

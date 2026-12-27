@@ -2,8 +2,10 @@ import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   answerIsValid,
+  answersProblem,
   applicationWindow,
   fieldEnabled,
+  filesProblem,
   gpaQuestion,
   gradYearRange,
   majorOptions,
@@ -128,6 +130,33 @@ describe('checkbox answers', () => {
   })
   it('drops options the admin has since removed', () => {
     assert.equal(toggleOption('Gone', 'Finance', options), 'Finance')
+  })
+})
+
+describe('answersProblem', () => {
+  const q = { id: 'a', prompt: 'Why us?', type: 'text' as const, options: [], is_required: true, word_limit: 3 }
+  const long = { ...q, id: 'b', prompt: 'x'.repeat(200) }
+  it('names the first question with a problem, and says what it is', () => {
+    assert.equal(answersProblem([q, long], { a: 'one two', b: 'fine' }), null)
+    assert.equal(answersProblem([q, long], { b: 'fine' }), 'Please answer \u201cWhy us?\u201d')
+    assert.equal(
+      answersProblem([q], { a: 'one two three four' }),
+      'Your answer is 4 words, over the 3-word limit, for \u201cWhy us?\u201d',
+    )
+    assert.equal(answersProblem([q, long], { a: 'one' }), `Please answer \u201c${'x'.repeat(80)}\u2026\u201d`)
+  })
+  it('asks again when the chosen option is gone', () => {
+    const choice = { ...q, type: 'dropdown' as const, options: ['A'] }
+    assert.match(answersProblem([choice], { a: 'B' })!, /options have changed.*Why us/)
+  })
+})
+
+describe('filesProblem', () => {
+  const form = { resume_filename: 'r.pdf', name_blocked_resume_filename: '', headshot_filename: '' }
+  it('names the missing files, but not one the cycle does not ask for', () => {
+    assert.equal(filesProblem(form, {}), 'Please upload: name-blocked resume, headshot photo.')
+    assert.equal(filesProblem(form, { headshot: { enabled: false } }), 'Please upload: name-blocked resume.')
+    assert.equal(filesProblem({ ...form, name_blocked_resume_filename: 'b', headshot_filename: 'h' }, {}), null)
   })
 })
 

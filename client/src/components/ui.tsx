@@ -624,6 +624,18 @@ export function formatDateTime(iso: string) {
   })
 }
 
+/** A deadline, with the weekday and time zone so nobody has to guess either. */
+export function formatDeadline(iso: string) {
+  return new Date(iso).toLocaleString(undefined, {
+    weekday: 'short',
+    month: 'short',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+    timeZoneName: 'short',
+  })
+}
+
 export function getVoteButtonClasses(score: number, isSelected: boolean) {
   if (!isSelected) {
     return 'border-slate-300 bg-white text-slate-600 hover:border-slate-400 hover:bg-slate-50'
