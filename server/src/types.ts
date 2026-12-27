@@ -325,6 +325,37 @@ export const MyInterviewSchema = z.object({
   slot_id: z.string().uuid().nullable(),
 })
 
+/** The rounds that run in sessions, and the two kinds of session. Only coffee chats have make-ups. */
+export const SessionStageEnum = z.enum(['coffee_chat', 'group_showcase'])
+const SessionKindSchema = z.object({
+  cycle_id: z.string().uuid(),
+  stage: SessionStageEnum,
+  is_makeup: z.boolean(),
+})
+const COFFEE_CHAT_ONLY = { message: 'Only coffee chats have make-ups.' }
+const makeupFits = (v: { stage: string; is_makeup: boolean }) => !v.is_makeup || v.stage === 'coffee_chat'
+const SessionRoom = {
+  location: z.string().trim().max(200),
+  capacity: z.number().int().min(1).max(500),
+}
+export const SessionsQuerySchema = z.object({ cycle_id: z.string().uuid(), stage: SessionStageEnum })
+export const SessionCreateSchema = SessionKindSchema.extend({
+  starts_at: z.string().datetime({ offset: true }),
+  minutes: z.number().int().min(5).max(480),
+  ...SessionRoom,
+}).refine(makeupFits, COFFEE_CHAT_ONLY)
+export const SessionUpdateSchema = z.object(SessionRoom)
+export const SessionOpenSchema = SessionKindSchema.extend({ open: z.boolean() }).refine(makeupFits, COFFEE_CHAT_ONLY)
+/** No session takes them out. */
+export const SessionSignupSchema = z.object({
+  application_id: z.string().uuid(),
+  session_id: z.string().uuid().nullable(),
+})
+export const MySessionSchema = z.object({
+  cycle_id: z.string().uuid(),
+  session_id: z.string().uuid().nullable(),
+})
+
 export const ReviewSaveSchema = z.object({
   applicationId: z.string().uuid().optional(),
   application_id: z.string().uuid().optional(),

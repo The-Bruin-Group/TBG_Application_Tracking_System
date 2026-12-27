@@ -1,6 +1,7 @@
 import { listApplications, listUsers } from '../api/applications'
 import { listAttendance, type AttendanceRecord } from '../api/attendance'
 import { listGroupableApplicants, listGroupNotes, listMakeupApplicationIds, listPnmGroups, type PnmGroup, type PnmGroupMember } from '../api/groups'
+import { getMySession, getSessionSchedule, type SessionStage } from '../api/sessions'
 import { getBookedInterviews, getInterviewSchedule, getMyInterview } from '../api/interviews'
 import { listReferrals } from '../api/referrals'
 import { listRoundSignups, type RoundSignup } from '../api/roundSignups'
@@ -313,6 +314,22 @@ export function myInterviewQuery(cycleId: string | undefined, userId: string) {
   return {
     queryKey: ['my-interview', cycleId, userId] as const,
     queryFn: () => getMyInterview(cycleId!),
+  }
+}
+
+/** A round's sessions, sign-ups and who has yet to pick (admin). */
+export function sessionScheduleQuery(cycleId: string | undefined, stage: SessionStage | null) {
+  return {
+    queryKey: ['session-schedule', cycleId, stage] as const,
+    queryFn: () => getSessionSchedule(cycleId!, stage!),
+  }
+}
+
+/** An applicant's own session this round and the ones they could pick. */
+export function mySessionQuery(cycleId: string | undefined, userId: string) {
+  return {
+    queryKey: ['my-session', cycleId, userId] as const,
+    queryFn: () => getMySession(cycleId!),
   }
 }
 

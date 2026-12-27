@@ -6,12 +6,12 @@ import {
   setInterviewer,
   setInterviewerLimits,
   setInterviewsOpen,
-  type InterviewSlot,
 } from '../api/interviews'
 import { InterviewerEditor } from '../components/interviews/InterviewerEditor'
 import { InterviewerLimits } from '../components/interviews/InterviewerLimits'
 import { InterviewSlotForm } from '../components/interviews/InterviewSlotForm'
 import { Button, Card, EmptyState, SectionHeading, Spinner } from '../components/ui'
+import { SlotPicker } from '../components/interviews/SlotPicker'
 import { useCycle } from '../context/CycleContext'
 import { byInterviewDay, interviewDay, interviewTimeRange } from '../lib/interviews'
 import { bookedInterviewsQuery, interviewScheduleQuery, teamQuery } from '../lib/queries'
@@ -250,43 +250,5 @@ export default function Interviews() {
         ))
       )}
     </div>
-  )
-}
-
-/** Picking a time acts at once, so it goes back to its prompt afterwards. */
-function SlotPicker({
-  label,
-  prompt,
-  slots,
-  disabled,
-  onPick,
-}: {
-  label: string
-  prompt: string
-  slots: InterviewSlot[]
-  disabled: boolean
-  onPick: (slotId: string) => void
-}) {
-  return (
-    <select
-      aria-label={label}
-      value=""
-      disabled={disabled || slots.length === 0}
-      onChange={(e) => onPick(e.target.value)}
-      className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-800 outline-none focus:border-bruin-800 focus:ring-1 focus:ring-bruin-800 disabled:text-slate-400"
-    >
-      <option value="" disabled>
-        {slots.length === 0 ? 'No free times' : prompt}
-      </option>
-      {byInterviewDay(slots).map(([day, daySlots]) => (
-        <optgroup key={day} label={day}>
-          {daySlots.map((s) => (
-            <option key={s.id} value={s.id}>
-              {[interviewTimeRange(s.starts_at, s.minutes), s.location].filter(Boolean).join(' · ')}
-            </option>
-          ))}
-        </optgroup>
-      ))}
-    </select>
   )
 }
