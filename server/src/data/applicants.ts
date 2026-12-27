@@ -33,7 +33,8 @@ export async function listApplications(env: Bindings, actor: Actor, cycleId: str
     .eq('cycle_id', cycleId)
     .order('full_name')
   if (error) throw new Error(`applications read failed: ${error.message}`)
-  const apps = rows ?? []
+  // Members don't see where they stand themselves.
+  const apps = (rows ?? []).filter((a) => isAdmin(actor) || !ownsApplication(actor, a as { applicant_id: string | null }))
   if (apps.length === 0) return []
 
   const ids = apps.map((a) => a.id as string)

@@ -1,4 +1,4 @@
-import type { Bindings, StaffRole } from '../types'
+import type { Bindings, Role } from '../types'
 import type { Actor } from '../authz/actor'
 import { forgetActor } from '../authz/actor'
 import { HttpError, conflict, notFound } from '../authz/errors'
@@ -20,14 +20,16 @@ function domainRefusal(error: { code?: string; message?: string }): HttpError | 
 }
 
 /**
- * Make a user an admin or a member. Admin only.
+ * Make a user an admin or a member, or take their club access away by making them
+ * an applicant again. Admin only. What they graded stays; interviews they had
+ * still to run are released by release_former_interviewer().
  *
  * A user id that matches no one is a 404 — the old route's update matched zero
  * rows and answered 204. The changed user's cached actor is dropped so the new
  * role applies to their next request here (other isolates catch up within the
  * actor cache's 15 seconds).
  */
-export async function setStaffRole(env: Bindings, actor: Actor, userId: string, role: StaffRole): Promise<void> {
+export async function setStaffRole(env: Bindings, actor: Actor, userId: string, role: Role): Promise<void> {
   requireAdmin(actor)
 
   const { data, error } = await serviceClient(env)

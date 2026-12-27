@@ -48,6 +48,8 @@ export default function Team() {
 
   const [saving, setSaving] = useState<string | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
+  /** Whose club access is about to be taken away. */
+  const [removing, setRemoving] = useState<string | null>(null)
 
   // Admin name repair. Invites made before the form collected first/last could
   // land a mangled name, and the owner may not have signed in to fix it.
@@ -88,6 +90,7 @@ export default function Team() {
     setActionError(null)
     const { error } = await setUserRole(userId, role)
     if (error) setActionError(error)
+    setRemoving(null)
     setSaving(null)
     refetch()
   }
@@ -233,7 +236,15 @@ export default function Team() {
                     <select
                       value={row.user.role}
                       disabled={locked || saving === row.user.id}
-                      onChange={(e) => changeRole(row.user.id, e.target.value as Role)}
+                      onChange={(e) => {
+                        const role = e.target.value as Role
+                        if (role === 'applicant') setRemoving(row.user.id)
+                        else {
+                          setRemoving(null)
+                          changeRole(row.user.id, role)
+                        }
+                      }}
+                      aria-label={`Role for ${row.user.full_name}`}
                       className="rounded-md border border-slate-300 px-2.5 py-1.5 text-sm text-slate-700 disabled:bg-slate-50 disabled:text-slate-400"
                     >
                       {ASSIGNABLE.map((r) => (
@@ -249,6 +260,25 @@ export default function Team() {
                       </span>
                     )}
                   </div>
+                  {removing === row.user.id && (
+                    <div
+                      role="alert"
+                      className="flex w-full flex-wrap items-center gap-3 rounded-lg border border-warning/30 bg-warning-bg px-3 py-2 text-sm text-warning-fg"
+                    >
+                      <span className="min-w-0 flex-1">
+                        Remove {row.user.full_name}’s club access? Their grading is kept, and you can add them back
+                        above.
+                        {cycle?.current_stage === 'application' && row.assigned > row.complete &&
+                          ` They have ${row.assigned - row.complete} unfinished comparisons: use Offload backlog in Pairwise Generator to hand those on.`}
+                      </span>
+                      <Button size="sm" variant="danger" onClick={() => changeRole(row.user.id, 'applicant')} disabled={saving === row.user.id}>
+                        {saving === row.user.id ? 'Removing…' : 'Remove access'}
+                      </Button>
+                      <Button size="sm" variant="secondary" onClick={() => setRemoving(null)} disabled={saving === row.user.id}>
+                        Cancel
+                      </Button>
+                    </div>
+                  )}
                 </li>
               )
             })}

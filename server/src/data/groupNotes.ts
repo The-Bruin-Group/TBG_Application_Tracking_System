@@ -1,7 +1,7 @@
-import type { Bindings } from '../types'
+import type { Bindings, Stage } from '../types'
 import type { Actor } from '../authz/actor'
 import { HttpError, notFound } from '../authz/errors'
-import { requirePhase, type RoundPhase } from '../authz/phase'
+import { requireCurrentRound, requirePhase, type RoundPhase } from '../authz/phase'
 import { isAdmin, requireStaff } from '../authz/policies'
 import { serviceClient } from './client'
 
@@ -20,22 +20,25 @@ export async function myGroupNote(env: Bindings, actor: Actor, groupId: string) 
 
 /**
  * Save the caller's own note on a showcase group, on the same terms as a review:
- * staff only, never anyone else's, and members only while the round is grading
- * or deliberating. A blank note deletes theirs.
+ * staff only, never anyone else's, and members only while that round is running, and
+ * grading or deliberating. A blank note deletes theirs.
  */
 export async function saveGroupNote(env: Bindings, actor: Actor, groupId: string, text: string) {
   requireStaff(actor)
   const db = serviceClient(env)
   const { data, error } = await db
     .from('pnm_groups')
-    .select('stage, cycles ( current_phase )')
+    .select('stage, cycles ( current_stage, current_phase )')
     .eq('id', groupId)
     .maybeSingle()
   if (error) throw new Error(`group lookup failed: ${error.message}`)
   if (!data) throw notFound('Group not found')
-  const group = data as unknown as { stage: string; cycles: { current_phase: RoundPhase } }
+  const group = data as unknown as { stage: Stage; cycles: { current_stage: Stage; current_phase: RoundPhase } }
   if (group.stage !== 'group_showcase') throw new HttpError(422, 'Group notes are for Group Showcase only')
-  if (!isAdmin(actor)) requirePhase(group.cycles, ['grading', 'deliberation'], 'group notes')
+  if (!isAdmin(actor)) {
+    requireCurrentRound(group.cycles, group.stage, 'Group notes')
+    requirePhase(group.cycles, ['grading', 'deliberation'], 'group notes')
+  }
 
   const notes = text.trim()
   const { error: writeError } = notes

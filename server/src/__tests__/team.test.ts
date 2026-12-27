@@ -160,6 +160,13 @@ describe('team', () => {
       assert.equal(eqFilter(captured.roleUpdates[0].url, 'id'), MEMBER.id)
     })
 
+    it('takes club access away, and the next request is refused', async () => {
+      assert.notEqual((await call('GET', '/api/team/members', MEMBER.id)).status, 403)
+      assert.equal((await call('PATCH', `/api/team/roles/${MEMBER.id}`, ADMIN.id, { role: 'applicant' })).status, 204)
+      assert.equal((await call('GET', '/api/team/members', MEMBER.id)).status, 403)
+      assert.equal((await call('PATCH', `/api/team/roles/${MEMBER.id}`, ADMIN.id, { role: 'owner' })).status, 422)
+    })
+
     it('an unknown user is 404 instead of a 204 that changed nothing; a malformed id too', async () => {
       assert.equal((await call('PATCH', `/api/team/roles/${crypto.randomUUID()}`, ADMIN.id, { role: 'admin' })).status, 404)
       assert.equal((await call('PATCH', '/api/team/roles/not-a-user', ADMIN.id, { role: 'admin' })).status, 404)

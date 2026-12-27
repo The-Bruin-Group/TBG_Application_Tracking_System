@@ -21,6 +21,7 @@ interface Captured {
 }
 let captured: Captured
 let phase: string
+let applicantId: string
 let upsertError: { code: string; message: string } | null
 
 const realFetch = globalThis.fetch
@@ -40,7 +41,7 @@ function installStub() {
       if (eqFilter(url, 'id') !== APP_ID) return pgrst(init, null)
       return pgrst(init, {
         id: APP_ID,
-        applicant_id: APPLICANT.id,
+        applicant_id: applicantId,
         cycle_id: 'cycle-1',
         cycle: { current_stage: 'coffee_chat', current_phase: phase, applications_close_at: null },
       })
@@ -71,6 +72,7 @@ describe('PUT /api/reviews', () => {
   beforeEach(() => {
     clearActorCache()
     phase = 'grading'
+    applicantId = APPLICANT.id
     upsertError = null
     installStub()
   })
@@ -120,6 +122,24 @@ describe('PUT /api/reviews', () => {
       assert.equal(res.status, 200, p)
     }
     assert.equal(captured.upserts.length, 2)
+  })
+
+  it('a member can’t change another round’s review, whatever the phase; an admin can', async () => {
+    for (const stage of ['application', 'group_showcase', 'final_round']) {
+      const res = await put(MEMBER.id, { ...DRAFT, stage })
+      assert.equal(res.status, 409, stage)
+      assert.match(((await res.json()) as { detail: string }).detail, /that round isn't running/)
+    }
+    assert.equal(captured.upserts.length, 0)
+    assert.equal((await put(ADMIN.id, { ...DRAFT, stage: 'group_showcase' })).status, 200)
+  })
+
+  it('nobody reviews their own application, admins included', async () => {
+    for (const who of [MEMBER, ADMIN]) {
+      applicantId = who.id
+      assert.equal((await put(who.id, DRAFT)).status, 403)
+    }
+    assert.equal(captured.upserts.length, 0)
   })
 
   it('an admin may correct a review in any phase', async () => {

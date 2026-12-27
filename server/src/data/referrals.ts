@@ -1,8 +1,8 @@
 import type { Bindings, ReferralSavePayload } from '../types'
 import type { Actor } from '../authz/actor'
 import { HttpError, forbidden, notFound } from '../authz/errors'
-import { isAdmin, requireStaff } from '../authz/policies'
-import { findApplicationContext } from './applications'
+import { isAdmin, refuseOwnApplication, requireStaff } from '../authz/policies'
+import { findApplicationContext, withoutOwn } from './applications'
 import { serviceClient } from './client'
 import { pick } from './shape'
 
@@ -36,6 +36,7 @@ export async function saveReferral(
   requireStaff(actor)
 
   const app = await findApplicationContext(env, input.application_id)
+  refuseOwnApplication(actor, app)
   if (app.cycle_id !== input.cycle_id) {
     throw new HttpError(422, 'application is not in that cycle')
   }
@@ -92,7 +93,7 @@ export async function deleteReferral(env: Bindings, actor: Actor, referralId: st
 
 /**
  * Every referral written in a cycle, newest first, with author names (staff —
- * the old referrals_read_staff policy; the "who referred this candidate" view).
+ * the "who referred this candidate" view), less any about the member asking.
  */
 export async function listReferrals(env: Bindings, actor: Actor, cycleId: string) {
   requireStaff(actor)
@@ -102,5 +103,5 @@ export async function listReferrals(env: Bindings, actor: Actor, cycleId: string
     .eq('cycle_id', cycleId)
     .order('created_at', { ascending: false })
   if (error) throw new Error(`referrals read failed: ${error.message}`)
-  return data ?? []
+  return withoutOwn(env, actor, data ?? [])
 }

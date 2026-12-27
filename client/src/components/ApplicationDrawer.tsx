@@ -17,7 +17,7 @@ import { listReviews } from '../api/applications'
 import { DeliberationResumePanel } from './deliberation/DeliberationResumePanel'
 import { LoadWarning, Spinner } from './ui'
 import { failedLoads } from '../lib/failedLoads'
-import { voteRound } from '../lib/deliberationVotes'
+import { isVoteOpen, voteRound } from '../lib/deliberationVotes'
 import { getRoundReviewNotes } from '../api/scoring'
 import { castDeliberationVote, getMyDeliberationVotes, type DeliberationVote } from '../api/deliberation'
 import { WordCloud } from './WordCloud'
@@ -333,7 +333,7 @@ export default function ApplicationDrawer({
             </LoadWarning>
           )}
           {/* Deliberation phase voting for members and admins */}
-          {cycle?.current_phase === 'deliberation' && (
+          {cycle?.current_phase === 'deliberation' && (isAdmin || isVoteOpen(voteStage, cycle.current_stage)) && (
             <section className="rounded-2xl border border-bruin-200 bg-bruin-50/60 p-4 shadow-xs">
               <div className="flex items-center justify-between gap-2">
                 <div>

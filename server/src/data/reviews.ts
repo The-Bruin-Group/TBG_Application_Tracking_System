@@ -1,8 +1,8 @@
 import type { Bindings, ReviewSavePayload } from '../types'
 import type { Actor } from '../authz/actor'
 import { HttpError } from '../authz/errors'
-import { requirePhase } from '../authz/phase'
-import { isAdmin, requireStaff } from '../authz/policies'
+import { requireCurrentRound, requirePhase } from '../authz/phase'
+import { isAdmin, refuseOwnApplication, requireStaff } from '../authz/policies'
 import { findApplicationContext } from './applications'
 import { serviceClient } from './client'
 import { pick } from './shape'
@@ -77,8 +77,9 @@ export function coalesceNoteFields(stage: string, fields: Record<string, string>
  *
  * Replaces reviews_write_own + protect_review_phase (dropped in stage 3d):
  *   - staff only, and the review is always the actor's own;
- *   - non-admins only while the application's cycle is grading or deliberating
- *     (admins may correct a review in any phase);
+ *   - never of their own application;
+ *   - non-admins only in the round the application's cycle is running, while it
+ *     is grading or deliberating (admins may correct a review at any time);
  *   - a draft save never clears submitted_at — it is only ever set, on submit.
  */
 export async function saveReview(
@@ -89,7 +90,9 @@ export async function saveReview(
   requireStaff(actor)
 
   const app = await findApplicationContext(env, input.application_id)
+  refuseOwnApplication(actor, app)
   if (!isAdmin(actor)) {
+    requireCurrentRound(app.cycle, input.stage, 'Reviews')
     requirePhase(app.cycle, ['grading', 'deliberation'], 'reviews')
   }
 

@@ -1,6 +1,7 @@
 import { REVIEWER_COMPARISON_CAP } from '../types'
 import type {
   Bindings,
+  Stage,
   PairwiseAssignmentsPayload,
   PairwisePrunePayload,
   PairwiseReassignReviewerPayload,
@@ -9,9 +10,11 @@ import type {
 } from '../types'
 import type { Actor } from '../authz/actor'
 import { HttpError, notFound } from '../authz/errors'
-import { requirePhase, type RoundPhase } from '../authz/phase'
+import { requireCurrentRound, requirePhase, type RoundPhase } from '../authz/phase'
 import { isAdmin, requireAdmin, requireStaff } from '../authz/policies'
+import { refuseOwnAmong } from './applications'
 import { serviceClient } from './client'
+import { chunks } from './shape'
 
 const sortedPair = (a: string, b: string): [string, string] => (a < b ? [a, b] : [b, a])
 
@@ -74,16 +77,28 @@ async function enforceReviewerCap(
   }
 }
 
+/** The applications these reviewers sent in themselves, to who sent them. */
+async function applicantsAmong(env: Bindings, reviewerIds: string[]): Promise<Map<string, string>> {
+  const owner = new Map<string, string>()
+  for (const ids of chunks([...new Set(reviewerIds)])) {
+    const { data, error } = await serviceClient(env).from('applications').select('id, applicant_id').in('applicant_id', ids)
+    if (error) throw new Error(`reviewer applications read failed: ${error.message}`)
+    for (const a of data ?? []) owner.set(a.id as string, a.applicant_id as string)
+  }
+  return owner
+}
+
 /**
  * Insert planned comparisons (admin only). Each pair is stored with the smaller
  * id first (the table's check), and a pair a reviewer already holds is skipped.
- * Nothing is written if any reviewer would end up over the cap.
+ * Nothing is written if any reviewer would end up over the cap. A reviewer's own
+ * application is left out of their comparisons.
  */
 export async function createAssignments(env: Bindings, actor: Actor, input: PairwiseAssignmentsPayload) {
   requireAdmin(actor)
   if (input.assignments.length === 0) return { success: true, inserted: 0 }
 
-  const rows = input.assignments.map((a) => {
+  const planned = input.assignments.map((a) => {
     const [first, second] = sortedPair(a.application_a_id, a.application_b_id)
     return {
       cycle_id: a.cycle_id,
@@ -93,6 +108,11 @@ export async function createAssignments(env: Bindings, actor: Actor, input: Pair
       application_b_id: second,
     }
   })
+
+  // The browser plans without knowing whose application is whose.
+  const ownedBy = await applicantsAmong(env, planned.map((r) => r.reviewer_id))
+  const rows = planned.filter((r) => ownedBy.get(r.application_a_id) !== r.reviewer_id && ownedBy.get(r.application_b_id) !== r.reviewer_id)
+  if (rows.length === 0) return { success: true, inserted: 0 }
 
   await enforceReviewerCap(env, rows)
 
@@ -177,7 +197,8 @@ const SUBMIT_COLUMNS = ['winner_application_id', 'reason_tags', 'notes', 'submit
  * these are the only checks:
  *   - staff only; a member submits only comparisons assigned to them. Someone
  *     else's comparison is a 404, as it was when RLS hid it from them;
- *   - members only while the cycle is grading (admins may correct any time);
+ *   - members only while the resume round is grading (admins may correct any time);
+ *   - nobody judges a comparison they are in;
  *   - only SUBMIT_COLUMNS are written, so the pair and reviewer can't change,
  *     and submitted_at is always set, so a submit can't un-submit.
  */
@@ -192,7 +213,7 @@ export async function submitComparison(
 
   const { data: comp, error: fetchError } = await db
     .from('pairwise_comparisons')
-    .select('id, reviewer_id, application_a_id, application_b_id, cycle:cycles(current_phase)')
+    .select('id, reviewer_id, application_a_id, application_b_id, cycle:cycles(current_stage, current_phase)')
     .eq('id', comparisonId)
     .maybeSingle()
   if (fetchError) throw new Error(`comparison lookup failed: ${fetchError.message}`)
@@ -200,8 +221,11 @@ export async function submitComparison(
   const admin = isAdmin(actor)
   if (!comp || (!admin && comp.reviewer_id !== actor.id)) throw notFound('Comparison not found')
   if (!admin) {
-    requirePhase(comp.cycle as unknown as { current_phase: RoundPhase }, ['grading'], 'pairwise comparisons')
+    const cycle = comp.cycle as unknown as { current_stage: Stage; current_phase: RoundPhase }
+    requireCurrentRound(cycle, 'application', 'Comparisons')
+    requirePhase(cycle, ['grading'], 'pairwise comparisons')
   }
+  await refuseOwnAmong(env, actor, [comp.application_a_id, comp.application_b_id])
 
   if (![comp.application_a_id, comp.application_b_id].includes(input.winner_application_id)) {
     throw new HttpError(422, 'winner must be one of the compared applications')

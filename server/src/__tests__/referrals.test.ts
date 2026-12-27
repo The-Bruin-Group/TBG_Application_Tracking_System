@@ -28,6 +28,9 @@ interface Captured {
 let captured: Captured
 let upsertError: { code: string; message: string } | null
 
+/** Whose application APP_ID is. */
+let applicantId: string = APPLICANT.id
+
 const realFetch = globalThis.fetch
 
 function installStub() {
@@ -44,7 +47,7 @@ function installStub() {
       if (eqFilter(url, 'id') !== APP_ID) return pgrst(init, null)
       return pgrst(init, {
         id: APP_ID,
-        applicant_id: APPLICANT.id,
+        applicant_id: applicantId,
         cycle_id: CYCLE_ID,
         cycle: { current_stage: 'application', current_phase: 'grading', applications_close_at: null },
       })
@@ -82,7 +85,18 @@ describe('referrals', () => {
   })
 
   describe('PUT /api/referrals', () => {
-    it('401 without a token', async () => {
+    it('nobody refers themselves', async () => {
+    applicantId = MEMBER.id
+    try {
+      const body = { cycle_id: CYCLE_ID, application_id: APP_ID, body: 'Great' }
+      assert.equal((await call('PUT', '/api/referrals', MEMBER.id, body)).status, 403)
+      assert.equal(captured.upserts.length, 0)
+    } finally {
+      applicantId = APPLICANT.id
+    }
+  })
+
+  it('401 without a token', async () => {
       assert.equal((await call('PUT', '/api/referrals', null, SAVE)).status, 401)
     })
 

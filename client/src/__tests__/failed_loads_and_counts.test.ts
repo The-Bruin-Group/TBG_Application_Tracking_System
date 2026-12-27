@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
-import { voteRound } from '../lib/deliberationVotes.ts'
+import { isVoteOpen, voteRound } from '../lib/deliberationVotes.ts'
 import { roundBrief } from '../lib/memberQueue.ts'
 import { isMissingChunk } from '../lib/missingChunk.ts'
 
@@ -17,6 +17,14 @@ describe('voteRound', () => {
       assert.equal(voteRound(stage, 'decision'), 'group_showcase')
       assert.equal(voteRound(stage, 'group_showcase'), 'group_showcase')
     }
+  })
+})
+
+describe('isVoteOpen', () => {
+  it('is only the round being deliberated, and Decision is still the showcase', () => {
+    assert.equal(isVoteOpen('coffee_chat', 'coffee_chat'), true)
+    assert.equal(isVoteOpen('application', 'group_showcase'), false)
+    assert.equal(isVoteOpen('group_showcase', 'decision'), true)
   })
 })
 
