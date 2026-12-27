@@ -10,7 +10,7 @@ import {
 import { useCycle } from '../context/CycleContext'
 import { useSession } from '../context/SessionContext'
 import type { Application, Cycle, Referral, Stage } from '../types'
-import { COHORT_STAGES, LIVE_ROUNDS, STAGE_LABELS, isLiveRound } from '../types'
+import { COHORT_STAGES, LIVE_ROUNDS, STAGE_LABELS, isLiveRound, roundLabel } from '../types'
 import {
   DEFAULT_SORT,
   hasReached,
@@ -143,7 +143,7 @@ function columnsFor(
  *
  *   Applicant     28px avatar + 12px gap + 190px email      230
  *   Year / Major  "’29 · Business economics, pre-law"       194
- *   Round         "Group Showcase" pill (4 dots + label)    168
+ *   Round         4 dots + label, wrapping to two lines     168
  *   Score         five stars + the value                    104
  *   Reviewers     four 28px avatars, gap-1.5                130
  *   Referrals     "Edit referral" 95 + gap 6 + "Referrals · 12" 102
@@ -713,14 +713,14 @@ function Roster({
                 <optgroup label="Currently in">
                   {COHORT_STAGES.map((stage) => (
                     <option key={stage} value={stage}>
-                      {STAGE_LABELS[stage]}
+                      {roundLabel(stage)}
                     </option>
                   ))}
                 </optgroup>
                 <optgroup label="Reached">
                   {COHORT_STAGES.map((stage) => (
                     <option key={stage} value={`reached:${stage}`}>
-                      Reached {STAGE_LABELS[stage]}
+                      Reached {roundLabel(stage)}
                     </option>
                   ))}
                 </optgroup>
@@ -1167,9 +1167,8 @@ function ScoreCell({ body, caption, title }: { body: ReactNode; caption: string;
  * Inline progress pill: shows position in the funnel, not just the label.
  *
  * The dots are the fixed part and the label is the part that gives: in the
- * roster's fixed-width Round column the longest label ("Group Showcase") is
- * within a few pixels of the allotment, so the label truncates and the dots
- * keep their size rather than the two fighting over the overflow.
+ * roster's fixed-width Round column the longest label ("Showcase & Final Round")
+ * wraps to a second line and the dots keep their size.
  */
 function StagePill({ stage }: { stage: Stage }) {
   const index = COHORT_STAGES.indexOf(stage)
@@ -1185,7 +1184,7 @@ function StagePill({ stage }: { stage: Stage }) {
           />
         ))}
       </span>
-      <span className="truncate text-xs font-medium text-slate-700">{STAGE_LABELS[stage]}</span>
+      <span className="text-xs font-medium leading-tight text-slate-700">{roundLabel(stage)}</span>
     </div>
   )
 }

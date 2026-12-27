@@ -1,5 +1,5 @@
 import type { GradeCohort, Stage } from '../../types'
-import { GRADE_COHORT_LABELS, STAGE_LABELS } from '../../types'
+import { GRADE_COHORT_LABELS, roundLabel } from '../../types'
 import { COHORT_ORDER } from '../../lib/rosterFilters'
 import { Card } from '../ui'
 import { XIcon } from '../icons'
@@ -82,11 +82,11 @@ export function DeliberationStatsPanel({
         </div>
         <div className="mt-1 flex items-center justify-between gap-1">
           <span className="text-xs font-semibold text-slate-800 truncate">
-            {currentStage === 'group_showcase' ? 'Showcase & Final' : STAGE_LABELS[currentStage]}
+            {roundLabel(currentStage)}
           </span>
           {nextCohortStage && !isFinalStage && (
             <span className="rounded-full bg-slate-200/70 px-1.5 py-0.5 text-[9px] font-medium text-slate-600 shrink-0">
-              Next: {STAGE_LABELS[nextCohortStage]}
+              Next: {roundLabel(nextCohortStage)}
             </span>
           )}
         </div>

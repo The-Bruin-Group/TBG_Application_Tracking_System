@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { createEmptyOverview, getAdminOverview, type AdminOverview } from '../api/overview'
 import { COHORT_STAGES, roundLabel, reviewRouteForStage } from '../types'
@@ -6,7 +6,7 @@ import { useCycle } from '../context/CycleContext'
 import { useQuery } from '@tanstack/react-query'
 import RoundTimeline from '../components/RoundTimeline'
 import RoundSignups from '../components/RoundSignups'
-import { Button, Card, EmptyState, Spinner } from '../components/ui'
+import { Button, Card, EmptyState, Spinner, Dialog } from '../components/ui'
 import { ArrowRightIcon, CheckIcon } from '../components/icons'
 
 /**
@@ -18,16 +18,6 @@ import { ArrowRightIcon, CheckIcon } from '../components/icons'
 export default function AdminHome() {
   const { cycle, loading: cycleLoading } = useCycle()
   const [showAttentionModal, setShowAttentionModal] = useState(false)
-
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setShowAttentionModal(false)
-    }
-    if (showAttentionModal) {
-      window.addEventListener('keydown', handleKeyDown)
-    }
-    return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [showAttentionModal])
 
   /**
    * The cycle overview, cached. Every admin lands here, and the useAsync it
@@ -360,42 +350,31 @@ export default function AdminHome() {
 
       {/* All Attention Items Modal */}
       {showAttentionModal && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 backdrop-blur-xs p-4"
-          onClick={() => setShowAttentionModal(false)}
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="all-attention-items-title"
-        >
-          <div
-            className="relative w-full max-w-2xl rounded-2xl bg-white p-6 shadow-2xl border border-slate-200"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between pb-4 border-b border-slate-100">
-              <h3 id="all-attention-items-title" className="font-display text-xl font-bold text-slate-900">
-                All attention items
-              </h3>
-              <button
-                type="button"
-                onClick={() => setShowAttentionModal(false)}
-                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-600 transition cursor-pointer"
-                aria-label="Close"
-              >
-                <span className="text-xl font-bold leading-none">&times;</span>
-              </button>
-            </div>
-
-            <div className="mt-4 max-h-[60vh] overflow-y-auto divide-y divide-slate-100 rounded-xl border border-slate-200">
-              {overview.attention.map((item) => (
-                <AttentionRow
-                  key={item.id || item.key}
-                  item={item}
-                  onNavigate={() => setShowAttentionModal(false)}
-                />
-              ))}
-            </div>
+        <Dialog label="All attention items" onClose={() => setShowAttentionModal(false)} closeOnBackdrop className="max-w-2xl p-6">
+          <div className="flex items-center justify-between pb-4 border-b border-slate-100">
+            <h3 className="font-display text-xl font-bold text-slate-900">
+              All attention items
+            </h3>
+            <button
+              type="button"
+              onClick={() => setShowAttentionModal(false)}
+              className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-600 transition cursor-pointer"
+              aria-label="Close"
+            >
+              <span className="text-xl font-bold leading-none">&times;</span>
+            </button>
           </div>
-        </div>
+
+          <div className="mt-4 max-h-[60vh] overflow-y-auto divide-y divide-slate-100 rounded-xl border border-slate-200">
+            {overview.attention.map((item) => (
+              <AttentionRow
+                key={item.id || item.key}
+                item={item}
+                onNavigate={() => setShowAttentionModal(false)}
+              />
+            ))}
+          </div>
+        </Dialog>
       )}
     </div>
   )

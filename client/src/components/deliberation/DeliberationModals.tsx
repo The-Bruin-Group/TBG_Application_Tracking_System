@@ -1,4 +1,4 @@
-import { Button, Card } from '../ui'
+import { Button, Dialog } from '../ui'
 
 /** How many names the confirm dialog lists before "and N more". */
 const BATCH_NAMES_SHOWN = 5
@@ -37,57 +37,51 @@ export function BatchDecisionModal({
   const shown = names.slice(0, BATCH_NAMES_SHOWN)
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4"
-      role="alertdialog"
-      aria-modal="true"
-    >
-      <Card className="w-full max-w-md p-6 shadow-xl space-y-4">
-        <h3 className="font-display text-lg font-bold text-bruin-900">
-          {verb} {people}?
-        </h3>
-        <ul className="space-y-0.5 text-sm text-slate-700">
-          {shown.map((name, i) => (
-            <li key={i} className="truncate">
-              {name}
-            </li>
-          ))}
-          {n > shown.length && (
-            <li className="text-xs text-slate-500">and {n - shown.length} more</li>
-          )}
-        </ul>
-        {flaggedNames.length > 0 && (
-          <p className="rounded-lg border border-warning/30 bg-warning-bg px-3 py-2 text-xs text-warning-fg">
-            {flaggedNames.length === 1 ? '1 of these is' : `${flaggedNames.length} of these are`} flagged:{' '}
-            {flaggedNames.join(', ')}.
-          </p>
+    <Dialog label={`${verb} ${people}?`} onClose={() => !busy && onClose()} className="max-w-md space-y-4 p-6">
+      <h3 className="font-display text-lg font-bold text-bruin-900">
+        {verb} {people}?
+      </h3>
+      <ul className="space-y-0.5 text-sm text-slate-700">
+        {shown.map((name, i) => (
+          <li key={i} className="truncate">
+            {name}
+          </li>
+        ))}
+        {n > shown.length && (
+          <li className="text-xs text-slate-500">and {n - shown.length} more</li>
         )}
-        <p className="text-xs text-slate-500">
-          {action === 'reject'
-            ? 'They will be marked Not Selected. Each can be reset from their dossier.'
-            : isFinalStage
-              ? 'They will be marked Accepted.'
-              : 'They will move to the next round.'}
+      </ul>
+      {flaggedNames.length > 0 && (
+        <p className="rounded-lg border border-warning/30 bg-warning-bg px-3 py-2 text-xs text-warning-fg">
+          {flaggedNames.length === 1 ? '1 of these is' : `${flaggedNames.length} of these are`} flagged:{' '}
+          {flaggedNames.join(', ')}.
         </p>
-        {error && (
-          <p role="alert" className="rounded-lg border border-danger/30 bg-danger-bg px-3 py-2 text-xs font-medium text-danger-fg">
-            {error}
-          </p>
-        )}
-        <div className="flex items-center justify-end gap-2 pt-2">
-          <Button variant="secondary" size="sm" onClick={onClose} disabled={busy}>
-            Cancel
-          </Button>
-          <Button
-            variant={action === 'reject' ? 'danger' : 'gold'}
-            size="sm"
-            onClick={onConfirm}
-            disabled={busy || n === 0}
-          >
-            {busy ? 'Working…' : `${verb} ${people}`}
-          </Button>
-        </div>
-      </Card>
-    </div>
+      )}
+      <p className="text-xs text-slate-500">
+        {action === 'reject'
+          ? 'They will be marked Not Selected. Each can be reset from their dossier.'
+          : isFinalStage
+            ? 'They will be marked Accepted.'
+            : 'They will move to the next round.'}
+      </p>
+      {error && (
+        <p role="alert" className="rounded-lg border border-danger/30 bg-danger-bg px-3 py-2 text-xs font-medium text-danger-fg">
+          {error}
+        </p>
+      )}
+      <div className="flex items-center justify-end gap-2 pt-2">
+        <Button variant="secondary" size="sm" onClick={onClose} disabled={busy}>
+          Cancel
+        </Button>
+        <Button
+          variant={action === 'reject' ? 'danger' : 'gold'}
+          size="sm"
+          onClick={onConfirm}
+          disabled={busy || n === 0}
+        >
+          {busy ? 'Working…' : `${verb} ${people}`}
+        </Button>
+      </div>
+    </Dialog>
   )
 }

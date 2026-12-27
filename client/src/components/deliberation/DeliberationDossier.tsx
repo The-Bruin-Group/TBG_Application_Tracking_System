@@ -3,7 +3,7 @@ import type {
   DeliberationCandidateDetail,
 } from '../../api/deliberation'
 import type { Stage } from '../../types'
-import { ROUND_CONFIG, STAGE_LABELS, reviewCategories } from '../../types'
+import { ROUND_CONFIG, roundLabel, STAGE_LABELS, reviewCategories } from '../../types'
 import type { WordFrequency } from '../../lib/wordCloud'
 import { WordCloud } from '../WordCloud'
 import { HighlightedText } from '../HighlightedText'
@@ -160,7 +160,7 @@ export function DeliberationDossier({
                       <CheckIcon /> Accept into TBG
                     </>
                   ) : (
-                    `Advance to ${STAGE_LABELS[nextCohortStage ?? 'decision']}`
+                    `Advance to ${roundLabel(nextCohortStage ?? 'decision')}`
                   )}
                 </Button>
                 <Button

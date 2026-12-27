@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useBodyScrollLock } from '../lib/useBodyScrollLock'
 import { shouldShowEarnedEgg } from '../lib/easterEgg'
+import { Dialog } from './ui'
 import { usePersistedLatch } from './usePersistedToggle'
 
 /** The decorated egg, sized by the caller. */
@@ -34,46 +35,25 @@ function Reveal({
   message: string
   onClose: () => void
 }) {
-  useBodyScrollLock(true)
-
-  useEffect(() => {
-    function onKeyDown(event: KeyboardEvent) {
-      if (event.key === 'Escape') onClose()
-    }
-    window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
-  }, [onClose])
-
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 backdrop-blur-xs p-4 animate-in fade-in duration-200"
-      onClick={onClose}
-    >
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-label={title}
-        className="relative max-w-sm w-full bg-white rounded-2xl shadow-2xl p-6 text-center animate-in zoom-in-95 duration-200"
-        onClick={(e) => e.stopPropagation()}
+    <Dialog label={title} onClose={onClose} closeOnBackdrop className="max-w-sm p-6 text-center animate-in zoom-in-95 duration-200">
+      <button
+        onClick={onClose}
+        aria-label="Close"
+        className="absolute top-3 right-3 text-slate-400 hover:text-slate-600 p-1 rounded-full hover:bg-slate-100 transition-colors cursor-pointer"
       >
-        <button
-          onClick={onClose}
-          aria-label="Close"
-          className="absolute top-3 right-3 text-slate-400 hover:text-slate-600 p-1 rounded-full hover:bg-slate-100 transition-colors cursor-pointer"
-        >
-          <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-          </svg>
-        </button>
-        <h3 className="text-xl font-display font-bold text-slate-900 mb-2">{title}</h3>
-        <p className="text-sm text-slate-600 mb-4">{message}</p>
-        <img
-          src={image}
-          alt={imageAlt}
-          className="w-full h-auto rounded-lg shadow-sm border border-slate-200"
-        />
-      </div>
-    </div>
+        <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+        </svg>
+      </button>
+      <h3 className="text-xl font-display font-bold text-slate-900 mb-2">{title}</h3>
+      <p className="text-sm text-slate-600 mb-4">{message}</p>
+      <img
+        src={image}
+        alt={imageAlt}
+        className="w-full h-auto rounded-lg shadow-sm border border-slate-200"
+      />
+    </Dialog>
   )
 }
 

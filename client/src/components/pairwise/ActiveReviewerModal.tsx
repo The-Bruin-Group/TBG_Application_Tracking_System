@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import type { TeamRow } from '../../api/team'
-import { Button } from '../ui'
+import { Button, Dialog } from '../ui'
 import { XIcon } from '../icons'
 
 export interface ActiveReviewerModalProps {
@@ -79,96 +79,95 @@ export function ActiveReviewerModal({
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4">
-      <div className="w-full max-w-md max-h-[85vh] flex flex-col rounded-2xl border border-slate-200 bg-white p-6 shadow-xl animate-in fade-in zoom-in-95 duration-150 overflow-hidden">
-        <div className="flex items-start justify-between border-b border-slate-100 pb-3">
-          <div>
-            <h3 className="text-base font-bold text-slate-900">{title}</h3>
-            <p className="mt-0.5 text-xs text-slate-500">
-              {description}
-            </p>
-          </div>
+    <Dialog label={title} onClose={onClose} className="flex max-h-[85vh] max-w-md flex-col overflow-hidden p-6">
+      <div className="flex items-start justify-between border-b border-slate-100 pb-3">
+        <div>
+          <h3 className="text-base font-bold text-slate-900">{title}</h3>
+          <p className="mt-0.5 text-xs text-slate-500">
+            {description}
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={handleCancel}
+          aria-label="Close"
+          className="text-slate-400 hover:text-slate-600 cursor-pointer p-1"
+        >
+          <XIcon />
+        </button>
+      </div>
+
+      <div className="flex items-center justify-between py-2.5 border-b border-slate-100 text-xs">
+        <span className="text-slate-600 font-medium">
+          {draftSelectedIds.length} of {activeMembers.length} selected
+        </span>
+        <div className="flex gap-2">
           <button
             type="button"
-            onClick={handleCancel}
-            className="text-slate-400 hover:text-slate-600 cursor-pointer p-1"
+            onClick={handleSelectAll}
+            className="font-semibold text-bruin-600 hover:text-bruin-800 cursor-pointer"
           >
-            <XIcon />
+            Select all
+          </button>
+          <span className="text-slate-300">·</span>
+          <button
+            type="button"
+            onClick={handleClearAll}
+            className="font-semibold text-slate-500 hover:text-slate-700 cursor-pointer"
+          >
+            Clear all
           </button>
         </div>
-
-        <div className="flex items-center justify-between py-2.5 border-b border-slate-100 text-xs">
-          <span className="text-slate-600 font-medium">
-            {draftSelectedIds.length} of {activeMembers.length} selected
-          </span>
-          <div className="flex gap-2">
-            <button
-              type="button"
-              onClick={handleSelectAll}
-              className="font-semibold text-bruin-600 hover:text-bruin-800 cursor-pointer"
-            >
-              Select all
-            </button>
-            <span className="text-slate-300">·</span>
-            <button
-              type="button"
-              onClick={handleClearAll}
-              className="font-semibold text-slate-500 hover:text-slate-700 cursor-pointer"
-            >
-              Clear all
-            </button>
-          </div>
-        </div>
-
-        <div className="flex-1 overflow-y-auto py-2 space-y-1">
-          {activeMembers.map((member) => {
-            const isSelected = draftSelectedIds.includes(member.user.id)
-            return (
-              <label
-                key={member.user.id}
-                className="flex items-center justify-between rounded-lg px-3 py-2 hover:bg-slate-50 cursor-pointer text-xs"
-              >
-                <div className="flex items-center gap-2.5">
-                  <input
-                    type="checkbox"
-                    checked={isSelected}
-                    onChange={() => handleToggle(member.user.id)}
-                    className="rounded border-slate-300 text-bruin-600 focus:ring-bruin-500"
-                  />
-                  <div>
-                    <div className="font-semibold text-slate-800">{member.user.full_name}</div>
-                    <div className="text-[11px] text-slate-400">{member.user.email}</div>
-                  </div>
-                </div>
-              </label>
-            )
-          })}
-        </div>
-
-        <div className="flex items-center justify-end gap-2 border-t border-slate-100 pt-3">
-          <Button
-            variant="secondary"
-            size="sm"
-            onClick={handleReset}
-          >
-            Reset
-          </Button>
-          <Button
-            variant="secondary"
-            size="sm"
-            onClick={handleCancel}
-          >
-            Cancel
-          </Button>
-          <Button
-            variant="primary"
-            size="sm"
-            onClick={handleDone}
-          >
-            Done
-          </Button>
-        </div>
       </div>
-    </div>
+
+      <div className="flex-1 overflow-y-auto py-2 space-y-1">
+        {activeMembers.map((member) => {
+          const isSelected = draftSelectedIds.includes(member.user.id)
+          return (
+            <label
+              key={member.user.id}
+              className="flex items-center justify-between rounded-lg px-3 py-2 hover:bg-slate-50 cursor-pointer text-xs"
+            >
+              <div className="flex items-center gap-2.5">
+                <input
+                  type="checkbox"
+                  checked={isSelected}
+                  onChange={() => handleToggle(member.user.id)}
+                  className="rounded border-slate-300 text-bruin-600 focus:ring-bruin-500"
+                />
+                <div>
+                  <div className="font-semibold text-slate-800">{member.user.full_name}</div>
+                  <div className="text-[11px] text-slate-400">{member.user.email}</div>
+                </div>
+              </div>
+            </label>
+          )
+        })}
+      </div>
+
+      <div className="flex items-center justify-end gap-2 border-t border-slate-100 pt-3">
+        <Button
+          variant="secondary"
+          size="sm"
+          onClick={handleReset}
+        >
+          Reset
+        </Button>
+        <Button
+          variant="secondary"
+          size="sm"
+          onClick={handleCancel}
+        >
+          Cancel
+        </Button>
+        <Button
+          variant="primary"
+          size="sm"
+          onClick={handleDone}
+        >
+          Done
+        </Button>
+      </div>
+    </Dialog>
   )
 }
