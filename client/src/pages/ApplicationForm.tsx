@@ -468,8 +468,9 @@ export default function ApplicationForm() {
 
   // Without the questions the form would look complete with every essay missing,
   // and without knowing about an existing application it would offer a second.
-  // A failed cycle load looks the same as no cycle being open.
-  if (cycleError || appError || questionsError) {
+  // A failed cycle load looks the same as no cycle being open. A failed refresh
+  // doesn't: the cycle from before is still there, so leave the form alone.
+  if ((cycleError && !cycle) || appError || questionsError) {
     return (
       <Card>
         <LoadError

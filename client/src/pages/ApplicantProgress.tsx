@@ -80,7 +80,7 @@ export default function ApplicantProgress() {
   }
 
   // Before "No application on file": to someone who applied, that reads as lost.
-  if (cycleError || (appError && !app)) {
+  if ((cycleError && !cycle) || (appError && !app)) {
     return (
       <Card>
         <LoadError
