@@ -19,6 +19,7 @@ const Cycles = lazy(() => import('./pages/Cycles'))
 const Deliberation = lazy(() => import('./pages/Deliberation'))
 const GradingScreen = lazy(() => import('./pages/GradingScreen'))
 const Groups = lazy(() => import('./pages/Groups'))
+const Interviews = lazy(() => import('./pages/Interviews'))
 const MemberHome = lazy(() => import('./pages/MemberHome'))
 const Scoreboard = lazy(() => import('./pages/Scoreboard'))
 const Team = lazy(() => import('./pages/Team'))
@@ -60,6 +61,7 @@ const ADMIN_ONLY: { path: string; element: React.ReactNode }[] = [
   { path: '/application', element: <ApplicationDesigner /> },
   { path: '/templates', element: <EmailTemplates /> },
   { path: '/check-in', element: <CheckIn /> },
+  { path: '/interviews', element: <Interviews /> },
   { path: '/cycles', element: <Cycles /> },
   { path: '/team', element: <Team /> },
 ]

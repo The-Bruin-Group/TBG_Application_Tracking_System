@@ -290,6 +290,25 @@ export const NOTE_MAX_LENGTH = 20000
 export const GroupNoteSaveSchema = z.object({ notes: z.string().max(NOTE_MAX_LENGTH) })
 export const GroupNotesQuerySchema = z.object({ application_id: z.string().uuid() })
 
+/** Add interview times (admin). One location and length for all of `starts_at`. */
+export const InterviewSlotsSchema = z.object({
+  cycle_id: z.string().uuid(),
+  starts_at: z.array(z.string().datetime({ offset: true })).min(1).max(100),
+  minutes: z.number().int().min(5).max(240),
+  location: z.string().trim().max(200),
+  capacity: z.number().int().min(1).max(50),
+})
+export const InterviewOpenSchema = z.object({ cycle_id: z.string().uuid(), open: z.boolean() })
+/** No slot cancels. */
+export const InterviewBookingSchema = z.object({
+  application_id: z.string().uuid(),
+  slot_id: z.string().uuid().nullable(),
+})
+export const MyInterviewSchema = z.object({
+  cycle_id: z.string().uuid(),
+  slot_id: z.string().uuid().nullable(),
+})
+
 export const ReviewSaveSchema = z.object({
   applicationId: z.string().uuid().optional(),
   application_id: z.string().uuid().optional(),

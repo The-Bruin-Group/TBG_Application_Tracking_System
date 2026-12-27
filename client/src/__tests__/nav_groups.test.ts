@@ -20,7 +20,7 @@ describe('getNavGroups: roles', () => {
   })
 
   it('keeps admin screens out of the member and applicant menus', () => {
-    const adminOnly = ['/rankings', '/deliberation', '/templates', '/team', '/cycles', '/check-in', '/application']
+    const adminOnly = ['/rankings', '/deliberation', '/templates', '/team', '/cycles', '/check-in', '/application', '/interviews']
     for (const stage of ['application', ...LATER] as Stage[]) {
       for (const role of ['member', 'applicant'] as const) {
         const leaked = routes(getNavGroups(role, stage)).filter((r) => adminOnly.includes(r))
@@ -48,6 +48,12 @@ describe('getNavGroups: stages', () => {
     assert.equal(item(getNavGroups('admin', null), 'Results', '/rankings')?.label, 'Pairwise Generator')
     for (const stage of LATER) {
       assert.equal(item(getNavGroups('admin', stage), 'Results', '/rankings')?.label, 'Applicant Rankings', stage)
+    }
+  })
+
+  it('shows Interviews in the final round only', () => {
+    for (const stage of ['application', ...LATER] as Stage[]) {
+      assert.equal(routes(getNavGroups('admin', stage)).includes('/interviews'), stage === 'final_round', stage)
     }
   })
 
