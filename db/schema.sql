@@ -1690,7 +1690,16 @@ begin
        -- check-in from an hour before its time onwards counts as the make-up
        -- meeting. With no time set there is no telling, so it is left alone.
        -- A session's groups wait for the session to start and someone in it to
-       -- check in: until then "not checked in" only means "not due yet".
+       -- check in: until then "not checked in" only means "not due yet". A group
+       -- with no session, in a round that has them, waits for someone in it.
+       and (g.session_id is not null or g.is_makeup or not exists (
+         select 1 from pnm_groups sg
+          where sg.cycle_id = p_cycle and sg.stage = p_stage and sg.session_id is not null and not sg.is_makeup
+       ) or exists (
+         select 1 from pnm_group_members gm
+           join round_attendance ra on ra.application_id = gm.application_id and ra.stage = gm.stage
+          where gm.group_id = g.id
+       ))
        and (g.session_id is null or (g.scheduled_at <= now() and exists (
          select 1 from pnm_groups sg
            join pnm_group_members sm on sm.group_id = sg.id
@@ -1922,6 +1931,20 @@ begin
   select s.* into v_session from round_sessions s
     join session_signups g on g.session_id = s.id
    where g.application_id = any(v_ids) and g.stage = p_stage limit 1;
+  if v_session.id is null and exists (
+    select 1 from round_sessions where cycle_id = p_cycle and stage = p_stage and not is_makeup
+  ) then
+    raise exception 'Nobody selected has a session yet. Place one of them on the Sessions page first.' using errcode = 'P0001';
+  end if;
+  -- A group in a session that is over is for people who came to it.
+  if v_session.starts_at + make_interval(mins => v_session.minutes) <= now() and exists (
+    select 1 from unnest(v_ids) x where not exists (
+      select 1 from round_attendance where application_id = x and stage = p_stage
+    )
+  ) then
+    raise exception 'That session is over. Check in whoever came, and move the rest to a later one on the Sessions page.'
+      using errcode = 'P0001';
+  end if;
 
   -- Named and numbered as draw_pnm_groups does, so the two mix.
   v_prefix := case when v_session.is_makeup then 'Coffee Chat Make-up ' when p_stage = 'coffee_chat' then 'Coffee Chat Group ' else 'Group Showcase Group ' end;
@@ -2340,17 +2363,34 @@ $$;
 revoke all on function leave_session_group(uuid, uuid) from public, anon, authenticated;
 
 -- Whoever is put in a session's group is signed up for that session, however
--- they got there: drawn, moved, swapped or placed by hand.
+-- they got there: drawn, moved, swapped or placed by hand. A group with no
+-- session takes them out of one still to come.
 create or replace function follow_group_session() returns trigger
 language plpgsql security definer set search_path = public as $$
 declare
   v_session round_sessions%rowtype;
 begin
   select s.* into v_session from round_sessions s join pnm_groups g on g.session_id = s.id where g.id = new.group_id;
-  if v_session.id is null or exists (
+  if v_session.id is null then
+    delete from session_signups g using round_sessions s
+     where g.application_id = new.application_id and g.stage = new.stage
+       and s.id = g.session_id and s.starts_at > now();
+    return new;
+  end if;
+  if exists (
     select 1 from session_signups where application_id = new.application_id and session_id = v_session.id
   ) then
     return new;
+  end if;
+  -- Someone already seated in another session's group is on their way out: the
+  -- other half of a swap, whose sign-up follows in a moment.
+  perform 1 from round_sessions where id = v_session.id for no key update;
+  if (select count(*) from session_signups g
+       where g.session_id = v_session.id and not exists (
+         select 1 from pnm_group_members m join pnm_groups o on o.id = m.group_id
+          where m.application_id = g.application_id and m.stage = g.stage and o.session_id <> v_session.id
+       )) >= v_session.capacity then
+    raise exception 'That session is full. Add spots to it on the Sessions page first.' using errcode = 'P0001';
   end if;
   if exists (
     select 1 from interview_bookings b join interview_slots i on i.id = b.slot_id
@@ -2435,10 +2475,12 @@ begin
     end if;
   end if;
 
-  -- A group goes with its session, so changing one leaves the other.
+  -- A group goes with its session, so changing one leaves the other. Picking a
+  -- session also leaves a group that has none.
   if v_current.id is distinct from p_session then
     select m.group_id into v_group from pnm_group_members m join pnm_groups g on g.id = m.group_id
-     where m.application_id = p_application and m.stage = v_app.stage and g.session_id = v_current.id;
+     where m.application_id = p_application and m.stage = v_app.stage
+       and (g.session_id = v_current.id or (p_session is not null and g.session_id is distinct from p_session));
   end if;
 
   if p_session is null then
@@ -2497,11 +2539,17 @@ $$;
 revoke all on function set_session_signup_for_actor(uuid, uuid, uuid, boolean) from public, anon, authenticated;
 grant execute on function set_session_signup_for_actor(uuid, uuid, uuid, boolean) to service_role;
 
--- Someone who leaves the round gives up a session still to come. One that has
--- happened stays on record.
+-- Someone who leaves the round gives up a session still to come, and their place
+-- in its groups. One that has happened stays on record.
 create or replace function release_session_signup() returns trigger
 language plpgsql security definer set search_path = public as $$
 begin
+  perform leave_session_group(new.id, m.group_id)
+     from pnm_group_members m
+     join pnm_groups g on g.id = m.group_id
+     join round_sessions s on s.id = g.session_id
+    where m.application_id = new.id and s.starts_at > now()
+      and (new.status in ('withdrawn', 'rejected') or new.stage < m.stage);
   delete from session_signups g using round_sessions s
    where g.application_id = new.id and s.id = g.session_id and s.starts_at > now()
      and (new.status in ('withdrawn', 'rejected') or new.stage < g.stage);

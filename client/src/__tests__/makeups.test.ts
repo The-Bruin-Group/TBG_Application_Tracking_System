@@ -44,6 +44,15 @@ describe('make-up groups (#175)', () => {
     assert.equal(countSeatedNoShows(groups, at(hours(0), 'a', 'd')), 2)
   })
 
+  it('a group with no session waits for someone in it, only where others have sessions', () => {
+    const bare = { members: people('a', 'b') }
+    const drawn = { session_id: 's1', scheduled_at: MEETS, members: people('c') }
+    assert.equal(isUpcomingGroup(bare, at(MEETS, 'c'), [bare, drawn]), true)
+    assert.equal(isUpcomingGroup(bare, at(MEETS, 'a'), [bare, drawn]), false)
+    assert.equal(isUpcomingGroup(bare, at(MEETS, 'c'), [bare]), false)
+    assert.equal(isUpcomingGroup(bare, at(MEETS, 'c'), [bare, { ...drawn, is_makeup: true }]), false)
+  })
+
   it('splits the missed by whether a make-up is planned, and drops who came', () => {
     assert.deepEqual(missedCandidates(people('a', 'b', 'c'), people('a'), ['b']), {
       waiting: people('b'),
