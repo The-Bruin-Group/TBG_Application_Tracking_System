@@ -17,12 +17,14 @@ import { useCycle } from '../context/CycleContext'
 import { ExportDecisionsMenu, type DecisionExportGroup } from '../components/ExportDecisionsMenu'
 import { exportDecisionCsv, partitionByDecision } from '../lib/decisionExport'
 import {
+  correctionNotice,
   advancingTemplateType as templateTypeFor,
   defaultRecipientIds,
   exceedsDailyCap,
   filterRecipients,
   leftOut,
   sendSummary,
+  toldLabel,
 } from '../lib/emailRecipients'
 import { ROUND_PHASE_LABELS, roundLabel } from '../types'
 import { Send, AlertTriangle, Search } from 'lucide-react'
@@ -673,6 +675,10 @@ export default function EmailManagement() {
                               <span className="shrink-0 inline-flex items-center gap-1 rounded-full bg-info-bg px-2 py-0.2 text-[10px] font-semibold text-info-fg">
                                 Notified
                               </span>
+                            ) : c.told_decision ? (
+                              <span className="shrink-0 inline-flex items-center rounded-full bg-warning-bg px-2 py-0.2 text-[10px] font-semibold text-warning-fg">
+                                {toldLabel(c.told_decision, currentStage)}
+                              </span>
                             ) : (
                               <span className="shrink-0 inline-flex items-center rounded-full bg-slate-100 px-1.5 py-0.2 text-[10px] font-medium text-slate-600">
                                 Ready
@@ -803,6 +809,9 @@ export default function EmailManagement() {
                                 <iframe title={`${label} email`} sandbox="" srcDoc={email.html} className="h-52 w-full" />
                               </div>
                             ),
+                        )}
+                        {correctionNotice(preview.corrected) && (
+                          <p className="font-medium text-warning-fg">{correctionNotice(preview.corrected)}</p>
                         )}
                         {leftOut(preview).map((line) => (
                           <p key={line} className="font-medium text-warning-fg">

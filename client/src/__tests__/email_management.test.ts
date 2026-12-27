@@ -3,10 +3,12 @@ import assert from 'node:assert/strict'
 import { partitionByDecision } from '../lib/decisionExport.ts'
 import {
   advancingTemplateType,
+  correctionNotice,
   defaultRecipientIds,
   exceedsDailyCap,
   filterRecipients,
   sendSummary,
+  toldLabel,
 } from '../lib/emailRecipients.ts'
 import type { DeliberationCandidate } from '../api/deliberation.ts'
 
@@ -109,6 +111,20 @@ describe('advancingTemplateType', () => {
     assert.equal(advancingTemplateType('group_showcase'), 'accepted')
     assert.equal(advancingTemplateType('final_round'), 'accepted')
     assert.equal(advancingTemplateType('decision'), 'accepted')
+  })
+})
+
+describe('corrected decisions', () => {
+  it('says what someone was told, in the round\'s own words', () => {
+    assert.equal(toldLabel('rejected', 'application'), 'Told not selected')
+    assert.equal(toldLabel('advancing', 'coffee_chat'), 'Told advancing')
+    assert.equal(toldLabel('advancing', 'final_round'), 'Told accepted')
+  })
+
+  it('warns only when an email contradicts an earlier one', () => {
+    assert.equal(correctionNotice(0), null)
+    assert.match(correctionNotice(1)!, /^1 candidate was already emailed a different decision/)
+    assert.match(correctionNotice(2)!, /^2 candidates were/)
   })
 })
 

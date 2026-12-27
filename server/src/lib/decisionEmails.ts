@@ -4,9 +4,7 @@ import { cycleName as loadCycleName, loadNotifyTargets, recordNotified, type Not
 import { chunks } from '../data/shape'
 import { templatesForCycle } from '../data/templates'
 import { EMAIL_BATCH_SIZE, emailHtml, interpolate, sendEmail, sendEmailBatch, type EmailPayload } from './email'
-import { COHORT_STAGES, STAGE_LABELS, cohortStage, decisionRound } from './stages'
-
-type Decision = 'advancing' | 'rejected'
+import { STAGE_LABELS, decisionIn, decisionRound, type Decision } from './stages'
 
 /** One candidate's email, and the note its audit event will carry. */
 interface PreparedEmail {
@@ -50,19 +48,6 @@ function advancingTemplateType(stage: Stage): string {
 }
 
 /**
- * What a round decided about a candidate, or null if nothing yet. The same rule
- * as the client's partitionByDecision, which builds the lists: advancing means
- * accepted, or sitting past the round.
- */
-function decisionIn(stage: Stage, app: NotifyTarget): Decision | null {
-  if (app.status === 'rejected') return 'rejected'
-  if (app.status === 'accepted') return 'advancing'
-  if (app.status === 'withdrawn') return null
-  const position = (s: Stage) => COHORT_STAGES.indexOf(cohortStage(s))
-  return position(app.stage as Stage) > position(stage) ? 'advancing' : null
-}
-
-/**
  * Work out every email a round's send would produce, and why anyone is left out.
  * The preview and the send both come from here, so they cannot disagree.
  */
@@ -72,8 +57,10 @@ async function planRoundEmails(env: Bindings, actor: Actor, payload: NotifyRound
   for (const id of payload.rejected_app_ids) asked.set(id, 'rejected')
 
   const round = decisionRound(payload.stage)
-  const apps = await loadNotifyTargets(env, actor, [...asked.keys()], round)
+  const apps = await loadNotifyTargets(env, actor, [...asked.keys()], payload.stage)
   const prepared: PreparedEmail[] = []
+  // Emailed a different decision for this round before, so this one corrects it.
+  let corrected = 0
   const left = {
     already_notified: 0,
     no_email: 0,
@@ -82,7 +69,7 @@ async function planRoundEmails(env: Bindings, actor: Actor, payload: NotifyRound
   }
 
   const cycleId = payload.cycle_id ?? apps[0]?.cycle_id
-  if (!cycleId) return { round, prepared, left }
+  if (!cycleId) return { round, prepared, corrected, left }
   const [cycleName, templates] = await Promise.all([
     loadCycleName(env, actor, cycleId),
     templatesForCycle(env, actor, cycleId),
@@ -99,6 +86,7 @@ async function planRoundEmails(env: Bindings, actor: Actor, payload: NotifyRound
     else if (payload.skip_already_notified && app.notified) left.already_notified++
     else if (!hasUsableEmail(app)) left.no_email++
     else {
+      if (app.told_decision) corrected++
       prepared.push({
         appId: app.id,
         note: `Decision email sent (${decision}) for round ${payload.stage} via Resend`,
@@ -107,17 +95,17 @@ async function planRoundEmails(env: Bindings, actor: Actor, payload: NotifyRound
       })
     }
   }
-  return { round, prepared, left }
+  return { round, prepared, corrected, left }
 }
 
 /** The first email of each kind exactly as it would go out, and the counts (admin only). */
 export async function previewRoundEmails(env: Bindings, actor: Actor, payload: NotifyRoundCandidatesPayload) {
-  const { prepared, left } = await planRoundEmails(env, actor, payload)
+  const { prepared, corrected, left } = await planRoundEmails(env, actor, payload)
   const first = (decision: Decision) => {
     const email = prepared.find((p) => p.decision === decision)?.emailPayload
     return email ? { to: email.to, subject: email.subject, html: emailHtml(email) } : null
   }
-  return { to_send: prepared.length, ...left, advancing: first('advancing'), rejected: first('rejected') }
+  return { to_send: prepared.length, corrected, ...left, advancing: first('advancing'), rejected: first('rejected') }
 }
 
 /** Send a round's decision emails and record each one (admin only). */
@@ -171,7 +159,7 @@ async function mapWithConcurrency<T, R>(
  */
 async function sendAndRecord(env: Bindings, actor: Actor, resendApiKey: string, round: Stage, prepared: PreparedEmail[]) {
   const record = (items: PreparedEmail[]) =>
-    recordNotified(env, actor, round, items.map(({ appId, note }) => ({ appId, note })))
+    recordNotified(env, actor, round, items.map(({ appId, note, decision }) => ({ appId, note, decision })))
 
   const batches = chunks(prepared, EMAIL_BATCH_SIZE)
   const results = await mapWithConcurrency(batches, EMAIL_CHUNK_CONCURRENCY, async (batch) => {

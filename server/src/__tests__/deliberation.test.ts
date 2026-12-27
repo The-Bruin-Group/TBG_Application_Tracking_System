@@ -61,8 +61,8 @@ function installStub(options: {
   templates?: any[]
   resendBatchFail?: boolean
   resendSingleFail?: boolean
-  /** Application ids already emailed the round's decision. */
-  notified?: string[]
+  /** Decision emails already on record. */
+  notices?: { application_id: string; stage: string; decision: string | null }[]
   notificationFail?: boolean
   templatesFail?: boolean
 } = {}) {
@@ -80,7 +80,7 @@ function installStub(options: {
   const templates = options.templates ?? []
   const resendBatchFail = options.resendBatchFail ?? false
   const resendSingleFail = options.resendSingleFail ?? false
-  const { notified = [], notificationFail = false, templatesFail = false } = options
+  const { notices = [], notificationFail = false, templatesFail = false } = options
 
   globalThis.fetch = (async (input: any, init?: RequestInit): Promise<Response> => {
     const url = typeof input === 'string' ? input : input.url
@@ -140,7 +140,7 @@ function installStub(options: {
         return json([])
       }
       captured.notificationReads.push(new URL(url))
-      return json(notified.map((id) => ({ application_id: id, sent_at: '2026-10-01T00:00:00Z' })))
+      return json(notices.map((n) => ({ sent_at: '2026-10-01T00:00:00Z', ...n })))
     }
 
     // Applications query
@@ -440,7 +440,7 @@ describe('POST /api/deliberation/notify-round', () => {
       },
     ]
 
-    installStub({ apps: testApps, templates: [], notified: [notifiedAppId] })
+    installStub({ apps: testApps, templates: [], notices: [{ application_id: notifiedAppId, stage: 'application', decision: 'advancing' }] })
     const token = makeToken(ADMIN_USER)
 
     const res = await app.request('/api/deliberation/notify-round', {
@@ -546,7 +546,7 @@ describe('a round\'s decision emails', () => {
     assert.equal(captured.events[0].note, 'Decision email sent (advancing) for round application via Resend')
     assert.equal(captured.events[0].actor_id, ADMIN_USER.id)
     const { sent_at: _, ...row } = captured.notifications[0]
-    assert.deepEqual(row, { application_id: one.id, stage: 'application', sent_by: ADMIN_USER.id })
+    assert.deepEqual(row, { application_id: one.id, stage: 'application', sent_by: ADMIN_USER.id, decision: 'advancing' })
   })
 
   it('final round and decision share the showcase\'s record, so nobody is accepted twice', async () => {
@@ -555,7 +555,9 @@ describe('a round\'s decision emails', () => {
       installStub({ apps: [one] })
       await post({ stage, advancing_app_ids: [one.id] })
       assert.equal(captured.notifications[0].stage, 'group_showcase', stage)
-      assert.equal(captured.notificationReads[0].searchParams.get('stage'), 'eq.group_showcase', stage)
+
+      installStub({ apps: [one], notices: [{ application_id: one.id, stage: 'group_showcase', decision: 'advancing' }] })
+      assert.deepEqual(await post({ stage, advancing_app_ids: [one.id] }), { ...NONE, already_notified: 1, skipped: 1 }, stage)
     }
   })
 
@@ -568,6 +570,46 @@ describe('a round\'s decision emails', () => {
     const res = await post({ advancing_app_ids: [undecided.id, withdrawn.id, rejected.id], rejected_app_ids: [advanced.id, crypto.randomUUID()] })
     assert.deepEqual(res, { ...NONE, changed: 5, skipped: 5 })
     assert.deepEqual(captured.resendBatchCalls, [])
+  })
+
+  it('a decision corrected after its email went out is emailed, and recorded as the new one', async () => {
+    // Rejecting someone already advanced leaves them at the next round's stage.
+    const nowRejected = candidate({ status: 'rejected' })
+    const nowAdvancing = candidate()
+    const apps = [nowRejected, nowAdvancing]
+    const notices = [
+      { application_id: nowRejected.id, stage: 'application', decision: 'advancing' },
+      { application_id: nowAdvancing.id, stage: 'application', decision: 'rejected' },
+    ]
+    const body = { advancing_app_ids: [nowAdvancing.id], rejected_app_ids: [nowRejected.id] }
+    installStub({ apps, notices })
+    assert.equal((await post(body, '/api/deliberation/notify-round/preview')).corrected, 2)
+    assert.deepEqual(await post(body), { ...NONE, sent: 2 })
+    assert.deepEqual(
+      new Map(captured.notifications.map((n) => [n.application_id, n.decision])),
+      new Map([[nowRejected.id, 'rejected'], [nowAdvancing.id, 'advancing']]),
+    )
+
+    installStub({ apps, notices: captured.notifications })
+    assert.deepEqual(await post(body), { ...NONE, already_notified: 2, skipped: 2 }, 'and only once')
+  })
+
+  it('an old email with no record of what it said still counts as sent', async () => {
+    const one = candidate({ status: 'rejected' })
+    installStub({ apps: [one], notices: [{ application_id: one.id, stage: 'application', decision: null }] })
+    assert.deepEqual(await post({ rejected_app_ids: [one.id] }), { ...NONE, already_notified: 1, skipped: 1 })
+  })
+
+  it('a rejection in a later round is not a correction of an earlier one', async () => {
+    const one = candidate({ status: 'rejected' })
+    installStub({
+      apps: [one],
+      notices: [
+        { application_id: one.id, stage: 'application', decision: 'advancing' },
+        { application_id: one.id, stage: 'coffee_chat', decision: 'rejected' },
+      ],
+    })
+    assert.deepEqual(await post({ rejected_app_ids: [one.id] }), { ...NONE, already_notified: 1, skipped: 1 })
   })
 
   it('a missing address is counted, not sent', async () => {

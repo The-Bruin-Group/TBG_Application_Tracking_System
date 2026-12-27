@@ -27,6 +27,7 @@ let signed: string[]
 let headers: Headers[]
 let headshots: { application_id: string; kind: string; storage_path: string; application: { id: string; applicant_id: string } }[]
 let rpcResult: Record<string, unknown>
+let notices: { application_id: string; stage: string; sent_at: string; decision: string | null }[]
 
 const realFetch = globalThis.fetch
 
@@ -74,7 +75,7 @@ function installStub() {
     if (table === 'deliberation_votes') return Response.json([])
     // #165: the roster reads this round's flags; APP_ID is flagged.
     if (table === 'deliberation_flags') return Response.json([{ application_id: APP_ID }])
-    if (table === 'application_notifications') return Response.json([{ application_id: APP_ID, sent_at: '2026-10-01T00:00:00Z' }])
+    if (table === 'application_notifications') return Response.json(notices)
     throw new Error(`unexpected fetch in test: ${url}`)
   }) as typeof fetch
 }
@@ -87,6 +88,7 @@ describe('deliberation votes', () => {
     appStatus = 'in_progress'
     rpcResult = {}
     headshots = []
+    notices = [{ application_id: APP_ID, stage: 'group_showcase', sent_at: '2026-10-01T00:00:00Z', decision: null }]
     installStub()
   })
   afterEach(() => {
@@ -201,14 +203,26 @@ describe('deliberation reads', () => {
     assert.equal(flagRead.searchParams.get('stage'), 'eq.group_showcase', 'final round reads the showcase flags')
 
     assert.equal(body.candidates[0].notified_at, '2026-10-01T00:00:00Z', 'and whether this round\'s email has gone out')
-    const sentRead = reads.find((u) => u.pathname.endsWith('/application_notifications'))!
-    assert.equal(sentRead.searchParams.get('stage'), 'eq.group_showcase')
 
     headshots[0].storage_path = `${crypto.randomUUID()}/headshot.jpg`
     signed = []
     const again = (await (await call('GET', `/api/deliberation/roster?cycle_id=${CYCLE_ID}&stage=coffee_chat`, ADMIN.id)).json()) as any
     assert.equal(again.candidates[0].application.headshot_url, undefined)
     assert.deepEqual(signed, [])
+  })
+
+  it('the roster says what someone was told when the decision has changed since', async () => {
+    const told = async (application: Record<string, unknown>, decision: string | null) => {
+      rpcResult.get_stage_deliberation_data = { candidates: [{ application: { id: APP_ID, ...application } }] }
+      notices = [{ application_id: APP_ID, stage: 'application', sent_at: '2026-10-01T00:00:00Z', decision }]
+      const body = (await (await call('GET', `/api/deliberation/roster?cycle_id=${CYCLE_ID}&stage=application`, ADMIN.id)).json()) as any
+      return [body.candidates[0].notified_at, body.candidates[0].told_decision]
+    }
+    const at = '2026-10-01T00:00:00Z'
+    assert.deepEqual(await told({ stage: 'coffee_chat', status: 'in_progress' }, 'advancing'), [at, null])
+    assert.deepEqual(await told({ stage: 'coffee_chat', status: 'rejected' }, 'advancing'), [null, 'advancing'])
+    assert.deepEqual(await told({ stage: 'application', status: 'in_progress' }, 'rejected'), [null, 'rejected'], 'reset, not decided again yet')
+    assert.deepEqual(await told({ stage: 'application', status: 'rejected' }, null), [at, null], 'unknown counts as told')
   })
 
   it('candidate detail signs the resumes in the application\'s folders and no others', async () => {

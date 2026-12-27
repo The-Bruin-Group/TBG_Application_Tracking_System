@@ -38,7 +38,7 @@ import { analytics } from '../lib/analytics'
 import { ApiError } from '../lib/api'
 import { Button, SectionHeading } from '../components/ui'
 import { ExportDecisionsMenu, type DecisionExportGroup } from '../components/ExportDecisionsMenu'
-import { sendSummary } from '../lib/emailRecipients'
+import { correctionNotice, sendSummary } from '../lib/emailRecipients'
 import { exportDecisionCsv, partitionByDecision } from '../lib/decisionExport'
 import { ChartIcon, PersonIcon } from '../components/icons'
 import {
@@ -514,8 +514,16 @@ export default function Deliberation() {
       alert('None of the selected candidates has a decision in this round yet, so there is nothing to email.')
       return
     }
-    const question = `Email ${decided} selected candidate${decided === 1 ? '' : 's'} this round's decision? Anyone already emailed is skipped.`
-    if (!window.confirm(undecided > 0 ? `${question} ${undecided} with no decision yet will not be emailed.` : question)) return
+    const question = `Email ${decided} selected candidate${decided === 1 ? '' : 's'} this round's decision? Anyone already emailed it is skipped.`
+    const corrected = [...decisionGroups.advancing, ...decisionGroups.rejected].filter(
+      (c) => c.told_decision && selectedAppIds.has(c.application.id),
+    ).length
+    const lines = [
+      question,
+      undecided > 0 && `${undecided} with no decision yet will not be emailed.`,
+      correctionNotice(corrected),
+    ]
+    if (!window.confirm(lines.filter(Boolean).join('\n\n'))) return
     setBusy(true)
     try {
       const result = await sendRoundEmails({

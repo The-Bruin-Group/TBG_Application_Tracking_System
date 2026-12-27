@@ -29,3 +29,18 @@ export const cohortStage = (stage: Stage): Stage => (stage === 'final_round' ? '
  * showcase's decisions rather than any of its own.
  */
 export const decisionRound = (stage: Stage): Stage => (stage === 'decision' ? 'group_showcase' : cohortStage(stage))
+
+export type Decision = 'advancing' | 'rejected'
+
+/**
+ * What a round decided about a candidate, or null if nothing yet. The same rule
+ * as the client's partitionByDecision, which builds the lists: advancing means
+ * accepted, or sitting past the round.
+ */
+export function decisionIn(stage: Stage, app: { stage: string; status: string }): Decision | null {
+  if (app.status === 'rejected') return 'rejected'
+  if (app.status === 'accepted') return 'advancing'
+  if (app.status === 'withdrawn') return null
+  const position = (s: Stage) => COHORT_STAGES.indexOf(cohortStage(s))
+  return position(app.stage as Stage) > position(stage) ? 'advancing' : null
+}

@@ -52,6 +52,20 @@ export function advancingTemplateType(stage: Stage): 'coffee_chat' | 'group_show
   return 'coffee_chat'
 }
 
+/** The badge for someone whose decision changed after they were emailed. */
+export function toldLabel(told: 'advancing' | 'rejected', stage: Stage): string {
+  if (told === 'rejected') return 'Told not selected'
+  return advancingTemplateType(stage) === 'accepted' ? 'Told accepted' : 'Told advancing'
+}
+
+/** A warning that some of these emails contradict an earlier one, or null if none do. */
+export function correctionNotice(corrected: number): string | null {
+  if (corrected === 0) return null
+  return corrected === 1
+    ? '1 candidate was already emailed a different decision for this round. This email corrects it, so check the wording.'
+    : `${corrected} candidates were already emailed a different decision for this round. These emails correct it, so check the wording.`
+}
+
 /** What a send did, one line per outcome that happened. */
 export function sendSummary(result: RoundEmailResult): string[] {
   const emails = (n: number) => `${n} ${n === 1 ? 'email' : 'emails'}`
