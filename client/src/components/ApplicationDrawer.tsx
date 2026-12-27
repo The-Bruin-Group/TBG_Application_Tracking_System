@@ -23,7 +23,7 @@ import { HighlightedText } from './HighlightedText'
 import { extractKeywords, type WordFrequency } from '../lib/wordCloud'
 import { ownReviews } from '../lib/ownReviews'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { adjustedScoresQuery, applicationsQuery, deliberationDetailQuery, referralsQuery } from '../lib/queries'
+import { adjustedScoresQuery, applicationsQuery, deliberationDetailQuery, groupNotesQuery, referralsQuery } from '../lib/queries'
 
 interface Props {
   application: Application
@@ -167,6 +167,8 @@ export default function ApplicationDrawer({
 
   // Only the signed-in reviewer's own notes, never colleagues'.
   const myReviews = useMemo(() => ownReviews(reviews ?? [], user?.id), [reviews, user?.id])
+  const { data: groupNotes } = useQuery(groupNotesQuery(app.id))
+  const myGroupNote = groupNotes?.notes.find((n) => n.mine)?.text
   const appReferrals = useMemo(
     () => (referrals ?? []).filter((r) => r.application_id === app.id),
     [referrals, app.id],
@@ -464,12 +466,12 @@ export default function ApplicationDrawer({
           )}
 
           {/* Every round's, so they stay readable once the candidate moves on. */}
-          {(isReviewRound || myReviews.length > 0) && (
+          {(isReviewRound || myReviews.length > 0 || myGroupNote) && (
             <section>
               <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500">
                 Your notes
               </h3>
-              {myReviews.length > 0 ? (
+              {myReviews.length > 0 || myGroupNote ? (
                 <div className="mt-2 space-y-4">
                   {myReviews.map((review) => (
                     <div key={review.id}>
@@ -504,6 +506,14 @@ export default function ApplicationDrawer({
                       })}
                     </div>
                   ))}
+                  {myGroupNote && (
+                    <div>
+                      <div className="mb-2 text-xs font-bold text-bruin-900">
+                        The whole group · {groupNotes?.group_label}
+                      </div>
+                      <p className="whitespace-pre-wrap text-sm leading-relaxed text-slate-600">{myGroupNote}</p>
+                    </div>
+                  )}
                 </div>
               ) : (
                 <p className="mt-2 text-sm text-slate-500">

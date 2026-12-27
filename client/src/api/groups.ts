@@ -1,5 +1,5 @@
 import type { ApplicantPool, GradeCohort, GroupPool, Stage, Standing } from '../types'
-import { apiDelete, apiGet, apiPatch, apiPost } from '../lib/api'
+import { apiDelete, apiGet, apiPatch, apiPost, apiPut } from '../lib/api'
 
 export interface PnmGroupMember {
   application_id: string
@@ -264,4 +264,25 @@ export async function listGroupableApplicants(
 ): Promise<PnmGroupMember[]> {
   const params = new URLSearchParams({ cycle_id: cycleId, stage })
   return apiGet<PnmGroupMember[]>(`/api/groups/groupable?${params}`)
+}
+
+/** The caller's own note on a showcase group; '' when there is none. */
+export async function getMyGroupNote(groupId: string): Promise<string> {
+  return (await apiGet<{ notes: string }>(`/api/groups/${groupId}/note`)).notes
+}
+
+/** Save the caller's own note on a showcase group. Blank deletes it. */
+export function saveMyGroupNote(groupId: string, notes: string): Promise<void> {
+  return apiPut<void>(`/api/groups/${groupId}/note`, { notes })
+}
+
+export interface ApplicantGroupNotes {
+  /** The applicant's showcase group, or null when they are in none. */
+  group_label: string | null
+  notes: { text: string; mine: boolean }[]
+}
+
+/** Notes on the showcase group an applicant is in: all for an admin, a member's own. */
+export function listGroupNotes(applicationId: string): Promise<ApplicantGroupNotes> {
+  return apiGet<ApplicantGroupNotes>(`/api/groups/notes?${new URLSearchParams({ application_id: applicationId })}`)
 }

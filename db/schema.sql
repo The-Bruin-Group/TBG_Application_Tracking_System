@@ -574,6 +574,29 @@ create table pnm_group_hosts (
   primary key (group_id, member_id)
 );
 
+-- What each grader wrote about a showcase group as a whole. One note per grader
+-- per group, only ever written by its author; clearing it deletes the row. Only
+-- the Worker reads or writes it, and who may do what is server/src/data/groupNotes.ts.
+create table pnm_group_notes (
+  group_id   uuid not null references pnm_groups(id) on delete cascade,
+  author_id  uuid not null references users(id) on delete restrict,
+  notes      text not null check (notes <> ''),
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  primary key (group_id, author_id)
+);
+
+create index pnm_group_notes_author_idx on pnm_group_notes (author_id);
+
+create trigger pnm_group_notes_updated_at before update on pnm_group_notes
+  for each row execute function set_updated_at();
+
+revoke all on table pnm_group_notes from public, anon, authenticated;
+alter table pnm_group_notes enable row level security;
+
+comment on table pnm_group_notes is
+  'One grader''s note on a whole showcase group. Written only by the Worker.';
+
 -- Round-day attendance. A row means an applicant arrived for the in-person
 -- round (Coffee Chat or Group Showcase); presence is the signal, so undoing a
 -- check-in deletes the row. One record per applicant per round.
@@ -878,6 +901,16 @@ begin
 
   if p_stage not in ('coffee_chat', 'group_showcase') then
     raise exception 'PNM groups only exist for coffee_chat or group_showcase';
+  end if;
+
+  -- Group notes would go with their groups. The lock holds off a note being
+  -- written between this check and the delete.
+  perform 1 from pnm_groups where cycle_id = p_cycle and stage = p_stage order by id for update;
+  if exists (
+    select 1 from pnm_group_notes n join pnm_groups g on g.id = n.group_id
+     where g.cycle_id = p_cycle and g.stage = p_stage
+  ) then
+    raise exception 'these groups have group notes, which would be deleted with them' using errcode = 'P0001';
   end if;
 
   delete from review_assignments ra
@@ -1572,6 +1605,10 @@ begin
      where m.group_id = p_group and a.status not in ('withdrawn', 'rejected')
   ) then
     raise exception 'move everyone out of this group before deleting it' using errcode = 'P0001';
+  end if;
+
+  if exists (select 1 from pnm_group_notes where group_id = p_group) then
+    raise exception 'this group has group notes, which would be deleted with it' using errcode = 'P0001';
   end if;
 
   for v_id in select application_id from pnm_group_members where group_id = p_group loop

@@ -10,6 +10,7 @@ import { HighlightedText } from '../HighlightedText'
 import type { DeliberationNote } from '../../lib/deliberationNotes'
 import { Avatar, Button, Card, EmptyState, Spinner, formatDate } from '../ui'
 import { CheckIcon, XIcon, FlagIcon } from '../icons'
+import { DeliberationGroupNotes } from './DeliberationGroupNotes'
 import { DeliberationResumePanel, showsResume } from './DeliberationResumePanel'
 
 export type DeliberationReview = DeliberationCandidateDetail['reviews'][number]
@@ -624,6 +625,7 @@ export function DeliberationDossier({
                     return (
                       <div className="space-y-6">
                         {renderNotesSection('Showcase Member Notes', onStage(displayedNotes, 'group_showcase'), onStage(notes, 'group_showcase'))}
+                        <DeliberationGroupNotes applicationId={activeCandidate.application.id} />
                         {renderNotesSection('Final Round Member Notes', onStage(displayedNotes, 'final_round'), onStage(notes, 'final_round'))}
                       </div>
                     )

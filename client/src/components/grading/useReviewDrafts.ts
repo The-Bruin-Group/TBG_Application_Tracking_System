@@ -5,7 +5,7 @@ import type { Application, Review, Stage } from '../../types'
 import { NOTE_MAX_LENGTH } from '../../types'
 
 /** Quiet time after the last keystroke or click before a draft saves itself. */
-const AUTOSAVE_MS = 1500
+export const AUTOSAVE_MS = 1500
 
 export type SaveStatus = 'idle' | 'saving' | 'submitting' | 'saved' | 'error'
 

@@ -7,6 +7,8 @@ import {
   CreateGroupSchema,
   CreateMakeupGroupSchema,
   GenerateGroupsSchema,
+  GroupNoteSaveSchema,
+  GroupNotesQuerySchema,
   MoveGroupMemberSchema,
   RemoveGroupMemberSchema,
   ResetGroupsSchema,
@@ -32,6 +34,7 @@ import {
   swapGroupMembers,
   updateMakeupGroup,
 } from '../data/groups'
+import { groupNotesForApplicant, myGroupNote, saveGroupNote } from '../data/groupNotes'
 
 const router = new Hono<AppContext>()
 
@@ -147,6 +150,26 @@ router.patch('/makeup/:id{[0-9a-fA-F-]{36}}', async (c) => {
   const [payload, err] = await readBody(c, UpdateMakeupGroupSchema)
   if (err) return err
   await updateMakeupGroup(c.env, c.get('actor'), c.req.param('id'), payload)
+  return c.body(null, 204)
+})
+
+/** GET /api/groups/notes?application_id — notes on that applicant's showcase group (staff; members see only their own). */
+router.get('/notes', async (c) => {
+  const [q, err] = readQuery(c, GroupNotesQuerySchema)
+  if (err) return err
+  return c.json(await groupNotesForApplicant(c.env, c.get('actor'), q.application_id))
+})
+
+/** GET /api/groups/:id/note — the caller's own note on a group (staff). */
+router.get('/:id{[0-9a-fA-F-]{36}}/note', async (c) => {
+  return c.json(await myGroupNote(c.env, c.get('actor'), c.req.param('id')))
+})
+
+/** PUT /api/groups/:id/note — save the caller's own note; blank deletes it (staff). */
+router.put('/:id{[0-9a-fA-F-]{36}}/note', async (c) => {
+  const [payload, err] = await readBody(c, GroupNoteSaveSchema)
+  if (err) return err
+  await saveGroupNote(c.env, c.get('actor'), c.req.param('id'), payload.notes)
   return c.body(null, 204)
 })
 

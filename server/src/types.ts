@@ -386,6 +386,9 @@ export interface ApplicationImportResult {
 /** The most one note field may hold. The grading screen's notes box enforces the same. */
 export const NOTE_MAX_LENGTH = 20000
 
+export const GroupNoteSaveSchema = z.object({ notes: z.string().max(NOTE_MAX_LENGTH) })
+export const GroupNotesQuerySchema = z.object({ application_id: z.string().uuid() })
+
 export const ReviewSaveSchema = z.object({
   applicationId: z.string().uuid().optional(),
   application_id: z.string().uuid().optional(),

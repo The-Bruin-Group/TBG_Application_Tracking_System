@@ -197,6 +197,7 @@ export function GroupScoresheet({
   bands,
   rubricTitle,
   noteFields,
+  groupNote,
   disabled,
   onSaved,
   renderGroupPicker,
@@ -211,6 +212,8 @@ export function GroupScoresheet({
   bands: RubricBand[]
   rubricTitle: string
   noteFields: NoteField[]
+  /** The notes box for the group as a whole, above the cards. */
+  groupNote?: ReactNode
   disabled: boolean
   onSaved: (review: Review) => void
   /**
@@ -318,6 +321,7 @@ export function GroupScoresheet({
           to its text) pushed every card off the side of a phone. */}
       <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-[minmax(0,1fr)_20rem]">
         <div className="grid grid-cols-1 items-start gap-4 md:grid-cols-2">
+          {groupNote && <div className="min-w-0 md:col-span-2">{groupNote}</div>}
           {cards.map(({ row, draft, absent }) => (
             <CandidateScoreCard
               key={row.app.id}
