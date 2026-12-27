@@ -276,6 +276,8 @@ export interface Application {
    * still rejected. Lets an admin check the list before decisions go out.
    */
   auto_rejected?: boolean
+  /** Admins' roster only: in the cycle's current round, undecided, with no reviewer assigned for it. */
+  needs_reviewer?: boolean
   /** Admins' roster only: why the applicant said they withdrew, if they said. */
   withdrawal_reason?: string
 }

@@ -18,6 +18,8 @@ let reads: URL[]
 let writes: { url: URL; method: string; body: any }[]
 let headers: Headers[]
 let roster: Record<string, unknown>[]
+let assignments: { application_id: string; reviewer_id: string; stage: string }[]
+let cycleStage: string | null
 let events: Record<string, unknown>[]
 const APP_ID = crypto.randomUUID()
 
@@ -29,6 +31,8 @@ function installStub() {
   writes = []
   headers = []
   roster = []
+  assignments = []
+  cycleStage = null
   events = []
   globalThis.fetch = (async (input: any, init?: RequestInit): Promise<Response> => {
     const url = typeof input === 'string' ? input : input.url
@@ -54,6 +58,8 @@ function installStub() {
       return Response.json([{ id: APP_ID, applicant_id: APPLICANT.id }])
     }
     if (u.pathname.endsWith('/applications')) return Response.json(roster)
+    if (u.pathname.endsWith('/cycles') && cycleStage) return Response.json([{ current_stage: cycleStage }])
+    if (u.pathname.endsWith('/review_assignments')) return Response.json(assignments)
     if (u.pathname.endsWith('/application_events') && u.searchParams.get('to_status') === 'eq.withdrawn') return Response.json(events)
     return Response.json([])
   }) as typeof fetch
@@ -205,6 +211,55 @@ describe('stage 2e reads and admin functions', () => {
     reads = []
     assert.deepEqual(await reasons(MEMBER.id), {})
     assert.ok(!reads.some((u) => u.pathname.endsWith('/application_events')))
+  })
+
+  it('members are not shown decisions, withdrawals or phone numbers', async () => {
+    cycleStage = 'coffee_chat'
+    const app = (id: string, status: string, stage: string) => ({ id, applicant_id: `person-${id}`, full_name: id, status, stage, phone: '3105550100' })
+    roster = [
+      app('waiting', 'in_progress', 'coffee_chat'),
+      app('advanced', 'in_progress', 'group_showcase'),
+      app('accepted', 'accepted', 'decision'),
+      app('auto-rejected', 'rejected', 'decision'),
+      app('cut-earlier', 'rejected', 'application'),
+      app('withdrawn', 'withdrawn', 'coffee_chat'),
+    ]
+    const read = async (who: string) =>
+      (await (await call('GET', `/api/applications?cycle_id=${CYCLE_ID}`, who)).json()) as Record<string, unknown>[]
+
+    const member = await read(MEMBER.id)
+    assert.deepEqual(
+      member.map((r) => [r.id, r.status, r.stage]),
+      [
+        ['waiting', 'in_progress', 'coffee_chat'],
+        ['advanced', 'in_progress', 'coffee_chat'],
+        ['accepted', 'in_progress', 'coffee_chat'],
+        ['auto-rejected', 'in_progress', 'coffee_chat'],
+        ['cut-earlier', 'in_progress', 'application'],
+      ],
+    )
+    for (const row of member) {
+      for (const field of ['phone', 'auto_rejected', 'needs_reviewer', 'withdrawal_reason']) assert.equal(field in row, false, field)
+    }
+    const admin = await read(ADMIN.id)
+    assert.deepEqual(admin.map((r) => [r.status, r.stage, r.phone]), roster.map((r) => [r.status, r.stage, r.phone]))
+  })
+
+  it('an admin sees who in this round still needs a reviewer', async () => {
+    const app = (id: string, status = 'in_progress', stage = 'coffee_chat') => ({ id, applicant_id: null, full_name: id, status, stage })
+    roster = [app('none'), app('has-one'), app('last-round-only'), app('rejected', 'rejected'), app('moved-on', 'in_progress', 'group_showcase')]
+    assignments = [
+      { application_id: 'has-one', reviewer_id: MEMBER.id, stage: 'coffee_chat' },
+      { application_id: 'last-round-only', reviewer_id: MEMBER.id, stage: 'application' },
+    ]
+    const needing = async () => {
+      const rows = (await (await call('GET', `/api/applications?cycle_id=${CYCLE_ID}`, ADMIN.id)).json()) as { id: string; needs_reviewer: boolean }[]
+      return rows.filter((r) => r.needs_reviewer).map((r) => r.id)
+    }
+    cycleStage = 'coffee_chat'
+    assert.deepEqual(await needing(), ['none', 'last-round-only'])
+    cycleStage = 'decision'
+    assert.deepEqual(await needing(), [])
   })
 
   it('your own name: staff only, trimmed, only the name columns, a first name required', async () => {

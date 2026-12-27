@@ -10,6 +10,7 @@ import {
   storagePathBelongsTo,
   type CycleFacts,
 } from '../authz/policies'
+import { applicantFacingStage } from './autoReject'
 import { serviceClient } from './client'
 import { signObjects } from './documents'
 import { chunks, numericOrNull } from './shape'
@@ -123,7 +124,6 @@ interface AppRow {
   last_name: string
   full_name: string
   email: string
-  phone: string | null
 }
 
 interface DocRow {
@@ -218,7 +218,7 @@ export async function gradingQueue(env: Bindings, actor: Actor, q: QueueQuery) {
     inChunks<AppRow>(ids, (b) =>
       db
         .from('applications')
-        .select('id, applicant_id, cycle_id, pool, grad_year, standing, majors, minor, gpa, gpa_type, hear_about, stage, status, submitted_at, first_name, last_name, full_name, email, phone')
+        .select('id, applicant_id, cycle_id, pool, grad_year, standing, majors, minor, gpa, gpa_type, hear_about, stage, status, submitted_at, first_name, last_name, full_name, email')
         .in('id', b),
     ),
     inChunks<{ application_id: string; reviewer_id: string }>(ids, (b) =>
@@ -269,7 +269,6 @@ export async function gradingQueue(env: Bindings, actor: Actor, q: QueueQuery) {
       first_name: showNames ? r.first_name : undefined,
       last_name: showNames ? r.last_name : undefined,
       email: showNames ? r.email : '',
-      phone: showNames ? r.phone ?? undefined : undefined,
       names_visible: showNames,
       grad_year: r.grad_year,
       standing: r.standing,
@@ -280,8 +279,9 @@ export async function gradingQueue(env: Bindings, actor: Actor, q: QueueQuery) {
       gpa_type: r.gpa_type,
       hear_about: r.hear_about ?? [],
       submitted_at: r.submitted_at,
-      stage: r.stage,
-      status: r.status,
+      // Members aren't shown who has been accepted or moved on.
+      stage: isAdmin(actor) ? r.stage : applicantFacingStage(r.stage, facts.current_stage),
+      status: isAdmin(actor) ? r.status : 'in_progress',
       resume_url: resume ? signed[resume.storage_path] ?? '' : '',
       resume_sync_status: resume?.sync_status,
       resume_is_name_blocked: resume?.kind === 'name_blocked_resume',

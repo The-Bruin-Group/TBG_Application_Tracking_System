@@ -338,8 +338,8 @@ export async function computeAdminOverview(cycleId: string, db: Db): Promise<Adm
       severity: 'warning',
       tone: 'warn',
       action_label: currentStage === 'application' ? 'Pairwise Queue' : 'Assign Reviewers',
-      action_url: currentStage === 'application' ? '/compare' : '/applicants',
-      to: currentStage === 'application' ? '/compare' : '/applicants',
+      action_url: currentStage === 'application' ? '/compare' : '/applicants?show=unassigned',
+      to: currentStage === 'application' ? '/compare' : '/applicants?show=unassigned',
     })
   }
 
@@ -426,8 +426,8 @@ export async function computeAdminOverview(cycleId: string, db: Db): Promise<Adm
       severity: 'info',
       tone: 'ok',
       action_label: 'View Applicants',
-      action_url: '/applicants',
-      to: '/applicants',
+      action_url: '/applicants?show=undecided',
+      to: '/applicants?show=undecided',
     })
   }
 

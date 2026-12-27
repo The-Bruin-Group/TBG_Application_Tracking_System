@@ -4,6 +4,7 @@ import { conflict, HttpError, notFound } from '../authz/errors'
 import { requireAdmin } from '../authz/policies'
 import { findDuplicatePairs, orderedPair } from '../lib/duplicates'
 import { serviceClient } from './client'
+import { refusal } from './refusal'
 import { chunks } from './shape'
 
 /**
@@ -69,7 +70,10 @@ async function loadPair(env: Bindings, ids: [string, string]) {
 /** Record that two applications are different people, so the pair stops being listed for every admin. */
 export async function dismissDuplicate(env: Bindings, actor: Actor, ids: [string, string]) {
   requireAdmin(actor)
-  await loadPair(env, ids)
+  const pair = await loadPair(env, ids)
+  if ([...pair.values()].some((app) => app.status === 'withdrawn')) {
+    throw conflict('One of these applications has already been withdrawn, so there is nothing to dismiss.')
+  }
   const [a, b] = orderedPair(...ids)
   const { error } = await serviceClient(env)
     .from('duplicate_dismissals')
@@ -88,24 +92,14 @@ export async function dismissDuplicate(env: Bindings, actor: Actor, ids: [string
  */
 export async function keepOneDuplicate(env: Bindings, actor: Actor, input: { keep_id: string; withdraw_id: string }) {
   requireAdmin(actor)
-  const pair = await loadPair(env, [input.keep_id, input.withdraw_id])
-  const withdraw = pair.get(input.withdraw_id)!
-  // Someone else may have settled this pair the other way since it was listed;
-  // going ahead would leave the person with no application at all.
-  if (pair.get(input.keep_id)!.status === 'withdrawn') {
-    throw conflict('The application you are keeping has already been withdrawn. Refresh and look again.')
-  }
-  if (withdraw.status === 'withdrawn') return
-  if (withdraw.status === 'accepted' || withdraw.status === 'rejected') {
-    throw conflict('That application already has a decision, so it cannot be withdrawn as a duplicate.')
-  }
-
-  const { data: changed, error } = await serviceClient(env).rpc('batch_set_candidate_status_for_actor', {
-    p_app_ids: [input.withdraw_id],
-    p_status: 'withdrawn',
-    p_note: `Withdrawn by an admin as a duplicate of application ${input.keep_id}`,
+  await loadPair(env, [input.keep_id, input.withdraw_id])
+  // The database checks and withdraws in one step, holding both applications:
+  // checked here first, two admins keeping opposite ones could each pass and
+  // leave the person with no application at all.
+  const { error } = await serviceClient(env).rpc('keep_one_duplicate_for_actor', {
+    p_keep: input.keep_id,
+    p_withdraw: input.withdraw_id,
     p_actor: actor.id,
   })
-  if (error) throw new Error(`withdraw failed: ${error.message}`)
-  if (changed === 0) throw notFound('application not found')
+  if (error) throw refusal('withdraw', error)
 }

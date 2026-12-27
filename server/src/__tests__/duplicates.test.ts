@@ -81,7 +81,7 @@ const realFetch = globalThis.fetch
 let apps: Record<string, any>[]
 let dismissals: { application_a_id: string; application_b_id: string }[]
 let writes: { url: string; body: any }[]
-let rpcCount: number
+let refusal: { code: string; message: string } | null
 
 function stub() {
   globalThis.fetch = (async (input: any, init?: RequestInit) => {
@@ -90,8 +90,8 @@ function stub() {
     if (url.includes('/rest/v1/users')) return answerUsers(url, init, [ADMIN, MEMBER, APPLICANT])
     if (method !== 'GET') {
       writes.push({ url, body: JSON.parse(init!.body as string) })
-      return new Response(JSON.stringify(url.includes('/rpc/') ? rpcCount : []), {
-        status: 200,
+      return new Response(JSON.stringify(url.includes('/rpc/') ? refusal : []), {
+        status: url.includes('/rpc/') && refusal ? 409 : 200,
         headers: { 'content-type': 'application/json' },
       })
     }
@@ -128,7 +128,7 @@ describe('/api/applications/duplicates', () => {
     ]
     dismissals = []
     writes = []
-    rpcCount = 1
+    refusal = null
     stub()
   })
   afterEach(() => {
@@ -165,35 +165,24 @@ describe('/api/applications/duplicates', () => {
     assert.deepEqual(writes.map((w) => w.body), [{ application_a_id: A, application_b_id: B, dismissed_by: ADMIN.id }])
   })
 
-  it('withdraws the other application, attributed to the admin', async () => {
+  it('withdraws the other application in one database step, attributed to the admin', async () => {
     assert.equal((await call('POST', '/keep', ADMIN.id, { keep_id: B, withdraw_id: A })).status, 204)
     assert.equal(writes.length, 1)
-    assert.match(writes[0].url, /batch_set_candidate_status_for_actor/)
-    assert.deepEqual(writes[0].body, {
-      p_app_ids: [A],
-      p_status: 'withdrawn',
-      p_note: `Withdrawn by an admin as a duplicate of application ${B}`,
-      p_actor: ADMIN.id,
-    })
+    assert.match(writes[0].url, /rpc\/keep_one_duplicate_for_actor/)
+    assert.deepEqual(writes[0].body, { p_keep: B, p_withdraw: A, p_actor: ADMIN.id })
   })
 
-  it('never leaves someone with no application: 409 if the kept one is already withdrawn', async () => {
-    apps[0].status = 'withdrawn'
-    assert.equal((await call('POST', '/keep', ADMIN.id, { keep_id: A, withdraw_id: B })).status, 409)
+  it('passes on why the database refused, as a 409', async () => {
+    refusal = { code: 'PT409', message: 'This pair has already been marked as different people, so nothing was changed.' }
+    const res = await call('POST', '/keep', ADMIN.id, { keep_id: A, withdraw_id: B })
+    assert.equal(res.status, 409)
+    assert.match(((await res.json()) as any).detail, /already been marked as different people/)
+  })
+
+  it('will not dismiss a pair once one has been withdrawn', async () => {
+    apps[1].status = 'withdrawn'
+    assert.equal((await call('POST', '/dismiss', ADMIN.id, { application_ids: [A, B] })).status, 409)
     assert.deepEqual(writes, [])
-  })
-
-  it('will not withdraw an application that already has a decision', async () => {
-    apps[1].status = 'accepted'
-    assert.equal((await call('POST', '/keep', ADMIN.id, { keep_id: A, withdraw_id: B })).status, 409)
-    apps[1].status = 'rejected'
-    assert.equal((await call('POST', '/keep', ADMIN.id, { keep_id: A, withdraw_id: B })).status, 409)
-    assert.deepEqual(writes, [])
-  })
-
-  it('an earlier round\'s email does not stop it: they were advanced, not decided', async () => {
-    apps[1].decision_notified_at = new Date().toISOString()
-    assert.equal((await call('POST', '/keep', ADMIN.id, { keep_id: A, withdraw_id: B })).status, 204)
   })
 
   it('refuses the same application twice, a missing one, and two cycles', async () => {

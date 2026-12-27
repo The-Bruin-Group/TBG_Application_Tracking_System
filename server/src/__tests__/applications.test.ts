@@ -284,6 +284,12 @@ describe('applications: submit', () => {
 
     // The applicant's own read holds it back too, until the cycle reaches Decision.
     assert.equal(((await (await call('GET', '/api/applications/mine', APPLICANT.id)).json()) as any).status, 'in_progress')
+    // Still, if they have been given a staff role since.
+    for (const { id } of [MEMBER, ADMIN]) {
+      state.app!.applicant_id = id
+      assert.equal(((await (await call('GET', '/api/applications/mine', id)).json()) as any).status, 'in_progress')
+    }
+    state.app!.applicant_id = APPLICANT.id
     state.cycle!.current_stage = 'decision'
     assert.equal(((await (await call('GET', '/api/applications/mine', APPLICANT.id)).json()) as any).status, 'rejected')
   })

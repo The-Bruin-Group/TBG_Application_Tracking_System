@@ -5,6 +5,10 @@ import { Card, LoadError } from './ui'
 interface Props {
   children: React.ReactNode
   fallback?: React.ReactNode
+  /** What didn't load, for a screen whose data loads as it renders. */
+  title?: string
+  /** Forget what failed, so the next attempt asks again. Also run on leaving after a failure. */
+  onReset?: () => void
 }
 
 interface State {
@@ -26,6 +30,15 @@ export class ErrorBoundary extends React.Component<Props, State> {
     console.error('ErrorBoundary caught an error:', error, errorInfo)
   }
 
+  componentWillUnmount() {
+    if (this.state.hasError) this.props.onReset?.()
+  }
+
+  retry = () => {
+    this.props.onReset?.()
+    this.setState({ hasError: false, error: null })
+  }
+
   render() {
     if (this.state.hasError) {
       if (this.props.fallback) {
@@ -45,12 +58,19 @@ export class ErrorBoundary extends React.Component<Props, State> {
           </Card>
         )
       }
+      if (this.props.title) {
+        return (
+          <Card>
+            <LoadError title={this.props.title} onRetry={this.retry} />
+          </Card>
+        )
+      }
       return (
         <div className="flex flex-col items-center justify-center p-8 text-center bg-red-50 text-red-800 rounded-lg border border-red-200" role="alert">
           <h2 className="text-lg font-bold mb-2">Something went wrong</h2>
           <p className="text-sm mb-4">An unexpected error occurred in this component.</p>
           <button
-            onClick={() => this.setState({ hasError: false, error: null })}
+            onClick={this.retry}
             className="mt-4 px-4 py-2 bg-red-600 text-white rounded hover:bg-red-700 transition"
           >
             Try again
