@@ -11,7 +11,8 @@ const CYCLE = crypto.randomUUID()
 const MY_APP = crypto.randomUUID()
 const OTHER_APP = crypto.randomUUID()
 const [FREE, FULL, PAST, MAKEUP, SOON] = Array.from({ length: 5 }, () => crypto.randomUUID())
-const at = (hours: number) => new Date(Date.now() + hours * 3_600_000).toISOString()
+const START = Date.now()
+const at = (hours: number) => new Date(START + hours * 3_600_000).toISOString()
 
 let cycle: Record<string, unknown>
 let app: { id: string; stage: string; status: string } | null
@@ -124,6 +125,25 @@ describe('sessions', () => {
     assert.deepEqual([got.open, got.sessions], [false, []])
   })
 
+  it('a rejection not announced yet looks the same as no decision', async () => {
+    for (const [id, checked] of [[PAST, true], [PAST, false], [null, false]] as const) {
+      mineIs = id
+      checkedIn = checked
+      cycle.makeups_open = cycle.coffee_chats_open = false
+      app = { id: MY_APP, stage: 'coffee_chat', status: 'in_progress' }
+      const undecided = await mine()
+      app.status = 'rejected'
+      assert.deepEqual(await mine(), undecided, `${id} ${checked}`)
+    }
+    // Sign-up still open: nothing is offered, and a stale page is refused without saying why.
+    cycle.coffee_chats_open = cycle.makeups_open = true
+    const got = await mine()
+    assert.deepEqual([got.open, got.can_change, got.sessions], [true, false, []])
+    const refused = await call('PUT', '/api/sessions/mine', APPLICANT.id, { cycle_id: CYCLE, session_id: FREE })
+    assert.deepEqual([refused.status, await refused.json()], [409, { detail: 'That session is no longer available. Pick another.' }])
+    assert.equal(writes.length, 0)
+  })
+
   it('what they can change depends on the session they have', async () => {
     const state = async (id: string) => {
       mineIs = id
@@ -150,7 +170,7 @@ describe('sessions', () => {
   })
 
   it('shows nothing out of the round, or in a round without sessions', async () => {
-    for (const change of [{ stage: 'group_showcase' }, { status: 'rejected' }, { status: 'withdrawn' }]) {
+    for (const change of [{ stage: 'group_showcase' }, { status: 'withdrawn' }]) {
       app = { id: MY_APP, stage: 'coffee_chat', status: 'in_progress', ...change }
       assert.equal(await mine(), null, JSON.stringify(change))
     }

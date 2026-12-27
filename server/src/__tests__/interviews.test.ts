@@ -11,7 +11,8 @@ const CYCLE = crypto.randomUUID()
 const MY_APP = crypto.randomUUID()
 const OTHER_APP = crypto.randomUUID()
 const [FREE, FULL, PAST, MINE] = Array.from({ length: 4 }, () => crypto.randomUUID())
-const at = (hours: number) => new Date(Date.now() + hours * 3_600_000).toISOString()
+const START = Date.now()
+const at = (hours: number) => new Date(START + hours * 3_600_000).toISOString()
 
 let cycle: { current_stage: string; interviews_open: boolean; interviewers_min: number; interviewers_max: number }
 let app: { id: string; stage: string; status: string } | null
@@ -120,11 +121,28 @@ describe('interviews', () => {
     cycle.current_stage = 'coffee_chat'
     assert.deepEqual(await (await mine()).json(), nothing)
     cycle.current_stage = 'group_showcase'
-    for (const change of [{ stage: 'coffee_chat' }, { status: 'rejected' }, { status: 'withdrawn' }]) {
+    for (const change of [{ stage: 'coffee_chat' }, { status: 'withdrawn' }]) {
       app = { id: MY_APP, stage: 'group_showcase', status: 'in_progress', ...change }
       assert.deepEqual(await (await mine()).json(), nothing, JSON.stringify(change))
     }
     assert.deepEqual(await (await mine(MEMBER)).json(), nothing)
+  })
+
+  it('a rejection not announced yet looks the same as no decision', async () => {
+    cycle.interviews_open = false
+    for (const who of [MY_APP, null]) {
+      booked = who
+      app = { id: MY_APP, stage: 'group_showcase', status: 'in_progress' }
+      const undecided = await (await mine()).json()
+      app.status = 'rejected'
+      assert.deepEqual(await (await mine()).json(), undecided)
+    }
+    // Sign-up still open: nothing is offered, and a stale page is refused without saying why.
+    cycle.interviews_open = true
+    assert.deepEqual(await (await mine()).json(), { open: true, booking: null, slots: [] })
+    const refused = await call('PUT', '/api/interviews/mine', APPLICANT.id, { cycle_id: CYCLE, slot_id: FREE })
+    assert.deepEqual([refused.status, await refused.json()], [409, { detail: 'That time is no longer available. Pick another.' }])
+    assert.equal(writes.length, 0)
   })
 
   it("an applicant books only their own application, under the applicant's rules", async () => {

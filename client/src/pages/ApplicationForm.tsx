@@ -233,12 +233,12 @@ export default function ApplicationForm() {
 
   // Debounced auto-save to localStorage. Edits to a submitted application are
   // kept too: the sidebar and the Back button leave without any warning.
-  const saveTimeoutRef = useRef<number | null>(null)
+  const pendingSave = useRef<(() => void) | null>(null)
   useEffect(() => {
     if (!ready || submitting || !draftKey || isPastDeadline) return
 
-    if (saveTimeoutRef.current) clearTimeout(saveTimeoutRef.current)
-    saveTimeoutRef.current = window.setTimeout(() => {
+    const save = () => {
+      pendingSave.current = null
       try {
         if (!isDirty) {
           localStorage.removeItem(draftKey)
@@ -250,10 +250,13 @@ export default function ApplicationForm() {
       } catch (err) {
         console.warn('Draft auto-save error:', err)
       }
-    }, 800)
+    }
+    pendingSave.current = save
+    const timer = window.setTimeout(save, 800)
 
     return () => {
-      if (saveTimeoutRef.current) clearTimeout(saveTimeoutRef.current)
+      clearTimeout(timer)
+      pendingSave.current = null
     }
   }, [form, responses, currentStep, draftKey, draftBase, isDirty, isPastDeadline, ready, submitting])
 
@@ -698,6 +701,10 @@ export default function ApplicationForm() {
       <Card className="px-6 py-6">
         <form
           onSubmit={handleSubmit}
+          // Clicking away saves now, not in 800ms, so a quick click on the
+          // sidebar loses nothing. Not on unmount: signing out clears drafts
+          // first, and that would write one back.
+          onBlur={() => pendingSave.current?.()}
           aria-busy={submitting}
           onKeyDown={(e) => {
             if (e.key === 'Enter' && (e.target as HTMLElement).tagName === 'INPUT') {
@@ -1085,7 +1092,7 @@ export default function ApplicationForm() {
                     Edit Step 1 ↗
                   </button>
                 </div>
-                <div className="grid gap-3 text-xs sm:grid-cols-3">
+                <div className="grid gap-3 text-xs sm:grid-cols-3 [&>div]:min-w-0 [&>div]:break-words">
                   <div>
                     <span className="text-slate-400 block text-[11px]">Full Name</span>
                     <span className="font-semibold text-slate-800">
@@ -1189,7 +1196,7 @@ export default function ApplicationForm() {
                     Edit Step 3 ↗
                   </button>
                 </div>
-                <div className="grid gap-3 text-xs sm:grid-cols-3">
+                <div className="grid gap-3 text-xs sm:grid-cols-3 [&>div]:min-w-0 [&>div]:break-words">
                   {asks('resume') && (
                   <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-3 flex flex-col justify-between">
                     <div>

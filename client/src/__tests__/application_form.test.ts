@@ -62,7 +62,7 @@ describe('splitMajors', () => {
 
 describe('profileProblem', () => {
   const form = {
-    first_name: 'Jo', last_name: 'Bruin', email: 'jo@ucla.edu', phone: '310', standing: 'freshman',
+    first_name: 'Jo', middle_name: '', last_name: 'Bruin', email: 'jo@ucla.edu', phone: '310', standing: 'freshman',
     grad_year: 2030, majors: 'Economics', gpa: 3.5,
   }
   const problem = (change: Partial<typeof form>, config = {}, saved?: number) =>
@@ -81,6 +81,9 @@ describe('profileProblem', () => {
     assert.match(problem({ email: 'jo@ucla' })!, /valid email/)
     assert.match(problem({ grad_year: 2001 })!, /between 2026 and 2032/)
     assert.equal(problem({ grad_year: 2001 }, {}, 2001), null)
+    assert.equal(problem({ first_name: 'a'.repeat(100) }), null)
+    assert.match(problem({ first_name: 'a'.repeat(101) })!, /first name is too long.*100/)
+    assert.match(problem({ middle_name: 'a'.repeat(101) })!, /middle name is too long/)
   })
 })
 

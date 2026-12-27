@@ -114,6 +114,7 @@ export function toggleOption(answer: string, option: string, options: string[]):
 /** What step 1 needs to know about the form; a slice of the page's form state. */
 export interface ProfileFields {
   first_name: string
+  middle_name: string
   last_name: string
   email: string
   phone: string
@@ -147,6 +148,17 @@ export function profileProblem(
     fieldEnabled(config, 'gpa') && !form.gpa && 'GPA',
   ].filter(Boolean)
   if (missing.length > 0) return `Please fill in: ${missing.join(', ')}.`
+
+  // The Worker's limits (ApplicationSubmissionSchema), said before step 4.
+  for (const [label, value, max] of [
+    ['first name', form.first_name, 100],
+    ['middle name', form.middle_name, 100],
+    ['last name', form.last_name, 100],
+    ['email address', form.email, 254],
+    ['phone number', form.phone, 40],
+  ] as const) {
+    if (value.length > max) return `Your ${label} is too long. Use ${max} characters or fewer.`
+  }
 
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim())) return 'Enter a valid email address.'
 

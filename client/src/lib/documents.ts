@@ -1,6 +1,7 @@
 import { uploadToSignedUrl } from './supabase'
 import { apiPost } from './api'
 import { imageFormatError } from './imageUploads'
+import { pdfProblem } from './pdfFile'
 import type { DocumentKind } from '../types'
 
 export interface UploadedDocumentResult {
@@ -37,6 +38,8 @@ export async function uploadApplicationDocument(
     if (file.size > MAX_PDF_SIZE) {
       throw new Error(`File is too large (${(file.size / (1024 * 1024)).toFixed(1)}MB). Max PDF size is 10MB.`)
     }
+    const problem = await pdfProblem(file)
+    if (problem) throw new Error(problem)
   } else {
     // Shared with staff profile photos (lib/imageUploads.ts), and it names HEIC
     // specifically: an iPhone shoots it by default and nothing downstream can
@@ -44,6 +47,7 @@ export async function uploadApplicationDocument(
     // formats they missed.
     const badFormat = imageFormatError(file)
     if (badFormat) throw new Error(badFormat)
+    if (file.size === 0) throw new Error('This file is empty. Choose another one.')
 
     if (file.size > MAX_IMAGE_SIZE) {
       throw new Error(`Image is too large (${(file.size / (1024 * 1024)).toFixed(1)}MB). Max image size is 5MB.`)
