@@ -12,6 +12,7 @@ import {
 } from '../authz/policies'
 import { WITHDRAWN } from './applications'
 import { serviceClient } from './client'
+import { draftPath, isOwnUpload } from './draftFiles'
 import { chunks } from './shape'
 
 /**
@@ -103,8 +104,9 @@ export function clearSignedUrlMemo(): void {
  * A URL the browser can upload one file to (the successor to the bucket's
  * insert policy, documents_bucket_insert).
  *
- *   - First submission (no application yet): the caller's own folder,
- *     `{user id}/{kind}.{ext}` — any signed-in account, as before.
+ *   - First submission (no application yet): a draft in the caller's own
+ *     folder, any time and by any signed-in account. Submitting copies it out
+ *     (data/draftFiles.ts), so this never reaches a submitted application.
  *   - An existing application: its folder, `{application id}/{kind}.{ext}`, for
  *     whoever may edit it — the applicant until the deadline, an admin any time.
  *
@@ -117,7 +119,7 @@ export async function createUploadUrl(env: Bindings, actor: Actor, input: Upload
     throw new HttpError(422, `A ${input.kind.replace(/_/g, ' ')} must be ${UPLOAD_EXTENSIONS[input.kind].join(', ')}.`)
   }
 
-  let folder = actor.id
+  let path = draftPath(actor.id, input.kind, input.ext)
   if (input.application_id) {
     const { data, error } = await serviceClient(env)
       .from('applications')
@@ -136,10 +138,9 @@ export async function createUploadUrl(env: Bindings, actor: Actor, input: Upload
       throw forbidden(ownsApplication(actor, app) ? 'applications are closed for this cycle.' : 'admin only')
     }
     if (app.status === 'withdrawn' && !isAdmin(actor)) throw conflict(WITHDRAWN)
-    folder = app.id
+    path = `${app.id}/${input.kind}.${input.ext}`
   }
 
-  const path = `${folder}/${input.kind}.${input.ext}`
   // This upload upserts, so whatever is at `path` is about to be replaced and
   // any URL we are still handing out for it points at the old bytes.
   forgetSignedUrl(path)
@@ -151,13 +152,12 @@ export async function createUploadUrl(env: Bindings, actor: Actor, input: Upload
 }
 
 /**
- * A file in the caller's own upload folder — exactly `{user id}/{kind}.{ext}`,
- * held to the same shape as a recorded path, so `{user id}/../{someone}/…`
- * is not "their own folder".
+ * A file in the caller's own upload folder, held to the same shape as a
+ * recorded path, so `{user id}/../{someone}/…` is not "their own folder".
  */
 function isOwnUploadPath(path: string, actor: Actor): boolean {
   const kinds = Object.keys(UPLOAD_EXTENSIONS) as DocumentKind[]
-  return kinds.some((kind) => storagePathBelongsTo(path, kind, { id: actor.id, applicant_id: null }))
+  return kinds.some((kind) => isOwnUpload(path, kind, actor.id))
 }
 
 /**

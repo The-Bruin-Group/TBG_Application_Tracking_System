@@ -165,9 +165,10 @@ export function documentVisibleTo(
  * then open that object, and members reviewing the blind resume would be served
  * whatever file the row points at.
  *
- * Uploads land in one of two folders (client/src/lib/documents.ts):
+ * Recorded files are in one of two folders:
  *   `{application id}/{kind}.{ext}`  editing an application that already exists
- *   `{applicant id}/{kind}.{ext}`    the first submission, before the row exists
+ *   `{applicant id}/{kind}.{ext}`    a first submission from before December 2026;
+ *                                    new ones wait as drafts (data/draftFiles.ts)
  * and the bucket's insert policy only accepts pdf, png, jpg, jpeg and webp.
  */
 export function storagePathBelongsTo(

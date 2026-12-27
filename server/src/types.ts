@@ -143,7 +143,7 @@ export const ContactInfoSchema = z.object({
 export const UploadUrlSchema = z.object({
   kind: DocumentKindEnum,
   ext: z.string().max(8).transform((v) => v.toLowerCase()),
-  /** Omitted for a first submission: the file goes in the applicant's own folder. */
+  /** Omitted for a first submission: the file waits as a draft in the applicant's own folder. */
   application_id: z.string().uuid().optional(),
 })
 export type UploadUrlPayload = z.infer<typeof UploadUrlSchema>

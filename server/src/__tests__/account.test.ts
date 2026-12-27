@@ -94,13 +94,17 @@ describe('DELETE /api/account', () => {
   it('purges the returned document paths from Storage', async () => {
     await call('DELETE', '/api/account', APPLICANT.id)
     assert.equal(captured.storageRemoves.length, 1)
-    assert.deepEqual(captured.storageRemoves[0].body, { prefixes: ['app-1/resume.pdf', 'app-1/headshot.jpg'] })
+    const { prefixes } = captured.storageRemoves[0].body
+    assert.deepEqual(prefixes.slice(0, 2), ['app-1/resume.pdf', 'app-1/headshot.jpg'])
   })
 
-  it('skips Storage when there are no documents, and ignores blank paths', async () => {
+  it('also purges what they uploaded but never submitted, and nobody else\'s; blank paths are ignored', async () => {
     rpcResult = { ok: true, storage_paths: ['', '  '] }
     assert.equal((await call('DELETE', '/api/account', APPLICANT.id)).status, 204)
-    assert.equal(captured.storageRemoves.length, 0)
+    const { prefixes } = captured.storageRemoves[0].body
+    assert.ok(prefixes.includes(`${APPLICANT.id}/draft-resume.pdf`))
+    assert.ok(prefixes.includes(`${APPLICANT.id}/draft-headshot.png`))
+    assert.ok(prefixes.every((p: string) => p.startsWith(`${APPLICANT.id}/`)))
   })
 
   it('a failed Storage purge still answers 204 — the account is already gone', async () => {

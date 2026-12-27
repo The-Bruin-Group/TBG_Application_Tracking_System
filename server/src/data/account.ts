@@ -4,6 +4,7 @@ import { forgetActor } from '../authz/actor'
 import { forbidden, notFound } from '../authz/errors'
 import { requireSignedIn } from '../authz/policies'
 import { serviceClient } from './client'
+import { ownUploadPaths } from './draftFiles'
 
 /**
  * Permanently delete the actor's own account. Applicants only: staff accounts
@@ -11,10 +12,10 @@ import { serviceClient } from './client'
  *
  * Rows go first — the irreversible identity deletion the user asked for —
  * through delete_applicant_account, which is service-role only and also refuses
- * a non-applicant target. The returned document paths are then purged from
- * Storage best-effort: SQL cannot delete storage objects, and a failed purge
- * leaves orphaned bytes for a later sweep rather than failing a deletion the
- * user cannot retry.
+ * a non-applicant target. The returned document paths, and anything they
+ * uploaded without submitting, are then purged from Storage best-effort: SQL
+ * cannot delete storage objects, and a failed purge leaves orphaned bytes for a
+ * later sweep rather than failing a deletion the user cannot retry.
  *
  * Deactivated applicants may still delete their account, as before.
  */
@@ -37,10 +38,10 @@ export async function deleteOwnAccount(env: Bindings, actor: Actor): Promise<voi
 
   forgetActor(actor.id)
 
-  const paths = ((data as { storage_paths?: string[] } | null)?.storage_paths ?? []).filter(
+  const recorded = ((data as { storage_paths?: string[] } | null)?.storage_paths ?? []).filter(
     (p): p is string => typeof p === 'string' && p.trim() !== '',
   )
-  if (paths.length === 0) return
+  const paths = [...new Set([...recorded, ...ownUploadPaths(actor.id)])]
 
   try {
     const { error: rmError } = await db.storage.from('documents').remove(paths)

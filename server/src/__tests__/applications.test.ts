@@ -31,6 +31,9 @@ interface Write {
 let writes: Write[]
 let headers: Headers[]
 let gets: string[]
+/** The documents bucket: path to contents. */
+let bucket: Map<string, string>
+let copyFails: boolean
 let state: {
   cycle: { year: number; field_config?: Record<string, unknown>; current_stage: string; applications_close_at: string; applications_open_at?: string; is_active?: boolean } | null
   app: Record<string, any> | null
@@ -47,11 +50,31 @@ function installStub() {
   writes = []
   headers = []
   gets = []
+  copyFails = false
+  bucket = new Map(
+    ['resume.pdf', 'name_blocked_resume.pdf', 'headshot.jpg', 'headshot.png'].flatMap((f) => [
+      [`${APPLICANT.id}/draft-${f}`, `draft ${f}`],
+      [`${APPLICANT.id}/${f}`, `old ${f}`],
+    ]),
+  )
   globalThis.fetch = (async (input: any, init?: RequestInit): Promise<Response> => {
     const url = typeof input === 'string' ? input : input.url
     const method = (init?.method || 'GET').toUpperCase()
     headers.push(new Headers(init?.headers))
     if (url.includes('/rest/v1/users')) return answerUsers(url, init, USERS)
+
+    if (url.endsWith('/storage/v1/object/copy')) {
+      const { sourceKey, destinationKey } = JSON.parse(init!.body as string)
+      if (copyFails) return Response.json({ statusCode: '500', message: 'storage down' }, { status: 500 })
+      const file = bucket.get(sourceKey)
+      if (file === undefined) return Response.json({ statusCode: '404', error: 'not_found', message: 'Object not found' }, { status: 400 })
+      bucket.set(destinationKey, file)
+      return Response.json({ Key: `documents/${destinationKey}` })
+    }
+    if (url.endsWith('/storage/v1/object/documents') && method === 'DELETE') {
+      for (const path of JSON.parse(init!.body as string).prefixes) bucket.delete(path)
+      return Response.json([])
+    }
 
     const table = new URL(url).pathname.replace('/rest/v1/', '')
     if (method !== 'GET') {
@@ -97,11 +120,11 @@ const SUBMISSION = {
   gpa_type: 'high_school',
   responses: [{ prompt_id: crypto.randomUUID(), answer: 'Because.' }],
   resume_filename: 'Jo Bruin.pdf',
-  resume_url: `${APPLICANT.id}/resume.pdf`,
+  resume_url: `${APPLICANT.id}/draft-resume.pdf`,
   name_blocked_resume_filename: 'blind.pdf',
-  name_blocked_resume_url: `${APPLICANT.id}/name_blocked_resume.pdf`,
+  name_blocked_resume_url: `${APPLICANT.id}/draft-name_blocked_resume.pdf`,
   headshot_filename: 'me.jpg',
-  headshot_url: `${APPLICANT.id}/headshot.jpg`,
+  headshot_url: `${APPLICANT.id}/draft-headshot.jpg`,
 }
 
 const writesTo = (table: string, method?: string) =>
@@ -161,6 +184,7 @@ describe('applications: submit', () => {
     }
     assert.deepEqual(writes, [])
     for (const grad_year of [2026, 2032]) {
+      installStub()
       assert.equal((await call('POST', '/api/applications', APPLICANT.id, { ...SUBMISSION, grad_year })).status, 201)
     }
   })
@@ -293,25 +317,62 @@ describe('applications: submit', () => {
   it('refuses a document path in another applicant\'s folder and writes nothing', async () => {
     const res = await call('POST', '/api/applications', APPLICANT.id, {
       ...SUBMISSION,
-      resume_url: `${OTHER_APPLICANT.id}/resume.pdf`,
+      resume_url: `${OTHER_APPLICANT.id}/draft-resume.pdf`,
     })
     assert.equal(res.status, 422)
     assert.deepEqual(writes, [])
   })
 
-  it('records the headshot where it was uploaded, with its real type', async () => {
+  it('files are copied into the application\'s folder and recorded there, with their real type', async () => {
     const res = await call('POST', '/api/applications', APPLICANT.id, {
       ...SUBMISSION,
       headshot_filename: 'me.png',
-      headshot_url: `${APPLICANT.id}/headshot.png`,
+      headshot_url: `${APPLICANT.id}/draft-headshot.png`,
     })
     assert.equal(res.status, 201)
+    const appId = writesTo('applications', 'POST')[0].body.id
     const [docs] = writesTo('documents', 'POST')
-    const headshot = docs.body.find((d: any) => d.kind === 'headshot')
-    assert.equal(headshot.storage_path, `${APPLICANT.id}/headshot.png`)
-    assert.equal(headshot.content_type, 'image/png')
-    const resume = docs.body.find((d: any) => d.kind === 'resume')
-    assert.equal(resume.storage_path, `${APPLICANT.id}/resume.pdf`)
+    assert.deepEqual(docs.body.map((d: any) => [d.storage_path, d.content_type]), [
+      [`${appId}/resume.pdf`, 'application/pdf'],
+      [`${appId}/name_blocked_resume.pdf`, 'application/pdf'],
+      [`${appId}/headshot.png`, 'image/png'],
+    ])
+    assert.equal(bucket.get(`${appId}/resume.pdf`), 'draft resume.pdf')
+    assert.equal(bucket.has(`${APPLICANT.id}/draft-resume.pdf`), false, 'the used draft is cleared')
+
+    // A draft uploaded later is only a draft.
+    bucket.set(`${APPLICANT.id}/draft-resume.pdf`, 'swapped')
+    assert.equal(bucket.get(docs.body[0].storage_path), 'draft resume.pdf')
+  })
+
+  it('a file uploaded before drafts existed still submits, and the original is kept', async () => {
+    const old = `${APPLICANT.id}/resume.pdf`
+    assert.equal((await call('POST', '/api/applications', APPLICANT.id, { ...SUBMISSION, resume_url: old })).status, 201)
+    const [docs] = writesTo('documents', 'POST')
+    assert.equal(bucket.get(docs.body[0].storage_path), 'old resume.pdf')
+    assert.ok(bucket.has(old), 'an earlier application may still use it')
+  })
+
+  it('a file that never arrived is refused by name, and nothing is left behind', async () => {
+    bucket.delete(`${APPLICANT.id}/draft-resume.pdf`)
+    const before = [...bucket.keys()]
+    const res = await call('POST', '/api/applications', APPLICANT.id, SUBMISSION)
+    assert.equal(res.status, 422)
+    assert.deepEqual(await res.json(), { detail: 'Your resume did not finish uploading. Please upload it again.' })
+    assert.equal(writesTo('applications', 'DELETE').length, 1)
+    assert.deepEqual([...bucket.keys()], before)
+  })
+
+  it('a failed submission keeps the drafts, so it can be sent again', async () => {
+    const before = [...bucket.keys()]
+    copyFails = true
+    assert.equal((await call('POST', '/api/applications', APPLICANT.id, SUBMISSION)).status, 500)
+    copyFails = false
+    state.fail = { table: 'documents', method: 'POST', error: { code: '42P01', message: 'relation missing' } }
+    assert.equal((await call('POST', '/api/applications', APPLICANT.id, SUBMISSION)).status, 500)
+    assert.deepEqual([...bucket.keys()], before)
+    state.fail = null
+    assert.equal((await call('POST', '/api/applications', APPLICANT.id, SUBMISSION)).status, 201)
   })
 
   it('every database call uses the service key', async () => {

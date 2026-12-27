@@ -109,17 +109,27 @@ describe('POST /api/documents/upload-url', () => {
     assert.equal((await uploadUrl(ADMIN.id, body)).status, 200)
   })
 
-  it('before the application exists, the file goes in the caller\'s own folder', async () => {
+  it('before the application exists, the file is a draft in the caller\'s own folder', async () => {
     const res = await uploadUrl(APPLICANT.id, { kind: 'headshot', ext: 'PNG' })
     const body = (await res.json()) as { path: string; token: string; signed_url: string }
-    assert.equal(body.path, `${APPLICANT.id}/headshot.png`)
-    assert.equal(body.token, `tok-${APPLICANT.id}/headshot.png`)
-    assert.deepEqual(uploadsSigned, [`${APPLICANT.id}/headshot.png`])
+    assert.equal(body.path, `${APPLICANT.id}/draft-headshot.png`)
+    assert.equal(body.token, `tok-${APPLICANT.id}/draft-headshot.png`)
+    assert.deepEqual(uploadsSigned, [`${APPLICANT.id}/draft-headshot.png`])
   })
 
   it('the path is chosen by the Worker, never by the request', async () => {
     const res = await uploadUrl(APPLICANT.id, { kind: 'resume', ext: 'pdf', path: `${OTHER_APP_ID}/resume.pdf` })
-    assert.equal(((await res.json()) as { path: string }).path, `${APPLICANT.id}/resume.pdf`)
+    assert.equal(((await res.json()) as { path: string }).path, `${APPLICANT.id}/draft-resume.pdf`)
+  })
+
+  it('nobody can upload over a file recorded in their own folder, by any request', async () => {
+    // How applications from before drafts were recorded.
+    docs = [{ kind: 'resume', storage_path: `${APPLICANT.id}/resume.pdf`, application_id: APP_ID }]
+    cycle.applications_close_at = CLOSED
+    for (const extra of [{}, { application_id: APP_ID }, { application_id: APPLICANT.id }]) {
+      await uploadUrl(APPLICANT.id, { kind: 'resume', ext: 'pdf', ...extra })
+    }
+    assert.deepEqual(uploadsSigned, [`${APPLICANT.id}/draft-resume.pdf`])
   })
 
   it('refuses an extension the kind does not take', async () => {
@@ -176,6 +186,9 @@ describe('POST /api/documents/signed-urls', () => {
   })
 
   it('an applicant opens their own documents and their own upload folder, nobody else\'s', async () => {
+    const draft = `${APPLICANT.id}/draft-resume.pdf`
+    assert.deepEqual(await signedUrls(APPLICANT.id, [draft]), [draft])
+    assert.deepEqual(await signedUrls(OTHER_APPLICANT.id, [draft]), [])
     const own = `${APPLICANT.id}/resume.pdf`
     assert.deepEqual(await signedUrls(APPLICANT.id, [blind, resume, headshot, own, strayed]), [own, headshot, blind, resume].sort())
     assert.deepEqual(await signedUrls(OTHER_APPLICANT.id, [blind, resume, headshot, `${APPLICANT.id}/resume.pdf`]), [])
@@ -270,7 +283,7 @@ describe('POST /api/documents/signed-urls', () => {
     })
 
     it('forgets a path when an upload is about to overwrite it', async () => {
-      const own = `${APPLICANT.id}/resume.pdf`
+      const own = `${APPLICANT.id}/draft-resume.pdf`
       const before = await signedUrlMap(APPLICANT.id, [own])
 
       // The upload upserts, so the bytes behind `own` are about to change and
