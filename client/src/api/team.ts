@@ -25,7 +25,6 @@ export interface PromotableUser {
   first_name: string | null
   last_name: string | null
   email: string
-  ucla_uid: string | null
   /** They also have an application in the active cycle — a conflict of interest the UI warns on. */
   active_application: boolean
 }
@@ -62,8 +61,8 @@ export async function setUserRole(
  *
  * Goes through a security-definer RPC rather than a direct update, because the
  * only write policy on `users` is admin-only and widening it to "your own row"
- * would also hand over `email` (the allowlist join key) and `ucla_uid` (what
- * links an account to its application). The function touches two columns.
+ * would also hand over `email` (the allowlist join key). The function touches
+ * two columns.
  */
 export async function updateOwnName(
   firstName: string,
