@@ -40,6 +40,12 @@ type SubmittedPatch = Pick<
   'winner_application_id' | 'reason_tags' | 'notes' | 'submitted_at'
 > & { against: number }
 
+/** A choice that didn't save, kept so the reviewer can send it again. */
+interface FailedChoice {
+  winnerId: string
+  message: string
+}
+
 function getPairComparisonLabel(item: PairwiseComparisonQueueItem): string {
   const cohortA =
     item.application_a.cohort
@@ -120,6 +126,9 @@ export default function ApplicationCompare() {
    * refetch happens for its own reasons.
    */
   const [patches, setPatches] = useState<Map<string, SubmittedPatch>>(new Map())
+  // Held here, not in the pane: by the time a save fails the reviewer is on the
+  // next pair, and the pane that sent it is gone.
+  const [failures, setFailures] = useState<Map<string, FailedChoice>>(new Map())
 
   // Same key the roster and the other screens use (lib/queries.ts), so this is
   // usually already in the cache by the time a reviewer reaches this page.
@@ -208,6 +217,11 @@ export default function ApplicationCompare() {
       against: dataUpdatedAt,
     }
     setPatches((curr) => new Map(curr).set(submission.comparisonId, patch))
+    setFailures((curr) => {
+      const next = new Map(curr)
+      next.delete(submission.comparisonId)
+      return next
+    })
 
     // 2. Immediate celebration & advance to next pair (0ms perceived latency)
     //
@@ -242,16 +256,21 @@ export default function ApplicationCompare() {
         queryClient.invalidateQueries({ queryKey: ['pairwise-queue', cycle.id], refetchType: 'none' })
       }
     } catch (err) {
-      // Drop just this patch and return focus to the failing comparison. Other
-      // in-flight submissions keep theirs, which the whole-array rollback this
-      // replaced could not manage: it restored a snapshot taken before them.
+      // Drop just this patch; other submissions in flight keep theirs. The
+      // reviewer stays on the pair they have moved to, and is told which one
+      // didn't save: changing pairs under them could land a click on the wrong
+      // candidate.
       setPatches((curr) => {
         const next = new Map(curr)
         next.delete(submission.comparisonId)
         return next
       })
-      setSelectedId(submission.comparisonId)
-      throw err
+      setFailures((curr) =>
+        new Map(curr).set(submission.comparisonId, {
+          winnerId: submission.winnerApplicationId,
+          message: err instanceof Error ? err.message : 'Unable to submit this comparison.',
+        }),
+      )
     }
   }
 
@@ -307,8 +326,30 @@ export default function ApplicationCompare() {
     )
   }
 
+  const failedElsewhere = queue.flatMap((item, index) =>
+    failures.has(item.comparison.id) && item.comparison.id !== selected.comparison.id
+      ? [{ id: item.comparison.id, pair: index + 1 }]
+      : [],
+  )
+
   return (
     <div className="space-y-6">
+      {failedElsewhere.length > 0 && (
+        <div
+          role="alert"
+          className="sticky top-0 z-30 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-danger/30 bg-danger-bg px-5 py-3 text-sm text-danger-fg shadow-sm"
+        >
+          <span>
+            {failedElsewhere.length === 1
+              ? `Your choice on pair ${failedElsewhere[0].pair} didn’t save.`
+              : `Your choices on pairs ${failedElsewhere.map((f) => f.pair).join(', ')} didn’t save.`}
+          </span>
+          <Button variant="secondary" size="sm" onClick={() => setSelectedId(failedElsewhere[0].id)}>
+            Go to pair {failedElsewhere[0].pair}
+          </Button>
+        </div>
+      )}
+
       {cycle && cycle.current_phase !== 'grading' && (
         <div className="flex items-center gap-2 rounded-xl border border-warning/30 bg-warning-bg px-5 py-3 text-sm font-medium text-warning-fg shadow-sm">
           <span>Grading is locked for this round (phase: {cycle.current_phase}).</span>
@@ -415,6 +456,7 @@ export default function ApplicationCompare() {
         <ComparisonPane
           key={selected.comparison.id}
           item={selected}
+          failure={failures.get(selected.comparison.id)}
           role={role}
           currentIndex={selectedIndex}
           totalCount={queue.length}
@@ -471,6 +513,7 @@ export default function ApplicationCompare() {
 
 function ComparisonPane({
   item,
+  failure,
   role,
   currentIndex,
   totalCount,
@@ -485,6 +528,7 @@ function ComparisonPane({
   cycle,
 }: {
   item: PairwiseComparisonQueueItem
+  failure: FailedChoice | undefined
   role: 'admin' | 'member' | 'applicant'
   currentIndex: number
   totalCount: number
@@ -504,11 +548,11 @@ function ComparisonPane({
   isMine: boolean
   cycle?: Cycle | null
 }) {
-  const [winnerId, setWinnerId] = useState<string | null>(
-    item.comparison.winner_application_id,
-  )
+  // Null until the reviewer picks here. The pane is keyed by comparison, so
+  // each pair starts from its own unsaved or saved choice.
+  const [picked, setPicked] = useState<string | null>(null)
+  const winnerId = picked ?? failure?.winnerId ?? item.comparison.winner_application_id
   const [saving, setSaving] = useState(false)
-  const [error, setError] = useState<string | null>(null)
   const [activeTab, setActiveTab] = useState<'a' | 'b'>('a')
 
   /**
@@ -543,12 +587,6 @@ function ComparisonPane({
     )
   }
 
-  // Reset winner state if active comparison item changes
-  useEffect(() => {
-    setWinnerId(item.comparison.winner_application_id)
-    setError(null)
-  }, [item.comparison.id, item.comparison.winner_application_id])
-
   const submitted = item.comparison.submitted_at !== null
   const canSubmit = winnerId !== null && !saving && !isParentCelebrating && isMine && cycle?.current_phase === 'grading'
   const poolLabel = getPairComparisonLabel(item)
@@ -556,7 +594,6 @@ function ComparisonPane({
   async function save() {
     if (!winnerId) return
     setSaving(true)
-    setError(null)
     try {
       await onSubmitChoice({
         comparisonId: item.comparison.id,
@@ -565,8 +602,6 @@ function ComparisonPane({
         notes: item.comparison.notes ?? '',
         pool: item.comparison.pool,
       })
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to submit this comparison.')
     } finally {
       setSaving(false)
     }
@@ -675,7 +710,7 @@ function ComparisonPane({
               candidate={item.application_a}
               label="Candidate 1"
               selected={winnerId === item.application_a.id}
-              onSelect={() => setWinnerId(item.application_a.id)}
+              onSelect={() => setPicked(item.application_a.id)}
               isMine={isMine}
               disabled={cycle?.current_phase !== 'grading'}
             />
@@ -690,7 +725,7 @@ function ComparisonPane({
               candidate={item.application_b}
               label="Candidate 2"
               selected={winnerId === item.application_b.id}
-              onSelect={() => setWinnerId(item.application_b.id)}
+              onSelect={() => setPicked(item.application_b.id)}
               isMine={isMine}
               disabled={cycle?.current_phase !== 'grading'}
             />
@@ -713,7 +748,11 @@ function ComparisonPane({
               Click &quot;Choose as stronger&quot; on Candidate 1 or Candidate 2 above to record your vote.
             </p>
           )}
-          {error && <p className="mt-1 text-sm font-medium text-danger">{error}</p>}
+          {failure && (
+            <p role="alert" className="mt-1 text-sm font-medium text-danger">
+              This choice didn’t save. {failure.message}
+            </p>
+          )}
         </div>
 
         <div className="flex items-center gap-3"> 

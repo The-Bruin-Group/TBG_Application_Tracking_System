@@ -6,6 +6,7 @@ import {
   setInterviewer,
   setInterviewsOpen,
 } from '../api/interviews'
+import { ActionMessage } from '../components/ActionMessage'
 import { InterviewerEditor } from '../components/interviews/InterviewerEditor'
 import { InterviewSlotForm } from '../components/interviews/InterviewSlotForm'
 import { Button, Card, EmptyState, SectionHeading, Spinner } from '../components/ui'
@@ -68,8 +69,9 @@ export default function Interviews() {
   }
 
   async function run(action: () => Promise<void>, done: string) {
+    // The last message stays until this one replaces it, so the list doesn't
+    // jump under someone's thumb.
     setBusy(true)
-    setMessage(null)
     try {
       await action()
       setMessage({ text: done, failed: false })
@@ -133,14 +135,7 @@ export default function Interviews() {
           : 'Applicants can’t see the free times or change a booking until you open sign-up.'}
       </p>
 
-      {message && (
-        <p
-          role={message.failed ? 'alert' : 'status'}
-          className={`rounded-xl border px-5 py-3 text-sm ${message.failed ? 'border-danger/30 bg-danger-bg text-danger-fg' : 'border-slate-200 bg-white text-slate-700'}`}
-        >
-          {message.text}
-        </p>
-      )}
+      {message && <ActionMessage {...message} />}
 
       <InterviewSlotForm cycleId={cycle.id} onAdded={refresh} />
 
@@ -185,11 +180,11 @@ export default function Interviews() {
                       Delete
                     </Button>
                   ) : (
-                    <ul className="space-y-4">
+                    <ul className="w-full min-w-0 space-y-4 sm:w-auto">
                       {slot.applicants.map((person) => (
                         <li key={person.application_id} className="space-y-2">
-                          <div className="flex flex-wrap items-center justify-end gap-2">
-                            <span className="text-sm text-slate-800">{person.full_name}</span>
+                          <div className="flex flex-wrap items-center gap-2 sm:justify-end">
+                            <span className="w-full text-sm font-medium text-slate-800 sm:w-auto sm:font-normal">{person.full_name}</span>
                             <SlotPicker
                               label={`Move ${person.full_name}`}
                               prompt="Move to…"

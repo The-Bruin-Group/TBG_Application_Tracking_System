@@ -104,7 +104,7 @@ export function SessionRow({
             {session.applicants.map((person) => (
               <li key={person.application_id} className="flex flex-wrap items-center justify-between gap-2 py-2">
                 <span className="text-sm text-slate-800">{person.full_name}</span>
-                <span className="flex items-center gap-2">
+                <span className="flex min-w-0 max-w-full items-center gap-2">
                   <SlotPicker
                     label={`Move ${person.full_name}`}
                     prompt="Move to…"
@@ -117,7 +117,11 @@ export function SessionRow({
                     size="sm"
                     disabled={disabled}
                     aria-label={`Take ${person.full_name} out`}
-                    onClick={() => onMove(person, null)}
+                    onClick={() => {
+                      if (window.confirm(`Take ${person.full_name} out of this session? If they're in one of its groups, they lose that place too.`)) {
+                        onMove(person, null)
+                      }
+                    }}
                   >
                     Take out
                   </Button>

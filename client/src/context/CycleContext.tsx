@@ -7,7 +7,8 @@ import {
   type ReactNode,
 } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { apiDelete, apiGet, apiPatch, apiPost } from '../lib/api'
+import { apiDelete, apiPatch, apiPost } from '../lib/api'
+import { cyclesQuery } from '../lib/queries'
 import { useSession } from './SessionContext'
 import type { Cycle, Season, Stage, RoundPhase } from '../types'
 import { COHORT_STAGES } from '../types'
@@ -68,21 +69,19 @@ const SELECTED_KEY = 'tbg.selectedCycleId'
 const NO_CYCLES: Cycle[] = []
 
 export function CycleProvider({ children }: { children: ReactNode }) {
-  const { user } = useSession()
+  const { user, role } = useSession()
   const [selectedId, setSelectedId] = useState<string | null>(
     () => localStorage.getItem(SELECTED_KEY),
   )
 
-  // Cycles are readable only when signed in. Keyed on who that is, so a profile
-  // refresh doesn't load them again. A failed reload keeps the list it had.
+  // Readable only when signed in. A failed reload keeps the list it had.
   const {
     data: cycles = NO_CYCLES,
     isPending,
     error: loadError,
     refetch: reload,
   } = useQuery({
-    queryKey: ['cycles', user?.id],
-    queryFn: () => apiGet<Cycle[]>('/api/cycles'),
+    ...cyclesQuery(user?.id, role),
     enabled: !!user,
   })
   const loading = !!user && isPending
