@@ -33,6 +33,16 @@
     "crons": []
   },
 
+  // Limits per signed-in account, counted by Cloudflare (server/src/middleware/rateLimit.ts).
+  // API_LIMIT covers every request. It is far above real use: the busiest is
+  // holding an arrow key on Deliberation, which loads hundreds of candidates in a
+  // minute. COSTLY_LIMIT covers sending email and starting an upload.
+  // A namespace_id only has to be unique within the Cloudflare account.
+  "ratelimits": [
+    { "name": "API_LIMIT", "namespace_id": "7101", "simple": { "limit": 1000, "period": 60 } },
+    { "name": "COSTLY_LIMIT", "namespace_id": "7102", "simple": { "limit": 20, "period": 60 } }
+  ],
+
   // Workers Logs, so the Worker's console.error lines are visible in the
   // dashboard. invocation_logs adds one entry per request alongside them.
   "observability": {

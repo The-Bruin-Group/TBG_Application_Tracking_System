@@ -206,6 +206,14 @@ secrets/vars (`wrangler secret put <NAME>`, or the dashboard under the Worker's
 > signing keys (RS256/ES256) instead of the shared secret, adjust the verification
 > in `server/src/middleware/auth.ts` to the JWKS flow before deploying.
 
+### Rate Limits
+
+Each signed-in account gets 1,000 requests a minute, and 20 a minute for uploads
+and sending decision emails together. Past that the Worker answers 429 for up to a
+minute. The numbers are under `ratelimits` in `wrangler.jsonc`: change them there
+and deploy. Refusals are in the Worker's logs as `rate limit: refused`, with the
+account's id.
+
 ### Local Worker Development
 
 `npm run dev` runs only the Vite client (port 5173). To exercise the API locally,
