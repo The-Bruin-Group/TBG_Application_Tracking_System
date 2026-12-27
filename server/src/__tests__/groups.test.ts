@@ -28,7 +28,7 @@ let deleteResult: boolean
 let rpcError: { code: string; message: string } | null
 
 const RESULTS: Record<string, unknown> = {
-  generate_pnm_groups: { groups_created: 4, applicants_assigned: 19 },
+  draw_pnm_groups: { groups_created: 4, applicants_assigned: 19 },
   claim_pnm_group_for_actor: { group_id: GROUP_ID, stage: 'coffee_chat', assignments_created: 5 },
   reset_pnm_groups: { groups_removed: 4 },
   move_pnm_group_member_for_actor: {
@@ -81,7 +81,7 @@ function installStub() {
   }) as typeof fetch
 }
 
-const GENERATE = { cycle_id: CYCLE_ID, stage: 'coffee_chat', size: 5 }
+const GENERATE = { cycle_id: CYCLE_ID, stage: 'coffee_chat', groups: 4 }
 const CLAIM = { group_id: GROUP_ID }
 const RESET = { cycle_id: CYCLE_ID, stage: 'coffee_chat' }
 const MOVE = { application_id: APP_ID, to_group_id: GROUP_ID }
@@ -154,8 +154,20 @@ describe('groups', () => {
     assert.deepEqual(await gen.json(), { groups_created: 4, applicants_assigned: 19 })
     const reset = await call('POST', '/api/groups/reset', ADMIN.id, RESET)
     assert.deepEqual(await reset.json(), { groups_removed: 4 })
-    assert.deepEqual(captured.rpcs.map((r) => r.name), ['generate_pnm_groups', 'reset_pnm_groups'])
-    assert.deepEqual(captured.rpcs[0].body, { p_cycle: CYCLE_ID, p_stage: 'coffee_chat', p_size: 5 })
+    assert.deepEqual(captured.rpcs.map((r) => r.name), ['draw_pnm_groups', 'reset_pnm_groups'])
+    assert.deepEqual(captured.rpcs[0].body, { p_cycle: CYCLE_ID, p_stage: 'coffee_chat', p_groups: 4 })
+  })
+
+  it('generate needs a whole, positive count, or none at all', async () => {
+    for (const groups of [0, -1, 2.5, '4']) {
+      assert.equal((await call('POST', '/api/groups/generate', ADMIN.id, { ...GENERATE, groups })).status, 422)
+    }
+    assert.equal(captured.rpcs.length, 0)
+
+    // A tab from before the count existed still sends a size.
+    const { groups: _, ...old } = GENERATE
+    assert.equal((await call('POST', '/api/groups/generate', ADMIN.id, { ...old, size: 5 })).status, 200)
+    assert.equal(captured.rpcs[0].body.p_groups, null)
   })
 
   it('remove drops one applicant into the no-show pool, with the stage and the actor', async () => {

@@ -387,9 +387,10 @@ function commitDraft(
   // what someone pasting a computed average expects.
   const rounded = Math.round(parsed)
 
-  // Clamp rather than reject. The binding case is 'Advance top N', where `max`
-  // is the live pool size: typing 50 into a pool of 30 means 'all of them', and
-  // reverting to the old value there reads as the field being broken. The
+  // Clamp rather than reject. The binding case is the number of groups, where
+  // `max` depends on who is left to group: typing 50 when 11 is the most means
+  // 'as many as possible', and reverting to the old value there reads as the
+  // field being broken. The
   // committed value is written back into the box by the caller, so the clamp is
   // visible immediately rather than silent.
   const lower = min !== undefined ? Math.max(rounded, min) : rounded
