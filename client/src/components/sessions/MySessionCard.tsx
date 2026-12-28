@@ -85,7 +85,7 @@ export function MySessionCard({ cycleId, userId }: { cycleId: string; userId: st
           {said}
         </p>
         {signup && (
-          <p className="mt-1.5 text-sm text-slate-800">
+          <p className="mt-1.5 text-sm wrap-anywhere text-slate-800">
             {interviewDay(signup.starts_at)}, {interviewTimeRange(signup.starts_at, signup.minutes)}
             {signup.location && ` · ${signup.location}`}
           </p>

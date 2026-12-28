@@ -93,6 +93,9 @@ interface Columns {
    * while they're in it. The column shows while any visible candidate is still in
    * the application stage, and each cell renders only for those candidates. */
   showReferrals: boolean
+  /** Interview rounds score people by other graders' reviews, which members are
+   * never shown. The first round's strength they are. */
+  showScore: boolean
 }
 
 /**
@@ -113,6 +116,7 @@ function columnsFor(
   return {
     showReviewers,
     showReferrals,
+    showScore: isAdmin || cycleStage === 'application',
   }
 }
 
@@ -169,13 +173,13 @@ function columnsFor(
 function columnWidths(columns: Columns, compact: boolean): (number | null)[] {
   return [
     ...(compact
-      ? [13, 10.5, 11.5, 8] // The same four, kept on screen beside the sidebar at 1024px
+      ? [13, 10.5, 11.5] // The same three, narrow enough for 1024px beside the sidebar
       : [
           17, // Applicant
           15, // Year / Major
           13.5, // Round
-          9.5, // Score
         ]),
+    ...(columns.showScore ? [compact ? 8 : 9.5] : []),
     ...(columns.showReviewers ? [11.5] : []),
     ...(columns.showReferrals ? [16] : []),
     null, // spacer — takes the slack so no content column has to
@@ -368,7 +372,7 @@ function Roster({
   columns: Columns
 }) {
   const { user } = useSession()
-  const { showReviewers, showReferrals } = columns
+  const { showReviewers, showReferrals, showScore } = columns
 
   /**
    * One `useSuspenseQueries` rather than six `useSuspenseQuery` calls: a
@@ -450,7 +454,8 @@ function Roster({
    * never a render where the list is ordered by a key the controls have
    * already stopped showing.
    */
-  const activeSort = sort.key === 'score' && !scoreSortable(stageFilter, isAdmin, reached) ? DEFAULT_SORT : sort
+  const canSortByScore = showScore && scoreSortable(stageFilter, isAdmin, reached)
+  const activeSort = sort.key === 'score' && !canSortByScore ? DEFAULT_SORT : sort
   const [selectedId, setSelectedId] = useState<string | null>(null)
 
   const parentRef = useRef<HTMLDivElement>(null)
@@ -826,7 +831,7 @@ function Roster({
               className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs outline-none focus:border-bruin-800 focus:ring-1 focus:ring-bruin-800 transition cursor-pointer font-medium text-slate-700"
             >
               {SORT_OPTIONS.filter(
-                (o) => o.key !== 'score' || scoreSortable(stageFilter, isAdmin, reached),
+                (o) => o.key !== 'score' || canSortByScore,
               ).map((o) => (
                 <option key={`${o.key}:${o.dir}`} value={`${o.key}:${o.dir}`}>
                   {o.label}
@@ -906,18 +911,20 @@ function Roster({
                   <SortableTh label="Applicant" sortKey="applicant" sort={activeSort} onSort={toggleSort} />
                   <SortableTh label="Year / Major" sortKey="yearMajor" sort={activeSort} onSort={toggleSort} />
                   <SortableTh label="Round" sortKey="round" sort={activeSort} onSort={toggleSort} />
-                  <SortableTh
-                    label="Score"
-                    sortKey="score"
-                    sort={activeSort}
-                    onSort={toggleSort}
-                    // Across rounds this column mixes a Bradley-Terry strength
-                    // with a 1-to-5 mean; ordering by it would read as a
-                    // ranking of two different scales.
-                    disabledReason={
-                      scoreSortable(stageFilter, isAdmin, reached) ? undefined : 'Pick a round to sort by score'
-                    }
-                  />
+                  {showScore && (
+                    <SortableTh
+                      label="Score"
+                      sortKey="score"
+                      sort={activeSort}
+                      onSort={toggleSort}
+                      // Across rounds this column mixes a Bradley-Terry strength
+                      // with a 1-to-5 mean; ordering by it would read as a
+                      // ranking of two different scales.
+                      disabledReason={
+                        canSortByScore ? undefined : 'Pick a round to sort by score'
+                      }
+                    />
+                  )}
                   {showReviewers && <th className="px-5 py-3.5">Reviewers</th>}
                   {showReferrals && <th className="px-5 py-3.5">Referrals</th>}
                   {/* Spacer: holds the leftover width so no content column has
@@ -1001,7 +1008,7 @@ function Roster({
                           <td className="overflow-hidden px-5 py-3.5">
                             <StagePill stage={app.stage} />
                           </td>
-                          <td className="overflow-hidden px-5 py-3.5">{renderScore(app)}</td>
+                          {showScore && <td className="overflow-hidden px-5 py-3.5">{renderScore(app)}</td>}
                           {showReviewers && (
                             <td className="overflow-hidden px-5 py-3.5">
                               {reviewersVisibleFor(app.stage) && (
@@ -1077,7 +1084,7 @@ function Roster({
  * as an empty table — the announcement the Spinner used to make with its label.
  */
 function RosterSkeleton({ columns }: { columns: Columns }) {
-  const { showReviewers, showReferrals } = columns
+  const { showReviewers, showReferrals, showScore } = columns
   const layout = rosterLayout(columns, useMediaQuery(COMPACT_QUERY))
   return (
     <Card className={ROSTER_CARD}>
@@ -1112,9 +1119,11 @@ function RosterSkeleton({ columns }: { columns: Columns }) {
                 <td className="px-5 py-3.5">
                   <Skeleton className="h-5 w-16 rounded-full" />
                 </td>
-                <td className="px-5 py-3.5">
-                  <Skeleton className="h-4 w-16" />
-                </td>
+                {showScore && (
+                  <td className="px-5 py-3.5">
+                    <Skeleton className="h-4 w-16" />
+                  </td>
+                )}
                 {showReviewers && (
                   <td className="px-5 py-3.5">
                     <div className="flex -space-x-1.5">

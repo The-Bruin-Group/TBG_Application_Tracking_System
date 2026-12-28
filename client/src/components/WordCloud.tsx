@@ -64,7 +64,7 @@ export function WordCloud({
               onClick={() => onSelectWord(null)}
               className="text-[11px] font-medium text-bruin-600 hover:text-bruin-800 cursor-pointer"
             >
-              Clear filter ({selectedWord.word}) ×
+              Clear highlight ({selectedWord.word}) ×
             </button>
           )}
         </div>
@@ -133,7 +133,7 @@ export function WordCloud({
 
       {showTone && hasTone ? (
         <p className="text-[11px] text-slate-400 text-center">
-          Click any word to filter the notes below. Sized by how often members used the word. Tone (
+          Click any word to highlight it in your own notes below. Everyone’s notes are on Deliberation. Sized by how often members used the word. Tone (
           <span className="text-emerald-600 font-bold">+</span> positive,{' '}
           <span className="text-rose-600 font-bold">−</span> negative,{' '}
           <span className="text-amber-600 font-bold">±</span> divisive) is generated from
@@ -141,7 +141,7 @@ export function WordCloud({
         </p>
       ) : (
         <p className="text-[11px] text-slate-400 text-center">
-          Click any word to filter the notes below. Sized by how often members used the word.
+          Click any word to highlight it in your own notes below. Everyone’s notes are on Deliberation. Sized by how often members used the word.
         </p>
       )}
     </div>

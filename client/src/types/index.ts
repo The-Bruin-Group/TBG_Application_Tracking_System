@@ -353,8 +353,8 @@ export interface PairwiseAssignmentSummary {
   submitted: number
   open: number
   total_applicants: number
-  connected_components: number
-  largest_component_size: number
+  /** Groups within a pool that no comparison links to the rest of it. */
+  disconnected_groups: number
   disconnected_applicant_ids: string[]
   low_coverage_applicant_ids: string[]
   reviewer_load: PairwiseAssignmentReviewerLoad[]

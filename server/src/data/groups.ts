@@ -14,7 +14,7 @@ import type {
 } from '../types'
 import type { Actor } from '../authz/actor'
 import { notFound } from '../authz/errors'
-import { requireAdmin, requireStaff, storagePathBelongsTo } from '../authz/policies'
+import { inRound, ownsApplication, requireAdmin, requireStaff, storagePathBelongsTo } from '../authz/policies'
 import { serviceClient } from './client'
 import { signObjects } from './documents'
 import { refusal } from './refusal'
@@ -313,7 +313,7 @@ async function headshotUrls(env: Bindings, apps: MemberApp[]) {
   }
 }
 
-const toMember = (app: MemberApp, headshot: (id: string) => string | undefined) => ({
+const toMember = (actor: Actor, app: MemberApp, headshot: (id: string) => string | undefined) => ({
   application_id: app.id,
   full_name: app.full_name ?? 'Applicant',
   pool: app.pool,
@@ -322,6 +322,8 @@ const toMember = (app: MemberApp, headshot: (id: string) => string | undefined) 
   grad_year: app.grad_year ?? 0,
   majors: app.majors ?? null,
   headshot_url: headshot(app.id),
+  // Nobody grades themselves, so the screen leaves them out of its count.
+  ...(ownsApplication(actor, app) ? { is_you: true } : {}),
 })
 
 /** A round's groups, with members and hosts (staff). */
@@ -345,9 +347,8 @@ export async function listGroups(env: Bindings, actor: Actor, cycleId: string, s
   const meets = (row: any) => (row.session_id ? Date.parse(row.scheduled_at) : Infinity)
   const rows = ((data ?? []) as any[]).sort((a, b) =>
     (meets(a) === meets(b) ? 0 : meets(a) - meets(b)) || a.label.localeCompare(b.label, undefined, { numeric: true }))
-  // A candidate since rejected or withdrawn is no longer part of the group;
-  // the grading queue already leaves them out, so the two screens agree.
-  const active = (m: any) => m.applications && m.applications.status !== 'rejected' && m.applications.status !== 'withdrawn'
+  // The grading queue leaves out the same people, so the two screens agree.
+  const active = (m: any) => m.applications && inRound(actor, m.applications.status)
   const headshot = await headshotUrls(env, rows.flatMap((r) => (r.pnm_group_members ?? []).filter(active).map((m: any) => m.applications)))
 
   return rows.map((row) => ({
@@ -362,7 +363,7 @@ export async function listGroups(env: Bindings, actor: Actor, cycleId: string, s
     is_makeup: row.is_makeup === true,
     session_id: row.session_id ?? null,
     minutes: row.round_sessions?.minutes ?? null,
-    members: (row.pnm_group_members ?? []).filter(active).map((m: any) => toMember(m.applications, headshot)),
+    members: (row.pnm_group_members ?? []).filter(active).map((m: any) => toMember(actor, m.applications, headshot)),
     hosts: (row.pnm_group_hosts ?? []).map((h: any) => ({
       member_id: h.member_id,
       full_name: h.users?.full_name ?? 'Member',
@@ -394,9 +395,9 @@ export async function makeupApplicationIds(env: Bindings, actor: Actor, cycleId:
   return [...new Set(ids)]
 }
 
-/** Applicants in a round who could be put in a group — active, by name (staff). */
+/** Applicants in a round who could be put in a group — active, by name (admin). */
 export async function groupableApplicants(env: Bindings, actor: Actor, cycleId: string, stage: string) {
-  requireStaff(actor)
+  requireAdmin(actor)
   const { data, error } = await serviceClient(env)
     .from('applications')
     .select(MEMBER_APP_COLUMNS)
@@ -408,5 +409,5 @@ export async function groupableApplicants(env: Bindings, actor: Actor, cycleId: 
   if (error) throw new Error(`groupable applicants read failed: ${error.message}`)
   const apps = (data ?? []) as unknown as MemberApp[]
   const headshot = await headshotUrls(env, apps)
-  return apps.map((a) => toMember(a, headshot))
+  return apps.map((a) => toMember(actor, a, headshot))
 }

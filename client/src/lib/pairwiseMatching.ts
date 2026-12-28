@@ -145,9 +145,14 @@ export function planCoverage(input: CoverageCapacityInput): CoveragePlan {
   const capacity = reviewerLoads.reduce((sum, r) => sum + Math.max(0, cap - r.assigned), 0)
   const need = (c: number) => pairsToReachCoverage(candidates, currentCoverage, c)
 
+  // Someone handed a colleague's backlog can be over the cap. That work still
+  // fills the team's room, or moving it would raise the goal for everyone. The
+  // minimum is still planned wherever anyone has room for it.
+  const teamRoom = reviewerLoads.reduce((sum, r) => sum + cap - r.assigned, 0)
+
   for (let c = max; c >= min; c--) {
     const pairsNeeded = need(c)
-    if (pairsNeeded <= capacity) {
+    if (pairsNeeded <= (c === min ? capacity : Math.min(capacity, teamRoom)) || pairsNeeded === 0) {
       return {
         coverage: c,
         capacity,

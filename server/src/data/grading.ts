@@ -3,6 +3,7 @@ import type { Actor } from '../authz/actor'
 import { notFound } from '../authz/errors'
 import {
   documentVisibleTo,
+  inRound,
   isAdmin,
   namesVisible,
   ownsApplication,
@@ -29,7 +30,6 @@ import { chunks, numericOrNull } from './shape'
  *   - headshots are shown to staff in every round.
  */
 
-const ACTIVE = (status: string) => status !== 'withdrawn' && status !== 'rejected'
 const GROUP_ROUNDS: Stage[] = ['coffee_chat', 'group_showcase']
 
 export interface QueueQuery {
@@ -48,9 +48,11 @@ async function queueApplicationIds(env: Bindings, actor: Actor, q: QueueQuery): 
       .from('applications')
       .select('id, status')
       .eq('cycle_id', q.cycle_id)
-      .in('stage', ['group_showcase', 'final_round'])
+      // Deciding someone here moves them to Decision at once, which a member
+      // would see as them leaving the queue.
+      .in('stage', ['group_showcase', 'final_round', ...(isAdmin(actor) ? [] : ['decision'])])
     if (error) throw new Error(`queue read failed: ${error.message}`)
-    return (data ?? []).filter((r) => ACTIVE(r.status)).map((r) => r.id)
+    return (data ?? []).filter((r) => inRound(actor, r.status)).map((r) => r.id)
   }
 
   // A group round, from the draw rather than applications.stage: membership is
@@ -66,7 +68,7 @@ async function queueApplicationIds(env: Bindings, actor: Actor, q: QueueQuery): 
     const { data, error } = await query
     if (error) throw new Error(`queue read failed: ${error.message}`)
     return (data ?? [])
-      .filter((r: any) => ACTIVE(r.applications?.status))
+      .filter((r: any) => inRound(actor, r.applications?.status))
       .map((r: any) => r.application_id as string)
   }
 
@@ -78,7 +80,7 @@ async function queueApplicationIds(env: Bindings, actor: Actor, q: QueueQuery): 
       .eq('cycle_id', q.cycle_id)
       .eq('stage', q.stage)
     if (error) throw new Error(`queue read failed: ${error.message}`)
-    return (data ?? []).filter((r) => ACTIVE(r.status)).map((r) => r.id)
+    return (data ?? []).filter((r) => inRound(actor, r.status)).map((r) => r.id)
   }
 
   // A member: the candidates assigned to them. Always the caller — the old
@@ -91,7 +93,7 @@ async function queueApplicationIds(env: Bindings, actor: Actor, q: QueueQuery): 
     .eq('applications.cycle_id', q.cycle_id)
   if (error) throw new Error(`queue read failed: ${error.message}`)
   return (data ?? [])
-    .filter((r: any) => ACTIVE(r.applications?.status))
+    .filter((r: any) => inRound(actor, r.applications?.status))
     .map((r: any) => r.application_id as string)
 }
 

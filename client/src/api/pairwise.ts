@@ -160,7 +160,12 @@ export async function getPairwiseSummary(
 
   const coverage = countComparisons(compList)
 
-  const components = computeGraphConnectivity(appIds, compList).components
+  // Pools are never compared with each other and are ranked apart, so only a
+  // gap inside one counts.
+  const pools = [...new Set(eligible(snap, pool).map((a) => a.pool))]
+  const cutOff = pools.flatMap((p) =>
+    computeGraphConnectivity(eligible(snap, p).map((a) => a.id), compList).components.slice(1),
+  )
 
   const reviewerLoad = progress.map((p) => ({
     reviewer: p.reviewer as User,
@@ -180,9 +185,8 @@ export async function getPairwiseSummary(
     submitted: totalSubmitted,
     open: totalAssigned - totalSubmitted,
     total_applicants: appIds.length,
-    connected_components: components.length,
-    largest_component_size: components[0]?.length ?? 0,
-    disconnected_applicant_ids: components.slice(1).flat(),
+    disconnected_groups: cutOff.length,
+    disconnected_applicant_ids: cutOff.flat(),
     low_coverage_applicant_ids: appIds.filter((id) => (coverage.get(id) ?? 0) < targetCoverage),
     reviewer_load: reviewerLoad,
   }

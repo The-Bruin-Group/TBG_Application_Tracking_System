@@ -73,7 +73,6 @@ const STAFF: Route[] = [
   ['GET', `/api/applications?cycle_id=${CYCLE_ID}`],
   ['GET', `/api/applications/${APP_ID}/reviews`],
   ['GET', `/api/groups?cycle_id=${CYCLE_ID}&stage=coffee_chat`],
-  ['GET', `/api/groups/groupable?cycle_id=${CYCLE_ID}&stage=coffee_chat`],
   ['GET', `/api/team/members?cycle_id=${CYCLE_ID}&stage=application`],
   ['GET', '/api/team/staff'],
 ]
@@ -87,6 +86,7 @@ const FORM = {
 }
 
 const ADMIN_ONLY: Route[] = [
+  ['GET', `/api/groups/groupable?cycle_id=${CYCLE_ID}&stage=coffee_chat`],
   ['GET', `/api/cycles/${CYCLE_ID}/form`],
   ['PUT', `/api/cycles/${CYCLE_ID}/form`, FORM],
   ['GET', '/api/team/users/search?q=ab'],

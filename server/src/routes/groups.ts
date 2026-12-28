@@ -50,7 +50,7 @@ router.get('/', async (c) => {
   return c.json(await listGroups(c.env, c.get('actor'), q.cycle_id, q.stage))
 })
 
-/** GET /api/groups/groupable?cycle_id&stage — applicants who could be grouped (staff). */
+/** GET /api/groups/groupable?cycle_id&stage — applicants who could be grouped (admin). */
 router.get('/groupable', async (c) => {
   const [q, err] = readQuery(c, CycleStageQuerySchema)
   if (err) return err
