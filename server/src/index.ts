@@ -126,10 +126,20 @@ app.all('/api/webhooks/*', (c) =>
   c.json({ ok: false, error: 'Google Form sync has been retired. Applicants now apply in the ATS.' }, 410),
 )
 
-// Fallback to static assets with SPA routing
+// Cloudflare serves the files that exist, so a request here is for one that
+// doesn't. While a deploy spreads, a browser can ask the old version for a new
+// file. Answering that with the SPA's HTML once left browsers with it saved as
+// their stylesheet, so it must be an error nothing keeps. /assets/ is where
+// builds lived before /static/; tabs from then still ask for it.
+const missingFile = () =>
+  new Response('Not Found', { status: 404, headers: { 'Cache-Control': 'no-store' } })
+app.all('/static/*', missingFile)
+app.all('/assets/*', missingFile)
+
+// Any other path is a page of the SPA, which routes it in the browser.
 app.all('*', async (c) => {
   if (c.env?.ASSETS) {
-    return await c.env.ASSETS.fetch(c.req.raw)
+    return await c.env.ASSETS.fetch(new Request(new URL('/', c.req.url), c.req.raw))
   }
   return c.json({ detail: 'Not Found' }, 404)
 })

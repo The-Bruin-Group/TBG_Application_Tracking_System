@@ -17,6 +17,9 @@ export default defineConfig({
     },
   },
   build: {
+    // Not the default `assets`: browsers may hold bad copies of files under that
+    // path, saved for a year. See the missing-file route in server/src/index.ts.
+    assetsDir: 'static',
     rolldownOptions: {
       output: {
         codeSplitting: {

@@ -20,6 +20,34 @@ const REQUIRED = ['supabase_url', 'supabase_anon_key', 'supabase_service_role_ke
 
 const EXPECTED = process.env.EXPECTED_VERSION || ''
 
+/**
+ * What is wrong with the site's files, or null. /health can pass while pages are
+ * broken, and a missing file answered with cacheable HTML breaks a browser for
+ * good, so both are checked.
+ */
+async function fileProblem() {
+  const page = await fetch(`${base}/home`)
+  const html = await page.text()
+  if (page.status !== 200) return `/home answered ${page.status}`
+  const files = [...html.matchAll(/(?:src|href)="(\/static\/[^"]+\.(js|css))"/g)]
+  for (const kind of ['js', 'css']) {
+    if (!files.some((f) => f[2] === kind)) return `/home links no ${kind} file`
+  }
+  for (const [, path, kind] of files) {
+    const resp = await fetch(base + path)
+    const type = resp.headers.get('content-type') || ''
+    if (resp.status !== 200 || !type.includes(kind === 'js' ? 'javascript' : 'css')) {
+      return `${path} answered ${resp.status} ${type}`
+    }
+  }
+  const missing = await fetch(`${base}/static/missing-${Date.now()}.css`)
+  const cache = missing.headers.get('cache-control') || ''
+  if (missing.status !== 404 || !cache.includes('no-store')) {
+    return `a missing file answered ${missing.status}, cache-control "${cache}"`
+  }
+  return null
+}
+
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
 let last = 'no response'
@@ -38,11 +66,16 @@ for (let attempt = 1; attempt <= ATTEMPTS; attempt++) {
     last = `${resp.status} ${JSON.stringify(body)}`
 
     if (resp.status === 200 && missing.length === 0) {
-      console.log(`[smoke] OK — Worker healthy and configured${EXPECTED ? ` at ${EXPECTED.slice(0, 7)}` : ''} (attempt ${attempt}).`)
+      const problem = await fileProblem()
+      if (problem) missing.push(problem)
+    }
+
+    if (resp.status === 200 && missing.length === 0) {
+      console.log(`[smoke] OK — Worker healthy, configured and serving its files${EXPECTED ? ` at ${EXPECTED.slice(0, 7)}` : ''} (attempt ${attempt}).`)
       process.exit(0)
     }
-    const why = missing.length ? ` — waiting on: ${missing.join(', ')}` : ''
-    console.log(`[smoke] attempt ${attempt}/${ATTEMPTS}: ${last}${why}`)
+    if (missing.length) last += ` (waiting on: ${missing.join(', ')})`
+    console.log(`[smoke] attempt ${attempt}/${ATTEMPTS}: ${last}`)
   } catch (err) {
     last = `unreachable: ${err.message}`
     console.log(`[smoke] attempt ${attempt}/${ATTEMPTS}: ${last}`)
