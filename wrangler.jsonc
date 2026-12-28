@@ -18,13 +18,15 @@
   },
   "assets": {
     "directory": "client/dist",
-    "not_found_handling": "single-page-application",
+    // A path with no file goes to the Worker, which serves the SPA for a page and
+    // a 404 for a missing build file. "single-page-application" would answer both
+    // with HTML, and browsers would keep it for a year as the file they asked for.
+    "not_found_handling": "none",
     "binding": "ASSETS",
     // Run the Worker before static-asset routing for the API paths. Without this,
     // Cloudflare's asset layer answers first and 405s any POST to /api/* (it only
-    // serves the SPA over GET), so writes never reach the Hono routes. Everything
-    // else is still served straight from assets; the Worker's catch-all serves the
-    // SPA for client routes via the ASSETS binding.
+    // serves the SPA over GET), so writes never reach the Hono routes. Files
+    // that exist are still served straight from assets.
     "run_worker_first": ["/api/*", "/health"]
   },
   // No scheduled jobs. Stated as an empty list rather than left out, because

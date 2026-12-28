@@ -179,7 +179,7 @@ time; a merge during a deploy waits for it):
 3. Runs the repo's own `npx wrangler deploy`, which reads
    `wrangler.jsonc` (Worker name, `main: dist/worker.js`, the `assets` binding, and
    `run_worker_first` for `/api/*`, `/health`).
-4. Waits for `/health` to report the commit it just deployed (`npm run smoke`).
+4. Waits for `/health` to report the commit it just deployed, then checks that the page's scripts and styles load and that a missing file is a 404 (`npm run smoke`).
 
 Required GitHub Actions secrets (**Settings → Secrets and variables → Actions**):
 
