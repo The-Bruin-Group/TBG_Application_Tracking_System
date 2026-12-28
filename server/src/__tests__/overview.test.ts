@@ -497,7 +497,7 @@ describe('computeAdminOverview', () => {
       const unassignedItem = res.attention.find((a) => a.key === 'unassigned')
       assert.ok(unassignedItem, 'Should have unassigned candidates attention item')
       assert.strictEqual(unassignedItem.count, 1)
-      assert.strictEqual(unassignedItem.action_url, '/applicants')
+      assert.strictEqual(unassignedItem.action_url, '/applicants?show=unassigned')
     })
 
     it('handles decision stage with deliberation mode', async () => {

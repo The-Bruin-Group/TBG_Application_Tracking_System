@@ -265,7 +265,7 @@ export default function ApplicationDrawer({
     >
         <div className="sticky top-0 z-10 border-b border-slate-200 bg-white px-6 py-5">
           <div className="flex items-start justify-between gap-4">
-            <div className="flex items-start gap-3">
+            <div className="flex min-w-0 items-start gap-3">
               {/* Always clickable: with no headshot the lightbox says so, rather than the click doing nothing */}
               <button
                 type="button"
@@ -276,7 +276,7 @@ export default function ApplicationDrawer({
               >
                 <Avatar name={app.full_name} headshotUrl={app.headshot_url} />
               </button>
-              <div>
+              <div className="min-w-0 wrap-anywhere">
                 <h2 className="font-display text-xl font-semibold text-bruin-900">{app.full_name}</h2>
                 <p className="text-sm text-slate-500">
                   {[app.major, `Class of ${app.grad_year}`].filter(Boolean).join(' · ')}
@@ -295,7 +295,7 @@ export default function ApplicationDrawer({
             </div>
             <button
               onClick={onClose}
-              className="rounded-md p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+              className="shrink-0 rounded-md p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
               aria-label="Close"
             >
               <XIcon className="h-4 w-4" />

@@ -1,6 +1,6 @@
-import { Suspense, useMemo, useRef, useState, type ReactNode } from 'react'
+import { Suspense, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { useSuspenseQueries } from '@tanstack/react-query'
+import { useQueryClient, useSuspenseQueries } from '@tanstack/react-query'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import { applicationsQuery, rankingsQuery, referralsQuery, scoresQuery, usersQuery } from '../lib/queries'
 import {
@@ -23,7 +23,7 @@ import ApplicationDrawer from '../components/ApplicationDrawer'
 import DuplicateWarnings from '../components/DuplicateWarnings'
 import ReferralCell from '../components/ReferralCell'
 import { ErrorBoundary } from '../components/ErrorBoundary'
-import { MOBILE_QUERY, useMediaQuery } from '../lib/useMediaQuery'
+import { COMPACT_QUERY, MOBILE_QUERY, useMediaQuery } from '../lib/useMediaQuery'
 import { usePersistedToggle } from '../components/usePersistedToggle'
 import { ROSTER_HEADSHOTS_KEY } from '../lib/headshots'
 import { matchesPerson } from '../lib/personSearch'
@@ -79,6 +79,10 @@ const SCORED_ROUNDS: Stage[] = ['application', 'coffee_chat', 'group_showcase', 
  */
 const REVIEWER_STAGES: Stage[] = ['group_showcase', 'final_round', 'decision']
 const reviewersVisibleFor = (stage: Stage) => REVIEWER_STAGES.includes(stage)
+
+/** What the admin home's counts link to, and how each filter reads here. */
+const SHOW_LABELS = { undecided: 'Undecided', unassigned: 'No reviewer yet' }
+type ShowFilter = keyof typeof SHOW_LABELS | null
 
 interface Columns {
   /** Reviewers are assigned in the interview rounds, so the assignment column is
@@ -162,12 +166,16 @@ function columnsFor(
  * here, so the loading skeleton lays out the same widths and nothing shifts
  * when the data lands.
  */
-function columnWidths(columns: Columns): (number | null)[] {
+function columnWidths(columns: Columns, compact: boolean): (number | null)[] {
   return [
-    17, // Applicant
-    15, // Year / Major
-    13.5, // Round
-    9.5, // Score
+    ...(compact
+      ? [13, 10.5, 11.5, 8] // The same four, kept on screen beside the sidebar at 1024px
+      : [
+          17, // Applicant
+          15, // Year / Major
+          13.5, // Round
+          9.5, // Score
+        ]),
     ...(columns.showReviewers ? [11.5] : []),
     ...(columns.showReferrals ? [16] : []),
     null, // spacer — takes the slack so no content column has to
@@ -181,8 +189,8 @@ function columnWidths(columns: Columns): (number | null)[] {
  * from the visible fields would leave the empty state and the virtualizer's
  * spacer rows one cell short of the header.
  */
-function rosterLayout(columns: Columns) {
-  const widths = columnWidths(columns)
+function rosterLayout(columns: Columns, compact: boolean) {
+  const widths = columnWidths(columns, compact)
   const fixedRem = widths.reduce<number>((sum, w) => sum + (w ?? 0), 0)
   return {
     minWidth: `${fixedRem}rem`,
@@ -271,6 +279,21 @@ export default function Applicants() {
       : 'all'
   })()
 
+  // `?show=` lists who an admin home count is about.
+  const showParam = searchParams.get('show')
+  const show: ShowFilter = isAdmin && showParam && showParam in SHOW_LABELS ? (showParam as keyof typeof SHOW_LABELS) : null
+  const clearShow = () =>
+    setSearchParams((prev) => {
+      prev.delete('show')
+      return prev
+    })
+
+  // React Query keeps a failed load, and would throw it straight back on the
+  // next try, or on coming back to this page.
+  const queryClient = useQueryClient()
+  const forgetFailedLoads = () =>
+    queryClient.removeQueries({ type: 'inactive', predicate: (q) => q.state.status === 'error' })
+
   const setStageFilter = (stage: StageFilter, reached: boolean) => {
     setSearchParams((prev) => {
       prev.delete('stage')
@@ -306,7 +329,7 @@ export default function Applicants() {
     <div className={ROSTER_PAGE}>
       <SectionHeading title="Applicants" />
       {isAdmin && <DuplicateWarnings key={cycle.id} cycleId={cycle.id} />}
-      <ErrorBoundary>
+      <ErrorBoundary title="Couldn't load the applicants" onReset={forgetFailedLoads}>
         <Suspense fallback={<RosterSkeleton columns={columns} />}>
           <Roster
             cycle={cycle}
@@ -314,6 +337,8 @@ export default function Applicants() {
             stageFilter={stageFilter}
             reached={reached}
             onStageFilterChange={setStageFilter}
+            show={show}
+            onClearShow={clearShow}
             columns={columns}
           />
         </Suspense>
@@ -328,6 +353,8 @@ function Roster({
   stageFilter,
   reached,
   onStageFilterChange,
+  show,
+  onClearShow,
   columns,
 }: {
   cycle: Cycle
@@ -336,6 +363,8 @@ function Roster({
   /** The filter means "got at least this far" rather than "is here now". */
   reached: boolean
   onStageFilterChange: (stage: StageFilter, reached: boolean) => void
+  show: ShowFilter
+  onClearShow: () => void
   columns: Columns
 }) {
   const { user } = useSession()
@@ -514,6 +543,8 @@ function Roster({
   const visible = useMemo(() => {
     return apps.filter((app) => {
       if (autoRejectedFilterOn && !app.auto_rejected) return false
+      if (show === 'undecided' && app.status !== 'in_progress') return false
+      if (show === 'unassigned' && !app.needs_reviewer) return false
       // Filtering by round is an admin-only control.
       if (isAdmin && stageFilter !== 'all') {
         if (reached ? !hasReached(app, stageFilter) : app.stage !== stageFilter) return false
@@ -530,7 +561,7 @@ function Roster({
       }
       return matchesPerson(app, query)
     })
-  }, [apps, query, stageFilter, reached, isAdmin, cycle, activeReferralFilter, referralsByApp, autoRejectedFilterOn])
+  }, [apps, query, stageFilter, reached, isAdmin, cycle, activeReferralFilter, referralsByApp, autoRejectedFilterOn, show])
 
   /**
    * Sorting runs here rather than on the server: the roster already holds the
@@ -553,7 +584,11 @@ function Roster({
 
   const selected = apps.find((a) => a.id === selectedId) ?? null
 
-  const layout = rosterLayout(columns)
+  // Colour marks a decision, which only admins are shown.
+  const rowStyle = (app: Application) => STATUS_ROW_STYLES[isAdmin ? app.status : 'in_progress']
+
+  const layout = rosterLayout(columns, useMediaQuery(COMPACT_QUERY))
+  const moreToTheRight = useMoreToTheRight(parentRef, layout.minWidth)
 
   const rowVirtualizer = useVirtualizer({
     count: isMobile ? 0 : ordered.length,
@@ -749,6 +784,16 @@ function Roster({
                 )}
               </select>
             )}
+            {show && (
+              <button
+                type="button"
+                onClick={onClearShow}
+                aria-label={`Stop showing only: ${SHOW_LABELS[show]}`}
+                className="rounded-xl border border-bruin-300 bg-bruin-50 px-3 py-2 text-xs font-medium text-bruin-900 transition cursor-pointer hover:bg-bruin-100"
+              >
+                {SHOW_LABELS[show]} <span aria-hidden>×</span>
+              </button>
+            )}
             {isAdmin && autoRejectedCount > 0 && (
               <button
                 type="button"
@@ -806,7 +851,10 @@ function Roster({
             a fixed cap, so it is the *only* thing on the page that scrolls.
             Below `md` the card list is not virtualized, wants no bounded
             scroller, and scrolls with the page. */}
-        <div className={ROSTER_SCROLLER} ref={parentRef}>
+        <div
+          className={`${ROSTER_SCROLLER} ${moreToTheRight ? 'mask-r-from-[calc(100%-4rem)]' : ''}`}
+          ref={parentRef}
+        >
           {isMobile ? (
             <ul className="divide-y divide-slate-100">
               {ordered.length === 0 ? (
@@ -826,7 +874,7 @@ function Roster({
                     <button
                       type="button"
                       onClick={() => setSelectedId(app.id)}
-                      className={`flex w-full items-center gap-3 border-l-[3px] px-5 py-4 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-bruin-800 ${STATUS_ROW_STYLES[app.status]}`}
+                      className={`flex w-full items-center gap-3 border-l-[3px] px-5 py-4 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-bruin-800 ${rowStyle(app)}`}
                     >
                       <Avatar
                         name={app.full_name}
@@ -843,7 +891,7 @@ function Roster({
                         <div className="mt-1.5 flex items-center gap-2">
                           <StagePill stage={app.stage} />
                         </div>
-                        <span className="sr-only">Status: {statusLabel(app.status)}</span>
+                        {isAdmin && <span className="sr-only">Status: {statusLabel(app.status)}</span>}
                       </div>
                     </button>
                   </li>
@@ -911,7 +959,7 @@ function Roster({
                           data-index={virtualRow.index}
                           ref={rowVirtualizer.measureElement}
                           onClick={() => setSelectedId(app.id)}
-                          className={`cursor-pointer border-l-[3px] transition-colors focus-within:bg-slate-50/80 ${STATUS_ROW_STYLES[app.status]}`}
+                          className={`cursor-pointer border-l-[3px] transition-colors focus-within:bg-slate-50/80 ${rowStyle(app)}`}
                         >
                           <td className="overflow-hidden px-5 py-3.5">
                             <div className="flex min-w-0 items-center gap-3">
@@ -940,7 +988,7 @@ function Roster({
                                 {/* The row tint carries status visually; this is
                                     the same fact for screen readers, which see
                                     no colour at all. */}
-                                <span className="sr-only">Status: {statusLabel(app.status)}</span>
+                                {isAdmin && <span className="sr-only">Status: {statusLabel(app.status)}</span>}
                               </div>
                             </div>
                           </td>
@@ -1030,7 +1078,7 @@ function Roster({
  */
 function RosterSkeleton({ columns }: { columns: Columns }) {
   const { showReviewers, showReferrals } = columns
-  const layout = rosterLayout(columns)
+  const layout = rosterLayout(columns, useMediaQuery(COMPACT_QUERY))
   return (
     <Card className={ROSTER_CARD}>
       <p role="status" className="sr-only">
@@ -1137,6 +1185,25 @@ function SortableTh({
       </button>
     </th>
   )
+}
+
+/** Whether columns are hidden past the table's right edge; a Mac shows no scrollbar to say so. */
+function useMoreToTheRight(ref: RefObject<HTMLDivElement | null>, minWidth: string) {
+  const [more, setMore] = useState(false)
+  useEffect(() => {
+    const box = ref.current
+    if (!box) return
+    const check = () => setMore(box.scrollWidth - box.clientWidth - box.scrollLeft > 1)
+    check()
+    const observer = new ResizeObserver(check)
+    observer.observe(box)
+    box.addEventListener('scroll', check, { passive: true })
+    return () => {
+      observer.disconnect()
+      box.removeEventListener('scroll', check)
+    }
+  }, [ref, minWidth])
+  return more
 }
 
 /**

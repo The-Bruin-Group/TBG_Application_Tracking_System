@@ -7,6 +7,7 @@ import {
   type DuplicatePair,
   type DuplicateReason,
 } from '../api/duplicates'
+import { ApiError } from '../lib/api'
 import { duplicatesQuery } from '../lib/queries'
 import { STANDING_LABELS } from '../types'
 import { Button, Drawer, StageBadge, StatusBadge, formatDateTime } from './ui'
@@ -33,6 +34,8 @@ const STRENGTH: Record<DuplicateReason, string> = {
 export default function DuplicateWarnings({ cycleId }: { cycleId: string }) {
   const { data: pairs, isError } = useQuery(duplicatesQuery(cycleId))
   const [open, setOpen] = useState(false)
+  /** Why the last choice was refused: someone else had settled that pair, so its card may be gone. */
+  const [conflict, setConflict] = useState<string | null>(null)
 
   if (isError) return <p className="text-xs text-danger-fg">Couldn&rsquo;t check for duplicate applicants.</p>
   if (!pairs || (pairs.length === 0 && !open)) return null
@@ -49,7 +52,10 @@ export default function DuplicateWarnings({ cycleId }: { cycleId: string }) {
             </span>{' '}
             Some applicants may have applied twice.
           </p>
-          <Button variant="secondary" size="sm" onClick={() => setOpen(true)}>
+          <Button variant="secondary" size="sm" onClick={() => {
+              setConflict(null)
+              setOpen(true)
+            }}>
             Review
           </Button>
         </div>
@@ -68,9 +74,14 @@ export default function DuplicateWarnings({ cycleId }: { cycleId: string }) {
             </Button>
           </div>
           <div className="flex-1 space-y-4 overflow-y-auto p-5">
+            {conflict && (
+              <p className="rounded-lg border border-warning/30 bg-warning-bg/60 px-4 py-2.5 text-sm text-slate-700" role="alert">
+                {conflict}
+              </p>
+            )}
             {pairs.length === 0 && <p className="text-sm text-slate-500">All done. No duplicates left to review.</p>}
             {pairs.map((pair) => (
-              <PairCard key={pair.applications.map((a) => a.id).join()} pair={pair} cycleId={cycleId} />
+              <PairCard key={pair.applications.map((a) => a.id).join()} pair={pair} cycleId={cycleId} onConflict={setConflict} />
             ))}
           </div>
         </Drawer>
@@ -79,7 +90,15 @@ export default function DuplicateWarnings({ cycleId }: { cycleId: string }) {
   )
 }
 
-function PairCard({ pair, cycleId }: { pair: DuplicatePair; cycleId: string }) {
+function PairCard({
+  pair,
+  cycleId,
+  onConflict,
+}: {
+  pair: DuplicatePair
+  cycleId: string
+  onConflict: (message: string | null) => void
+}) {
   const queryClient = useQueryClient()
   const [keeping, setKeeping] = useState<DuplicateApplication | null>(null)
   const [busy, setBusy] = useState(false)
@@ -90,12 +109,19 @@ function PairCard({ pair, cycleId }: { pair: DuplicatePair; cycleId: string }) {
   async function settle(action: () => Promise<void>, withdrew: boolean) {
     setBusy(true)
     setError(null)
+    onConflict(null)
     try {
       await action()
       // A withdrawal reaches the roster, groups, grading queues and rankings.
       if (withdrew) await queryClient.invalidateQueries()
       else await queryClient.invalidateQueries({ queryKey: duplicatesQuery(cycleId).queryKey })
     } catch (err) {
+      if (err instanceof ApiError && err.status === 409) {
+        onConflict(err.message)
+        setKeeping(null)
+        await queryClient.invalidateQueries()
+        return
+      }
       setError(err instanceof Error && err.message ? err.message : 'That did not save. Try again.')
     } finally {
       setBusy(false)

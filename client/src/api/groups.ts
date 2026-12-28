@@ -7,7 +7,6 @@ export interface PnmGroupMember {
   pool: ApplicantPool
   cohort: GradeCohort
   standing?: Standing | null
-  status: string
   grad_year: number
   majors: string | null
   /** Signed headshot URL from the Worker; absent while importing or not uploaded. */

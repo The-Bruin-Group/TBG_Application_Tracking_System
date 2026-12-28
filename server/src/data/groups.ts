@@ -319,7 +319,6 @@ const toMember = (app: MemberApp, headshot: (id: string) => string | undefined) 
   pool: app.pool,
   cohort: app.cohort,
   standing: app.standing ?? null,
-  status: app.status ?? 'in_progress',
   grad_year: app.grad_year ?? 0,
   majors: app.majors ?? null,
   headshot_url: headshot(app.id),

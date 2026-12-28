@@ -205,6 +205,19 @@ describe('GET /api/reviews/queue', () => {
     assert.deepEqual(row.responses.map((r: any) => r.prompt), ['Why?', 'Anything else?'])
   })
 
+  it('a member is not shown who was accepted or moved on; an admin is', async () => {
+    cycle.current_stage = 'coffee_chat'
+    apps[A1] = app(A1, 'group_showcase')
+    apps[A2] = app(A2, 'decision', 'accepted')
+    assignments = [A1, A2].map((id) => ({ application_id: id, reviewer_id: MEMBER.id, stage: 'coffee_chat' }))
+    for (const row of await queue(MEMBER.id, 'coffee_chat')) {
+      assert.deepEqual([row.stage, row.status, 'phone' in row], ['coffee_chat', 'in_progress', false])
+    }
+    groupMembers = [A1, A2].map((id) => ({ application_id: id, stage: 'coffee_chat', group_id: GROUP_ID }))
+    const seen = (await queue(ADMIN.id, 'coffee_chat')).map((r) => [r.stage, r.status]).sort()
+    assert.deepEqual(seen, [['decision', 'accepted'], ['group_showcase', 'in_progress']])
+  })
+
   it('from coffee chat on, member: names, and the named resume', async () => {
     cycle.current_stage = 'coffee_chat'
     for (const a of [A1, A2]) apps[a].stage = 'coffee_chat'

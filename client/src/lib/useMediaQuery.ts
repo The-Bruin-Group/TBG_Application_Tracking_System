@@ -34,3 +34,6 @@ export function useMediaQuery(query: string): boolean {
 
 /** Tailwind's `md` breakpoint, as the negative — true below 768px. */
 export const MOBILE_QUERY = '(max-width: 767.98px)'
+
+/** Below Tailwind's `xl`, where the sidebar leaves a table little room. */
+export const COMPACT_QUERY = '(max-width: 1279.98px)'

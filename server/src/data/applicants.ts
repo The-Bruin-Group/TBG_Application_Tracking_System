@@ -5,7 +5,7 @@ import { isAdmin, isStaff, ownsApplication, requireStaff, storagePathBelongsTo }
 import { serviceClient } from './client'
 import { signObjects } from './documents'
 import { chunks, numericOrNull } from './shape'
-import { AUTO_REJECT_NOTE_PREFIX } from './autoReject'
+import { AUTO_REJECT_NOTE_PREFIX, applicantFacingStage } from './autoReject'
 import { WITHDRAWN_NOTE } from './applications'
 
 /**
@@ -14,11 +14,15 @@ import { WITHDRAWN_NOTE } from './applications'
  * Staff see every application in full here, names included — the Applicants
  * screen shows names to members by design (grading and deliberation are where
  * names are blinded, and they don't read this). What a member does NOT get is
- * anyone else's reviews: reviews_own let a member read only their own.
+ * anyone else's reviews: reviews_own let a member read only their own. Nor who
+ * was accepted, rejected or withdrew, nor phone numbers: those are for admins.
  */
 
 const APPLICATION_COLUMNS =
   'id, applicant_id, full_name, first_name, middle_name, last_name, email, phone, grad_year, standing, cohort, pool, majors, minor, gpa, gpa_type, hear_about, stage, status, submitted_at'
+
+/** Rounds whose reviewers are assigned. The first hands out comparisons instead. */
+const REVIEWED_ROUNDS: (string | undefined)[] = ['coffee_chat', 'group_showcase']
 
 /**
  * Every application in a cycle with its assigned reviewers and a signed
@@ -27,14 +31,17 @@ const APPLICATION_COLUMNS =
 export async function listApplications(env: Bindings, actor: Actor, cycleId: string) {
   requireStaff(actor)
   const db = serviceClient(env)
-  const { data: rows, error } = await db
-    .from('applications')
-    .select(APPLICATION_COLUMNS)
-    .eq('cycle_id', cycleId)
-    .order('full_name')
+  const [{ data: rows, error }, { data: cycle, error: cycleError }] = await Promise.all([
+    db.from('applications').select(APPLICATION_COLUMNS).eq('cycle_id', cycleId).order('full_name'),
+    db.from('cycles').select('current_stage').eq('id', cycleId).maybeSingle(),
+  ])
   if (error) throw new Error(`applications read failed: ${error.message}`)
-  // Members don't see where they stand themselves.
-  const apps = (rows ?? []).filter((a) => isAdmin(actor) || !ownsApplication(actor, a as { applicant_id: string | null }))
+  if (cycleError) throw new Error(`cycle read failed: ${cycleError.message}`)
+  const cycleStage = cycle?.current_stage as string | undefined
+  // Members don't see where they stand themselves, or who has withdrawn.
+  const apps = (rows ?? []).filter(
+    (a) => isAdmin(actor) || (a.status !== 'withdrawn' && !ownsApplication(actor, a as { applicant_id: string | null })),
+  )
   if (apps.length === 0) return []
 
   const ids = apps.map((a) => a.id as string)
@@ -49,7 +56,7 @@ export async function listApplications(env: Bindings, actor: Actor, cycleId: str
       )
     : Promise.resolve([])
   const [assignments, headshots, autoRejectedRows, reasons] = await Promise.all([
-    Promise.all(batches.map((b) => db.from('review_assignments').select('application_id, reviewer_id').in('application_id', b))),
+    Promise.all(batches.map((b) => db.from('review_assignments').select('application_id, reviewer_id, stage').in('application_id', b))),
     Promise.all(
       batches.map((b) =>
         db.from('documents').select('application_id, storage_path').eq('kind', 'headshot').eq('sync_status', 'ready').in('application_id', b),
@@ -67,10 +74,12 @@ export async function listApplications(env: Bindings, actor: Actor, cycleId: str
   // A Set: review_assignments is keyed by (application, reviewer, stage), so a
   // reviewer carried across two rounds is two rows and would appear twice.
   const assigned = new Map<string, Set<string>>()
+  const assignedThisRound = new Set<string>()
   for (const { data, error: e } of assignments) {
     if (e) throw new Error(`assignments read failed: ${e.message}`)
     for (const a of data ?? []) {
       assigned.set(a.application_id, (assigned.get(a.application_id) ?? new Set()).add(a.reviewer_id))
+      if (a.stage === cycleStage) assignedThisRound.add(a.application_id)
     }
   }
 
@@ -97,10 +106,22 @@ export async function listApplications(env: Bindings, actor: Actor, cycleId: str
     responses: [],
     headshot_url: headshotOf.get(r.id as string),
     assigned_reviewer_ids: [...(assigned.get(r.id as string) ?? [])],
-    // Still rejected, and by intake rather than by the room (#171). One an admin
-    // has since reset is no longer auto-rejected, whatever its history says.
-    ...(isAdmin(actor) ? { auto_rejected: r.status === 'rejected' && autoRejected.has(r.id as string) } : {}),
-    withdrawal_reason: reasons.get(r.id as string),
+    ...(isAdmin(actor)
+      ? {
+          // Still rejected, and by intake rather than by the room (#171). One an admin
+          // has since reset is no longer auto-rejected, whatever its history says.
+          auto_rejected: r.status === 'rejected' && autoRejected.has(r.id as string),
+          // The admin home's "Unassigned Candidates" count, person by person.
+          needs_reviewer:
+            REVIEWED_ROUNDS.includes(cycleStage) &&
+            r.stage === cycleStage &&
+            r.status === 'in_progress' &&
+            !assignedThisRound.has(r.id as string),
+          withdrawal_reason: reasons.get(r.id as string),
+        }
+      : // Everyone reads as undecided, and no further along than the cycle: a
+        // decision moves someone on at once, so their round would give it away.
+        { status: 'in_progress', stage: applicantFacingStage(r.stage as string, cycleStage), phone: undefined }),
   }))
 }
 
