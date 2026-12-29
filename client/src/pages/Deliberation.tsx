@@ -2,11 +2,11 @@ import { useCallback, useEffect, useMemo, useState, useRef } from 'react'
 import {
   advanceCandidate,
   batchAdvanceStage,
-  batchSetStatus,
   resetCandidateStageStatus,
   sendRoundEmails,
   setCandidateFlag,
   setCandidateStatus,
+  type SeenCandidate,
   toCohortStage,
   type DeliberationCandidateDetail,
 } from '../api/deliberation'
@@ -461,47 +461,55 @@ export default function Deliberation() {
     }
   }
 
-  const nameOf = (appId: string) =>
-    candidates.find((c) => c.application.id === appId)?.application.full_name ?? 'this candidate'
+  /** The candidate as this page has them, which is what a decision is checked against. */
+  const onScreen = (appId: string) => candidates.find((c) => c.application.id === appId)?.application
+  const nameOf = (appId: string) => onScreen(appId)?.full_name ?? 'this candidate'
   const advanceVerb = isFinalStage ? 'accept' : 'advance'
 
   // Action handlers
   async function handleAdvanceSingle(appId: string) {
+    const app = onScreen(appId)
+    if (!app) return
     await decide(`Couldn't ${advanceVerb} ${nameOf(appId)}.`, async () => {
       if (isFinalStage) {
-        await setCandidateStatus(appId, 'accepted')
+        await setCandidateStatus([app], 'accepted', currentStage)
       } else {
-        await advanceCandidate(appId, currentStage)
+        await advanceCandidate(app, currentStage)
       }
       analytics.advanceCandidate({ stage: currentStage, candidate_id: appId })
     })
   }
 
   async function handleRejectSingle(appId: string) {
+    const app = onScreen(appId)
+    if (!app) return
     await decide(`Couldn't reject ${nameOf(appId)}.`, async () => {
-      await setCandidateStatus(appId, 'rejected')
+      await setCandidateStatus([app], 'rejected', currentStage)
       analytics.rejectCandidate({ stage: currentStage, candidate_id: appId })
     })
   }
 
   async function handleResetSingle(appId: string) {
+    const app = onScreen(appId)
+    if (!app) return
     await decide(`Couldn't reset ${nameOf(appId)}.`, async () => {
       try {
-        await resetCandidateStageStatus(appId, currentStage)
+        await resetCandidateStageStatus(app, currentStage)
       } catch (err) {
-        if (!(err instanceof ApiError && err.status === 409)) throw err
+        // The other 409 is that someone else has changed them.
+        if (!(err instanceof ApiError && err.status === 409 && err.message.includes('withdrawn'))) throw err
         // They withdrew after this roster loaded; it leaves out anyone who had.
         if (window.confirm(`${nameOf(appId)} has withdrawn. Bring them back as undecided in this round?`)) {
-          await resetCandidateStageStatus(appId, currentStage, true)
+          await resetCandidateStageStatus(app, currentStage, true)
         }
       }
     })
   }
 
-  /** How many moved, which is fewer than asked if some had already moved on or withdrawn. */
-  async function advanceMany(ids: string[]): Promise<number> {
-    if (isFinalStage) return batchSetStatus(ids, 'accepted')
-    if (nextCohortStage) return batchAdvanceStage(ids, currentStage, nextCohortStage)
+  /** How many moved, which is fewer than asked if some had changed or withdrawn since. */
+  async function advanceMany(apps: SeenCandidate[]): Promise<number> {
+    if (isFinalStage) return setCandidateStatus(apps, 'accepted', currentStage)
+    if (nextCohortStage) return batchAdvanceStage(apps, currentStage, nextCohortStage)
     return 0
   }
 
@@ -601,13 +609,14 @@ export default function Deliberation() {
     const action = pendingBatch
     const ids = Array.from(selectedAppIds)
     if (!action || ids.length === 0) return
+    const apps = ids.flatMap((id) => onScreen(id) ?? [])
     const verb = action === 'reject' ? 'reject' : advanceVerb
     let changed = 0
     const done = await decide(`Couldn't ${verb} the selected candidates.`, async () => {
       if (action === 'reject') {
-        changed = await batchSetStatus(ids, 'rejected')
+        changed = await setCandidateStatus(apps, 'rejected', currentStage)
       } else {
-        changed = await advanceMany(ids)
+        changed = await advanceMany(apps)
         analytics.batchAdvance({ stage: currentStage, count: changed })
       }
     })
@@ -617,9 +626,8 @@ export default function Deliberation() {
     setPendingBatch(null)
     const skipped = ids.length - changed
     if (skipped > 0) {
-      const why = action === 'reject' || isFinalStage ? 'withdrew' : 'had already moved on or withdrawn'
       setActionError(
-        `${changed} of ${ids.length} ${action === 'reject' ? 'rejected' : isFinalStage ? 'accepted' : 'advanced'}. The other ${skipped} ${why}, so nothing changed for them.`,
+        `${changed} of ${ids.length} ${action === 'reject' ? 'rejected' : isFinalStage ? 'accepted' : 'advanced'}. The other ${skipped} had been changed by someone else or withdrawn, so nothing changed for them. Check them below.`,
       )
     }
   }

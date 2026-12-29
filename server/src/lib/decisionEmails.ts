@@ -3,7 +3,8 @@ import type { Actor } from '../authz/actor'
 import { cycleName as loadCycleName, loadNotifyTargets, recordNotified, type NotifyTarget } from '../data/deliberation'
 import { chunks } from '../data/shape'
 import { templatesForCycle } from '../data/templates'
-import { EMAIL_BATCH_SIZE, emailHtml, interpolate, sendEmail, sendEmailBatch, type EmailPayload } from './email'
+import { HttpError } from '../authz/errors'
+import { EMAIL_BATCH_SIZE, EMAIL_VARIABLES, emailHtml, interpolate, sendEmail, sendEmailBatch, unknownVariables, type EmailPayload } from './email'
 import { STAGE_LABELS, decisionIn, decisionRound, type Decision } from './stages'
 
 /** One candidate's email, and the note its audit event will carry. */
@@ -21,7 +22,7 @@ function renderEmail(
   status: string,
   cycleName: string,
 ): EmailPayload {
-  const context = {
+  const context: Record<(typeof EMAIL_VARIABLES)[number], string> = {
     first_name: app.first_name || '',
     last_name: app.last_name || '',
     full_name: app.full_name || '',
@@ -49,7 +50,8 @@ function advancingTemplateType(stage: Stage): string {
 
 /**
  * Work out every email a round's send would produce, and why anyone is left out.
- * The preview and the send both come from here, so they cannot disagree.
+ * The preview and the send both come from here, so they cannot disagree. A 422 if
+ * a template about to be used has a variable that does not exist.
  */
 async function planRoundEmails(env: Bindings, actor: Actor, payload: NotifyRoundCandidatesPayload) {
   const asked = new Map<string, Decision>()
@@ -93,6 +95,15 @@ async function planRoundEmails(env: Bindings, actor: Actor, payload: NotifyRound
         decision,
         emailPayload: renderEmail(templateFor[decision], app, decision === 'advancing' ? advancedStatus : 'Rejected', cycleName),
       })
+    }
+  }
+  for (const decision of ['advancing', 'rejected'] as const) {
+    if (!prepared.some((p) => p.decision === decision)) continue
+    const { subject, html_body, text_body } = templateFor[decision]
+    const unknown = unknownVariables(subject, html_body, text_body)
+    if (unknown.length > 0) {
+      const which = decision === 'rejected' ? 'rejection' : 'acceptance or invite'
+      throw new HttpError(422, `The ${which} email uses ${unknown.join(', ')}, which isn’t a variable. Fix it on the Emails page before sending.`)
     }
   }
   return { round, prepared, corrected, left }

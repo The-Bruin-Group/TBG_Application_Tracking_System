@@ -19,7 +19,8 @@ import { chunks } from './shape'
 /**
  * Advance candidates to a stage (admin only). The actor is recorded against
  * every application in application_events (migration 20260911180000). Returns
- * how many moved: anyone no longer in `from_stage`, or withdrawn, is skipped.
+ * how many moved: anyone who has left `from_stage`, withdrawn, or otherwise
+ * changed since the admin's page loaded is skipped.
  */
 export async function advanceCandidates(env: Bindings, actor: Actor, input: DeliberationAdvancePayload): Promise<number> {
   requireAdmin(actor)
@@ -28,6 +29,7 @@ export async function advanceCandidates(env: Bindings, actor: Actor, input: Deli
     p_target_stage: input.target_stage,
     p_actor: actor.id,
     p_from_stage: input.from_stage,
+    p_seen: input.seen,
   })
   if (error) throw refusal('advance', error)
   return data as number
@@ -35,7 +37,9 @@ export async function advanceCandidates(env: Bindings, actor: Actor, input: Deli
 
 /**
  * Set candidates' status — a decision (admin only). The actor is recorded.
- * Returns how many changed: a withdrawn candidate is skipped.
+ * Returns how many changed: anyone withdrawn, or changed since the admin's page
+ * loaded, is skipped. For a single candidate that is a 409 that says what they
+ * are now, unless it is what was asked for anyway.
  */
 export async function setCandidateStatus(env: Bindings, actor: Actor, input: DeliberationStatusPayload): Promise<number> {
   requireAdmin(actor)
@@ -44,14 +48,29 @@ export async function setCandidateStatus(env: Bindings, actor: Actor, input: Del
     p_status: input.status,
     p_note: input.note,
     p_actor: actor.id,
+    p_seen: input.seen,
+    p_round: input.round,
   })
   if (error) throw refusal('status change', error)
+  if (data === 0 && input.app_ids.length === 1) await refuseChanged(env, input.app_ids[0], input.status)
   return data as number
+}
+
+/** Nothing changed for this candidate. Look up why, and say so. */
+async function refuseChanged(env: Bindings, appId: string, wanted?: string): Promise<void> {
+  const { data: app, error } = await serviceClient(env).from('applications').select('stage, status').eq('id', appId).maybeSingle()
+  if (error) throw new Error(`application lookup failed: ${error.message}`)
+  if (!app) throw notFound('application not found')
+  if (app.status === wanted) return
+  if (app.status === 'in_progress') throw conflict(`They are now in the ${STAGE_LABELS[app.stage as Stage]} round.`)
+  if (app.status === 'withdrawn') throw conflict('They have withdrawn.')
+  throw conflict(`Someone else has already ${app.status} them.`)
 }
 
 /**
  * Put one candidate back to in_progress at a stage (admin only). The actor is
- * recorded. A 409 if they have withdrawn and restore_withdrawn is false.
+ * recorded. A 409 if they have withdrawn and restore_withdrawn is false, or if
+ * they have changed since the admin's page loaded.
  */
 export async function resetCandidate(env: Bindings, actor: Actor, input: DeliberationResetPayload) {
   requireAdmin(actor)
@@ -60,9 +79,10 @@ export async function resetCandidate(env: Bindings, actor: Actor, input: Deliber
     p_stage: input.stage,
     p_actor: actor.id,
     p_restore_withdrawn: input.restore_withdrawn,
+    p_seen: input.seen,
   })
   if (error) throw refusal('reset', error)
-  if (!found) throw notFound('application not found')
+  if (!found) await refuseChanged(env, input.app_id)
 }
 
 export interface NotifyTarget {
@@ -293,19 +313,18 @@ export async function deliberationVoteTally(env: Bindings, actor: Actor, cycleId
  * comes from the page the admin was looking at, not from the database: reading
  * it here would let a second click move them on a second round.
  */
-export async function advanceToNextRound(env: Bindings, actor: Actor, appId: string, fromStage: Stage): Promise<Stage | null> {
+export async function advanceToNextRound(
+  env: Bindings,
+  actor: Actor,
+  appId: string,
+  { from_stage: fromStage, seen }: Pick<DeliberationAdvancePayload, 'from_stage' | 'seen'>,
+): Promise<Stage | null> {
   requireAdmin(actor)
   const next = COHORT_STAGES[COHORT_STAGES.indexOf(cohortStage(fromStage)) + 1]
   if (!next) return null
-  const moved = await advanceCandidates(env, actor, { app_ids: [appId], target_stage: next, from_stage: fromStage })
-  if (moved > 0) return next
-
-  // Nothing moved. Look up why, only to say so.
-  const { data: app, error } = await serviceClient(env).from('applications').select('stage, status').eq('id', appId).maybeSingle()
-  if (error) throw new Error(`application lookup failed: ${error.message}`)
-  if (!app) throw notFound('application not found')
-  if (app.status === 'withdrawn') throw conflict('They have withdrawn.')
-  throw conflict(`They are now in the ${STAGE_LABELS[app.stage as Stage]} round.`)
+  const moved = await advanceCandidates(env, actor, { app_ids: [appId], target_stage: next, from_stage: fromStage, seen })
+  if (moved === 0) await refuseChanged(env, appId)
+  return next
 }
 
 // ---------------------------------------------------------------------------

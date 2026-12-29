@@ -284,6 +284,13 @@ describe('GET /api/reviews/queue', () => {
     assert.ok(before.every((id) => !admin.includes(id)))
   })
 
+  it('keeps one order, whatever order the database returns', async () => {
+    const ids = (await queue(ADMIN.id, 'application')).map((r) => r.id)
+    apps = Object.fromEntries(Object.entries(apps).reverse())
+    assert.deepEqual((await queue(ADMIN.id, 'application')).map((r) => r.id), ids)
+    assert.deepEqual(ids, [...ids].sort())
+  })
+
   it('every database and storage call uses the service key', async () => {
     await queue(MEMBER.id, 'application')
     for (const h of headers) assert.equal(h.get('apikey'), SERVICE_KEY)

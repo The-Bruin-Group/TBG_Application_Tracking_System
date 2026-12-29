@@ -38,6 +38,7 @@ describe('open tabs', () => {
 
   it('applicants only check when they come back to the tab', () => {
     assert.equal(cyclesQuery('u', 'applicant').refetchOnWindowFocus, true)
-    assert.equal(cyclesQuery('u', 'applicant').refetchInterval, false)
+    assert.equal(cyclesQuery('u', 'applicant').refetchInterval, 60_000)
+    assert.equal(cyclesQuery(undefined, null).refetchInterval, false)
   })
 })

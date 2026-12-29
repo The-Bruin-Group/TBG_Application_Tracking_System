@@ -273,7 +273,7 @@ describe('deliberation reads', () => {
   })
 
   const advance = (from_stage?: string, who = ADMIN) =>
-    call('POST', `/api/deliberation/candidates/${APP_ID}/advance`, who.id, from_stage ? { from_stage } : {})
+    call('POST', `/api/deliberation/candidates/${APP_ID}/advance`, who.id, { ...(from_stage ? { from_stage } : {}), seen: { [APP_ID]: { stage: 'coffee_chat', status: 'in_progress' } } })
 
   it('advancing one candidate goes to the round after the one named, never the one after where they are', async () => {
     appStage = 'group_showcase'
@@ -281,7 +281,7 @@ describe('deliberation reads', () => {
     assert.deepEqual(await res.json(), { stage: 'group_showcase' })
     assert.deepEqual(rpcs, [{
       name: 'batch_advance_candidates_for_actor',
-      body: { p_app_ids: [APP_ID], p_target_stage: 'group_showcase', p_actor: ADMIN.id, p_from_stage: 'coffee_chat' },
+      body: { p_app_ids: [APP_ID], p_target_stage: 'group_showcase', p_actor: ADMIN.id, p_from_stage: 'coffee_chat', p_seen: { [APP_ID]: 'coffee_chat/in_progress' } },
     }])
 
     rpcs = []
@@ -302,6 +302,23 @@ describe('deliberation reads', () => {
     const withdrawn = await advance('coffee_chat')
     assert.equal(withdrawn.status, 409)
     assert.deepEqual(await withdrawn.json(), { detail: 'They have withdrawn.' })
+  })
+
+  it('rejecting someone another admin has just decided is a 409, unless they are rejected already', async () => {
+    rpcResult.batch_set_candidate_status_for_actor = 0
+    const reject = () =>
+      call('POST', '/api/deliberation/status', ADMIN.id, {
+        app_ids: [APP_ID], status: 'rejected', round: 'coffee_chat', seen: { [APP_ID]: { stage: 'coffee_chat', status: 'in_progress' } },
+      })
+    appStage = 'group_showcase'
+    const moved = await reject()
+    assert.equal(moved.status, 409)
+    assert.deepEqual(await moved.json(), { detail: 'They are now in the Group Showcase round.' })
+
+    appStatus = 'accepted'
+    assert.deepEqual(await (await reject()).json(), { detail: 'Someone else has already accepted them.' })
+    appStatus = 'rejected'
+    assert.equal((await reject()).status, 200)
   })
 
   it('advancing an application that no longer exists is 404', async () => {

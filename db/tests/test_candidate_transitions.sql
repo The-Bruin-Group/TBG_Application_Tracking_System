@@ -150,7 +150,7 @@ begin
   v_tests := v_tests + 1; v_state := null;
   perform ats_test._test_as('authenticated', v_member);
   begin
-    v_int := public.apply_candidate_transition(array[v_a1], 'decision', 'accepted', 'forged', v_admin);
+    v_int := public.apply_candidate_transition(array[v_a1], 'decision', 'accepted', 'forged', v_admin, null, false, null, null);
   exception when others then v_state := sqlstate;
   end;
   perform ats_test._test_reset();
@@ -262,6 +262,54 @@ begin
     v_passed := v_passed + 1; raise notice '  [PASS] T11: a reset restores a withdrawn candidate only when confirmed';
   else
     raise exception '  [FAIL] T11: sqlstate=%', v_state;
+  end if;
+
+  -- T12: another admin advanced a1 after this page loaded it as undecided.
+  v_tests := v_tests + 1;
+  update applications set stage = 'group_showcase', status = 'in_progress' where id = v_a1;
+  perform ats_test._test_as('service_role');
+  v_int := public.batch_set_candidate_status_for_actor(array[v_a1], 'rejected', null, v_admin,
+             jsonb_build_object(v_a1, 'coffee_chat/in_progress'), 'coffee_chat');
+  v_bool := not public.reset_candidate_stage_status_for_actor(v_a1, 'coffee_chat', v_admin, false,
+             jsonb_build_object(v_a1, 'coffee_chat/in_progress'));
+  perform ats_test._test_reset();
+  if v_int = 0 and v_bool
+     and (select stage::text || '/' || status::text from applications where id = v_a1) = 'group_showcase/in_progress' then
+    v_passed := v_passed + 1; raise notice '  [PASS] T12: a decision from an out-of-date page changes nothing';
+  else
+    raise exception '  [FAIL] T12: returned %, %', v_int, v_bool;
+  end if;
+
+  -- T13: the same admin sees the advance and rejects them after all. And someone
+  -- rejected since the page loaded can't be advanced from it.
+  v_tests := v_tests + 1;
+  perform ats_test._test_as('service_role');
+  v_int := public.batch_set_candidate_status_for_actor(array[v_a1], 'rejected', null, v_admin,
+             jsonb_build_object(v_a1, 'group_showcase/in_progress'), 'coffee_chat')
+         + public.batch_advance_candidates_for_actor(array[v_a1], 'group_showcase', v_admin, 'coffee_chat',
+             jsonb_build_object(v_a1, 'coffee_chat/in_progress'));
+  perform ats_test._test_reset();
+  if v_int = 1
+     and (select stage::text || '/' || status::text from applications where id = v_a1) = 'coffee_chat/rejected' then
+    v_passed := v_passed + 1; raise notice '  [PASS] T13: rejecting someone advanced cuts them in the round being decided';
+  else
+    raise exception '  [FAIL] T13: returned %', v_int;
+  end if;
+
+  -- T14: the showcase still moves people on to Decision, and back again.
+  v_tests := v_tests + 1;
+  update applications set stage = 'group_showcase', status = 'in_progress' where id = v_a1;
+  perform ats_test._test_as('service_role');
+  v_int := public.batch_set_candidate_status_for_actor(array[v_a1], 'accepted', null, v_admin,
+             jsonb_build_object(v_a1, 'group_showcase/in_progress'), 'final_round')
+         + public.batch_set_candidate_status_for_actor(array[v_a1], 'rejected', null, v_admin,
+             jsonb_build_object(v_a1, 'decision/accepted'), 'group_showcase');
+  perform ats_test._test_reset();
+  if v_int = 2
+     and (select stage::text || '/' || status::text from applications where id = v_a1) = 'decision/rejected' then
+    v_passed := v_passed + 1; raise notice '  [PASS] T14: a showcase decision moves them to Decision and can be changed';
+  else
+    raise exception '  [FAIL] T14: returned %', v_int;
   end if;
 
   raise notice '=======================================================';

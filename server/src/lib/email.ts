@@ -66,6 +66,16 @@ export function interpolate(
   })
 }
 
+/** The variables a decision email can use. The Emails page lists the same ones. */
+export const EMAIL_VARIABLES = ['first_name', 'last_name', 'full_name', 'stage', 'status', 'cycle_name'] as const
+
+/** Anything in double braces that would reach an applicant as typed. */
+export function unknownVariables(...texts: (string | null | undefined)[]): string[] {
+  const found = texts.flatMap((text) => (text ?? '').match(/\{\{.*?(?:\}\}|$)|\{?\w+\s*\}\}/gm) ?? [])
+  const known = (tag: string) => EMAIL_VARIABLES.some((name) => new RegExp(`^\\{\\{\\s*${name}\\s*\\}\\}$`).test(tag))
+  return [...new Set(found.filter((tag) => !known(tag)).map((tag) => tag.replace(/<[^>]*>/g, '').slice(0, 60)))]
+}
+
 /** The whole HTML body as it is sent: the message, then the TBG signature. */
 export const emailHtml = (payload: EmailPayload): string => `
   <div style="font-family: Arial, sans-serif; font-size: 14px; color: #333;">
