@@ -7,7 +7,8 @@
 --   K2. One that has happened keeps both.
 --   K3. Picking a session leaves a group that has none, so its draw seats them;
 --       joining a group with no session leaves a session to come.
---   K4. A group can't overfill its session. A swap between full ones still works.
+--   K4. Moving into another session's group, or swapping, moves the sign-up too,
+--       however many that session has.
 --   K5. Where a round has sessions, a hand-made group needs one, and one that is
 --       over takes only people who came.
 --   K6. Clearing no-shows leaves a group with no session alone until someone in
@@ -21,10 +22,10 @@ insert into auth.users (id, email, raw_user_meta_data) values
 update users set role = 'member' where id = '6e000000-0000-4000-8000-000000000001';
 insert into cycles (id, name, season, year, current_stage, current_phase, coffee_chats_open, makeups_open, applications_open_at, applications_close_at)
 values ('6e000000-0000-4000-8000-0000000000c1', 'Session sync', 'fall', 2049, 'coffee_chat', 'setup', true, true, now() - interval '9 days', now());
--- Sessions 1 and 2 hold four people each and are full; 3 has room and is empty.
+-- Four people each have picked sessions 1 and 2, the old size of both. 3 is empty.
 insert into round_sessions (id, cycle_id, stage, starts_at, minutes, capacity)
 select ('6e000000-0000-4000-8000-00000000005' || n)::uuid, '6e000000-0000-4000-8000-0000000000c1', 'coffee_chat',
-       now() + make_interval(days => n + 1), 60, case when n = 3 then 20 else 4 end
+       now() + make_interval(days => n + 1), 60, case when n < 3 then 4 end
   from generate_series(1, 3) n;
 insert into applications (id, cycle_id, first_name, last_name, email, grad_year, standing, majors, gpa, gpa_type, stage)
 select ('6e000000-0000-4000-8000-0000000001' || lpad(n::text, 2, '0'))::uuid, '6e000000-0000-4000-8000-0000000000c1',
@@ -90,18 +91,17 @@ begin
   insert into pnm_groups (id, cycle_id, stage, label, pool, capacity) values (bare, c1, 'coffee_chat', 'Coffee Chat Group 90', 'freshman', 5);
   insert into pnm_group_members (group_id, stage, application_id) select bare, 'coffee_chat', pg_temp.app(n) from unnest(array[14, 15, 16]) n;
 
-  perform pg_temp.expect('setup: two full sessions drawn', array[pg_temp.draw(1), pg_temp.draw(2), pg_temp.at(1), pg_temp.at(5)],
+  perform pg_temp.expect('setup: two sessions drawn', array[pg_temp.draw(1), pg_temp.draw(2), pg_temp.at(1), pg_temp.at(5)],
     array['ok', 'ok', '1/1', '2/2']);
   g1 := pg_temp.group_of(1);
   g2 := pg_temp.group_of(5);
   perform pg_temp.run(format('select public.claim_pnm_group_for_actor(%L, %L)', g1, host));
 
-  perform pg_temp.expect('K4: a group can''t overfill its session; a swap still works',
-    array[pg_temp.move(9, g1), pg_temp.at(9), pg_temp.move(5, g1), pg_temp.at(5),
+  perform pg_temp.expect('K4: a move or a swap takes the sign-up along',
+    array[pg_temp.move(5, g1), pg_temp.at(5),
           pg_temp.run(format('select public.swap_pnm_group_members_for_actor(%L, %L, %L, null)', pg_temp.app(4), pg_temp.app(8), 'coffee_chat')),
           pg_temp.at(4), pg_temp.at(8)],
-    array['That session is full. Add spots to it on the Sessions page first.', '-/-',
-          'That session is full. Add spots to it on the Sessions page first.', '2/2', 'ok', '2/2', '1/1']);
+    array['ok', '1/1', 'ok', '2/2', '1/1']);
 
   v := array[(select count(*)::text from review_assignments where application_id = pg_temp.app(1))];
   update applications set status = 'withdrawn' where id = pg_temp.app(1);

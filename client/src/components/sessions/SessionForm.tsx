@@ -18,7 +18,6 @@ export function SessionForm({
   const [date, setDate] = useState('')
   const [start, setStart] = useState('')
   const [minutes, setMinutes] = useState(60)
-  const [capacity, setCapacity] = useState(20)
   const [location, setLocation] = useState('')
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -40,7 +39,6 @@ export function SessionForm({
         starts_at: startsAt,
         minutes,
         location: location.trim(),
-        capacity,
       })
       await onAdded('Added the session.')
       // The rest stays, ready for the next one like it.
@@ -82,10 +80,6 @@ export function SessionForm({
           <label className={labelClass}>
             Minutes
             <NumberField min={5} max={480} value={minutes} onChange={setMinutes} disabled={saving} className={inputClass} />
-          </label>
-          <label className={labelClass}>
-            Spots
-            <NumberField min={1} max={500} value={capacity} onChange={setCapacity} disabled={saving} className={inputClass} />
           </label>
           <label className={labelClass}>
             Location

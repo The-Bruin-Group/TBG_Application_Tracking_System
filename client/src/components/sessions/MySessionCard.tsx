@@ -10,7 +10,7 @@ import { Button, Card } from '../ui'
 export function MySessionCard({ cycleId, userId }: { cycleId: string; userId: string }) {
   const queryClient = useQueryClient()
   const query = mySessionQuery(cycleId, userId)
-  // Others are picking too, so coming back to the tab checks what is left.
+  // Sign-up can open or close meanwhile, so coming back to the tab checks.
   const { data, isError, refetch } = useQuery({ ...query, refetchOnWindowFocus: true })
   const [changing, setChanging] = useState(false)
   const [chosen, setChosen] = useState<string | null>(null)
@@ -50,7 +50,7 @@ export function MySessionCard({ cycleId, userId }: { cycleId: string; userId: st
   function startChanging() {
     setChanging(true)
     heading.current?.focus()
-    // The list may be from when the page opened, and places free up.
+    // The list may be from when the page opened, and sessions come and go.
     void refetch()
   }
 
@@ -62,12 +62,12 @@ export function MySessionCard({ cycleId, userId }: { cycleId: string; userId: st
     try {
       await setMySession(cycleId, sessionId)
       setChanging(false)
-      done = !sessionId ? 'You gave up your spot.' : signup && !missed ? 'Your time is changed.' : 'You’re signed up.'
+      done = !sessionId ? 'You gave up your session.' : signup && !missed ? 'Your time is changed.' : 'You’re signed up.'
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not save. Try again.')
     } finally {
       setChosen(null)
-      // After a failure too: it usually means the session filled up.
+      // After a failure too: it usually means the list is out of date.
       await queryClient.invalidateQueries({ queryKey: query.queryKey })
       setSaving(false)
       setSaid(done)
@@ -104,7 +104,7 @@ export function MySessionCard({ cycleId, userId }: { cycleId: string; userId: st
                 : !open
                   ? 'Sign-up isn’t open right now. When it is, you’ll pick a time here.'
                   : sessions.length === 0
-                    ? 'No sessions have room right now. Check back, or contact us.'
+                    ? 'No sessions are available right now. Check back, or contact us.'
                     : 'Pick one time. All times are Los Angeles time.'}
         </p>
         {stage === 'group_showcase' && !signup && (
@@ -119,7 +119,7 @@ export function MySessionCard({ cycleId, userId }: { cycleId: string; userId: st
       )}
 
       {changing && can_change && sessions.length === 0 && (
-        <p className="text-sm text-slate-600">No other sessions have room right now.</p>
+        <p className="text-sm text-slate-600">No other sessions are available right now.</p>
       )}
       {picking &&
         kinds.map((kind) => (
@@ -162,10 +162,10 @@ export function MySessionCard({ cycleId, userId }: { cycleId: string; userId: st
             size="sm"
             disabled={saving}
             onClick={() => {
-              if (window.confirm('Give up your spot? Someone else may take it.')) void save(null)
+              if (window.confirm('Give up your session? You can pick again while sign-up is open.')) void save(null)
             }}
           >
-            Give up my spot
+            Give up my session
           </Button>
         </div>
       ) : null}

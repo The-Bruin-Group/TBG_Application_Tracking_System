@@ -21,8 +21,7 @@ export interface SessionTime extends InterviewTime {
 }
 
 export interface RoundSession extends SessionTime {
-  capacity: number
-  /** `rejected`: decided, but not told, so they still hold the spot. */
+  /** `rejected`: decided, but not told, so they are still signed up. */
   applicants: { application_id: string; full_name: string; rejected: boolean }[]
 }
 
@@ -57,12 +56,11 @@ export async function addSession(input: {
   starts_at: string
   minutes: number
   location: string
-  capacity: number
 }): Promise<void> {
   await apiPost('/api/sessions', input)
 }
 
-export function updateSession(sessionId: string, input: { location: string; capacity: number }): Promise<void> {
+export function updateSession(sessionId: string, input: { location: string }): Promise<void> {
   return apiPatch<void>(`/api/sessions/${sessionId}`, input)
 }
 

@@ -683,9 +683,11 @@ revoke all on table interview_slots, interview_bookings from public, anon, authe
 alter table interview_slots enable row level security;
 alter table interview_bookings enable row level security;
 
--- Times a coffee chat or showcase runs, and who picked them. `capacity` is how
--- many applicants fit. Only the Worker reads or writes these; the rules are in
--- set_session_signup_for_actor and server/src/data/sessions.ts.
+-- Times a coffee chat or showcase runs, and who picked them. Any number of people
+-- can pick one: `capacity` is no longer used, and is kept only so the Worker being
+-- replaced still works mid-deploy. Drop it once nothing reads it. Only the Worker
+-- reads or writes these; the rules are in set_session_signup_for_actor and
+-- server/src/data/sessions.ts.
 create table round_sessions (
   id         uuid primary key default gen_random_uuid(),
   cycle_id   uuid not null references cycles(id) on delete cascade,
@@ -694,7 +696,7 @@ create table round_sessions (
   starts_at  timestamptz not null,
   minutes    smallint not null check (minutes between 5 and 480),
   location   text not null default '',
-  capacity   smallint not null check (capacity between 1 and 500),
+  capacity   smallint check (capacity between 1 and 500),
   created_at timestamptz not null default now(),
   constraint round_sessions_makeup_ck check (not is_makeup or stage = 'coffee_chat'),
   unique (cycle_id, stage, starts_at, location),
@@ -2391,16 +2393,6 @@ begin
   ) then
     return new;
   end if;
-  -- Someone already seated in another session's group is on their way out: the
-  -- other half of a swap, whose sign-up follows in a moment.
-  perform 1 from round_sessions where id = v_session.id for no key update;
-  if (select count(*) from session_signups g
-       where g.session_id = v_session.id and not exists (
-         select 1 from pnm_group_members m join pnm_groups o on o.id = m.group_id
-          where m.application_id = g.application_id and m.stage = g.stage and o.session_id <> v_session.id
-       )) >= v_session.capacity then
-    raise exception 'That session is full. Add spots to it on the Sessions page first.' using errcode = 'P0001';
-  end if;
   if exists (
     select 1 from interview_bookings b join interview_slots i on i.id = b.slot_id
      where b.application_id = new.application_id
@@ -2421,12 +2413,11 @@ revoke all on function follow_group_session() from public, anon, authenticated;
 create trigger follow_group_session_trg after insert on pnm_group_members
   for each row execute function follow_group_session();
 
--- Put one applicant in a session, move them or (with no session) take them out,
--- in one step so two people can't take the last spot. The round is the one they
--- are in now. p_self is the applicant doing it themselves: only while that kind
--- of session is open, and not within 24 hours of the one they already have.
--- Someone who missed a regular session can still pick a make-up. Otherwise it is
--- an admin.
+-- Put one applicant in a session, move them or (with no session) take them out.
+-- A session takes any number of people. The round is the one they are in now.
+-- p_self is the applicant doing it themselves: only while that kind of session is
+-- open, and not within 24 hours of the one they already have. Someone who missed
+-- a regular session can still pick a make-up. Otherwise it is an admin.
 create or replace function set_session_signup_for_actor(
   p_application uuid,
   p_session     uuid,
@@ -2511,6 +2502,7 @@ begin
     return;
   end if;
 
+  -- The lock waits for a draw of this session's groups, and holds off the next.
   select * into v_session from round_sessions
    where id = p_session and cycle_id = v_app.cycle_id and stage = v_app.stage for update;
   if not found or (p_self and v_session.starts_at <= now()) then
@@ -2524,9 +2516,6 @@ begin
   end if;
   if p_self and exists (select 1 from pnm_groups where session_id = p_session) then
     raise exception 'The groups for that session are already set. Contact us to join it.' using errcode = 'P0001';
-  end if;
-  if (select count(*) from session_signups where session_id = p_session) >= v_session.capacity then
-    raise exception 'That session just filled up. Pick another.' using errcode = 'P0001';
   end if;
   if exists (
     select 1 from interview_bookings b join interview_slots s on s.id = b.slot_id

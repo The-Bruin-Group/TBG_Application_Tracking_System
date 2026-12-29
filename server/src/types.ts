@@ -347,17 +347,14 @@ const SessionKindSchema = z.object({
 })
 const COFFEE_CHAT_ONLY = { message: 'Only coffee chats have make-ups.' }
 const makeupFits = (v: { stage: string; is_makeup: boolean }) => !v.is_makeup || v.stage === 'coffee_chat'
-const SessionRoom = {
-  location: z.string().trim().max(200),
-  capacity: z.number().int().min(1).max(500),
-}
+const SessionLocation = z.string().trim().max(200)
 export const SessionsQuerySchema = z.object({ cycle_id: z.string().uuid(), stage: SessionStageEnum })
 export const SessionCreateSchema = SessionKindSchema.extend({
   starts_at: z.string().datetime({ offset: true }),
   minutes: z.number().int().min(5).max(480),
-  ...SessionRoom,
+  location: SessionLocation,
 }).refine(makeupFits, COFFEE_CHAT_ONLY)
-export const SessionUpdateSchema = z.object(SessionRoom)
+export const SessionUpdateSchema = z.object({ location: SessionLocation })
 export const SessionOpenSchema = SessionKindSchema.extend({ open: z.boolean() }).refine(makeupFits, COFFEE_CHAT_ONLY)
 /** No session takes them out. */
 export const SessionSignupSchema = z.object({

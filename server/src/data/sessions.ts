@@ -16,9 +16,9 @@ import { refusal } from './refusal'
 
 /**
  * When coffee chats and showcases run, and who picked which. Admins set the
- * sessions; applicants pick one while that kind is open. Who may pick what until
- * when is set_session_signup_for_actor's to decide, so the last spot can't go to
- * two people; mySession only works out which times are worth showing.
+ * sessions; applicants pick one while that kind is open, however many others have.
+ * Who may pick what until when is set_session_signup_for_actor's to decide;
+ * mySession only works out which times are worth showing.
  */
 
 type SessionStage = z.infer<typeof SessionsQuerySchema>['stage']
@@ -55,7 +55,7 @@ export async function sessionSchedule(env: Bindings, actor: Actor, cycleId: stri
     findSessionCycle(env, cycleId),
     db
       .from('round_sessions')
-      .select('id, is_makeup, starts_at, minutes, location, capacity, session_signups ( application_id, applications ( full_name, status ) )')
+      .select('id, is_makeup, starts_at, minutes, location, session_signups ( application_id, applications ( full_name, status ) )')
       .eq('cycle_id', cycleId)
       .eq('stage', stage)
       .order('starts_at')
@@ -71,7 +71,6 @@ export async function sessionSchedule(env: Bindings, actor: Actor, cycleId: stri
     starts_at: string
     minutes: number
     location: string
-    capacity: number
     session_signups: { application_id: string; applications: { full_name: string; status: string } }[]
   }[]
   const signedUp = new Set(rows.flatMap((s) => s.session_signups.map((g) => g.application_id)))
@@ -105,8 +104,8 @@ export async function addSession(env: Bindings, actor: Actor, input: z.infer<typ
 }
 
 /**
- * Change a session's place or number of spots (admin). Not its time: people
- * picked it for the time, and nothing tells them it moved.
+ * Change a session's place (admin). Not its time: people picked it for the time,
+ * and nothing tells them it moved.
  */
 export async function updateSession(
   env: Bindings,
@@ -115,15 +114,7 @@ export async function updateSession(
   input: z.infer<typeof SessionUpdateSchema>,
 ) {
   requireAdmin(actor)
-  const db = serviceClient(env)
-  const { count, error: countError } = await db
-    .from('session_signups')
-    .select('application_id', { count: 'exact', head: true })
-    .eq('session_id', sessionId)
-  if (countError) throw new Error(`session sign-ups count failed: ${countError.message}`)
-  if ((count ?? 0) > input.capacity) throw conflict(`${count} people have picked this session. Move some first.`)
-
-  const { data, error } = await db.from('round_sessions').update(input).eq('id', sessionId).select('id')
+  const { data, error } = await serviceClient(env).from('round_sessions').update(input).eq('id', sessionId).select('id')
   if (error?.code === '23505') throw conflict('There is already a session at that time and place.')
   if (error) throw new Error(`session update failed: ${error.message}`)
   if (!data?.length) throw notFound('Session not found')
@@ -181,7 +172,7 @@ export async function mySession(env: Bindings, actor: Actor, cycleId: string) {
   const [sessions, attendance] = await Promise.all([
     db
       .from('round_sessions')
-      .select('id, is_makeup, starts_at, minutes, location, capacity, session_signups ( application_id ), pnm_groups ( id )')
+      .select('id, is_makeup, starts_at, minutes, location, session_signups ( application_id ), pnm_groups ( id )')
       .eq('cycle_id', cycleId)
       .eq('stage', stage)
       .order('starts_at')
@@ -197,7 +188,6 @@ export async function mySession(env: Bindings, actor: Actor, cycleId: string) {
     starts_at: string
     minutes: number
     location: string
-    capacity: number
     session_signups: { application_id: string }[]
     pnm_groups: { id: string }[]
   }[]
@@ -229,7 +219,6 @@ export async function mySession(env: Bindings, actor: Actor, cycleId: string) {
           s !== mine &&
           isOpen(s) &&
           (!missed || s.is_makeup) &&
-          s.session_signups.length < s.capacity &&
           Date.parse(s.starts_at) > now,
       )
       .map(shown),

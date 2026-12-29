@@ -5,7 +5,7 @@
  */
 export function RejectedTag() {
   return (
-    <span className="ml-2 rounded-full bg-danger-bg px-2 py-0.5 text-[11px] font-semibold text-danger-fg" title="They don’t know yet, so they keep this spot">
+    <span className="ml-2 rounded-full bg-danger-bg px-2 py-0.5 text-[11px] font-semibold text-danger-fg" title="They don’t know yet, so they keep this time">
       Rejected
     </span>
   )

@@ -4,9 +4,9 @@ import { interviewTimeRange } from '../../lib/interviews'
 import { inputClass, labelClass } from '../formClasses'
 import { SlotPicker } from '../interviews/SlotPicker'
 import { RejectedTag } from '../RejectedTag'
-import { Button, NumberField } from '../ui'
+import { Button } from '../ui'
 
-/** One session on the admin page: its place and spots, and who picked it. */
+/** One session on the admin page: its place, and who picked it. */
 export function SessionRow({
   session,
   others,
@@ -16,16 +16,15 @@ export function SessionRow({
   onMove,
 }: {
   session: RoundSession
-  /** Sessions with room that someone here could move to. */
+  /** Sessions to come that someone here could move to. */
   others: RoundSession[]
   disabled: boolean
-  onSave: (input: { location: string; capacity: number }) => Promise<boolean>
+  onSave: (input: { location: string }) => Promise<boolean>
   onDelete: () => void
   onMove: (person: { application_id: string; full_name: string }, sessionId: string | null) => void
 }) {
   const [editing, setEditing] = useState(false)
   const [location, setLocation] = useState(session.location)
-  const [capacity, setCapacity] = useState(session.capacity)
   const time = interviewTimeRange(session.starts_at, session.minutes)
 
   return (
@@ -39,7 +38,7 @@ export function SessionRow({
             )}
           </p>
           <p className="text-xs text-slate-500">
-            {[session.location, `${session.applicants.length} of ${session.capacity} spots taken`].filter(Boolean).join(' · ')}
+            {[session.location, `${session.applicants.length} signed up`].filter(Boolean).join(' · ')}
           </p>
         </div>
         {!editing && (
@@ -51,7 +50,6 @@ export function SessionRow({
               aria-label={`Edit the ${time} session`}
               onClick={() => {
                 setLocation(session.location)
-                setCapacity(session.capacity)
                 setEditing(true)
               }}
             >
@@ -71,7 +69,7 @@ export function SessionRow({
           className="flex flex-wrap items-end gap-3"
           onSubmit={async (e) => {
             e.preventDefault()
-            if (await onSave({ location: location.trim(), capacity })) setEditing(false)
+            if (await onSave({ location: location.trim() })) setEditing(false)
           }}
         >
           <label className={`min-w-40 flex-1 ${labelClass}`}>
@@ -84,10 +82,6 @@ export function SessionRow({
               onChange={(e) => setLocation(e.target.value)}
               className={inputClass}
             />
-          </label>
-          <label className={`w-24 ${labelClass}`}>
-            Spots
-            <NumberField min={1} max={500} value={capacity} onChange={setCapacity} disabled={disabled} className={inputClass} />
           </label>
           <Button type="submit" size="sm" disabled={disabled}>
             Save
