@@ -20,6 +20,8 @@ import { refusal } from './refusal'
 const inFinalRound = (cycle: { current_stage: string }) => cycle.current_stage === 'group_showcase'
 const FINAL_COHORT = ['group_showcase', 'final_round']
 export const GONE = ['withdrawn', 'rejected']
+/** How someone still on a session or interview is out of the round, if they are. */
+export const goneAs = (status: string) => (GONE.includes(status) ? (status as 'withdrawn' | 'rejected') : null)
 
 async function findCycle(env: Bindings, cycleId: string) {
   const { data, error } = await serviceClient(env)
@@ -85,7 +87,7 @@ export async function interviewSchedule(env: Bindings, actor: Actor, cycleId: st
       applicants: interview_bookings.map((b) => ({
         application_id: b.application_id,
         full_name: b.applications.full_name,
-        rejected: b.applications.status === 'rejected',
+        gone: goneAs(b.applications.status),
         interviewers: interviewerNames(b.interview_interviewers),
       })),
     })),
@@ -150,7 +152,7 @@ export async function bookedInterviews(env: Bindings, actor: Actor, cycleId: str
     serviceClient(env)
       .from('interview_slots')
       .select(
-        'id, starts_at, minutes, location, interview_bookings!inner ( application_id, applications ( full_name ), ' +
+        'id, starts_at, minutes, location, interview_bookings!inner ( application_id, applications ( full_name, status ), ' +
           INTERVIEWERS +
           ' )',
       )
@@ -167,7 +169,7 @@ export async function bookedInterviews(env: Bindings, actor: Actor, cycleId: str
     location: string
     interview_bookings: {
       application_id: string
-      applications: { full_name: string }
+      applications: { full_name: string; status: string }
       interview_interviewers: InterviewerRow[]
     }[]
   }[]
@@ -176,15 +178,18 @@ export async function bookedInterviews(env: Bindings, actor: Actor, cycleId: str
       !inFinalRound(cycle)
         ? []
         : rows.flatMap((s) =>
-            s.interview_bookings.map((b) => ({
-              application_id: b.application_id,
-              full_name: b.applications.full_name,
-              slot_id: s.id,
-              starts_at: s.starts_at,
-              minutes: s.minutes,
-              location: s.location,
-              interviewers: interviewerNames(b.interview_interviewers),
-            })),
+            s.interview_bookings
+              // Someone who withdraws once it has started keeps the booking.
+              .filter((b) => b.applications.status !== 'withdrawn')
+              .map((b) => ({
+                application_id: b.application_id,
+                full_name: b.applications.full_name,
+                slot_id: s.id,
+                starts_at: s.starts_at,
+                minutes: s.minutes,
+                location: s.location,
+                interviewers: interviewerNames(b.interview_interviewers),
+              })),
           ),
   }
 }

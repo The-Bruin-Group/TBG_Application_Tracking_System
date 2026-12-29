@@ -3,7 +3,7 @@ import type { RoundSession } from '../../api/sessions'
 import { interviewTimeRange } from '../../lib/interviews'
 import { inputClass, labelClass } from '../formClasses'
 import { SlotPicker } from '../interviews/SlotPicker'
-import { RejectedTag } from '../RejectedTag'
+import { GoneTag } from '../GoneTag'
 import { Button } from '../ui'
 
 /** One session on the admin page: its place, and who picked it. */
@@ -38,7 +38,7 @@ export function SessionRow({
             )}
           </p>
           <p className="text-xs text-slate-500">
-            {[session.location, `${session.applicants.length} signed up`].filter(Boolean).join(' · ')}
+            {[session.location, `${session.applicants.filter((a) => a.gone !== 'withdrawn').length} signed up`].filter(Boolean).join(' · ')}
           </p>
         </div>
         {!editing && (
@@ -100,30 +100,32 @@ export function SessionRow({
               <li key={person.application_id} className="flex flex-wrap items-center justify-between gap-2 py-2">
                 <span className="text-sm text-slate-800">
                   {person.full_name}
-                  {person.rejected && <RejectedTag />}
+                  {person.gone && <GoneTag gone={person.gone} />}
                 </span>
-                <span className="flex min-w-0 max-w-full items-center gap-2">
-                  <SlotPicker
-                    label={`Move ${person.full_name}`}
-                    prompt="Move to…"
-                    slots={others}
-                    disabled={disabled}
-                    onPick={(id) => onMove(person, id)}
-                  />
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    disabled={disabled}
-                    aria-label={`Take ${person.full_name} out`}
-                    onClick={() => {
-                      if (window.confirm(`Take ${person.full_name} out of this session? If they're in one of its groups, they lose that place too.`)) {
-                        onMove(person, null)
-                      }
-                    }}
-                  >
-                    Take out
-                  </Button>
-                </span>
+                {person.gone !== 'withdrawn' && (
+                  <span className="flex min-w-0 max-w-full items-center gap-2">
+                    <SlotPicker
+                      label={`Move ${person.full_name}`}
+                      prompt="Move to…"
+                      slots={others}
+                      disabled={disabled}
+                      onPick={(id) => onMove(person, id)}
+                    />
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      disabled={disabled}
+                      aria-label={`Take ${person.full_name} out`}
+                      onClick={() => {
+                        if (window.confirm(`Take ${person.full_name} out of this session? If they're in one of its groups, they lose that place too.`)) {
+                          onMove(person, null)
+                        }
+                      }}
+                    >
+                      Take out
+                    </Button>
+                  </span>
+                )}
               </li>
             ))}
           </ul>
