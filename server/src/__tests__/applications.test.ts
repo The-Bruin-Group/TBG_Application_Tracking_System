@@ -634,7 +634,7 @@ describe('applications: the applicant\'s own', () => {
   })
 
   it('contact info: the applicant after the deadline, or an admin; a member 403, anyone else 404', async () => {
-    const body = { email: ' New@UCLA.edu ', phone: '' }
+    const body = { email: ' New@UCLA.edu ', phone: ' +44 20 7946 0958 ' }
     assert.equal((await call('PATCH', `/api/applications/${APP_ID}/contact`, APPLICANT.id, body)).status, 204)
     assert.equal((await call('PATCH', `/api/applications/${APP_ID}/contact`, ADMIN.id, body)).status, 204)
     assert.equal((await call('PATCH', `/api/applications/${APP_ID}/contact`, MEMBER.id, body)).status, 403)
@@ -643,7 +643,27 @@ describe('applications: the applicant\'s own', () => {
     assert.equal(updates.length, 2)
     assert.deepEqual(Object.keys(updates[0].body).sort(), ['email', 'phone', 'updated_at'])
     assert.equal(updates[0].body.email, 'new@ucla.edu')
-    assert.equal(updates[0].body.phone, null)
+    assert.equal(updates[0].body.phone, '+44 20 7946 0958')
+  })
+
+  it('an applicant cannot erase their phone number or leave one that reaches nobody', async () => {
+    state.cycle = { ...state.cycle!, is_active: true, applications_close_at: '2099-01-01T00:00:00Z' }
+    state.app!.phone = '3105550100'
+    const attempts = [
+      (phone: string) => call('PATCH', `/api/applications/${APP_ID}/contact`, APPLICANT.id, { email: 'a@b.co', phone }),
+      (phone: string) => call('PATCH', `/api/applications/${APP_ID}`, APPLICANT.id, { phone }),
+    ]
+    for (const send of attempts) for (const phone of ['', 'abc']) assert.equal((await send(phone)).status, 422, phone)
+    assert.equal((await call('POST', '/api/applications', APPLICANT.id, { ...SUBMISSION, phone: 'abc' })).status, 422)
+    assert.deepEqual(writes, [])
+
+    // One saved before this rule doesn't block a new email, and an admin may do either.
+    state.app!.phone = '555'
+    assert.equal((await attempts[0]('555')).status, 204)
+    assert.equal((await call('PATCH', `/api/applications/${APP_ID}/contact`, ADMIN.id, { email: 'a@b.co', phone: '' })).status, 204)
+    // Nor does a cycle that doesn't ask for one.
+    state.cycle!.field_config = { phone: { enabled: false } }
+    assert.equal((await attempts[0]('')).status, 204)
   })
 
   it('a withdrawn application\'s contact info is left alone: 409', async () => {

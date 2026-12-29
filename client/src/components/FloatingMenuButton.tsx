@@ -18,10 +18,12 @@ export function useHideOnScroll(enabled: boolean, path: string) {
     if (!enabled) return
     const top = event.currentTarget.scrollTop
     const delta = top - lastTop.current
+    // Ignore jitter, but let a slow scroll's small steps add up.
+    if (Math.abs(delta) < 4) return
     lastTop.current = top
-    if (Math.abs(delta) < 4) return // ignore jitter
-    // Down, once past the button's own strip, hides it; any real move up returns it.
-    if (delta > 0 && top > 64) {
+    // Any real move down hides it, before the page's title slides under it; any
+    // real move up returns it.
+    if (delta > 0 && top > 0) {
       if (!hidden) setHiddenAt(path)
     } else if (delta < 0 && hidden) {
       setHiddenAt(null)

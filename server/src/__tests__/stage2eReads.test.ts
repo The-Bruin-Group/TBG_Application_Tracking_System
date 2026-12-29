@@ -182,8 +182,9 @@ describe('stage 2e reads and admin functions', () => {
     assert.equal(memberRead.searchParams.get('application_id'), `eq.${APP_ID}`)
   })
 
-  it('written answers: staff and the applicant who wrote them; anyone else 404', async () => {
-    assert.equal((await call('GET', `/api/applications/${APP_ID}/responses`, MEMBER.id)).status, 200)
+  it('written answers: admins and the applicant who wrote them; anyone else, members included, 404', async () => {
+    assert.equal((await call('GET', `/api/applications/${APP_ID}/responses`, ADMIN.id)).status, 200)
+    assert.equal((await call('GET', `/api/applications/${APP_ID}/responses`, MEMBER.id)).status, 404)
     assert.equal((await call('GET', `/api/applications/${APP_ID}/responses`, APPLICANT.id)).status, 200)
     const stranger = user('applicant')
     USERS.push(stranger)

@@ -12,6 +12,7 @@ import {
   gradYearRange,
   majorOptions,
   profileProblem,
+  sameResumeTwice,
   readDraft,
   selectedOptions,
   splitMajors,
@@ -65,23 +66,24 @@ describe('splitMajors', () => {
 
 describe('profileProblem', () => {
   const form = {
-    first_name: 'Jo', middle_name: '', last_name: 'Bruin', email: 'jo@ucla.edu', phone: '310', standing: 'freshman',
+    first_name: 'Jo', middle_name: '', last_name: 'Bruin', email: 'jo@ucla.edu', phone: '310-555-0100', standing: 'freshman',
     grad_year: 2030, primary_major: 'Economics', gpa: 3.5,
   }
+  const FALL = { season: 'fall', year: 2026 } as const
   const ALL = ['first_name', 'middle_name', 'last_name', 'email', 'phone', 'standing', 'grad_year', 'major', 'gpa']
   const problem = (change: Partial<typeof form>, asked = ALL, saved?: number) =>
-    profileProblem({ ...form, ...change }, asked, 2026, saved)?.message ?? null
+    profileProblem({ ...form, ...change }, asked, FALL, saved)?.message ?? null
 
   it('says what is wrong with every field at once, whether empty or wrong', () => {
-    const found = profileProblem({ ...form, first_name: ' ', email: 'nope', gpa: 5 }, ALL, 2026)!
+    const found = profileProblem({ ...form, first_name: ' ', email: 'nope', gpa: 5 }, ALL, FALL)!
     assert.deepEqual(found.fields, {
       first_name: 'Please fill in your first name.',
       email: 'Enter a valid email address.',
-      gpa: 'Enter your unweighted GPA, which can be at most 4.00.',
+      gpa: 'Enter your unweighted GPA, between 0.00 and 4.00.',
     })
     assert.equal(found.message, '3 answers on this step need fixing.')
     // An empty field is empty, not badly formed.
-    assert.deepEqual(profileProblem({ ...form, email: '' }, ALL, 2026)?.fields, { email: 'Please fill in your email address.' })
+    assert.deepEqual(profileProblem({ ...form, email: '' }, ALL, FALL)?.fields, { email: 'Please fill in your email address.' })
   })
 
   it('is null when step 1 is ready, including at the limits', () => {
@@ -94,6 +96,11 @@ describe('profileProblem', () => {
   })
   it('explains a value that is not allowed', () => {
     assert.match(problem({ gpa: 4.3 })!, /unweighted GPA.*4\.00/)
+    // College GPAs, a transfer's included, are not "unweighted".
+    assert.equal(problem({ gpa: -1, standing: 'sophomore' }), 'Enter a GPA between 0.00 and 4.00.')
+    assert.equal(problem({ gpa: 5, grad_year: 2028 }), 'Enter a GPA between 0.00 and 4.00.')
+    for (const phone of ['abc', '310', '555-010']) assert.match(problem({ phone })!, /valid phone number/)
+    for (const phone of ['3105550100', '+44 20 7946 0958', '+1 (310) 555-0100 x12']) assert.equal(problem({ phone }), null)
     assert.match(problem({ email: 'jo@ucla' })!, /valid email/)
     assert.match(problem({ grad_year: 2001 })!, /between 2026 and 2032/)
     assert.equal(problem({ grad_year: 2001 }, ALL, 2001), null)
@@ -265,5 +272,13 @@ describe('fromApplication', () => {
       assert.equal(form.resume_storage_path, '')
       assert.deepEqual(Object.keys(filesProblem(form, files)?.fields ?? {}), ['resume'], status)
     }
+  })
+})
+
+describe('sameResumeTwice', () => {
+  it('notices one file in both boxes, and says nothing about files it has not seen', () => {
+    assert.equal(sameResumeTwice({ resume_hash: 'a', name_blocked_resume_hash: 'a' }), true)
+    assert.equal(sameResumeTwice({ resume_hash: 'a', name_blocked_resume_hash: 'b' }), false)
+    assert.equal(sameResumeTwice({ resume_hash: '', name_blocked_resume_hash: '' }), false)
   })
 })

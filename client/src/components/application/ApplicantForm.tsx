@@ -10,7 +10,7 @@ import { FormField, fieldLabel, fieldSpan, type FormHandlers, type FormValues } 
 /** What stops this step being finished, or null. */
 export function stepProblem(step: FormStep, values: FormValues, savedGradYear?: number): FormProblem | null {
   return combineProblems(
-    profileProblem(values.form, step.fields, values.cycle.year, savedGradYear),
+    profileProblem(values.form, step.fields, values.cycle, savedGradYear),
     answersProblem(values.questions.filter((q) => step.fields.includes(`q:${q.key}`)), values.responses),
     filesProblem(values.form, step.fields),
   )

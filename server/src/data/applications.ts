@@ -232,17 +232,32 @@ async function requireAnswers(env: Bindings, cycleId: string, answers: AnswerIn[
   }
 }
 
+type FieldConfig = Record<string, { enabled?: boolean } | undefined> | null
+
+/**
+ * Refuse an applicant's phone number that could not reach them. One already on
+ * the application is left alone, so it can't block an unrelated change.
+ */
+function requirePhone(phone: string | null | undefined, config: FieldConfig, saved?: string | null) {
+  if (saved !== undefined && (phone ?? null) === saved) return
+  if (!phone) {
+    if (config?.phone?.enabled !== false) throw new HttpError(422, 'Please enter your phone number.')
+  } else if (phone.replace(/\D/g, '').length < 7) {
+    throw new HttpError(422, 'Enter a valid phone number, with the area code.')
+  }
+}
+
 /** Refuse a new application without the phone number or GPA this cycle asks for. */
 function requireProfile(
   payload: Pick<ApplicationSubmissionPayload, 'phone' | 'gpa'>,
-  config: Record<string, { enabled?: boolean } | undefined> | null,
+  config: FieldConfig,
 ) {
-  if (config?.phone?.enabled !== false && !payload.phone) throw new HttpError(422, 'Please enter your phone number.')
+  requirePhone(payload.phone, config)
   if (config?.gpa?.enabled !== false && !payload.gpa) throw new HttpError(422, 'Please enter your GPA.')
 }
 
 /** Refuse a new application missing a file this cycle asks for (on unless the designer switched it off). */
-function requireFiles(payload: DocumentFields, config: Record<string, { enabled?: boolean } | undefined> | null) {
+function requireFiles(payload: DocumentFields, config: FieldConfig) {
   const files = [
     ['resume', 'resume', payload.resume_filename, payload.resume_url],
     ['name_blocked_resume', 'name-blocked resume', payload.name_blocked_resume_filename, payload.name_blocked_resume_url],
@@ -411,7 +426,7 @@ export async function updateApplication(
   const db = serviceClient(env)
   const { data, error: fetchError } = await db
     .from('applications')
-    .select('id, applicant_id, cycle_id, status, standing, grad_year, cycle:cycles(year, current_stage, applications_close_at)')
+    .select('id, applicant_id, cycle_id, status, standing, grad_year, phone, cycle:cycles(year, field_config, current_stage, applications_close_at)')
     .eq('id', appId)
     .maybeSingle()
   if (fetchError) throw new Error(`application lookup failed: ${fetchError.message}`)
@@ -421,7 +436,8 @@ export async function updateApplication(
     status: string
     standing: string
     grad_year: number
-    cycle: { year: number; current_stage: Stage; applications_close_at: string | null }
+    phone: string | null
+    cycle: { year: number; field_config: FieldConfig; current_stage: Stage; applications_close_at: string | null }
   }) | null
   if (!app || !(ownsApplication(actor, app) || isStaff(actor))) throw notFound('Application not found')
   if (!canEditApplication(actor, app, app.cycle)) {
@@ -438,6 +454,7 @@ export async function updateApplication(
     if (payload.grad_year != null && payload.grad_year !== app.grad_year) {
       requireGradYear(payload.grad_year, app.cycle.year)
     }
+    requirePhone(payload.phone, app.cycle.field_config, app.phone ?? null)
     if (payload.responses) await requireAnswers(env, app.cycle_id, payload.responses, true)
   }
 
@@ -629,15 +646,21 @@ export async function updateContactInfo(
   input: { email: string; phone?: string | null },
 ) {
   const db = serviceClient(env)
-  const { data: app, error } = await db
+  const { data, error } = await db
     .from('applications')
-    .select('id, applicant_id, status')
+    .select('id, applicant_id, status, phone, cycle:cycles(field_config)')
     .eq('id', appId)
     .maybeSingle()
   if (error) throw new Error(`application lookup failed: ${error.message}`)
+  const app = data as unknown as (StoragePathOwner & {
+    status: string
+    phone: string | null
+    cycle: { field_config: FieldConfig }
+  }) | null
   if (!app || !(ownsApplication(actor, app) || isStaff(actor))) throw notFound('application not found')
   if (!ownsApplication(actor, app) && !isAdmin(actor)) throw forbidden('admin only')
   if (app.status === 'withdrawn') throw conflict(WITHDRAWN)
+  if (!isAdmin(actor)) requirePhone(input.phone, app.cycle.field_config, app.phone ?? null)
 
   const { error: updateError } = await db
     .from('applications')

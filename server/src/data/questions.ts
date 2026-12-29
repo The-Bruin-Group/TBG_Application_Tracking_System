@@ -7,13 +7,13 @@ import { refusal } from './refusal'
 
 /**
  * The questions on a cycle's application form, in order. Anyone signed in — the
- * applicant form renders them, and the old questions_read policy was
- * auth.uid() is not null.
+ * applicant form renders them. How they are reviewed (is_scored, blind_visible)
+ * is left out; the builder reads that from readForm.
  */
 export async function listQuestions(env: Bindings, _actor: Actor, cycleId: string) {
   const { data, error } = await serviceClient(env)
     .from('questions')
-    .select('id, cycle_id, key, position, prompt, help_text, is_scored, is_required, word_limit, type, options, blind_visible')
+    .select('id, cycle_id, key, position, prompt, help_text, is_required, word_limit, type, options')
     .eq('cycle_id', cycleId)
     .is('archived_at', null)
     .order('position', { ascending: true })

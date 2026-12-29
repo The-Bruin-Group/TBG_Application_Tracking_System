@@ -33,7 +33,7 @@ router.get('/', async (c) => {
   return c.json(await listApplications(c.env, c.get('actor'), q.cycle_id))
 })
 
-/** GET /api/applications/:id/responses — the written answers (staff, or the applicant). */
+/** GET /api/applications/:id/responses — the written answers (admins, or the applicant). */
 router.get('/:id/responses', async (c) => {
   return c.json(await applicationResponses(c.env, c.get('actor'), c.req.param('id')))
 })

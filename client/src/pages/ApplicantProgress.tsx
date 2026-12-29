@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useNavigate } from 'react-router-dom'
-import { applicationWindow } from '../lib/applicationForm'
+import { applicationWindow, fieldEnabled } from '../lib/applicationForm'
 import { useAuthedSession } from '../context/SessionContext'
 import { useCycle } from '../context/CycleContext'
 import {
@@ -437,8 +437,10 @@ export default function ApplicantProgress() {
               </label>
 
               <label className="block space-y-1 text-xs font-medium text-slate-700">
-                Phone number
+                Phone number{fieldEnabled(cycle?.field_config, 'phone') && ' *'}
                 <input
+                  required={fieldEnabled(cycle?.field_config, 'phone')}
+                  type="tel"
                   value={contactPhone}
                   onChange={(e) => setContactPhone(e.target.value)}
                   placeholder="(310) 555-0100"

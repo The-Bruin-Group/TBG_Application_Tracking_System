@@ -107,9 +107,10 @@ describe('/api/scoring', () => {
     }
   })
 
-  it('the rubric (categories and bands) is readable by anyone signed in', async () => {
+  it('the rubric (categories and bands) is for staff only', async () => {
     for (const path of [`/api/cycles/${CYCLE_ID}/categories?stage=coffee_chat`, `/api/cycles/${CYCLE_ID}/rubric-bands`]) {
-      assert.equal((await call('GET', path, APPLICANT.id)).status, 200, path)
+      assert.equal((await call('GET', path, MEMBER.id)).status, 200, path)
+      assert.equal((await call('GET', path, APPLICANT.id)).status, 403, path)
       assert.equal((await call('GET', path, null)).status, 401, path)
     }
   })
