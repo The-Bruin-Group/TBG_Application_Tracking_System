@@ -168,7 +168,7 @@ export default function Interviews() {
             <ul className="mt-2 divide-y divide-slate-100">
               {daySlots.map((slot) => (
                 <li key={slot.id} className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2 py-3">
-                  <div>
+                  <div className="min-w-0 wrap-anywhere">
                     <p className="text-sm font-medium text-slate-800 tabular">{interviewTimeRange(slot.starts_at, slot.minutes)}</p>
                     <p className="text-xs text-slate-500">
                       {[slot.location, `${slot.applicants.length} of ${slot.capacity} booked`].filter(Boolean).join(' · ')}

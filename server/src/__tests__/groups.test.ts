@@ -376,6 +376,29 @@ describe('groups', () => {
     assert.deepEqual(await res.json(), [APP_ID, APP_B_ID])
   })
 
+  it('a rejection does not show in a member’s groups, and their own application is marked', async () => {
+    const person = (id: string, status: string, applicant_id: string | null = null) => ({
+      applications: { id, status, applicant_id, full_name: status, documents: [] },
+    })
+    groupRows = [{
+      id: GROUP_ID,
+      stage: 'coffee_chat',
+      label: 'G1',
+      pool: 'freshman',
+      pnm_group_members: [person('a', 'in_progress', MEMBER.id), person('b', 'rejected'), person('c', 'withdrawn')],
+      pnm_group_hosts: [],
+    }]
+    const seen = async (who: string) => {
+      const res = await call('GET', `/api/groups?cycle_id=${CYCLE_ID}&stage=coffee_chat`, who)
+      assert.equal(res.status, 200)
+      return ((await res.json()) as any[])[0].members
+    }
+    const forMember = await seen(MEMBER.id)
+    assert.deepEqual(forMember.map((m: any) => [m.application_id, m.is_you ?? false]), [['a', true], ['b', false]])
+    assert.ok(forMember.every((m: any) => !('status' in m) || m.status !== 'rejected'), 'the status must not give it away')
+    assert.deepEqual((await seen(ADMIN.id)).map((m: any) => m.application_id), ['a'])
+  })
+
   it('every database call uses the service key', async () => {
     await call('POST', '/api/groups/claim', MEMBER.id, CLAIM)
     for (const h of captured.headers) assert.equal(h.get('apikey'), SERVICE_KEY)

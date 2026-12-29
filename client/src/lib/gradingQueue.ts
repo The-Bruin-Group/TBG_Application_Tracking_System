@@ -13,7 +13,7 @@ import { isUpcomingGroup, type CheckInTimes } from './makeups'
 export interface GroupMembership {
   id: string
   label: string
-  members: { application_id: string; status?: string }[]
+  members: { application_id: string; status?: string; is_you?: boolean }[]
 }
 
 /** A group plus who is hosting it — enough to say where the reviewer sits. */
@@ -104,7 +104,7 @@ export function groupProgress(
   checkIns: CheckInTimes | null,
 ): GroupProgress[] {
   return (groups ?? []).map((group) => {
-    const members = group.members.filter((m) => GRADEABLE(m.status))
+    const members = group.members.filter((m) => GRADEABLE(m.status) && !m.is_you)
     return {
       id: group.id,
       label: group.label,

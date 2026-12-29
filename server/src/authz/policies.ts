@@ -209,3 +209,11 @@ export const UPLOAD_EXTENSIONS: Record<DocumentKind, readonly string[]> = {
   name_blocked_resume: ['pdf'],
   headshot: ['png', 'jpg', 'jpeg', 'webp'],
 }
+
+/**
+ * Whether a candidate still shows in a round's groups and grading queue. They
+ * leave when they withdraw. Someone rejected leaves for admins only: to a
+ * member, their disappearance would give the decision away.
+ */
+export const inRound = (actor: Actor, status: string | null | undefined): boolean =>
+  status !== 'withdrawn' && (status !== 'rejected' || !isAdmin(actor))

@@ -145,6 +145,12 @@ describe('Grading queue — real PNM group selection', () => {
       hosts: hostIds.map((member_id) => ({ member_id })),
     })
 
+    it('leaves the reviewer’s own application out of the total', () => {
+      const a = group('g-a', 'Alpha', 3)
+      const mine = { ...a, members: a.members.map((m, i) => (i === 0 ? { ...m, is_you: true } : m)) }
+      assert.equal(groupProgress([hosted(mine)], () => false, 'me', null)[0].total, 2)
+    })
+
     it('counts the reviewer’s graded members in every group, not just the loaded one', () => {
       const a = group('g-a', 'Alpha', 3)
       const b = group('g-b', 'Bravo', 4)

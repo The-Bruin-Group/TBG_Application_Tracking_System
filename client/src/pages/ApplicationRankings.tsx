@@ -494,7 +494,13 @@ export default function ApplicationRankings() {
         fromReviewerId: reviewerId,
         targetReviewerIds,
       })
-      setActionSuccess(`Reassigned ${res.moved} open comparison${res.moved === 1 ? '' : 's'} from ${reviewerName}.`)
+      const left = res.totalOpen - res.moved
+      const moved = `Reassigned ${res.moved} open comparison${res.moved === 1 ? '' : 's'} from ${reviewerName}.`
+      setActionSuccess(
+        left > 0
+          ? `${moved} ${left} stayed, because every other active reviewer already has the same pair${left === 1 ? '' : 's'}.`
+          : moved,
+      )
       invalidatePairwise()
     } catch (err) {
       setActionError(err instanceof Error ? err.message : `Failed to offload reviewer ${reviewerName}.`)

@@ -62,9 +62,10 @@ export function PairwiseCoverageSummary({
   const total = summary.total_applicants
   const under = summary.low_coverage_applicant_ids.length
   const covered = Math.max(0, total - under)
-  const groups = summary.connected_components
+  const gaps = summary.disconnected_groups
+  const cutOff = summary.disconnected_applicant_ids.length
   const target = summary.target_comparisons_per_applicant
-  const ready = total > 0 && groups <= 1 && under === 0
+  const ready = total > 0 && gaps === 0 && under === 0
 
   const assigned = summary.total
   const judged = summary.submitted
@@ -92,13 +93,15 @@ export function PairwiseCoverageSummary({
           }`}
         >
           {ready ? (
-            'Every candidate has enough comparisons and the whole pool is connected into one ranking.'
+            'Every candidate has enough comparisons and is connected to the rest of their pool.'
           ) : (
             <>
-              {groups > 1 && (
+              {gaps > 0 && (
                 <>
-                  The pool is in <strong>{groups} separate groups</strong> that can’t be ranked
-                  against each other
+                  <strong>
+                    {cutOff} candidate{cutOff === 1 ? '' : 's'}
+                  </strong>{' '}
+                  can’t be ranked against the rest of their pool yet
                   {under > 0 ? ', and ' : '. '}
                 </>
               )}
@@ -149,25 +152,23 @@ export function PairwiseCoverageSummary({
 
         <div>
           <div className="mb-1.5 flex items-baseline justify-between text-xs">
-            <span className="font-semibold text-slate-700">Connected into one ranking</span>
+            <span className="font-semibold text-slate-700">Connected to their pool</span>
             <span className="tabular text-slate-500">
-              {groups} group{groups === 1 ? '' : 's'} · goal 1
+              {total - cutOff} / {total} candidates
             </span>
           </div>
           <ProgressBar
             total={total}
             segments={[
               {
-                value: summary.largest_component_size,
+                value: total - cutOff,
                 className: ready ? 'bg-success' : 'bg-bruin-500',
-                label: 'Largest group',
+                label: 'Connected',
               },
             ]}
           />
           <div className="mt-1 text-[11px] text-slate-400">
-            {groups <= 1
-              ? 'The whole pool is one connected group.'
-              : `Largest group covers ${summary.largest_component_size} of ${total} candidates`}
+            Freshmen and older students are ranked separately
           </div>
         </div>
       </div>

@@ -56,7 +56,7 @@ describe('/api/scoring', () => {
     globalThis.fetch = realFetch
   })
 
-  it('leaves a member’s own application out of scores, rankings and notes, but not an admin’s', async () => {
+  it('members get no averages or notes from other graders, and nothing is read for them', async () => {
     const stub = globalThis.fetch
     globalThis.fetch = (async (input: any, init?: RequestInit) => {
       const url = typeof input === 'string' ? input : input.url
@@ -64,11 +64,13 @@ describe('/api/scoring', () => {
       if (url.includes('/rest/v1/applications')) return Response.json([{ id: 'own' }])
       return Response.json([{ application_id: 'own' }, { application_id: 'other' }])
     }) as typeof fetch
+    const seen = async (path: string, id: string) =>
+      ((await (await call('GET', path, id)).json()) as { application_id: string }[]).map((r) => r.application_id)
     for (const [path, rpc] of STAFF_ROUTES) {
       if (rpc === 'pairwise_reviewer_progress') continue
-      const seen = async (id: string) => ((await (await call('GET', path, id)).json()) as { application_id: string }[]).map((r) => r.application_id)
-      assert.deepEqual(await seen(MEMBER.id), ['other'], path)
-      assert.deepEqual(await seen(ADMIN.id), ['own', 'other'], path)
+      // The resume round's strength they do see, but never their own.
+      assert.deepEqual(await seen(path, MEMBER.id), rpc === 'application_rankings' ? ['other'] : [], path)
+      assert.deepEqual(await seen(path, ADMIN.id), ['own', 'other'], path)
     }
   })
 
@@ -82,10 +84,10 @@ describe('/api/scoring', () => {
     assert.deepEqual(reads, [])
   })
 
-  it('a member reaches each one, with the arguments passed through', async () => {
+  it('an admin reaches each one, with the arguments passed through', async () => {
     for (const [path, fn, args] of STAFF_ROUTES) {
       rpcs = []
-      const res = await call('GET', path, MEMBER.id)
+      const res = await call('GET', path, ADMIN.id)
       assert.equal(res.status, 200, path)
       if (fn) assert.deepEqual(rpcs, [{ name: fn, body: args }], path)
     }

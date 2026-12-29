@@ -138,7 +138,7 @@ export default function ApplicationDrawer({
   })
   const referrals = referralsLoad.data
   // Aggregate note text across the round powers the word cloud (target = this
-  // candidate, corpus = everyone else). Staff-only security-definer RPC.
+  // candidate, corpus = everyone else). Admins only.
   // The whole round's note text, for the word cloud's corpus. The most
   // expensive read here and the least applicant-specific, so caching it per
   // round is where most of the saving is.
@@ -153,16 +153,16 @@ export default function ApplicationDrawer({
             getRoundReviewNotes(cycle!.id, 'final_round'),
           ]).then(([a, b]) => [...a, ...b])
         : getRoundReviewNotes(cycle!.id, scorecardStage),
-    enabled: isReviewRound && !!cycle,
+    enabled: isAdmin && isReviewRound && !!cycle,
   })
   const roundNotes = roundNotesLoad.data
   const adjustedLoad = useQuery({
     ...adjustedScoresQuery(cycle?.id, scorecardStage),
-    enabled: isReviewRound && !!cycle,
+    enabled: isAdmin && isReviewRound && !!cycle,
   })
   const adjustedFinalRoundLoad = useQuery({
     ...adjustedScoresQuery(cycle?.id, 'final_round'),
-    enabled: scorecardStage === 'group_showcase' && !!cycle,
+    enabled: isAdmin && scorecardStage === 'group_showcase' && !!cycle,
   })
   const adjusted = adjustedLoad.data
   const adjustedFinalRound = adjustedFinalRoundLoad.data
@@ -427,8 +427,9 @@ export default function ApplicationDrawer({
             </>
           )}
 
-          {/* Review rounds: scores and the aggregate word cloud. */}
-          {isReviewRound && (
+          {/* Review rounds: scores and the aggregate word cloud. Admins only: they
+              are other graders' work, which would sway a member's own. */}
+          {isAdmin && isReviewRound && (
             <>
               {scorecardStage === 'group_showcase' && (
                 <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500 mb-2">

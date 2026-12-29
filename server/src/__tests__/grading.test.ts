@@ -257,13 +257,31 @@ describe('GET /api/reviews/queue', () => {
     assert.deepEqual(all.map((r) => r.id).sort(), [A1, A2].sort())
   })
 
-  it('final round: every active candidate at the final gate, for any grader', async () => {
+  it('final round: every active candidate, and a member cannot tell who was rejected', async () => {
     apps[A1].stage = 'group_showcase'
     apps[A2].stage = 'final_round'
     apps[A2].status = 'rejected'
     apps[GONE].stage = 'final_round'
-    const rows = await queue(OTHER_MEMBER.id, 'final_round')
-    assert.deepEqual(rows.map((r) => r.id), [A1])
+    const ids = async (who: string) => (await queue(who, 'final_round')).map((r) => r.id).sort()
+    assert.deepEqual(await ids(ADMIN.id), [A1])
+    assert.deepEqual(await ids(OTHER_MEMBER.id), [A1, A2].sort())
+
+    // Deciding someone in this round moves them to Decision at once.
+    apps[A2].stage = 'decision'
+    assert.deepEqual(await ids(ADMIN.id), [A1])
+    assert.deepEqual(await ids(OTHER_MEMBER.id), [A1, A2].sort())
+  })
+
+  it('coffee chat: a rejected candidate leaves an admin’s queue but not a member’s', async () => {
+    cycle.current_stage = 'coffee_chat'
+    groupMembers = [{ application_id: A1, group_id: GROUP_ID, stage: 'coffee_chat' }]
+    assignments = [{ application_id: A1, reviewer_id: MEMBER.id, stage: 'coffee_chat' }]
+    const before = (await queue(MEMBER.id, 'coffee_chat')).map((r) => r.id).sort()
+    assert.ok(before.length > 0)
+    for (const id of before) apps[id].status = 'rejected'
+    assert.deepEqual((await queue(MEMBER.id, 'coffee_chat')).map((r) => r.id).sort(), before)
+    const admin = (await queue(ADMIN.id, 'coffee_chat')).map((r) => r.id)
+    assert.ok(before.every((id) => !admin.includes(id)))
   })
 
   it('every database and storage call uses the service key', async () => {

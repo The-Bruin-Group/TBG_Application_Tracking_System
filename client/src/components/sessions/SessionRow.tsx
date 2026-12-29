@@ -30,8 +30,8 @@ export function SessionRow({
 
   return (
     <li className="space-y-3 py-3">
-      <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
-        <div>
+      <div className="flex items-start justify-between gap-x-4 gap-y-2 max-sm:flex-wrap">
+        <div className="min-w-0 wrap-anywhere">
           <p className="text-sm font-medium text-slate-800 tabular">
             {time}
             {session.is_makeup && (
@@ -43,7 +43,7 @@ export function SessionRow({
           </p>
         </div>
         {!editing && (
-          <div className="flex gap-2">
+          <div className="flex shrink-0 gap-2">
             <Button
               variant="secondary"
               size="sm"

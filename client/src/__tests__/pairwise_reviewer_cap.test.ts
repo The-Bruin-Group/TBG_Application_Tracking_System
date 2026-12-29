@@ -81,6 +81,15 @@ describe('planCoverage', () => {
     assert.equal(plan.blocked, true)
   })
 
+  it('keeps the same goal when one reviewer’s work moves to another', () => {
+    const candidates = round(31)
+    const currentCoverage = new Map(candidates.map((c) => [c.id, 10]))
+    const goal = (assigned: number[]) =>
+      planCoverage({ candidates, currentCoverage, reviewerLoads: assigned.map((n, i) => ({ id: `r${i}`, assigned: n })) }).coverage
+    // 155 of a team limit of 160 either way: moving work makes no new room.
+    assert.equal(goal([78, 77]), goal([5, 150]))
+  })
+
   it('counts coverage candidates already have, so a top-up only plans the gap', () => {
     const cands = round(360)
     const half = new Map(cands.map((c) => [c.id, 5]))

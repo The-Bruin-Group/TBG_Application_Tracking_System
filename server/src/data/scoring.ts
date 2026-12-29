@@ -1,6 +1,6 @@
 import type { ApplicantPool, Bindings, Stage } from '../types'
 import type { Actor } from '../authz/actor'
-import { requireStaff } from '../authz/policies'
+import { isAdmin, requireStaff } from '../authz/policies'
 import { withoutOwn } from './applications'
 import { serviceClient } from './client'
 
@@ -24,8 +24,19 @@ async function staffRpc(env: Bindings, actor: Actor, fn: string, args: Record<st
 const candidateRpc = async (env: Bindings, actor: Actor, fn: string, args: Record<string, unknown>) =>
   withoutOwn(env, actor, (await staffRpc(env, actor, fn, args)) as unknown[])
 
+/**
+ * Interview-round averages and notes come from other graders, so members get
+ * none of them, in any phase. Empty rather than a 403, which an already open tab
+ * would show as a failed load.
+ */
+const graderRpc = async (env: Bindings, actor: Actor, fn: string, args: Record<string, unknown>): Promise<unknown[]> => {
+  requireStaff(actor)
+  return isAdmin(actor) ? ((await staffRpc(env, actor, fn, args)) as unknown[]) : []
+}
+
 export async function applicationScores(env: Bindings, actor: Actor, cycleId: string, stage?: Stage) {
   requireStaff(actor)
+  if (!isAdmin(actor)) return []
   let query = serviceClient(env)
     .from('application_scores')
     .select('application_id, cycle_id, stage, complete_reviews, total_reviews, mean_score, low_score, high_score')
@@ -33,7 +44,7 @@ export async function applicationScores(env: Bindings, actor: Actor, cycleId: st
   if (stage) query = query.eq('stage', stage)
   const { data, error } = await query
   if (error) throw new Error(`application scores read failed: ${error.message}`)
-  return withoutOwn(env, actor, data ?? [])
+  return data ?? []
 }
 
 export const applicationRankings = (env: Bindings, actor: Actor, cycleId: string, pool?: ApplicantPool) =>
@@ -43,10 +54,10 @@ export const pairwiseReviewerProgress = (env: Bindings, actor: Actor, cycleId: s
   staffRpc(env, actor, 'pairwise_reviewer_progress', { p_cycle: cycleId, p_pool: pool ?? null })
 
 export const adjustedScores = (env: Bindings, actor: Actor, cycleId: string, stage: Stage) =>
-  candidateRpc(env, actor, 'application_scores_adjusted', { p_cycle: cycleId, p_stage: stage })
+  graderRpc(env, actor, 'application_scores_adjusted', { p_cycle: cycleId, p_stage: stage })
 
 export const roundReviewNotes = (env: Bindings, actor: Actor, cycleId: string, stage: Stage) =>
-  candidateRpc(env, actor, 'round_review_notes', { p_cycle: cycleId, p_stage: stage })
+  graderRpc(env, actor, 'round_review_notes', { p_cycle: cycleId, p_stage: stage })
 
 /**
  * What a round scores and what each 1-5 means. Anyone signed in (the old

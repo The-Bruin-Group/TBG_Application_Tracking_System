@@ -11,6 +11,8 @@ export interface PnmGroupMember {
   majors: string | null
   /** Signed headshot URL from the Worker; absent while importing or not uploaded. */
   headshot_url?: string
+  /** The signed-in user's own application, from before they joined. */
+  is_you?: boolean
 }
 
 export interface PnmGroupHost {
