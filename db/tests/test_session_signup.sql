@@ -1,7 +1,8 @@
 -- ===========================================================================
 -- Session sign-up: who may pick, move or drop which session, and when.
 --
---   G1. The last spot goes to one person.
+--   G1. Any number of people can pick a session, make-ups and showcases too. A
+--       size left from when sessions had one means nothing.
 --   G2. Regular and make-up are one choice: taking one gives up the other.
 --   G3. Each kind opens on its own, and within 24 hours only an admin can change it.
 --   G4. Missing a regular session leaves the make-ups, and only those; checking
@@ -22,15 +23,16 @@ insert into applications (id, cycle_id, first_name, last_name, email, grad_year,
 select ('6c000000-0000-4000-8000-0000000000a' || n)::uuid, '6c000000-0000-4000-8000-0000000000c1',
        'Sess', 'Bruin', 'sess' || n || '@ucla.test', 2050, 'freshman', 'Economics', 3.8, 'college', 'coffee_chat'
   from generate_series(1, 6) n;
--- 1: one spot in three days. 2: in four days. 3: make-up in five days. 4: over.
+-- 1: in three days. 2: in four days. 3: make-up in five days. 4: over.
 -- 5: in two hours. 6: showcase in three days. 7: another cycle's. 8: make-up, over.
+-- 1, 3 and 6 have an old size of one.
 insert into round_sessions (id, cycle_id, stage, is_makeup, starts_at, minutes, capacity)
 select ('6c000000-0000-4000-8000-00000000005' || n)::uuid, ('6c000000-0000-4000-8000-0000000000c' || c)::uuid,
        stage::stage, makeup, now() + gap, 60, cap
-  from (values (1, 1, 'coffee_chat', false, interval '3 days', 1), (2, 1, 'coffee_chat', false, '4 days', 9),
-               (3, 1, 'coffee_chat', true, '5 days', 9), (4, 1, 'coffee_chat', false, '-2 hours', 9),
-               (5, 1, 'coffee_chat', false, '2 hours', 9), (6, 1, 'group_showcase', false, '3 days', 9),
-               (7, 2, 'coffee_chat', false, '3 days', 9), (8, 1, 'coffee_chat', true, '-3 hours', 9)
+  from (values (1, 1, 'coffee_chat', false, interval '3 days', 1), (2, 1, 'coffee_chat', false, '4 days', null),
+               (3, 1, 'coffee_chat', true, '5 days', 1), (4, 1, 'coffee_chat', false, '-2 hours', null),
+               (5, 1, 'coffee_chat', false, '2 hours', null), (6, 1, 'group_showcase', false, '3 days', 1),
+               (7, 2, 'coffee_chat', false, '3 days', null), (8, 1, 'coffee_chat', true, '-3 hours', null)
        ) t(n, c, stage, makeup, gap, cap);
 insert into interview_slots (id, cycle_id, starts_at, minutes, capacity) values
   ('6c000000-0000-4000-8000-000000000061', '6c000000-0000-4000-8000-0000000000c1', now() + interval '3 days 30 minutes', 30, 9),
@@ -77,9 +79,11 @@ declare
   v_locked constant text := 'Your session is less than 24 hours away. Contact us to change it.';
   c1 constant uuid := '6c000000-0000-4000-8000-0000000000c1';
 begin
-  perform pg_temp.expect('G1: the last spot goes to one person',
-    array[pg_temp.pick(1, 1, true), pg_temp.pick(2, 1, true), pg_temp.pick(2, 1, false), pg_temp.held(1), pg_temp.held(2)],
-    array['ok', 'That session just filled up. Pick another.', 'That session just filled up. Pick another.', '1', '']);
+  perform pg_temp.expect('G1: any number can pick a session',
+    array[pg_temp.pick(1, 1, true), pg_temp.pick(2, 1, true), pg_temp.pick(3, 1, false), pg_temp.held(1), pg_temp.held(2), pg_temp.held(3),
+          pg_temp.pick(3, 0, false), pg_temp.pick(4, 3, true), pg_temp.pick(5, 3, true), pg_temp.held(4), pg_temp.held(5),
+          pg_temp.pick(4, 0, true), pg_temp.pick(5, 0, true)],
+    array['ok', 'ok', 'ok', '1', '1', '1', 'ok', 'ok', 'ok', '3', '3', 'ok', 'ok']);
 
   perform pg_temp.expect('G2: regular and make-up are one choice',
     array[pg_temp.pick(1, 3, true), pg_temp.held(1), pg_temp.pick(2, 1, true), pg_temp.pick(1, 2, true), pg_temp.held(1),

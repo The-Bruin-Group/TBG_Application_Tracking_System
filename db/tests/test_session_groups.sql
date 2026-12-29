@@ -26,9 +26,9 @@ insert into cycles (id, name, season, year, current_stage, current_phase, coffee
 values ('6d000000-0000-4000-8000-0000000000c1', 'Session groups', 'fall', 2049, 'coffee_chat', 'setup', true, true, true, now() - interval '9 days', now());
 -- Sessions 1 (6 freshmen, 6 sophomores), 2 (8 and 2), 3 (3 and 5), 4 a make-up.
 -- Nobody has picked 4. Applicants 31 and 32 have picked nothing.
-insert into round_sessions (id, cycle_id, stage, is_makeup, starts_at, minutes, capacity)
+insert into round_sessions (id, cycle_id, stage, is_makeup, starts_at, minutes)
 select ('6d000000-0000-4000-8000-00000000005' || n)::uuid, '6d000000-0000-4000-8000-0000000000c1', 'coffee_chat', n = 4,
-       now() + make_interval(days => n + 1), 60, 50
+       now() + make_interval(days => n + 1), 60
   from generate_series(1, 4) n;
 insert into applications (id, cycle_id, first_name, last_name, email, grad_year, standing, majors, gpa, gpa_type, stage)
 select ('6d000000-0000-4000-8000-0000000001' || lpad(n::text, 2, '0'))::uuid, '6d000000-0000-4000-8000-0000000000c1',

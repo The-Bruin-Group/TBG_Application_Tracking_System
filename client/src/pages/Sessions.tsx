@@ -76,15 +76,14 @@ export default function Sessions() {
       setMessage({ text: err instanceof Error ? err.message : 'That did not work.', failed: true })
       return false
     } finally {
-      // After a failure too: it usually means someone else picked first.
+      // After a failure too: it usually means something changed meanwhile.
       await reload()
       setBusy(false)
     }
   }
 
   const { sessions, unsigned } = data
-  const free = sessions.filter((s) => s.applicants.length < s.capacity && Date.parse(s.starts_at) > Date.now())
-  const spots = free.reduce((n, s) => n + s.capacity - s.applicants.length, 0)
+  const upcoming = sessions.filter((s) => Date.parse(s.starts_at) > Date.now())
   const signedUp = sessions.reduce((n, s) => n + s.applicants.length, 0)
   const kinds = [
     { label: stage === 'coffee_chat' ? 'Coffee chat' : 'Showcase', isMakeup: false, open: data.open },
@@ -105,7 +104,7 @@ export default function Sessions() {
     <div className="space-y-6">
       <SectionHeading
         title={pageTitle('/sessions', stage)!}
-        subtitle={`${signedUp} signed up · ${unsigned.length} still to pick · ${spots} spot${spots === 1 ? '' : 's'} free`}
+        subtitle={`${signedUp} signed up · ${unsigned.length} still to pick`}
       />
 
       <Card className="px-5 py-4">
@@ -131,7 +130,7 @@ export default function Sessions() {
                   run(
                     () => setSessionsOpen({ cycle_id: cycle.id, stage, is_makeup: kind.isMakeup, open: !kind.open }),
                     kind.open
-                      ? `${kind.label} sign-up is closed. Everyone keeps their spot.`
+                      ? `${kind.label} sign-up is closed. Everyone signed up keeps their session.`
                       : `${kind.label} sign-up is open. Let applicants know; the system doesn't email them.`,
                   )
                 }
@@ -168,7 +167,7 @@ export default function Sessions() {
                 <SessionRow
                   key={session.id}
                   session={session}
-                  others={free.filter((s) => s.id !== session.id)}
+                  others={upcoming.filter((s) => s.id !== session.id)}
                   disabled={busy}
                   onSave={(input) => run(() => updateSession(session.id, input), 'Saved.')}
                   onDelete={() => void run(() => deleteSession(session.id), 'Deleted the session.')}
@@ -193,7 +192,7 @@ export default function Sessions() {
                 <SlotPicker
                   label={`Place ${person.full_name}`}
                   prompt="Place in…"
-                  slots={free}
+                  slots={upcoming}
                   disabled={busy}
                   onPick={(id) => void place(person, id)}
                 />

@@ -42,7 +42,7 @@ router.post('/', async (c) => {
   return c.body(null, 204)
 })
 
-/** PATCH /api/sessions/:id — change its place or spots (admin). */
+/** PATCH /api/sessions/:id — change its place (admin). */
 router.patch('/:id{[0-9a-fA-F-]{36}}', async (c) => {
   const [payload, err] = await readBody(c, SessionUpdateSchema)
   if (err) return err

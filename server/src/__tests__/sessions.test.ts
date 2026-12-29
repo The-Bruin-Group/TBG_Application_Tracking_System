@@ -10,7 +10,7 @@ const APPLICANT = user('applicant')
 const CYCLE = crypto.randomUUID()
 const MY_APP = crypto.randomUUID()
 const OTHER_APP = crypto.randomUUID()
-const [FREE, FULL, PAST, MAKEUP, SOON] = Array.from({ length: 5 }, () => crypto.randomUUID())
+const [FREE, BUSY, PAST, MAKEUP, SOON] = Array.from({ length: 5 }, () => crypto.randomUUID())
 const START = Date.now()
 const at = (hours: number) => new Date(START + hours * 3_600_000).toISOString()
 
@@ -19,33 +19,32 @@ let app: { id: string; stage: string; status: string } | null
 let mineIs: string | null
 let checkedIn: boolean
 let noSessions: boolean
-let signedUp: number
 let drawn: string[]
 let writeError: { code: string; message: string } | null
 let writes: { method: string; url: string; body: any }[]
 const realFetch = globalThis.fetch
 
 const sessions = () => {
-  const session = (id: string, hours: number, capacity: number, apps: string[], is_makeup = false) => ({
-    id, is_makeup, starts_at: at(hours), minutes: 60, location: 'Room A', capacity,
+  const session = (id: string, hours: number, apps: string[], is_makeup = false) => ({
+    id, is_makeup, starts_at: at(hours), minutes: 60, location: 'Room A',
     pnm_groups: drawn.includes(id) ? [{ id: 'g' }] : [],
     session_signups: [...apps, ...(mineIs === id ? [MY_APP] : [])].map((a) => ({
       application_id: a, applications: { full_name: `Name ${a.slice(0, 4)}` },
     })),
   })
   return [
-    session(PAST, -3, 9, []),
-    session(SOON, 5, 9, []),
-    session(FREE, 48, 9, [OTHER_APP]),
-    session(FULL, 49, 1, [crypto.randomUUID()]),
-    session(MAKEUP, 72, 9, [], true),
+    session(PAST, -3, []),
+    session(SOON, 5, []),
+    session(FREE, 48, [OTHER_APP]),
+    session(BUSY, 49, Array.from({ length: 60 }, () => crypto.randomUUID())),
+    session(MAKEUP, 72, [], true),
   ]
 }
 const mine = async (who: { id: string } = APPLICANT): Promise<any> =>
   (await call('GET', `/api/sessions/mine?cycle_id=${CYCLE}`, who.id)).json()
 const ids = (rows: { id: string }[]) => rows.map((r) => r.id)
 const KIND = { cycle_id: CYCLE, stage: 'coffee_chat', is_makeup: false }
-const SESSION = { ...KIND, starts_at: at(24), minutes: 60, location: ' Room A ', capacity: 20 }
+const SESSION = { ...KIND, starts_at: at(24), minutes: 60, location: ' Room A ' }
 
 describe('sessions', () => {
   beforeEach(() => {
@@ -55,7 +54,6 @@ describe('sessions', () => {
     mineIs = null
     checkedIn = false
     noSessions = false
-    signedUp = 3
     drawn = []
     writeError = null
     writes = []
@@ -63,7 +61,6 @@ describe('sessions', () => {
       const url = typeof input === 'string' ? input : input.url
       const method = (init?.method ?? 'GET').toUpperCase()
       if (url.includes('/rest/v1/users')) return answerUsers(url, init, [ADMIN, MEMBER, APPLICANT])
-      if (method === 'HEAD') return new Response(null, { status: 200, headers: { 'content-range': `*/${signedUp}` } })
       if (method !== 'GET') {
         writes.push({ method, url, body: init?.body ? JSON.parse(init.body as string) : null })
         if (writeError) return pgrstError(400, writeError)
@@ -92,7 +89,7 @@ describe('sessions', () => {
       for (const [method, path, body] of [
         ['GET', `?cycle_id=${CYCLE}&stage=coffee_chat`, undefined],
         ['POST', '', SESSION],
-        ['PATCH', `/${FREE}`, { location: '', capacity: 5 }],
+        ['PATCH', `/${FREE}`, { location: '' }],
         ['DELETE', `/${FREE}`, undefined],
         ['PUT', '/open', { ...KIND, open: true }],
         ['PUT', '/signup', { application_id: OTHER_APP, session_id: FREE }],
@@ -110,9 +107,9 @@ describe('sessions', () => {
     assert.deepEqual(got.unsigned.map((a: any) => a.full_name), ['Not yet'])
   })
 
-  it('an applicant is offered both kinds, and learns nothing about anyone else', async () => {
+  it('an applicant is offered both kinds, however many have picked them, and learns nothing about anyone else', async () => {
     const got = await mine()
-    assert.deepEqual([got.open, got.signup, ids(got.sessions)], [true, null, [SOON, FREE, MAKEUP]])
+    assert.deepEqual([got.open, got.signup, ids(got.sessions)], [true, null, [SOON, FREE, BUSY, MAKEUP]])
     assert.deepEqual(Object.keys(got.sessions[0]).sort(), ['id', 'is_makeup', 'location', 'minutes', 'starts_at'])
     assert.ok(!JSON.stringify(got).includes(OTHER_APP))
   })
@@ -151,7 +148,7 @@ describe('sessions', () => {
       const got = await mine()
       return [got.signup.id, got.can_change, got.missed, ids(got.sessions)]
     }
-    assert.deepEqual(await state(FREE), [FREE, true, false, [SOON, MAKEUP]])
+    assert.deepEqual(await state(FREE), [FREE, true, false, [SOON, BUSY, MAKEUP]])
     assert.deepEqual(await state(SOON), [SOON, false, false, []])
     assert.deepEqual(await state(PAST), [PAST, false, true, [MAKEUP]])
     checkedIn = true
@@ -160,7 +157,7 @@ describe('sessions', () => {
 
   it('a session whose groups are drawn takes nobody new and lets nobody go', async () => {
     drawn = [FREE]
-    assert.deepEqual(ids((await mine()).sessions), [SOON, MAKEUP])
+    assert.deepEqual(ids((await mine()).sessions), [SOON, BUSY, MAKEUP])
     mineIs = FREE
     const got = await mine()
     assert.deepEqual([got.can_change, got.sessions], [false, []])
@@ -189,7 +186,7 @@ describe('sessions', () => {
     await call('PUT', '/api/sessions/signup', ADMIN.id, { application_id: OTHER_APP, session_id: null })
     assert.deepEqual(writes[1].body, { p_application: OTHER_APP, p_session: null, p_actor: ADMIN.id, p_self: false })
 
-    writeError = { code: 'P0001', message: 'That session just filled up. Pick another.' }
+    writeError = { code: 'P0001', message: 'That session is no longer available. Pick another.' }
     const refused = await call('PUT', '/api/sessions/mine', APPLICANT.id, own)
     assert.deepEqual([refused.status, await refused.json()], [422, { detail: writeError.message }])
   })
@@ -216,11 +213,9 @@ describe('sessions', () => {
     assert.equal((await open({ open: false })).status, 204)
   })
 
-  it('a session keeps room for everyone in it, and is not deleted under them', async () => {
-    const edit = async (capacity: number) => (await call('PATCH', `/api/sessions/${FREE}`, ADMIN.id, { location: 'B', capacity })).status
-    assert.equal(await edit(2), 409)
-    assert.equal(writes.length, 0)
-    assert.equal(await edit(3), 204)
+  it('a session can move place, and is not deleted under anyone', async () => {
+    assert.equal((await call('PATCH', `/api/sessions/${FREE}`, ADMIN.id, { location: ' B ' })).status, 204)
+    assert.deepEqual(writes[0].body, { location: 'B' })
     writeError = { code: '23503', message: 'violates foreign key' }
     assert.equal((await call('DELETE', `/api/sessions/${FREE}`, ADMIN.id)).status, 409)
   })
