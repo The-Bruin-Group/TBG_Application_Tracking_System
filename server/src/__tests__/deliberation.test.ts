@@ -657,6 +657,20 @@ describe('a round\'s decision emails', () => {
     const { to, subject, html } = captured.resendBatchCalls[0][0]
     assert.deepEqual(preview.advancing, { to, subject, html })
   })
+
+  it('a variable that does not exist stops the preview and the send, but only in an email being sent', async () => {
+    const one = candidate()
+    const bad = { subject: 'Hi {{frist_name}}', html_body: '<p>Welcome</p>' }
+    installStub({ apps: [one] })
+    for (const path of ['/api/deliberation/notify-round/preview', undefined]) {
+      const refused = await post({ advancing_app_ids: [one.id], advancing_template_override: bad }, path)
+      assert.match(refused.detail, /\{\{frist_name\}\}, which isn’t a variable/)
+    }
+    assert.deepEqual([captured.resendBatchCalls, captured.notifications], [[], []])
+
+    const unused = await post({ advancing_app_ids: [one.id], rejected_template_override: bad }, '/api/deliberation/notify-round/preview')
+    assert.equal(unused.to_send, 1)
+  })
 })
 
 describe('Templates routes (/api/templates)', () => {

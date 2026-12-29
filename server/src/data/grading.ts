@@ -231,7 +231,10 @@ export async function gradingQueue(env: Bindings, actor: Actor, q: QueueQuery) {
   ])
 
   // Nobody grades themselves, so their own is not in their queue.
-  const apps = candidates.filter((a) => !ownsApplication(actor, a))
+  // In a fixed order: left to the database, a row moves when it is updated, so the
+  // order would show a member who had just been decided. Not by name, which a
+  // blind round must not give away.
+  const apps = candidates.filter((a) => !ownsApplication(actor, a)).sort((a, b) => (a.id < b.id ? -1 : 1))
 
   // Every application here is in q.cycle_id, so the cycle read above is each
   // one's own cycle — the one namesVisible must be judged by.

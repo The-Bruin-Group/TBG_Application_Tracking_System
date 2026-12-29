@@ -87,70 +87,75 @@ export async function setCandidateFlag(applicationId: string, stage: Stage, flag
   await apiPut(`/api/deliberation/candidates/${applicationId}/flag`, { stage, flagged })
 }
 
+/** Candidates as the page has them, so a decision can't replace one it hasn't shown. */
+export type SeenCandidate = Pick<DeliberationCandidate['application'], 'id' | 'stage' | 'status'>
+
+const seenById = (seen: SeenCandidate[]) =>
+  Object.fromEntries(seen.map(({ id, stage, status }) => [id, { stage, status }]))
+
 /**
  * Advances a single candidate from `fromStage`, the round on screen, to the one
- * after it. A 409 if they are no longer in that round.
+ * after it. A 409 if they are no longer as the page has them.
  */
-export async function advanceCandidate(applicationId: string, fromStage: Stage): Promise<void> {
-  await apiPost(`/api/deliberation/candidates/${applicationId}/advance`, { from_stage: toCohortStage(fromStage) })
+export async function advanceCandidate(candidate: SeenCandidate, fromStage: Stage): Promise<void> {
+  await apiPost(`/api/deliberation/candidates/${candidate.id}/advance`, {
+    from_stage: toCohortStage(fromStage),
+    seen: seenById([candidate]),
+  })
 }
 
 /**
  * Advances everyone still in `fromStage`. Returns how many moved: anyone who has
- * already moved on, or withdrawn, is skipped.
+ * changed since the page loaded, or withdrawn, is skipped.
  */
 export async function batchAdvanceStage(
-  applicationIds: string[],
+  candidates: SeenCandidate[],
   fromStage: Stage,
   targetStage: Stage,
 ): Promise<number> {
-  if (applicationIds.length === 0) return 0
+  if (candidates.length === 0) return 0
 
   const { changed } = (await apiPost('/api/deliberation/advance', {
-    appIds: applicationIds,
+    appIds: candidates.map((c) => c.id),
+    seen: seenById(candidates),
     from_stage: toCohortStage(fromStage),
     targetStage: toCohortStage(targetStage),
   })) as { changed: number }
   return changed
 }
 
-/** Sets one candidate's decision. Throws if they have withdrawn, since nothing changes. */
+/**
+ * Decides candidates in `round`. Returns how many changed: anyone who has changed
+ * since the page loaded, or withdrawn, is skipped. For one candidate that is a 409.
+ */
 export async function setCandidateStatus(
-  applicationId: string,
+  candidates: SeenCandidate[],
   status: DecisionStatus,
-  note?: string,
-): Promise<void> {
-  const changed = await batchSetStatus([applicationId], status, note)
-  if (changed === 0) throw new Error('They have withdrawn.')
-}
-
-/** Returns how many decisions were set: anyone who has withdrawn is skipped. */
-export async function batchSetStatus(
-  applicationIds: string[],
-  status: DecisionStatus,
-  note?: string,
+  round: Stage,
 ): Promise<number> {
-  if (applicationIds.length === 0) return 0
+  if (candidates.length === 0) return 0
 
   const { changed } = (await apiPost('/api/deliberation/status', {
-    appIds: applicationIds,
+    appIds: candidates.map((c) => c.id),
+    seen: seenById(candidates),
+    round: toCohortStage(round),
     status,
-    note,
   })) as { changed: number }
   return changed
 }
 
 /**
  * Puts a candidate back to undecided in `stage`. A 409 if they have withdrawn
- * and `restoreWithdrawn` is false.
+ * and `restoreWithdrawn` is false, or if they are no longer as the page has them.
  */
 export async function resetCandidateStageStatus(
-  applicationId: string,
+  candidate: SeenCandidate,
   stage: Stage,
   restoreWithdrawn = false,
 ): Promise<void> {
   await apiPost('/api/deliberation/reset', {
-    appId: applicationId,
+    appId: candidate.id,
+    seen: seenById([candidate]),
     stage: toCohortStage(stage),
     restore_withdrawn: restoreWithdrawn,
   })

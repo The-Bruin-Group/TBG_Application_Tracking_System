@@ -40,9 +40,11 @@ function installStub() {
   }) as typeof fetch
 }
 
-const ADVANCE = { app_ids: [APP_1, APP_2], target_stage: 'coffee_chat', from_stage: 'application' }
-const STATUS = { app_ids: [APP_1], status: 'rejected', note: 'Did not advance' }
-const RESET = { app_id: APP_1, stage: 'coffee_chat' }
+const SEEN = { [APP_1]: { stage: 'application', status: 'in_progress' } }
+const P_SEEN = { [APP_1]: 'application/in_progress' }
+const ADVANCE = { app_ids: [APP_1, APP_2], target_stage: 'coffee_chat', from_stage: 'application', seen: SEEN }
+const STATUS = { app_ids: [APP_1], status: 'rejected', round: 'application', note: 'Did not advance', seen: SEEN }
+const RESET = { app_id: APP_1, stage: 'coffee_chat', seen: SEEN }
 
 describe('deliberation transitions', () => {
   beforeEach(() => {
@@ -75,7 +77,7 @@ describe('deliberation transitions', () => {
     assert.deepEqual(await res.json(), { success: true, changed: 2 })
     assert.deepEqual(captured.rpcs, [{
       name: 'batch_advance_candidates_for_actor',
-      body: { p_app_ids: [APP_1, APP_2], p_target_stage: 'coffee_chat', p_actor: ADMIN.id, p_from_stage: 'application' },
+      body: { p_app_ids: [APP_1, APP_2], p_target_stage: 'coffee_chat', p_actor: ADMIN.id, p_from_stage: 'application', p_seen: P_SEEN },
     }])
   })
 
@@ -83,7 +85,7 @@ describe('deliberation transitions', () => {
     await call('POST', '/api/deliberation/status', ADMIN.id, STATUS)
     assert.deepEqual(captured.rpcs, [{
       name: 'batch_set_candidate_status_for_actor',
-      body: { p_app_ids: [APP_1], p_status: 'rejected', p_note: 'Did not advance', p_actor: ADMIN.id },
+      body: { p_app_ids: [APP_1], p_status: 'rejected', p_note: 'Did not advance', p_actor: ADMIN.id, p_seen: P_SEEN, p_round: 'application' },
     }])
   })
 
@@ -91,13 +93,21 @@ describe('deliberation transitions', () => {
     await call('POST', '/api/deliberation/reset', ADMIN.id, RESET)
     assert.deepEqual(captured.rpcs, [{
       name: 'reset_candidate_stage_status_for_actor',
-      body: { p_app_id: APP_1, p_stage: 'coffee_chat', p_actor: ADMIN.id, p_restore_withdrawn: false },
+      body: { p_app_id: APP_1, p_stage: 'coffee_chat', p_actor: ADMIN.id, p_restore_withdrawn: false, p_seen: P_SEEN },
     }])
   })
 
   it('an advance that does not say which round it is from is refused, and calls nothing', async () => {
     const { from_stage: _, ...unscoped } = ADVANCE
     assert.equal((await call('POST', '/api/deliberation/advance', ADMIN.id, unscoped)).status, 422)
+    assert.deepEqual(captured.rpcs, [])
+  })
+
+  it('a decision that does not say what the page showed is refused, and calls nothing', async () => {
+    for (const [path, body] of [['advance', ADVANCE], ['status', STATUS], ['reset', RESET]] as const) {
+      const { seen: _, ...blind } = body
+      assert.equal((await call('POST', `/api/deliberation/${path}`, ADMIN.id, blind)).status, 422, path)
+    }
     assert.deepEqual(captured.rpcs, [])
   })
 

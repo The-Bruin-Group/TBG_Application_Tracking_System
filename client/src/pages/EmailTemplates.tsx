@@ -26,6 +26,7 @@ import {
   sendSummary,
   toldLabel,
 } from '../lib/emailRecipients'
+import { EMAIL_VARIABLES, unknownVariables } from '../lib/emailVariables'
 import { ROUND_PHASE_LABELS, roundLabel } from '../types'
 import { Send, AlertTriangle, Search } from 'lucide-react'
 
@@ -34,15 +35,6 @@ const TEMPLATE_TYPES = [
   { id: 'group_showcase', label: 'Group Showcase + Final Round Invite' },
   { id: 'accepted', label: 'Acceptance' },
   { id: 'rejected', label: 'Rejection' },
-]
-
-const VARIABLES = [
-  { tag: '{{first_name}}', desc: "Applicant's first name" },
-  { tag: '{{last_name}}', desc: "Applicant's last name" },
-  { tag: '{{full_name}}', desc: "Applicant's full name" },
-  { tag: '{{stage}}', desc: 'Current Stage (e.g. "Coffee Chat")' },
-  { tag: '{{status}}', desc: 'Decision Status (e.g. "Accepted")' },
-  { tag: '{{cycle_name}}', desc: 'Current Recruitment Cycle' },
 ]
 
 /**
@@ -110,6 +102,7 @@ export default function EmailManagement() {
   const templateInUse = (type: string): EmailCopy | undefined => unsavedDrafts.get(draftKey(type)) ?? savedTemplate(type)
   const isUnsaved = (type: string) => unsavedDrafts.has(draftKey(type))
   const editing = templateInUse(selectedType)
+  const unknown = editing ? unknownVariables(editing.subject, editing.html_body) : []
 
   function editTemplate(change: Partial<EmailCopy>) {
     const saved = savedTemplate(selectedType)
@@ -480,6 +473,16 @@ export default function EmailManagement() {
                   />
                 </div>
 
+                {/* Always there, so a screen reader hears it change. */}
+                <div role="status">
+                  {unknown.length > 0 && (
+                    <p className="rounded-lg border border-warning/30 bg-warning-bg p-2.5 text-xs text-warning-fg wrap-anywhere">
+                      <strong>{unknown.join(', ')}</strong> {unknown.length === 1 ? 'isn’t a variable' : 'aren’t variables'}, so
+                      applicants would see it as typed. Use one from the list below. This email can’t be sent until it’s fixed.
+                    </p>
+                  )}
+                </div>
+
                 <div className="pt-3 border-t border-slate-100 flex items-center justify-between">
                   <p className="text-[11px] text-slate-400">
                     {isUnsaved(selectedType)
@@ -510,7 +513,7 @@ export default function EmailManagement() {
               </p>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                {VARIABLES.map((v) => (
+                {EMAIL_VARIABLES.map((v) => (
                   <div
                     key={v.tag}
                     className="flex items-center gap-2 rounded-md bg-white border border-slate-200/80 px-2.5 py-1.5 text-xs shadow-2xs"

@@ -563,6 +563,15 @@ export const TeamUserSearchSchema = z.object({
   q: z.string().trim().min(2).max(100),
 })
 
+/**
+ * Where each candidate stood on the admin's screen, by application id. Anyone who
+ * has changed since is left alone. Required, so that a page loaded before it was
+ * asked for is refused rather than allowed to undo someone else's decision.
+ */
+const SeenSchema = z
+  .record(z.string().uuid(), z.object({ stage: StageEnum, status: ApplicationStatusEnum }))
+  .transform((seen) => Object.fromEntries(Object.entries(seen).map(([id, s]) => [id, `${s.stage}/${s.status}`])))
+
 export const DeliberationAdvanceSchema = z.object({
   appIds: z.array(z.string().uuid()).optional(),
   app_ids: z.array(z.string().uuid()).optional(),
@@ -571,6 +580,7 @@ export const DeliberationAdvanceSchema = z.object({
   // The round the admin was looking at. Required, so that a page loaded before
   // it was asked for is refused rather than allowed to skip someone past a round.
   from_stage: StageEnum,
+  seen: SeenSchema,
 }).transform((data) => {
   const appIds = data.appIds || data.app_ids
   const targetStage = data.targetStage || data.target_stage
@@ -579,17 +589,21 @@ export const DeliberationAdvanceSchema = z.object({
     app_ids: appIds,
     target_stage: targetStage,
     from_stage: data.from_stage,
+    seen: data.seen,
   }
 })
 export type DeliberationAdvancePayload = z.infer<typeof DeliberationAdvanceSchema>
 
 /** One candidate's advance: the round it is from decides the round it is to. */
-export const CandidateAdvanceSchema = z.object({ from_stage: StageEnum })
+export const CandidateAdvanceSchema = z.object({ from_stage: StageEnum, seen: SeenSchema })
 
 export const DeliberationStatusSchema = z.object({
   appIds: z.array(z.string().uuid()).optional(),
   app_ids: z.array(z.string().uuid()).optional(),
   status: DecisionStatusEnum,
+  // The round being decided, which is the one a rejection is recorded in.
+  round: StageEnum,
+  seen: SeenSchema,
   note: z.string().max(5000).nullable().optional(),
 }).transform((data) => {
   const appIds = data.appIds || data.app_ids
@@ -597,6 +611,8 @@ export const DeliberationStatusSchema = z.object({
   return {
     app_ids: appIds,
     status: data.status,
+    round: data.round,
+    seen: data.seen,
     note: data.note || null,
   }
 })
@@ -607,6 +623,7 @@ export const DeliberationResetSchema = z.object({
   app_id: z.string().uuid().optional(),
   stage: StageEnum,
   restore_withdrawn: z.boolean().optional(),
+  seen: SeenSchema,
 }).transform((data) => {
   const appId = data.appId || data.app_id
   if (!appId) throw new Error('Missing appId')
@@ -614,6 +631,7 @@ export const DeliberationResetSchema = z.object({
     app_id: appId,
     stage: data.stage,
     restore_withdrawn: data.restore_withdrawn ?? false,
+    seen: data.seen,
   }
 })
 export type DeliberationResetPayload = z.infer<typeof DeliberationResetSchema>

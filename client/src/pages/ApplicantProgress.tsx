@@ -1,11 +1,11 @@
 import { useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
 import { useNavigate } from 'react-router-dom'
 import { applicationWindow } from '../lib/applicationForm'
 import { useAuthedSession } from '../context/SessionContext'
 import { useCycle } from '../context/CycleContext'
 import {
   deleteMyAccount,
-  getMyApplication,
   buildTimeline,
   updateMyContactInfo,
   withdrawMyApplication,
@@ -15,7 +15,7 @@ import { STAGE_LABELS } from '../types'
 import { MyInterviewCard } from '../components/interviews/MyInterviewCard'
 import { MySessionCard } from '../components/sessions/MySessionCard'
 import { isSessionStage } from '../api/sessions'
-import { useAsync } from '../components/useAsync'
+import { myApplicationQuery } from '../lib/queries'
 import {
   Button,
   Card,
@@ -51,13 +51,10 @@ export default function ApplicantProgress() {
 
   const {
     data: app,
-    loading: appLoading,
-    error: appError,
+    isPending: appLoading,
+    isError: appError,
     refetch: refetchApp,
-  } = useAsync<Application | null>(
-    () => getMyApplication(cycle?.id),
-    [user.id, cycle?.id],
-  )
+  } = useQuery({ ...myApplicationQuery(user.id, cycle), enabled: !cycleLoading })
 
   const [withdrawModalOpen, setWithdrawModalOpen] = useState(false)
   const [withdrawReason, setWithdrawReason] = useState('')
@@ -91,7 +88,7 @@ export default function ApplicantProgress() {
           title="We couldn't load your application status"
           onRetry={() => {
             if (cycleError) void refetchCycles()
-            if (appError) refetchApp()
+            if (appError) void refetchApp()
           }}
         />
       </Card>

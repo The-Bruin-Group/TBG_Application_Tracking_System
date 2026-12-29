@@ -1,5 +1,5 @@
 import { apiGet } from './api'
-import { listApplications, listUsers } from '../api/applications'
+import { getMyApplication, listApplications, listUsers } from '../api/applications'
 import { listAttendance, type AttendanceRecord } from '../api/attendance'
 import { listGroupableApplicants, listGroupNotes, listMakeupApplicationIds, listPnmGroups, type PnmGroup, type PnmGroupMember } from '../api/groups'
 import { getMySession, getSessionSchedule, type SessionStage } from '../api/sessions'
@@ -83,15 +83,33 @@ const SLOW_CHANGING = { staleTime: 15 * 60_000, gcTime: 30 * 60_000 } as const
  * so a profile refresh doesn't load them again.
  *
  * An admin moves the round while everyone else has the app open, and nothing
- * else tells their tabs, so staff check once a minute (only while the tab is
- * visible) and everyone checks on coming back to it.
+ * else tells their tabs, so everyone signed in checks once a minute (only while
+ * the tab is visible) and on coming back to it.
  */
 export function cyclesQuery(userId: string | undefined, role: Role | null | undefined) {
   return {
     queryKey: ['cycles', userId] as const,
     queryFn: (): Promise<Cycle[]> => apiGet<Cycle[]>('/api/cycles'),
     refetchOnWindowFocus: true,
-    refetchInterval: role === 'admin' || role === 'member' ? 60_000 : (false as const),
+    refetchInterval: role ? 60_000 : (false as const),
+  }
+}
+
+/**
+ * The applicant's own application, for their status page. Kept as current as the
+ * round is: a decision shows as soon as the round reaches Decision, and someone
+ * waiting on one has this open. Keyed by the round too, so that when it moves the
+ * page never pairs the new round with the application as it was in the old one.
+ * Not cached once left, since the form may have changed it.
+ */
+export function myApplicationQuery(userId: string, cycle: Pick<Cycle, 'id' | 'current_stage'> | null | undefined) {
+  return {
+    queryKey: ['my-application', userId, cycle?.id, cycle?.current_stage] as const,
+    queryFn: () => getMyApplication(cycle?.id),
+    staleTime: 0,
+    gcTime: 0,
+    refetchOnWindowFocus: true,
+    refetchInterval: 60_000,
   }
 }
 

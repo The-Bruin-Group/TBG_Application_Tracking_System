@@ -61,7 +61,7 @@ router.get('/votes/tally', async (c) => {
 router.post('/candidates/:id/advance', async (c) => {
   const [payload, err] = await readBody(c, CandidateAdvanceSchema)
   if (err) return err
-  return c.json({ stage: await advanceToNextRound(c.env, c.get('actor'), c.req.param('id'), payload.from_stage) })
+  return c.json({ stage: await advanceToNextRound(c.env, c.get('actor'), c.req.param('id'), payload) })
 })
 
 /** PUT /api/deliberation/candidates/:id/flag — set or clear this round's flag (admin, #165). */
