@@ -148,6 +148,7 @@ describe('/api/cycles', () => {
     const url = new URL(captured.gets.at(-1)!)
     assert.equal(url.searchParams.get('cycle_id'), `eq.${CYCLE_ID}`)
     assert.equal(url.searchParams.get('order'), 'position.asc')
+    assert.doesNotMatch(url.searchParams.get('select')!, /is_scored|blind_visible/)
   })
 
   it('every admin action is 403 for members, applicants and deactivated admins, and calls nothing', async () => {

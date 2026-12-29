@@ -84,6 +84,16 @@ export async function uploadApplicationDocument(
   }
 }
 
+/** What identifies a file's contents, or '' where the browser can't work it out. */
+export async function fileHash(file: File): Promise<string> {
+  try {
+    const digest = await crypto.subtle.digest('SHA-256', await file.arrayBuffer())
+    return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('')
+  } catch {
+    return ''
+  }
+}
+
 const SAFE_URL = /^(https:\/\/|blob:|http:\/\/(localhost|127\.0\.0\.1)(:\d+)?\/|\/[^/])/i
 
 /**

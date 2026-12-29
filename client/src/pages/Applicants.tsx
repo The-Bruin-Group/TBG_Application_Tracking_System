@@ -35,7 +35,7 @@ import {
   ShowPhotosToggle,
   Skeleton,
   STATUS_ROW_STYLES,
-  statusLabel,
+  StatusBadge,
 } from '../components/ui'
 
 type StageFilter = Stage | 'all'
@@ -895,8 +895,8 @@ function Roster({
                         </div>
                         <div className="mt-1.5 flex items-center gap-2">
                           <StagePill stage={app.stage} />
+                          {isAdmin && app.status !== 'in_progress' && <StatusBadge status={app.status} />}
                         </div>
-                        {isAdmin && <span className="sr-only">Status: {statusLabel(app.status)}</span>}
                       </div>
                     </button>
                   </li>
@@ -992,10 +992,6 @@ function Roster({
                                 <div className="truncate text-[11px] text-slate-400" title={app.email}>
                                   {app.email}
                                 </div>
-                                {/* The row tint carries status visually; this is
-                                    the same fact for screen readers, which see
-                                    no colour at all. */}
-                                {isAdmin && <span className="sr-only">Status: {statusLabel(app.status)}</span>}
                               </div>
                             </div>
                           </td>
@@ -1005,8 +1001,9 @@ function Roster({
                           >
                             &rsquo;{String(app.grad_year).slice(2)} · {app.major}
                           </td>
-                          <td className="overflow-hidden px-5 py-3.5">
+                          <td className="space-y-1.5 overflow-hidden px-5 py-3.5">
                             <StagePill stage={app.stage} />
+                            {isAdmin && app.status !== 'in_progress' && <StatusBadge status={app.status} />}
                           </td>
                           {showScore && <td className="overflow-hidden px-5 py-3.5">{renderScore(app)}</td>}
                           {showReviewers && (

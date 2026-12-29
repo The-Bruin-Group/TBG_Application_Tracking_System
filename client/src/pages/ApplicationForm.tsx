@@ -11,7 +11,7 @@ import {
   type Question,
 } from '../api/applications'
 import { ApiError } from '../lib/api'
-import { uploadApplicationDocument } from '../lib/documents'
+import { fileHash, uploadApplicationDocument } from '../lib/documents'
 import { useAsync } from '../components/useAsync'
 import { Button, Card, EmptyState, LoadError, SectionHeading, Skeleton, formatDeadline } from '../components/ui'
 import {
@@ -23,16 +23,18 @@ import {
 } from '../types'
 import { analytics } from '../lib/analytics'
 import { ApplicantForm, stepProblem } from '../components/application/ApplicantForm'
+import { SameResumeWarning } from '../components/application/FormField'
 import {
   applicationDraftKey,
   applicationWindow,
   blankApplication,
   fromApplication,
+  sameResumeTwice,
   gpaQuestion,
   readDraft,
   type ApplicationFormState,
 } from '../lib/applicationForm'
-import { formSteps } from '../lib/formLayout'
+import { fieldSpec, formSteps } from '../lib/formLayout'
 
 /**
  * What to tell an applicant about a document on their submitted application.
@@ -98,7 +100,7 @@ export default function ApplicationForm() {
   const [form, setForm] = useState<ApplicationFormState>(blankForm)
   const [responses, setResponses] = useState<Record<string, string>>({})
   const [submitting, setSubmitting] = useState(false)
-  const [uploadingKind, setUploadingKind] = useState<DocumentKind | null>(null)
+  const [uploading, setUploading] = useState<DocumentKind[]>([])
   const [fileErrors, setFileErrors] = useState<Partial<Record<DocumentKind, string>>>({})
   const [error, setError] = useState<string | null>(null)
   // Continue was refused on this step, so mark the fields still in the way.
@@ -119,7 +121,6 @@ export default function ApplicationForm() {
   // this, Continue lands partway down the next step.
   const goToStep = (step: number) => {
     setError(null)
-    setFileErrors({})
     setRefused(false)
     setSentBack(false)
     setCurrentStep(step)
@@ -192,7 +193,7 @@ export default function ApplicationForm() {
 
   // Closing or reloading the tab with something not submitted
   useEffect(() => {
-    if (submitting || isPastDeadline || !isDirty) return
+    if (submitting || isPastDeadline || !(isDirty || uploading.length > 0)) return
 
     const handleBeforeUnload = (e: BeforeUnloadEvent) => {
       e.preventDefault()
@@ -200,7 +201,7 @@ export default function ApplicationForm() {
     }
     window.addEventListener('beforeunload', handleBeforeUnload)
     return () => window.removeEventListener('beforeunload', handleBeforeUnload)
-  }, [submitting, isPastDeadline, isDirty])
+  }, [submitting, isPastDeadline, isDirty, uploading.length])
 
   function discardDraft() {
     const question = editing
@@ -228,21 +229,25 @@ export default function ApplicationForm() {
 
   async function handleFileUpload(kind: DocumentKind, file: File) {
     setFileErrors((prev) => ({ ...prev, [kind]: undefined }))
-    setUploadingKind(kind)
+    setUploading((prev) => [...prev, kind])
     try {
       // No application yet: the Worker puts the file in the applicant's own folder.
-      const res = await uploadApplicationDocument(existingApp?.id ?? null, kind, file)
+      const [res, hash] = await Promise.all([
+        uploadApplicationDocument(existingApp?.id ?? null, kind, file),
+        kind === 'headshot' ? '' : fileHash(file),
+      ])
       setForm((prev) => ({
         ...prev,
         [`${kind}_filename`]: res.filename,
         [`${kind}_storage_path`]: res.storage_path,
         [`${kind}_preview_url`]: res.preview_url,
         [`${kind}_byte_size`]: res.byte_size,
+        ...(kind === 'headshot' ? {} : { [`${kind}_hash`]: hash }),
       }))
     } catch (err) {
       setFileErrors((prev) => ({ ...prev, [kind]: err instanceof Error ? err.message : 'File upload failed.' }))
     } finally {
-      setUploadingKind(null)
+      setUploading((prev) => prev.filter((k) => k !== kind))
     }
   }
 
@@ -289,6 +294,7 @@ export default function ApplicationForm() {
       return
     }
 
+    if (uploading.length > 0) return // the button is off, and says so
     if (firstBadStep !== -1) return // the review step already says what is missing
 
     setSubmitting(true)
@@ -601,22 +607,31 @@ export default function ApplicationForm() {
           onChange={(changes) => setForm((prev) => ({ ...prev, ...changes }))}
           onAnswer={updateResponse}
           onFile={handleFileUpload}
-          uploadingKind={uploadingKind}
+          uploading={uploading}
           fileErrors={fileErrors}
           confirm={
-            <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-bruin-200 bg-bruin-50/70 p-4 select-none">
-              <input
-                type="checkbox"
-                checked={reviewConfirmed}
-                onChange={(e) => setReviewConfirmed(e.target.checked)}
-                className="mt-0.5 h-4 w-4 rounded border-slate-300 text-bruin-600 focus:ring-bruin-500"
-              />
-              <span className="text-xs leading-relaxed text-slate-800">
-                <span className="block font-bold text-bruin-950">I confirm that I have reviewed my application</span>
-                All information and responses provided above are accurate and my own work. I am ready to submit my
-                application for this recruitment cycle.
-              </span>
-            </label>
+            <>
+              {asks('name_blocked_resume') && sameResumeTwice(form) && <SameResumeWarning />}
+              {/* It may have failed after they left the step it is on. */}
+              {(Object.keys(fileErrors) as DocumentKind[]).filter((kind) => fileErrors[kind]).map((kind) => (
+                <p key={kind} role="alert" className="text-sm font-medium text-danger">
+                  The last {fieldSpec(kind).label.toLowerCase()} you chose was not saved. {fileErrors[kind]}
+                </p>
+              ))}
+              <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-bruin-200 bg-bruin-50/70 p-4 select-none">
+                <input
+                  type="checkbox"
+                  checked={reviewConfirmed}
+                  onChange={(e) => setReviewConfirmed(e.target.checked)}
+                  className="mt-0.5 h-4 w-4 rounded border-slate-300 text-bruin-600 focus:ring-bruin-500"
+                />
+                <span className="text-xs leading-relaxed text-slate-800">
+                  <span className="block font-bold text-bruin-950">I confirm that I have reviewed my application</span>
+                  All information and responses provided above are accurate and my own work. I am ready to submit my
+                  application for this recruitment cycle.
+                </span>
+              </label>
+            </>
           }
           footer={
             <>
@@ -649,10 +664,10 @@ export default function ApplicationForm() {
                     <button
                       key="submit"
                       type="submit"
-                      disabled={submitting || firstBadStep !== -1 || !reviewConfirmed}
+                      disabled={submitting || uploading.length > 0 || firstBadStep !== -1 || !reviewConfirmed}
                       className="rounded-lg bg-success px-6 py-2.5 text-xs font-bold text-white shadow-xs transition hover:bg-success-fg disabled:cursor-not-allowed disabled:opacity-40"
                     >
-                      {submitting ? 'Submitting Application…' : editing ? 'Save Changes' : 'Submit Application'}
+                      {uploading.length > 0 ? 'Uploading files…' : submitting ? 'Submitting Application…' : editing ? 'Save Changes' : 'Submit Application'}
                     </button>
                   ) : (
                     <Button

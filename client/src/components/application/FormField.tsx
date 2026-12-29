@@ -4,6 +4,7 @@ import {
   gpaQuestion,
   gradYearRange,
   majorOptions,
+  sameResumeTwice,
   setMajors,
   type ApplicationFormState,
 } from '../../lib/applicationForm'
@@ -29,7 +30,8 @@ export interface FormHandlers {
   onChange: (changes: Partial<ApplicationFormState>) => void
   onAnswer: (questionId: string, answer: string) => void
   onFile: (kind: DocumentKind, file: File) => void
-  uploadingKind?: DocumentKind | null
+  /** Files still on their way. */
+  uploading?: DocumentKind[]
   /** Why the last file chosen was not taken. */
   fileErrors?: Partial<Record<DocumentKind, string>>
 }
@@ -43,6 +45,12 @@ export const fieldLabel = (name: FieldName, { cycle, form }: Pick<FormValues, 'c
 
 const controlClass =
   'w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:ring-1 focus:ring-bruin-500 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-500'
+
+export const SameResumeWarning = () => (
+  <p role="status" className="rounded-lg border border-warning/30 bg-warning-bg px-3 py-2 text-xs text-warning-fg">
+    This is the same file as your resume. Upload a copy with your name, email and phone blacked out.
+  </p>
+)
 
 /**
  * One field of the application form, standard or custom. The applicant's form, the
@@ -85,7 +93,7 @@ function StandardField({
   problem,
   onChange,
   onFile,
-  uploadingKind,
+  uploading = [],
   fileErrors,
 }: { name: FieldName; values: FormValues; problem?: string } & Omit<FormHandlers, 'onAnswer'>) {
   const { cycle, form, editing } = values
@@ -121,12 +129,12 @@ function StandardField({
             </div>
           )}
           <label className="flex cursor-pointer items-center justify-center rounded-lg bg-bruin-800 px-3 py-2 text-xs font-semibold text-white shadow-xs transition hover:bg-bruin-900 has-focus-visible:ring-2 has-focus-visible:ring-bruin-400 has-focus-visible:ring-offset-2">
-            {uploadingKind === name ? 'Uploading…' : filename ? 'Replace file' : choose}
+            {uploading.includes(name) ? 'Uploading…' : filename ? 'Replace file' : choose}
             <input
               type="file"
               aria-label={`${filename ? 'Replace' : 'Choose'} ${spec.label.toLowerCase()}`}
               accept={name === 'headshot' ? IMAGE_ACCEPT : 'application/pdf'}
-              disabled={uploadingKind === name}
+              disabled={uploading.includes(name)}
               {...mark}
               className="sr-only"
               onChange={(e) => {
@@ -136,6 +144,7 @@ function StandardField({
               }}
             />
           </label>
+          {name === 'name_blocked_resume' && sameResumeTwice(form) && <SameResumeWarning />}
           {/* An upload fails with no press of Continue, so it announces itself. */}
           <FieldProblem name={name} message={uploadError ?? problem} alert={!!uploadError} />
         </div>

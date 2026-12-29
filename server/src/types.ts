@@ -1,6 +1,17 @@
 import { z } from 'zod'
 import type { Actor } from './authz/actor'
 
+/**
+ * Refuse a body that lacks a field either of its two spellings could have given.
+ * Throwing inside a transform escapes safeParse and becomes a 500.
+ */
+function missing(ctx: z.RefinementCtx, fields: Record<string, unknown>): never {
+  for (const [field, value] of Object.entries(fields)) {
+    if (!value) ctx.addIssue({ code: 'custom', path: [field], message: 'Required' })
+  }
+  return z.NEVER
+}
+
 export interface Fetcher {
   fetch: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>
 }
@@ -376,9 +387,9 @@ export const ReviewSaveSchema = z.object({
   noteFields: z.record(z.string().max(100), z.string().max(NOTE_MAX_LENGTH)).default({}),
   note_fields: z.record(z.string().max(100), z.string().max(NOTE_MAX_LENGTH)).optional(),
   submit: z.boolean().default(false),
-}).transform((data) => {
+}).transform((data, ctx) => {
   const applicationId = data.applicationId || data.application_id
-  if (!applicationId) throw new Error('Missing applicationId')
+  if (!applicationId) return missing(ctx, { applicationId })
   const noteFields = data.note_fields || data.noteFields
   return {
     application_id: applicationId,
@@ -431,9 +442,9 @@ export const PairwisePruneSchema = z.object({
   cycle_id: z.string().uuid().optional(),
   targetCoverage: z.number().int().min(1).max(20).optional(),
   target_coverage: z.number().int().min(1).max(20).optional(),
-}).transform((data) => {
+}).transform((data, ctx) => {
   const cycleId = data.cycleId || data.cycle_id
-  if (!cycleId) throw new Error('Missing cycleId')
+  if (!cycleId) return missing(ctx, { cycleId })
   const target = data.targetCoverage ?? data.target_coverage ?? 3
   return {
     cycle_id: cycleId,
@@ -449,12 +460,12 @@ export const PairwiseReassignReviewerSchema = z.object({
   from_reviewer_id: z.string().uuid().optional(),
   targetReviewerIds: z.array(z.string().uuid()).min(1).optional(),
   target_reviewer_ids: z.array(z.string().uuid()).min(1).optional(),
-}).transform((data) => {
+}).transform((data, ctx) => {
   const cycleId = data.cycleId || data.cycle_id
   const fromReviewerId = data.fromReviewerId || data.from_reviewer_id
   const targetReviewerIds = data.targetReviewerIds || data.target_reviewer_ids
   if (!cycleId || !fromReviewerId || !targetReviewerIds) {
-    throw new Error('Missing cycleId, fromReviewerId, or targetReviewerIds')
+    return missing(ctx, { cycleId, fromReviewerId, targetReviewerIds })
   }
   return {
     cycle_id: cycleId,
@@ -470,9 +481,9 @@ export const PairwiseSubmitSchema = z.object({
   reasonTags: z.array(PairwiseReasonEnum).max(10).default([]),
   reason_tags: z.array(PairwiseReasonEnum).max(10).optional(),
   notes: z.string().max(5000).default(''),
-}).transform((data) => {
+}).transform((data, ctx) => {
   const winner = data.winnerApplicationId || data.winner_application_id
-  if (!winner) throw new Error('Missing winnerApplicationId')
+  if (!winner) return missing(ctx, { winnerApplicationId: winner })
   return {
     winner_application_id: winner,
     reason_tags: data.reason_tags || data.reasonTags,
@@ -487,10 +498,10 @@ export const AttendanceCheckInSchema = z.object({
   applicationId: z.string().uuid().optional(),
   application_id: z.string().uuid().optional(),
   stage: AttendanceStageEnum,
-}).transform((data) => {
+}).transform((data, ctx) => {
   const cycleId = data.cycleId || data.cycle_id
   const applicationId = data.applicationId || data.application_id
-  if (!cycleId || !applicationId) throw new Error('Missing cycleId or applicationId')
+  if (!cycleId || !applicationId) return missing(ctx, { cycleId, applicationId })
   return {
     cycle_id: cycleId,
     application_id: applicationId,
@@ -503,9 +514,9 @@ export const AttendanceUndoSchema = z.object({
   applicationId: z.string().uuid().optional(),
   application_id: z.string().uuid().optional(),
   stage: AttendanceStageEnum,
-}).transform((data) => {
+}).transform((data, ctx) => {
   const applicationId = data.applicationId || data.application_id
-  if (!applicationId) throw new Error('Missing applicationId')
+  if (!applicationId) return missing(ctx, { applicationId })
   return {
     application_id: applicationId,
     stage: data.stage,
@@ -532,10 +543,10 @@ export const ReferralSaveSchema = z.object({
   applicationId: z.string().uuid().optional(),
   application_id: z.string().uuid().optional(),
   body: z.string().min(1).max(5000).transform((v) => v.trim()),
-}).transform((data) => {
+}).transform((data, ctx) => {
   const cycleId = data.cycleId || data.cycle_id
   const applicationId = data.applicationId || data.application_id
-  if (!cycleId || !applicationId) throw new Error('Missing cycleId or applicationId')
+  if (!cycleId || !applicationId) return missing(ctx, { cycleId, applicationId })
   return {
     cycle_id: cycleId,
     application_id: applicationId,
@@ -578,10 +589,10 @@ export const DeliberationAdvanceSchema = z.object({
   // it was asked for is refused rather than allowed to skip someone past a round.
   from_stage: StageEnum,
   seen: SeenSchema,
-}).transform((data) => {
+}).transform((data, ctx) => {
   const appIds = data.appIds || data.app_ids
   const targetStage = data.targetStage || data.target_stage
-  if (!appIds || !targetStage) throw new Error('Missing appIds or targetStage')
+  if (!appIds || !targetStage) return missing(ctx, { appIds, targetStage })
   return {
     app_ids: appIds,
     target_stage: targetStage,
@@ -602,9 +613,9 @@ export const DeliberationStatusSchema = z.object({
   round: StageEnum,
   seen: SeenSchema,
   note: z.string().max(5000).nullable().optional(),
-}).transform((data) => {
+}).transform((data, ctx) => {
   const appIds = data.appIds || data.app_ids
-  if (!appIds) throw new Error('Missing appIds')
+  if (!appIds) return missing(ctx, { appIds })
   return {
     app_ids: appIds,
     status: data.status,
@@ -621,9 +632,9 @@ export const DeliberationResetSchema = z.object({
   stage: StageEnum,
   restore_withdrawn: z.boolean().optional(),
   seen: SeenSchema,
-}).transform((data) => {
+}).transform((data, ctx) => {
   const appId = data.appId || data.app_id
-  if (!appId) throw new Error('Missing appId')
+  if (!appId) return missing(ctx, { appId })
   return {
     app_id: appId,
     stage: data.stage,
@@ -639,9 +650,9 @@ export const GenerateGroupsSchema = z.object({
   stage: AttendanceStageEnum,
   // Left out, the database draws about one group per five people.
   groups: z.number().int().min(1).max(1000).optional(),
-}).transform((data) => {
+}).transform((data, ctx) => {
   const cycleId = data.cycleId || data.cycle_id
-  if (!cycleId) throw new Error('Missing cycleId')
+  if (!cycleId) return missing(ctx, { cycleId })
   return {
     cycle_id: cycleId,
     stage: data.stage,
@@ -662,9 +673,9 @@ export type DrawSessionPayload = z.infer<typeof DrawSessionSchema>
 export const ClaimGroupSchema = z.object({
   groupId: z.string().uuid().optional(),
   group_id: z.string().uuid().optional(),
-}).transform((data) => {
+}).transform((data, ctx) => {
   const groupId = data.groupId || data.group_id
-  if (!groupId) throw new Error('Missing groupId')
+  if (!groupId) return missing(ctx, { groupId })
   return {
     group_id: groupId,
   }
@@ -676,9 +687,9 @@ export const ResetGroupsSchema = z.object({
   cycle_id: z.string().uuid().optional(),
   stage: AttendanceStageEnum,
   delete_notes: z.boolean().default(false),
-}).transform((data) => {
+}).transform((data, ctx) => {
   const cycleId = data.cycleId || data.cycle_id
-  if (!cycleId) throw new Error('Missing cycleId')
+  if (!cycleId) return missing(ctx, { cycleId })
   return {
     cycle_id: cycleId,
     stage: data.stage,
@@ -692,11 +703,11 @@ export const MoveGroupMemberSchema = z.object({
   application_id: z.string().uuid().optional(),
   toGroupId: z.string().uuid().optional(),
   to_group_id: z.string().uuid().optional(),
-}).transform((data) => {
+}).transform((data, ctx) => {
   const applicationId = data.applicationId || data.application_id
-  if (!applicationId) throw new Error('Missing applicationId')
+  if (!applicationId) return missing(ctx, { applicationId })
   const toGroupId = data.toGroupId || data.to_group_id
-  if (!toGroupId) throw new Error('Missing toGroupId')
+  if (!toGroupId) return missing(ctx, { toGroupId })
   return {
     application_id: applicationId,
     to_group_id: toGroupId,
@@ -712,9 +723,9 @@ export const RemoveGroupMemberSchema = z.object({
   applicationId: z.string().uuid().optional(),
   application_id: z.string().uuid().optional(),
   stage: AttendanceStageEnum,
-}).transform((data) => {
+}).transform((data, ctx) => {
   const applicationId = data.applicationId || data.application_id
-  if (!applicationId) throw new Error('Missing applicationId')
+  if (!applicationId) return missing(ctx, { applicationId })
   return {
     application_id: applicationId,
     stage: data.stage,
@@ -728,11 +739,11 @@ export const SwapGroupMembersSchema = z.object({
   applicationBId: z.string().uuid().optional(),
   application_b_id: z.string().uuid().optional(),
   stage: AttendanceStageEnum,
-}).transform((data) => {
+}).transform((data, ctx) => {
   const a = data.applicationAId || data.application_a_id
-  if (!a) throw new Error('Missing applicationAId')
+  if (!a) return missing(ctx, { applicationAId: a })
   const b = data.applicationBId || data.application_b_id
-  if (!b) throw new Error('Missing applicationBId')
+  if (!b) return missing(ctx, { applicationBId: b })
   return {
     application_a_id: a,
     application_b_id: b,
@@ -745,9 +756,9 @@ export const ClearNotCheckedInSchema = z.object({
   cycleId: z.string().uuid().optional(),
   cycle_id: z.string().uuid().optional(),
   stage: AttendanceStageEnum,
-}).transform((data) => {
+}).transform((data, ctx) => {
   const cycleId = data.cycleId || data.cycle_id
-  if (!cycleId) throw new Error('Missing cycleId')
+  if (!cycleId) return missing(ctx, { cycleId })
   return {
     cycle_id: cycleId,
     stage: data.stage,

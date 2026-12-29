@@ -120,10 +120,13 @@ export const blankApplication = {
   resume_storage_path: '',
   resume_preview_url: '',
   resume_byte_size: 0,
+  // Of files chosen here, to notice the same one in both resume boxes.
+  resume_hash: '',
   name_blocked_resume_filename: '',
   name_blocked_resume_storage_path: '',
   name_blocked_resume_preview_url: '',
   name_blocked_resume_byte_size: 0,
+  name_blocked_resume_hash: '',
   headshot_filename: '',
   headshot_storage_path: '',
   headshot_preview_url: '',
@@ -165,10 +168,12 @@ export function fromApplication(app: Application): { form: ApplicationFormState;
       resume_storage_path: resumeUrl,
       resume_preview_url: resumeUrl,
       resume_byte_size: 0,
+      resume_hash: '',
       name_blocked_resume_filename: copied(app.name_blocked_resume_filename, app.name_blocked_resume_sync_status),
       name_blocked_resume_storage_path: blockedUrl,
       name_blocked_resume_preview_url: blockedUrl,
       name_blocked_resume_byte_size: 0,
+      name_blocked_resume_hash: '',
       headshot_filename: app.headshot_filename ?? '',
       headshot_storage_path: app.headshot_url ?? '',
       headshot_preview_url: '',
@@ -203,6 +208,9 @@ export function combineProblems(...problems: (FormProblem | null)[]): FormProble
   return found.length === 1 ? found[0] : allOf(Object.assign({}, ...found.map((p) => p.fields)))
 }
 
+/** In any format and any country. The Worker checks the same (server/src/data/applications.ts). */
+export const isPhoneNumber = (phone: string) => phone.replace(/\D/g, '').length >= 7
+
 /**
  * What is wrong with the profile fields on a step, or null when they are ready.
  * `fields` is what the step asks for.
@@ -215,7 +223,7 @@ export function profileProblem(
     'first_name' | 'middle_name' | 'last_name' | 'email' | 'phone' | 'grad_year' | 'primary_major' | 'gpa'
   > & { standing: string },
   fields: string[],
-  cycleYear: number,
+  cycle: Pick<Cycle, 'season' | 'year'>,
   savedGradYear?: number,
 ): FormProblem | null {
   const asked = (field: string) => fields.includes(field)
@@ -235,12 +243,16 @@ export function profileProblem(
   if (asked('email') && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim())) {
     wrong.email = 'Enter a valid email address.'
   }
-  const { min, max } = gradYearRange(cycleYear)
+  if (asked('phone') && !isPhoneNumber(form.phone)) {
+    wrong.phone = 'Enter a valid phone number, with the area code.'
+  }
+  const { min, max } = gradYearRange(cycle.year)
   if (asked('grad_year') && form.grad_year !== savedGradYear && (form.grad_year < min || form.grad_year > max)) {
     wrong.grad_year = `Enter a graduation year between ${min} and ${max}.`
   }
   if (asked('gpa') && (form.gpa < 0 || form.gpa > 4)) {
-    wrong.gpa = 'Enter your unweighted GPA, which can be at most 4.00.'
+    const unweighted = gpaQuestion(cycle, form.standing, form.grad_year).type === 'high_school'
+    wrong.gpa = `Enter ${unweighted ? 'your unweighted GPA,' : 'a GPA'} between 0.00 and 4.00.`
   }
   // The Worker's limits (ApplicationSubmissionSchema), said before the last step.
   for (const [field, label, limit] of [
@@ -360,6 +372,10 @@ export function answersProblem(
   const name = prompt.length > 80 ? `${prompt.slice(0, 80).trimEnd()}\u2026` : prompt
   return { ...problem, message: `\u201c${name}\u201d: ${problem.message}` }
 }
+
+/** Whether the name-blocked resume is the resume itself, name and all. */
+export const sameResumeTwice = (form: Pick<ApplicationFormState, 'resume_hash' | 'name_blocked_resume_hash'>) =>
+  Boolean(form.resume_hash) && form.resume_hash === form.name_blocked_resume_hash
 
 /** Which of a step's files are still needed, or null when it has them all. */
 export function filesProblem(

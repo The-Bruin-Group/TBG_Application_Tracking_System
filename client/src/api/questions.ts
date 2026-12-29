@@ -4,6 +4,9 @@ import type { Cycle, FormLayout } from '../types'
 import type { Question } from './applications'
 
 export interface SavedQuestion extends Question {
+  is_scored: boolean
+  /** Whether a name-blind reviewer may read the answer. Not is_scored. */
+  blind_visible: boolean
   /** Set once an answered question is taken off the form. Its answers are kept. */
   archived_at: string | null
   /** Someone has answered it, so its type and existing options are fixed. */

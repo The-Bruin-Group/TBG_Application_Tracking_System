@@ -1,7 +1,7 @@
 import type { Bindings } from '../types'
 import type { Actor } from '../authz/actor'
 import { notFound } from '../authz/errors'
-import { isAdmin, isStaff, ownsApplication, requireStaff, storagePathBelongsTo } from '../authz/policies'
+import { isAdmin, ownsApplication, requireStaff, storagePathBelongsTo } from '../authz/policies'
 import { serviceClient } from './client'
 import { signObjects } from './documents'
 import { chunks, numericOrNull } from './shape'
@@ -165,14 +165,15 @@ export async function listStaffUsers(env: Bindings, actor: Actor) {
 }
 
 /**
- * One application's written answers, in form order — for staff, or the
- * applicant who wrote them (responses_read). Anyone else gets 404.
+ * One application's written answers, in form order: for an admin, or the
+ * applicant who wrote them. Members read answers in Compare and Grading, which
+ * decide whose and whether they are named. Anyone else gets 404.
  */
 export async function applicationResponses(env: Bindings, actor: Actor, appId: string) {
   const db = serviceClient(env)
   const { data: app, error: appErr } = await db.from('applications').select('id, applicant_id').eq('id', appId).maybeSingle()
   if (appErr) throw new Error(`application lookup failed: ${appErr.message}`)
-  if (!app || !(isStaff(actor) || ownsApplication(actor, app))) throw notFound('application not found')
+  if (!app || !(isAdmin(actor) || ownsApplication(actor, app))) throw notFound('application not found')
 
   const { data, error } = await db
     .from('application_responses')

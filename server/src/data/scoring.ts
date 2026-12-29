@@ -60,10 +60,11 @@ export const roundReviewNotes = (env: Bindings, actor: Actor, cycleId: string, s
   graderRpc(env, actor, 'round_review_notes', { p_cycle: cycleId, p_stage: stage })
 
 /**
- * What a round scores and what each 1-5 means. Anyone signed in (the old
- * round_categories_read / rubric_bands_read policies).
+ * What a round scores and what each 1-5 means. Staff only: applicants have no
+ * use for how they are graded.
  */
-export async function roundCategories(env: Bindings, _actor: Actor, cycleId: string, stage?: Stage) {
+export async function roundCategories(env: Bindings, actor: Actor, cycleId: string, stage?: Stage) {
+  requireStaff(actor)
   let query = serviceClient(env)
     .from('round_categories')
     .select('stage, key, label, position')
@@ -75,7 +76,8 @@ export async function roundCategories(env: Bindings, _actor: Actor, cycleId: str
   return data ?? []
 }
 
-export async function rubricBands(env: Bindings, _actor: Actor, cycleId: string, stage?: Stage) {
+export async function rubricBands(env: Bindings, actor: Actor, cycleId: string, stage?: Stage) {
+  requireStaff(actor)
   let query = serviceClient(env)
     .from('rubric_bands')
     .select('stage, category_key, score, title, detail')
