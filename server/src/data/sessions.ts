@@ -11,7 +11,7 @@ import { HttpError, conflict, notFound } from '../authz/errors'
 import { requireAdmin, requireSignedIn } from '../authz/policies'
 import { applicantFacingStage } from './autoReject'
 import { serviceClient } from './client'
-import { GONE, findOwn } from './interviews'
+import { GONE, findOwn, goneAs } from './interviews'
 import { refusal } from './refusal'
 
 /**
@@ -83,7 +83,7 @@ export async function sessionSchedule(env: Bindings, actor: Actor, cycleId: stri
         .map((g) => ({
           application_id: g.application_id,
           full_name: g.applications.full_name,
-          rejected: g.applications.status === 'rejected',
+          gone: goneAs(g.applications.status),
         }))
         .sort((a, b) => a.full_name.localeCompare(b.full_name)),
     })),

@@ -18,7 +18,7 @@ export interface InterviewSlot extends InterviewTime {
   /** How many interviews run at once. */
   capacity: number
   /** `rejected`: decided, but not told, so they still hold the time. */
-  applicants: { application_id: string; full_name: string; rejected: boolean; interviewers: Interviewer[] }[]
+  applicants: { application_id: string; full_name: string; gone: 'rejected' | 'withdrawn' | null; interviewers: Interviewer[] }[]
 }
 
 export interface InterviewSchedule {

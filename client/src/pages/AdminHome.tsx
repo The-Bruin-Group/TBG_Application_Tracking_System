@@ -100,19 +100,22 @@ export default function AdminHome() {
   const totalDecisions =
     decisions.advanced + decisions.hold + decisions.rejected + decisions.pending || 1
 
-  const advancedPct = Math.round((decisions.advanced / totalDecisions) * 100)
-  const holdPct = Math.round((decisions.hold / totalDecisions) * 100)
-  const rejectedPct = Math.round((decisions.rejected / totalDecisions) * 100)
-  const pendingPct = Math.max(0, 100 - advancedPct - holdPct - rejectedPct)
-
   // One list drives both the segmented bar and its legend, so the two cannot
   // disagree. The bar carries the proportion; the legend carries the counts.
-  const decisionRows = [
-    { label: 'Advanced', value: decisions.advanced, pct: advancedPct, className: 'bg-success' },
-    { label: 'Hold', value: decisions.hold, pct: holdPct, className: 'bg-warning' },
-    { label: 'Rejected', value: decisions.rejected, pct: rejectedPct, className: 'bg-danger' },
-    { label: 'Pending', value: decisions.pending, pct: pendingPct, className: 'bg-slate-400' },
-  ]
+  const decisionRows = (
+    currentStage === 'decision'
+      ? [
+          { label: 'Accepted', value: decisions.advanced, className: 'bg-success' },
+          { label: 'Undecided', value: decisions.hold + decisions.pending, className: 'bg-warning' },
+          { label: 'Not selected', value: decisions.rejected, className: 'bg-danger' },
+        ]
+      : [
+          { label: 'Advanced', value: decisions.advanced, className: 'bg-success' },
+          { label: 'Hold', value: decisions.hold, className: 'bg-warning' },
+          { label: 'Rejected', value: decisions.rejected, className: 'bg-danger' },
+          { label: 'Pending', value: decisions.pending, className: 'bg-slate-400' },
+        ]
+  ).map((row) => ({ ...row, pct: Math.round((row.value / totalDecisions) * 100) }))
 
   const reviewers = overview.reviewer_breakdown || []
   const reviewRoute = reviewRouteForStage(currentStage, 'admin')
@@ -228,7 +231,7 @@ export default function AdminHome() {
             </div>
           </div>
 
-          <div className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-4 pt-3 border-t border-slate-100">
+          <div className={`mt-6 grid gap-3 border-t border-slate-100 pt-3 ${decisionRows.length === 3 ? 'grid-cols-3' : 'grid-cols-2 sm:grid-cols-4'}`}>
             {decisionRows.map((row) => (
               <div key={row.label}>
                 <div className="flex items-center gap-1.5 text-[11px] font-medium text-slate-500">

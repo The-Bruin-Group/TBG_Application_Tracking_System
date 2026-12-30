@@ -84,7 +84,7 @@ export default function Sessions() {
 
   const { sessions, unsigned } = data
   const upcoming = sessions.filter((s) => Date.parse(s.starts_at) > Date.now())
-  const signedUp = sessions.reduce((n, s) => n + s.applicants.length, 0)
+  const signedUp = sessions.reduce((n, s) => n + s.applicants.filter((a) => a.gone !== 'withdrawn').length, 0)
   const kinds = [
     { label: stage === 'coffee_chat' ? 'Coffee chat' : 'Showcase', isMakeup: false, open: data.open },
     ...(stage === 'coffee_chat' ? [{ label: 'Make-up', isMakeup: true, open: data.makeups_open }] : []),

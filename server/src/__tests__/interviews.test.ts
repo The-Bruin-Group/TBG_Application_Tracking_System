@@ -17,6 +17,7 @@ const at = (hours: number) => new Date(START + hours * 3_600_000).toISOString()
 let cycle: { current_stage: string; interviews_open: boolean }
 let app: { id: string; stage: string; status: string } | null
 let booked: string | null
+let otherStatus: string
 let writeError: { code: string; message: string } | null
 let writes: { method: string; url: string; body: any }[]
 const realFetch = globalThis.fetch
@@ -25,7 +26,7 @@ const slots = () => {
   const slot = (id: string, hours: number, capacity: number, apps: string[]) => ({
     id, starts_at: at(hours), minutes: 30, location: 'Room A', capacity,
     interview_bookings: apps.map((a) => ({
-      application_id: a, applications: { full_name: `Name ${a.slice(0, 4)}` },
+      application_id: a, applications: { full_name: `Name ${a.slice(0, 4)}`, status: a === OTHER_APP ? otherStatus : 'in_progress' },
       interview_interviewers: [
         { user_id: MEMBER.id, users: { full_name: 'Mel' } },
         { user_id: ADMIN.id, users: { full_name: 'Ada' } },
@@ -49,6 +50,7 @@ describe('interviews', () => {
     app = { id: MY_APP, stage: 'group_showcase', status: 'in_progress' }
     booked = MY_APP
     writeError = null
+    otherStatus = 'in_progress'
     writes = []
     globalThis.fetch = (async (input: any, init?: RequestInit): Promise<Response> => {
       const url = typeof input === 'string' ? input : input.url
@@ -95,6 +97,20 @@ describe('interviews', () => {
     assert.equal(res.open, true)
     assert.deepEqual(res.slots.find((s: any) => s.id === MINE).applicants.map((a: any) => a.application_id), [MY_APP])
     assert.deepEqual(res.unbooked.map((a: any) => a.full_name), ['Not yet'])
+  })
+
+  it('an admin sees who is out but still on one, and how', async () => {
+    for (const [status, gone] of [['in_progress', null], ['rejected', 'rejected'], ['withdrawn', 'withdrawn']] as const) {
+      otherStatus = status
+      const body: any = await (await call('GET', `/api/interviews?cycle_id=${CYCLE}`, ADMIN.id)).json()
+      const person = body.slots.flatMap((s: any) => s.applicants).find((a: any) => a.application_id === OTHER_APP)
+      assert.equal(person.gone, gone)
+    }
+    // Members never hear that someone withdrew: they are just not there.
+    otherStatus = 'withdrawn'
+    const booked: any = await (await call('GET', `/api/interviews/booked?cycle_id=${CYCLE}`, MEMBER.id)).json()
+    assert.ok(booked.interviews.length > 0)
+    assert.ok(!booked.interviews.some((i: any) => i.application_id === OTHER_APP))
   })
 
   it('an applicant sees free times and their own, and nothing about anyone else', async () => {

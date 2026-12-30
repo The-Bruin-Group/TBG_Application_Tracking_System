@@ -22,6 +22,8 @@ export default function RoundTimeline({
   action?: ReactNode
   showPhase?: boolean
 }) {
+  // The Decision round has nothing to grade or deliberate.
+  const withPhase = showPhase && cycle.current_stage !== 'decision'
   // `stageState` calls a future stage 'draft'; the step row calls it 'upcoming'.
   const stageSteps: Step[] = COHORT_STAGES.map((stage) => {
     const state = stageState(stage, cycle.current_stage)
@@ -48,14 +50,14 @@ export default function RoundTimeline({
         </div>
 
         {/* Phase within the round, then the round within the cycle. */}
-        {showPhase && (
+        {withPhase && (
           <div className="space-y-2">
             <div className={SUB_LABEL}>Phase</div>
             <RoundPhaseIndicator phase={cycle.current_phase} />
           </div>
         )}
 
-        <div className={`space-y-2 ${showPhase ? 'border-t border-slate-100 pt-5' : ''}`}>
+        <div className={`space-y-2 ${withPhase ? 'border-t border-slate-100 pt-5' : ''}`}>
           <div className={SUB_LABEL}>Cycle</div>
           <StepRow steps={stageSteps} />
         </div>

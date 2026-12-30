@@ -22,7 +22,7 @@ export interface SessionTime extends InterviewTime {
 
 export interface RoundSession extends SessionTime {
   /** `rejected`: decided, but not told, so they are still signed up. */
-  applicants: { application_id: string; full_name: string; rejected: boolean }[]
+  applicants: { application_id: string; full_name: string; gone: 'rejected' | 'withdrawn' | null }[]
 }
 
 export interface SessionSchedule {

@@ -20,6 +20,7 @@ let mineIs: string | null
 let checkedIn: boolean
 let noSessions: boolean
 let drawn: string[]
+let otherStatus: string
 let writeError: { code: string; message: string } | null
 let writes: { method: string; url: string; body: any }[]
 const realFetch = globalThis.fetch
@@ -29,7 +30,7 @@ const sessions = () => {
     id, is_makeup, starts_at: at(hours), minutes: 60, location: 'Room A',
     pnm_groups: drawn.includes(id) ? [{ id: 'g' }] : [],
     session_signups: [...apps, ...(mineIs === id ? [MY_APP] : [])].map((a) => ({
-      application_id: a, applications: { full_name: `Name ${a.slice(0, 4)}` },
+      application_id: a, applications: { full_name: `Name ${a.slice(0, 4)}`, status: a === OTHER_APP ? otherStatus : 'in_progress' },
     })),
   })
   return [
@@ -56,6 +57,7 @@ describe('sessions', () => {
     noSessions = false
     drawn = []
     writeError = null
+    otherStatus = 'in_progress'
     writes = []
     globalThis.fetch = (async (input: any, init?: RequestInit): Promise<Response> => {
       const url = typeof input === 'string' ? input : input.url
@@ -98,6 +100,15 @@ describe('sessions', () => {
       }
     }
     assert.equal(writes.length, 0)
+  })
+
+  it('an admin sees who is out but still on one, and how', async () => {
+    for (const [status, gone] of [['in_progress', null], ['rejected', 'rejected'], ['withdrawn', 'withdrawn']] as const) {
+      otherStatus = status
+      const body: any = await (await call('GET', `/api/sessions?cycle_id=${CYCLE}&stage=coffee_chat`, ADMIN.id)).json()
+      const person = body.sessions.flatMap((s: any) => s.applicants).find((a: any) => a.application_id === OTHER_APP)
+      assert.equal(person.gone, gone)
+    }
   })
 
   it('an admin sees who picked each session and who has yet to', async () => {

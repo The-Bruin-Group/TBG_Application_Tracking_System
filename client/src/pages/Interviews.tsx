@@ -9,7 +9,7 @@ import {
 import { ActionMessage } from '../components/ActionMessage'
 import { InterviewerEditor } from '../components/interviews/InterviewerEditor'
 import { InterviewSlotForm } from '../components/interviews/InterviewSlotForm'
-import { RejectedTag } from '../components/RejectedTag'
+import { GoneTag } from '../components/GoneTag'
 import { Button, Card, EmptyState, SectionHeading, Spinner } from '../components/ui'
 import { SlotPicker } from '../components/interviews/SlotPicker'
 import { useCycle } from '../context/CycleContext'
@@ -89,13 +89,12 @@ export default function Interviews() {
   const staff = (team ?? [])
     .filter((m) => m.user.is_active !== false)
     .map((m) => ({ user_id: m.user.id, full_name: m.user.full_name }))
-  const unstaffed = slots
-    .filter((s) => Date.parse(s.starts_at) > Date.now())
-    .flatMap((s) => s.applicants)
-    .filter((a) => a.interviewers.length === 0).length
+  // Someone who withdrew once it had started is only there as a record.
+  const booked = slots.flatMap((s) => s.applicants).filter((a) => a.gone !== 'withdrawn')
+  // Started ones count too: one running with nobody on it needs someone now.
+  const unstaffed = booked.filter((a) => a.interviewers.length === 0).length
   const free = slots.filter((s) => s.applicants.length < s.capacity && Date.parse(s.starts_at) > Date.now())
   const places = free.reduce((n, s) => n + s.capacity - s.applicants.length, 0)
-  const bookedCount = slots.reduce((n, s) => n + s.applicants.length, 0)
 
   const book = (person: { application_id: string; full_name: string }, slotId: string | null) => {
     const slot = slots.find((s) => s.id === slotId)
@@ -112,7 +111,7 @@ export default function Interviews() {
       <div className="flex flex-wrap items-start justify-between gap-4">
         <SectionHeading
           title={pageTitle('/interviews')!}
-          subtitle={`${bookedCount} booked · ${unbooked.length} still to book · ${places} place${places === 1 ? '' : 's'} free · ${unstaffed} without an interviewer`}
+          subtitle={`${booked.length} booked · ${unbooked.length} still to book · ${places} place${places === 1 ? '' : 's'} free · ${unstaffed} without an interviewer`}
         />
         <Button
           variant={open ? 'secondary' : 'primary'}
@@ -171,7 +170,7 @@ export default function Interviews() {
                   <div className="min-w-0 wrap-anywhere">
                     <p className="text-sm font-medium text-slate-800 tabular">{interviewTimeRange(slot.starts_at, slot.minutes)}</p>
                     <p className="text-xs text-slate-500">
-                      {[slot.location, `${slot.applicants.length} of ${slot.capacity} booked`].filter(Boolean).join(' · ')}
+                      {[slot.location, `${slot.applicants.filter((a) => a.gone !== 'withdrawn').length} of ${slot.capacity} booked`].filter(Boolean).join(' · ')}
                     </p>
                   </div>
                   {slot.applicants.length === 0 ? (
@@ -190,46 +189,52 @@ export default function Interviews() {
                           <div className="flex flex-wrap items-center gap-2 sm:justify-end">
                             <span className="w-full text-sm font-medium text-slate-800 sm:w-auto sm:font-normal">
                               {person.full_name}
-                              {person.rejected && <RejectedTag />}
+                              {person.gone && <GoneTag gone={person.gone} />}
                             </span>
-                            <SlotPicker
-                              label={`Move ${person.full_name}`}
-                              prompt="Move to…"
-                              slots={free.filter((s) => s.id !== slot.id)}
-                              disabled={busy}
-                              onPick={(id) => book(person, id)}
-                            />
-                            <Button
-                              variant="secondary"
-                              size="sm"
-                              disabled={busy}
-                              aria-label={`Cancel ${person.full_name}'s interview`}
-                              onClick={() => {
-                                if (window.confirm(`Cancel ${person.full_name}'s interview? Its interviewers are taken off too.`)) void book(person, null)
-                              }}
-                            >
-                              Cancel
-                            </Button>
+                            {person.gone !== 'withdrawn' && (
+                              <>
+                                <SlotPicker
+                                  label={`Move ${person.full_name}`}
+                                  prompt="Move to…"
+                                  slots={free.filter((s) => s.id !== slot.id)}
+                                  disabled={busy}
+                                  onPick={(id) => book(person, id)}
+                                />
+                                <Button
+                                  variant="secondary"
+                                  size="sm"
+                                  disabled={busy}
+                                  aria-label={`Cancel ${person.full_name}'s interview`}
+                                  onClick={() => {
+                                    if (window.confirm(`Cancel ${person.full_name}'s interview? Its interviewers are taken off too.`)) void book(person, null)
+                                  }}
+                                >
+                                  Cancel
+                                </Button>
+                              </>
+                            )}
                           </div>
-                          <InterviewerEditor
-                            person={person}
-                            staff={staff}
-                            disabled={busy}
-                            onChange={(who, on) =>
-                              run(
-                                () =>
-                                  setInterviewer({
-                                    application_id: person.application_id,
-                                    slot_id: slot.id,
-                                    user_id: who.user_id,
-                                    on,
-                                  }),
-                                on
-                                  ? `${who.full_name} is interviewing ${person.full_name}. The system doesn't email them.`
-                                  : `Took ${who.full_name} off ${person.full_name}'s interview.`,
-                              )
-                            }
-                          />
+                          {person.gone !== 'withdrawn' && (
+                            <InterviewerEditor
+                              person={person}
+                              staff={staff}
+                              disabled={busy}
+                              onChange={(who, on) =>
+                                run(
+                                  () =>
+                                    setInterviewer({
+                                      application_id: person.application_id,
+                                      slot_id: slot.id,
+                                      user_id: who.user_id,
+                                      on,
+                                    }),
+                                  on
+                                    ? `${who.full_name} is interviewing ${person.full_name}. The system doesn't email them.`
+                                    : `Took ${who.full_name} off ${person.full_name}'s interview.`,
+                                )
+                              }
+                            />
+                          )}
                         </li>
                       ))}
                     </ul>
