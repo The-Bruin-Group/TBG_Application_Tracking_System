@@ -39,11 +39,13 @@ export interface QueueQuery {
 }
 
 /** Which applications are in the caller's queue — the five cases the screen had. */
-async function queueApplicationIds(env: Bindings, actor: Actor, q: QueueQuery): Promise<string[]> {
+async function queueApplicationIds(env: Bindings, actor: Actor, q: QueueQuery, cycleStage: string): Promise<string[]> {
   const db = serviceClient(env)
 
   // Final round: every active candidate at the final gate, for every grader.
   if (q.stage === 'final_round') {
+    // Before the cycle gets there, only someone advanced early would be in it.
+    if (!isAdmin(actor) && ['application', 'coffee_chat'].includes(cycleStage)) return []
     const { data, error } = await db
       .from('applications')
       .select('id, status')
@@ -209,7 +211,7 @@ export async function gradingQueue(env: Bindings, actor: Actor, q: QueueQuery) {
   if (cycleErr) throw new Error(`cycle read failed: ${cycleErr.message}`)
   if (!cycle) throw notFound('cycle not found')
 
-  const ids = [...new Set(await queueApplicationIds(env, actor, q))]
+  const ids = [...new Set(await queueApplicationIds(env, actor, q, cycle.current_stage))]
   if (ids.length === 0) return []
 
   // Answers are blinded on the same condition names are, and for the same
