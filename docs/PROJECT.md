@@ -1,8 +1,7 @@
 # Architecture: The Bruin Group ATS
 
 How the app is put together. The [`README`](../README.md) says what it does, and
-[`DESIGN.md`](DESIGN.md) why it is built this way, and [`ROADMAP.md`](ROADMAP.md) what is
-still open.
+[`ROADMAP.md`](ROADMAP.md) what is still open.
 
 The diagrams are one Excalidraw drawing, [`architecture.excalidraw`](architecture/architecture.excalidraw).
 To change one, open that file at [excalidraw.com](https://excalidraw.com), save it back over
