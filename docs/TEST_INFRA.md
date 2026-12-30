@@ -21,6 +21,25 @@ first and import it from both the page and the test.
 for the client, `npx tsc --noEmit -p server/tsconfig.json` for the Worker
 (tsx strips types without checking them). CI runs both.
 
+## The test season
+
+`qa/` builds a whole recruiting season on a local Supabase of its own (ports 5532x,
+app on 5174), beside the normal local one. It needs Docker and never touches a real
+project: every script refuses an address that isn't local.
+
+| Command | What it does |
+|---|---|
+| `npm run qa:setup` | Start Supabase, load `db/schema.sql`, and have all 40 applicants apply |
+| `npm run qa:start` | Run the app on it at http://localhost:5174 |
+| `npm run qa:reset` | Back to the starting data. `-- --undecided` leaves out the decided examples |
+| `qa/state.sh` | Move the round, the application window, a session or an interview |
+
+Accounts and their password are written to `qa/accounts.json`, which is not committed.
+The applicants are listed in `qa/season/applicants.json`, and apply through the Worker
+itself. After changing that list run `qa/season/build.sh`, which writes their resumes
+with the generator in `synthetic/`. A new kind of question needs an answer in
+`qa/seed.ts`, or the type check fails. `qa/ANTIGRAVITY_BRIEF.md` is the manual test plan.
+
 ## SQL suites in CI
 `db/tests/run_suites.sh` runs every `db/tests/test_*.sql` in the
 "PostgreSQL Schema & RLS Security Suite" job of `.github/workflows/ci.yml`, so a
