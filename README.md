@@ -111,7 +111,8 @@ Database changes also need a migration and an update to `db/schema.sql`. The
 | Document | What's in it |
 | --- | --- |
 | [Maintainer runbook](docs/MAINTAINER_RUNBOOK.md) | Deploying, secrets, backups, new cycles and incidents |
-| [Architecture](docs/PROJECT.md) | How the client, server and database fit together |
+| [Architecture](docs/PROJECT.md) | Diagrams of how the client, server and database fit together |
+| [Design](docs/DESIGN.md) | Why it is built this way, and what each choice costs |
 | [Database guide](db/README.md) | Schema decisions, migrations and local data |
 | [Testing](docs/TEST_INFRA.md) | What each test suite covers and where it lives |
 | [Design system](docs/DESIGN_SYSTEM.md) | Colors, type and shared components |
