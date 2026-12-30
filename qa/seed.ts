@@ -7,20 +7,11 @@
 import { randomBytes } from 'node:crypto'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import type { z } from 'zod'
-import { app } from '../server/src/index'
 import { QuestionTypeEnum } from '../server/src/types'
 import { writeFixtures } from './fixtures'
-import { type Applicant, applicants, db, env, ok, sql, tokenFor } from './lib'
+import { type Applicant, applicants, call, db, ok, sql } from './lib'
 
 const examples = !process.argv.includes('--undecided')
-
-async function call<T>(userId: string, method: string, path: string, body: unknown): Promise<T> {
-  const res = await app.request(path, {
-    method, headers: { authorization: `Bearer ${tokenFor(userId)}`, 'content-type': 'application/json' }, body: JSON.stringify(body),
-  }, env)
-  if (!res.ok) throw new Error(`${method} ${path}: ${res.status} ${await res.text()}`)
-  return (await res.json().catch(() => null)) as T
-}
 
 await writeFixtures()
 // Last season's files go with it, or every reset would leave another 120 behind.

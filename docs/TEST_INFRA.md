@@ -32,6 +32,7 @@ project: every script refuses an address that isn't local.
 | `npm run qa:setup` | Start Supabase, load `db/schema.sql`, and have all 40 applicants apply |
 | `npm run qa:start` | Run the app on it at http://localhost:5174 |
 | `npm run qa:reset` | Back to the starting data. `-- --undecided` leaves out the decided examples |
+| `npm run test:browser` | The browser tests below. They reset the season as they go |
 | `qa/state.sh` | Move the round, the application window, a session or an interview |
 
 Accounts and their password are written to `qa/accounts.json`, which is not committed.
@@ -39,6 +40,19 @@ The applicants are listed in `qa/season/applicants.json`, and apply through the 
 itself. After changing that list run `qa/season/build.sh`, which writes their resumes
 with the generator in `synthetic/`. A new kind of question needs an answer in
 `qa/seed.ts`, or the type check fails. `qa/ANTIGRAVITY_BRIEF.md` is the manual test plan.
+
+### Browser tests
+
+`qa/browser/` checks the hard rules: until the Decision round nobody can tell that theirs
+has been made, and members never learn decisions, withdrawals, phone numbers or how
+others graded. Each test captures everything one person can see, which is the answer to
+every GET route plus the HTML of their screens, then makes a decision and expects no
+difference. New routes are included by themselves. One that takes a new kind of id fails
+until `qa/browser/see.ts` knows what to put there.
+
+The first run needs `npx playwright install --only-shell chromium`. A failure keeps a
+recording in `qa/results/browser`, opened with `npx playwright show-trace`. Tests under
+"known gaps" are expected to fail, and turn red once the gap is fixed: delete the marker then.
 
 ## SQL suites in CI
 `db/tests/run_suites.sh` runs every `db/tests/test_*.sql` in the
