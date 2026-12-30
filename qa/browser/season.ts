@@ -7,6 +7,8 @@ export interface Person { name: string; userId: string; appId: string; email: st
 
 export async function freshSeason() {
   execFileSync('npx', ['tsx', 'qa/seed.ts', '--undecided'], { stdio: 'pipe' })
+  // Status pages show when someone applied, and one page is held against another.
+  sql("update applications set submitted_at = date_trunc('minute', now())")
   const cycle = ok(await db.from('cycles').select('id').eq('is_active', true).single()) as { id: string }
   const apps = ok(await db.from('applications').select('id, applicant_id, email, full_name')) as { id: string; applicant_id: string; email: string; full_name: string }[]
   const users = ok(await db.from('users').select('id, email')) as { id: string; email: string }[]
