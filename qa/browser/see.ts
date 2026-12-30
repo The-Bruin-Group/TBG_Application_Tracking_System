@@ -66,21 +66,28 @@ export async function answers(userId: string, subject: Subject): Promise<Sight> 
 /** The app's fonts, and the videos on Help. Blocked like everything else, but no surprise. */
 const KNOWN_OUTSIDE = ['https://fonts.googleapis.com/', 'https://www.youtube.com/embed/']
 
-export async function screens(browser: Browser, userId: string, paths: string[], openDrawerOf?: string): Promise<Sight> {
-  const { user } = ok(await db.auth.admin.getUserById(userId) as { data: { user: { email?: string } }; error: null })
+/** A browser of someone's own. Signed in as them if named, and never let out to the internet. */
+export async function browserFor(browser: Browser, userId?: string) {
   const context = await browser.newContext()
   const outside: string[] = []
-  const sight: Sight = {}
-  try {
-    // Signed in without the sign-in page, and never let out to the internet.
+  if (userId) {
+    const { user } = ok(await db.auth.admin.getUserById(userId) as { data: { user: { email?: string } }; error: null })
     await context.addInitScript(([key, session]) => localStorage.setItem(key, session), [
       `sb-${new URL(env.SUPABASE_URL).hostname.split('.')[0]}-auth-token`,
       JSON.stringify({ access_token: tokenFor(userId), refresh_token: 'none', token_type: 'bearer', expires_in: 3600, expires_at: Math.floor(Date.now() / 1000) + 3600, user: { id: userId, email: user.email } }),
     ] as const)
-    await context.route((url) => /^http/.test(url.protocol) && !['localhost', '127.0.0.1'].includes(url.hostname), (route) => {
-      if (!KNOWN_OUTSIDE.some((known) => route.request().url().startsWith(known))) outside.push(route.request().url())
-      return route.abort()
-    })
+  }
+  await context.route((url) => /^http/.test(url.protocol) && !['localhost', '127.0.0.1'].includes(url.hostname), (route) => {
+    if (!KNOWN_OUTSIDE.some((known) => route.request().url().startsWith(known))) outside.push(route.request().url())
+    return route.abort()
+  })
+  return { context, outside }
+}
+
+export async function screens(browser: Browser, userId: string, paths: string[], openDrawerOf?: string): Promise<Sight> {
+  const { context, outside } = await browserFor(browser, userId)
+  const sight: Sight = {}
+  try {
     await Promise.all(paths.map(async (path) => {
       const page = await context.newPage()
       const settled = watch(page)
