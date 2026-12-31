@@ -295,6 +295,26 @@ select:not([multiple], [size]) {
 }
 
 /*
+ * Deliberation's columns: the list, the candidate and, from 80rem up, the side
+ * panels. The two outer ones are dragged to a width (ColumnDivider.tsx) that is
+ * shrunk here to fit the window: the list keeps at least 13rem, the side panels
+ * 11rem and the candidate 22rem. The other rems are the 1.5rem gaps.
+ */
+@media (width >= 64rem) {
+  .deliberation-columns {
+    --list: max(13rem, min(var(--list-width, 16.5rem), 100% - 23.5rem));
+    grid-template-columns: var(--list) minmax(0, 1fr);
+  }
+}
+@media (width >= 80rem) {
+  .deliberation-columns.has-side {
+    --list: max(13rem, min(var(--list-width, 16.5rem), 100% - var(--side-width, 14.5rem) - 25rem));
+    --side: max(11rem, min(var(--side-width, 14.5rem), 100% - var(--list-width, 16.5rem) - 25rem));
+    grid-template-columns: var(--list) minmax(0, 1fr) var(--side);
+  }
+}
+
+/*
  * Mobile form controls (§8 quality floor).
  *
  * Safari zooms the viewport when a control whose text is under 16px takes

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, useRef } from 'react'
+import { useCallback, useEffect, useMemo, useState, useRef, type CSSProperties } from 'react'
 import {
   advanceCandidate,
   batchAdvanceStage,
@@ -43,6 +43,8 @@ import { ExportDecisionsMenu, type DecisionExportGroup } from '../components/Exp
 import { correctionNotice, sendSummary } from '../lib/emailRecipients'
 import { exportDecisionCsv, partitionByDecision } from '../lib/decisionExport'
 import { ChartIcon, PersonIcon } from '../components/icons'
+import { ColumnDivider } from '../components/deliberation/ColumnDivider'
+import { type DraggedWidths, readColumnWidths, saveColumnWidths } from '../lib/columnWidths'
 import {
   BatchDecisionModal,
   type CandidateAdjustedSummary,
@@ -217,6 +219,13 @@ export default function Deliberation() {
     () => false,
   )
   const showRightRail = showStats || showHeadshot
+  const [columnWidths, setColumnWidths] = useState(readColumnWidths)
+
+  function resizeColumn(width: DraggedWidths) {
+    const next = { ...columnWidths, ...width }
+    setColumnWidths(next)
+    saveColumnWidths(next)
+  }
 
   // Memoized so the per-candidate detail observers below aren't rebuilt, and
   // the effects and memos that depend on this aren't re-run, on every render.
@@ -706,9 +715,15 @@ export default function Deliberation() {
       // From xl up the list, the person and the side panels each scroll on their
       // own. Narrower, the page scrolls and the side panels sit under the list.
       <div
-        className={`grid grid-cols-1 items-start gap-6 lg:grid-cols-[16.5rem_minmax(0,1fr)] xl:min-h-0 xl:flex-1 xl:items-stretch ${
-          showRightRail ? 'xl:grid-cols-[16.5rem_minmax(0,1fr)_14.5rem]' : ''
+        className={`deliberation-columns relative grid grid-cols-1 items-start gap-6 xl:min-h-0 xl:flex-1 xl:items-stretch ${
+          showRightRail ? 'has-side' : ''
         }`}
+        style={
+          {
+            '--list-width': columnWidths.list && `${columnWidths.list}px`,
+            '--side-width': columnWidths.side && `${columnWidths.side}px`,
+          } as CSSProperties
+        }
       >
         <DeliberationRoster
           filteredCandidates={filteredCandidates}
@@ -784,6 +799,9 @@ export default function Deliberation() {
             )}
           </div>
         )}
+
+        <ColumnDivider column="list" onResize={(list) => resizeColumn({ list })} />
+        {showRightRail && <ColumnDivider column="side" onResize={(side) => resizeColumn({ side })} />}
       </div>
       )}
 
