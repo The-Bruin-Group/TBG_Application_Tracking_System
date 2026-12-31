@@ -130,6 +130,7 @@ Runs 1 to 9 are finished; do not repeat them. If you come across one of these st
 - Members see everyone's Yes / No totals once they can vote. Votes by name are never shown to members.
 - Emails keeps unsaved edits while you move around the app, marked "(not saved)". Closing the tab asks first. The preview is in the "Review and send" window.
 - Deliberation shortcuts are only `j`, `k` and the up and down arrows, and are ignored while typing. Click an empty part of the page first.
+- Deliberation's columns are resized by dragging the bars between them, with the mouse only. The widths are kept in that browser, and shrink to fit a smaller window.
 - Deliberation's checkboxes appear after "Select several". Notes there are anonymous.
 - The applicant panel has tabs for admins and none for members. It opens on Application in the Application round and on Scores after that.
 - On Cycles, moving a round takes two presses ("Move to ..." or "Move here", then "Confirm move"), and so does choosing a phase. Application dates can't be changed there.
