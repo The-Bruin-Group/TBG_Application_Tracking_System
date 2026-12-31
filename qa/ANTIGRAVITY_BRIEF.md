@@ -63,7 +63,7 @@ Runs 1 to 9 are finished; do not repeat them. If you come across one of these st
 | F25 | A long name with no spaces wraps in the drawer. The Applicants table's edge fades when there is more to the right. |
 | F26 | "Remove club access" works, asks first, and takes effect at once. |
 | F27 | Rejecting someone changes nothing a member can see in Groups, Grading or Applicants until the cycle reaches Decision. Admins do see them leave the group. |
-| F28 | Members **never** see other graders' scores, averages or note keywords for the in-person rounds, on screen or in a response. Their Applicants list shows no scores or strength in any round, and `/api/scoring/rankings` answers them with an empty list. |
+| F28 | Members **never** see other graders' scores, averages or notes for the in-person rounds, on screen or in a response. Their Applicants list shows no scores or strength in any round, and `/api/scoring/rankings` answers them with an empty list. |
 | F29 | Rankings says "Ready to rank" once each pool is connected. Freshmen and older students are separate pools on purpose. |
 | F30 | "Offload backlog" says how many comparisons stayed and why, and does not raise the goal. |
 | F31 | Your own application is not counted in your group's total on Grading. |

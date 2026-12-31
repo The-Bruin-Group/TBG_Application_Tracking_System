@@ -7,8 +7,8 @@ import { Button, Drawer } from '../ui'
  *
  * Deliberation only reads resumes during the Application round: from Coffee
  * Chat on, the room is deliberating on what members saw in person, and the
- * lower dossier panel is the word cloud and member notes rather than the
- * written application. Pure so the gate is testable without a DOM.
+ * lower dossier panel is the member notes rather than the written
+ * application. Pure so the gate is testable without a DOM.
  */
 export function showsResume(stage: string, resumeUrl: string | null | undefined): boolean {
   return stage === 'application' && !!resumeUrl

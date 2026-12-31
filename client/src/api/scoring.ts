@@ -176,22 +176,3 @@ export async function getAdjustedScores(
     adjustment: num(r.adjustment),
   }))
 }
-
-/** Aggregated note text per candidate for a round — the word-cloud corpus. */
-export interface RoundNote {
-  application_id: string
-  notes: string
-}
-
-/**
- * Every candidate's submitted note text for a round, one row each. The drawer
- * uses the target candidate's row as the document and the rest as the TF-IDF
- * corpus. Staff-only (security-definer), since a member can otherwise read only
- * their own reviews.
- */
-export async function getRoundReviewNotes(
-  cycleId: string,
-  stage: Stage,
-): Promise<RoundNote[]> {
-  return apiGet<RoundNote[]>(`/api/scoring/notes?${qs({ cycle_id: cycleId, stage })}`)
-}

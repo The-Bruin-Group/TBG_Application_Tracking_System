@@ -4,14 +4,10 @@ import type {
 } from '../../api/deliberation'
 import type { GradeCohort, Stage } from '../../types'
 import { GRADE_COHORT_LABELS, ROUND_CONFIG, roundLabel, STAGE_LABELS, reviewCategories } from '../../types'
-import type { Keywords } from '../../lib/useKeywords'
-import type { WordFrequency } from '../../lib/wordCloud'
 import { ScoresTable, type ScoreLine } from '../ScoresTable'
-import { WordCloud } from '../WordCloud'
-import { HighlightedText } from '../HighlightedText'
 import { yesPercent, type VoteTally } from '../../lib/deliberationVotes'
 import type { DeliberationNote } from '../../lib/deliberationNotes'
-import { Avatar, Button, Card, EmptyState, LoadError, Spinner, Tag, formatDate, linkClass } from '../ui'
+import { Avatar, Button, Card, EmptyState, LoadError, Spinner, Tag, formatDate } from '../ui'
 import { FlagIcon } from '../icons'
 import { DeliberationGroupNotes } from './DeliberationGroupNotes'
 import { DeliberationResumePanel, showsResume } from './DeliberationResumePanel'
@@ -116,53 +112,29 @@ function ReviewerCard({ review }: { review: DeliberationReview }) {
   )
 }
 
-function NotesList({
-  title,
-  all,
-  shown,
-  loading,
-  term,
-  onClearTerm,
-}: {
-  title: string
-  all: DeliberationNote[]
-  /** `all` narrowed by the picked word. */
-  shown: DeliberationNote[]
-  loading: boolean
-  term: WordFrequency | null
-  onClearTerm: () => void
-}) {
+function NotesList({ title, notes, loading }: { title: string; notes: DeliberationNote[]; loading: boolean }) {
   return (
     <section>
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <h4 className="text-sm font-semibold text-slate-900">{title}</h4>
-        {all.length > 0 && (
+        {notes.length > 0 && (
           <span className="tabular text-sm text-slate-600">
-            {term
-              ? `${shown.length} of ${all.length} with “${term.word}”`
-              : `${all.length} note${all.length === 1 ? '' : 's'}`}
+            {`${notes.length} note${notes.length === 1 ? '' : 's'}`}
           </span>
         )}
       </div>
       {loading ? (
         <Spinner label="Loading notes" />
-      ) : shown.length > 0 ? (
+      ) : notes.length > 0 ? (
         <div className="divide-y divide-slate-100">
-          {shown.map((note) => (
+          {notes.map((note) => (
             <p key={note.id} className="py-3 text-base whitespace-pre-wrap text-slate-900">
-              <HighlightedText text={note.text} terms={term?.surfaceForms ?? null} />
+              {note.text}
             </p>
           ))}
         </div>
       ) : (
-        <p className="mt-1 text-sm text-slate-600">
-          {term ? `No notes with “${term.word}”. ` : 'No notes yet.'}
-          {term && (
-            <button type="button" onClick={onClearTerm} className={linkClass}>
-              Show every note
-            </button>
-          )}
-        </p>
+        <p className="mt-1 text-sm text-slate-600">No notes yet.</p>
       )}
     </section>
   )
@@ -183,12 +155,8 @@ export function DeliberationDossier({
   detailFailed,
   onRetryDetail,
   onOpenResume,
-  candidateKeywords,
-  selectedTerm,
-  onSelectTerm,
   stageReviews,
   notes,
-  displayedNotes,
   onAdvanceSingle,
   onRejectSingle,
   onResetSingle,
@@ -217,15 +185,10 @@ export function DeliberationDossier({
    * out an hour ago needs reissuing.
    */
   onOpenResume: () => Promise<string | null>
-  candidateKeywords: Keywords
-  selectedTerm: WordFrequency | null
-  onSelectTerm: (term: WordFrequency | null) => void
   /** Every review this round — the Application stage's reviewer cards still read these. */
   stageReviews: DeliberationReview[]
   /** This round's member notes, anonymous; see deliberationNotes(). */
   notes: DeliberationNote[]
-  /** `notes` narrowed by the selected word-cloud keyword. */
-  displayedNotes: DeliberationNote[]
   onAdvanceSingle: (id: string) => void
   onRejectSingle: (id: string) => void
   onResetSingle: (id: string) => void
@@ -268,11 +231,8 @@ export function DeliberationDossier({
 
   /** One part's notes, or the round's when no part is named. */
   const notesProps = (stage?: Stage) => ({
-    all: notes.filter((n) => !stage || n.stage === stage),
-    shown: displayedNotes.filter((n) => !stage || n.stage === stage),
+    notes: notes.filter((n) => !stage || n.stage === stage),
     loading: !activeDetail && detailLoading,
-    term: selectedTerm,
-    onClearTerm: () => onSelectTerm(null),
   })
 
   return (
@@ -362,13 +322,7 @@ export function DeliberationDossier({
         </Card>
       ) : (
         <Card className="space-y-6 px-7 py-6">
-          <WordCloud
-            title="What graders wrote"
-            hint="Words that come up most. Pick one to find it in the notes."
-            words={candidateKeywords}
-            selectedWord={selectedTerm}
-            onSelectWord={onSelectTerm}
-          />
+          <h3 className="text-base font-semibold text-slate-900">What graders wrote</h3>
           {/* Notes only, never who wrote them or how they scored (deliberationNotes). */}
           {currentStage === 'group_showcase' ? (
             <>

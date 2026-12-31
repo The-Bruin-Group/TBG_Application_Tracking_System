@@ -12,7 +12,7 @@ import {
 } from '../api/deliberation'
 import { useCycle } from '../context/CycleContext'
 import { COHORT_STAGES, type Stage } from '../types'
-import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   adjustedScoresQuery,
   applicationsQuery,
@@ -24,9 +24,7 @@ import {
 import { talliesByApp } from '../lib/deliberationVotes'
 import { MAKEUP_STAGES } from '../lib/makeups'
 import { usePersistedToggle } from '../components/usePersistedToggle'
-import { useKeywords } from '../lib/useKeywords'
-import type { WordFrequency } from '../lib/wordCloud'
-import { deliberationNotes, notesMatching } from '../lib/deliberationNotes'
+import { deliberationNotes } from '../lib/deliberationNotes'
 import {
   countByCohort,
   keepVisibleSelection,
@@ -77,23 +75,6 @@ function reviewsForStage(
   return detail.reviews.filter((r) => r.stage !== 'application')
 }
 
-/** Flattens all non-empty note field values across a set of reviews. */
-/** Drafts aren't a member's settled view; nothing on this page reads them as notes. */
-function submitted(reviews: DeliberationReview[]): DeliberationReview[] {
-  return reviews.filter((r) => r.submitted_at)
-}
-
-function noteTextsFrom(reviews: DeliberationReview[]): string[] {
-  const texts: string[] = []
-  for (const r of reviews) {
-    for (const val of Object.values(r.note_fields ?? {})) {
-      if (val) texts.push(val)
-    }
-  }
-  return texts
-}
-
-
 /**
  * How long an opened candidate's detail is reused before it is read again.
  *
@@ -106,15 +87,6 @@ function noteTextsFrom(reviews: DeliberationReview[]): string[] {
  * which it would still have been fresh, and nothing is held past that.
  */
 const DETAIL_STALE_MS = 30 * 60_000
-
-/**
- * The cached details, by roster position. Module-level so useQueries can keep
- * its result stable between renders — an inline combine would hand back a new
- * array every render and rebuild the keyword corpus each time.
- */
-function detailData(results: { data?: DeliberationCandidateDetail }[]) {
-  return results.map((r) => r.data)
-}
 
 /** One row a person, the one with the most reviews where there are several. */
 function summaryByApp(rows: (CandidateAdjustedSummary & { application_id: string })[] | undefined) {
@@ -302,23 +274,6 @@ export default function Deliberation() {
   })
   const detailLoading = detailLoad.isLoading
   const activeDetail = detailLoad.data ?? null
-  const [selectedTerm, setSelectedTerm] = useState<WordFrequency | null>(null)
-
-  // Every candidate detail already in the cache, for the keyword corpus below.
-  // Observed with fetching disabled, so this only reads what browsing loaded —
-  // it never fetches a detail no one opened.
-  const cachedDetails = useQueries({
-    queries: candidates.map((c) => ({
-      ...deliberationDetailQuery(c.application.id),
-      enabled: false,
-    })),
-    combine: detailData,
-  })
-
-  // Reset keyword filter when switching candidate or stage
-  useEffect(() => {
-    setSelectedTerm(null)
-  }, [selectedId, currentStage])
 
   // Reviews filtered for the active deliberation round
   const stageReviews = useMemo(
@@ -326,34 +281,8 @@ export default function Deliberation() {
     [activeDetail, currentStage],
   )
 
-  // Other cached candidates' notes for this stage, used as the TF-IDF corpus so
-  // terms distinctive to this candidate outrank pool-wide filler. The corpus
-  // grows opportunistically as members browse candidates (no extra fetching).
-  const corpus = useMemo(() => {
-    const docs: string[][] = []
-    cachedDetails.forEach((detail, i) => {
-      if (!detail || candidates[i]?.application.id === selectedId) return
-      const texts = noteTextsFrom(submitted(reviewsForStage(detail, currentStage)))
-      if (texts.length) docs.push(texts)
-    })
-    return docs
-  }, [cachedDetails, candidates, selectedId, currentStage])
-
-  // Extract descriptive keywords (TF-IDF weighted, with phrases) from submitted
-  // member notes — the same notes the list below shows, so every word in the
-  // cloud can be found by clicking it.
-  const noteTexts = useMemo(() => noteTextsFrom(submitted(stageReviews)), [stageReviews])
-  const candidateKeywords = useKeywords(noteTexts, corpus)
-
   // The round's member notes as Deliberation shows them: anonymous, submitted only
   const stageNotes = useMemo(() => deliberationNotes(stageReviews), [stageReviews])
-
-  // Notes optionally filtered by the selected keyword's surface forms
-  const displayedNotes = useMemo(
-    () => (selectedTerm ? notesMatching(stageNotes, selectedTerm.surfaceForms) : stageNotes),
-    [stageNotes, selectedTerm],
-  )
-
 
   /**
    * A resume URL the viewer can load right now.
@@ -768,12 +697,8 @@ export default function Deliberation() {
           detailFailed={failedLoads([detailLoad]).length > 0}
           onRetryDetail={() => void detailLoad.refetch()}
           onOpenResume={openResume}
-          candidateKeywords={candidateKeywords}
-          selectedTerm={selectedTerm}
-          onSelectTerm={setSelectedTerm}
           stageReviews={stageReviews}
           notes={stageNotes}
-          displayedNotes={displayedNotes}
           onAdvanceSingle={handleAdvanceSingle}
           onRejectSingle={handleRejectSingle}
           onResetSingle={handleResetSingle}

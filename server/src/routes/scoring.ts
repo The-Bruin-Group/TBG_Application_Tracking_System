@@ -10,7 +10,6 @@ import {
   applicationRankings,
   applicationScores,
   pairwiseReviewerProgress,
-  roundReviewNotes,
 } from '../data/scoring'
 
 const router = new Hono<AppContext>()
@@ -46,12 +45,6 @@ router.get('/adjusted', async (c) => {
   const [q, err] = readQuery(c, CycleStage)
   if (err) return err
   return c.json(await adjustedScores(c.env, c.get('actor'), q.cycle_id, q.stage))
-})
-
-router.get('/notes', async (c) => {
-  const [q, err] = readQuery(c, CycleStage)
-  if (err) return err
-  return c.json(await roundReviewNotes(c.env, c.get('actor'), q.cycle_id, q.stage))
 })
 
 export default router
