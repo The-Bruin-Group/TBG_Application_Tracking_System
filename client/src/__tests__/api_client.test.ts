@@ -1,6 +1,6 @@
 import { describe, it, afterEach } from 'node:test'
 import assert from 'node:assert/strict'
-import { ApiError, apiGet, isRetryable } from '../lib/api'
+import { ApiError, apiGet, isRetryable, onRefused } from '../lib/api'
 
 // The Worker client: errors keep their HTTP status, validation errors read as a
 // sentence, and only failures that could change on retry are retried.
@@ -62,6 +62,23 @@ describe('lib/api', () => {
     respond(200, { ok: true })
     assert.deepEqual(await apiGet('/api/me', { token: 'handed-in' }), { ok: true })
     assert.equal(lastHeaders?.get('authorization'), 'Bearer handed-in')
+  })
+
+  it('says when a request is refused, but not the profile read that follows', async () => {
+    let refused = 0
+    const stop = onRefused(() => refused++)
+    respond(403, { detail: 'staff only' })
+    await assert.rejects(apiGet('/api/anything'), ApiError)
+    assert.equal(refused, 1)
+    await failure() // has its own token, as the profile read does
+    assert.equal(refused, 1)
+    respond(409, { detail: 'grading is closed' })
+    await assert.rejects(apiGet('/api/anything'), ApiError)
+    assert.equal(refused, 1)
+    stop()
+    respond(403, { detail: 'staff only' })
+    await assert.rejects(apiGet('/api/anything'), ApiError)
+    assert.equal(refused, 1)
   })
 
   it('retries network failures and 5xx, never a 4xx', () => {

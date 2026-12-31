@@ -93,6 +93,9 @@ Runs 1 to 9 are finished; do not repeat them. If you come across one of these st
 | F55 | In the Decision round, Deliberation lists everyone from Showcase & Final Round with their scores, undecided people included, and they can be accepted or rejected there. Its undecided count matches Home's. |
 | F56 | For Showcase & Final Round and Decision, Rankings and Applicants say Accepted or Not selected, never Advanced. |
 | F57 | A session that runs past midnight shows its date once: "11:17 PM – 12:17 AM". |
+| F58 | Under Resume and Name-blocked resume, the form shows a picture of an example: the same resume, with an invented name and then with it blacked out. Pressing one opens the whole page; Escape, the X or a press outside closes it. |
+| F59 | Someone whose club access is removed while they have a tab open is taken to the applicant page the next time that tab asks the server for anything. |
+| F60 | After adding someone on Team & Access, the search clears and only the success message shows. |
 
 ## Removed: not missing
 - The word cloud and its keywords, from Deliberation and the applicant panel (December 31, 2026). Do report anything left behind: an empty space, a heading with nothing under it, or a mention of it in Help.

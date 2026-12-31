@@ -16,6 +16,7 @@ import { AnswerField } from '../AnswerField'
 import { inputClass, labelClass } from '../formClasses'
 import { buttonClass } from '../ui'
 import { FieldProblem, markInvalid } from './FieldProblem'
+import { ResumeExample } from './ResumeExample'
 
 /** Everything a field on the form needs, whichever field it is. */
 export interface FormValues {
@@ -117,6 +118,7 @@ function StandardField({
           {help && <p className="text-sm text-slate-600">{help}</p>}
         </div>
         <div className="mt-4 space-y-2">
+          {name !== 'headshot' && <div className="pb-2"><ResumeExample kind={name} /></div>}
           {filename && (
             <div className="flex items-center justify-between gap-2 rounded-lg bg-slate-100 p-2.5 text-sm">
               <span className="truncate font-medium text-slate-800">{filename}</span>

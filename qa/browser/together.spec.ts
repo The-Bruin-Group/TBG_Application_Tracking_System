@@ -427,3 +427,29 @@ test('an applicant edits in two tabs', async ({ browser }) => {
     expect(sql(`select phone from applications where id = '${theo.appId}'`), 'the first change is kept').toContain('0177')
   })
 })
+
+test('someone loses club access with a tab open, and is given it back', async ({ browser }) => {
+  const season = await freshSeason()
+  await both(browser, season.admin, season.member, '/applicants', async (admin, member) => {
+    const list = member.getByRole('heading', { name: 'Applicants', exact: true })
+    await expect(list).toBeVisible()
+    await admin.goto('/team')
+    const role = admin.getByRole('combobox', { name: 'Role for Member1 Tester' })
+
+    await role.selectOption('applicant')
+    await admin.getByRole('button', { name: 'Remove access' }).click()
+    await expect(role).toHaveCount(0)
+    // The next thing they press is refused, and they land where applicants do.
+    await member.getByRole('link', { name: 'Home' }).click()
+    await expect(member).toHaveURL(/\/progress$/)
+    await expect(list).toHaveCount(0)
+    await expect(member.getByText('Check your connection')).toHaveCount(0)
+
+    await admin.getByRole('button', { name: 'Add someone' }).click()
+    const dialog = admin.getByRole('dialog')
+    await dialog.getByLabel('Search accounts by name or email').fill('member1@example.test')
+    await dialog.getByRole('button', { name: 'Add', exact: true }).click()
+    await expect(dialog.getByRole('status')).toHaveText('Member1 Tester is now on the team.')
+    await expect(dialog.getByText('No account matches that')).toHaveCount(0)
+  })
+})
