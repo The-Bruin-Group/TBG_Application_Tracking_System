@@ -191,16 +191,15 @@ export default function Privacy() {
 
           <Section title="Security">
             <p>
-              The portal uses encrypted connections, keeps uploaded files private, and limits what each person can see by
-              their role. No system is perfectly secure. If a breach affects your information, we will notify you as the law
-              requires.
+              Access is restricted by role, passwords are stored hashed, and uploaded documents are held in
+              access-controlled storage. No system is perfectly secure, and we do not claim otherwise.
             </p>
           </Section>
 
-          <Section title="Children">
+          <Section title="Students and age">
             <p>
-              The portal is for college students and is not meant for children under 13. If you think a child has given us
-              information, email us and we will delete it.
+              This portal is intended for UCLA students. It is not directed at children, and we do not knowingly collect
+              information from anyone under 13.
             </p>
           </Section>
 
