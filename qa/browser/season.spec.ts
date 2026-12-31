@@ -163,6 +163,14 @@ test('the resume round', async ({ browser }) => {
     const { winner_application_id } = (await pairs()).find((p) => p.id === last.id)!
     const winner = ok(await db.from('applications').select('majors, gpa').eq('id', winner_application_id!).single()) as { majors: string; gpa: number }
     expect(line, 'the one chosen is the one saved').toContain(`${winner.majors} · GPA ${winner.gpa.toFixed(2)}`)
+    // Finishing brings up the second egg, once.
+    await page.getByRole('dialog', { name: /^All \d+ comparisons done$/ }).getByRole('button').click()
+    const reward = page.getByRole('dialog', { name: 'Congrats on Finishing.' })
+    await expect(reward.getByText('Here is a little reward 😉!')).toBeVisible()
+    await reward.getByRole('button', { name: 'Close' }).click()
+    await page.reload()
+    await expect(page.getByText(/^All \d+ comparisons submitted$/)).toBeVisible()
+    await expect(page.getByRole('dialog')).toHaveCount(0)
   }))
 
   await phase(browser, 'Deliberation')

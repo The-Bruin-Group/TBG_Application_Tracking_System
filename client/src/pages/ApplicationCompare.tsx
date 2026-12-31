@@ -37,8 +37,9 @@ import { GroupHeading, GuidanceDrawer, GuidanceList } from '../components/Guidan
 import { CheckIcon, ChevronLeftIcon, ChevronRightIcon } from '../components/icons'
 import PdfViewer from '../components/PdfViewer'
 import { EarnedEasterEgg } from '../components/EasterEgg'
-import { EGG_THRESHOLD, eggSeenKey } from '../lib/easterEgg'
+import { EGG_THRESHOLD, earnedEgg, eggSeenKey, finishEggSeenKey } from '../lib/easterEgg'
 import lilhariImg from '../assets/lil-hari.jpg'
+import ryan2Img from '../assets/ryan2.jpeg'
 import { MOBILE_QUERY, useMediaQuery } from '../lib/useMediaQuery'
 import { analytics } from '../lib/analytics'
 
@@ -143,6 +144,9 @@ export default function ApplicationCompare() {
    * refetch happens for its own reasons.
    */
   const [patches, setPatches] = useState<Map<string, SubmittedPatch>>(new Map())
+  // Choices sent but not yet saved. A patch counts as submitted right away, so
+  // the finishing egg waits for this to reach zero before it congratulates anyone.
+  const [saving, setSaving] = useState(0)
   // Held here, not in the pane: by the time a save fails the reviewer is on the
   // next pair, and the pane that sent it is gone.
   const [failures, setFailures] = useState<Map<string, FailedChoice>>(new Map())
@@ -170,6 +174,7 @@ export default function ApplicationCompare() {
   const unfinished = queue.filter((item) => !item.comparison.submitted_at)
   const completed = queue.length - unfinished.length
   const allCompleted = queue.length > 0 && unfinished.length === 0
+  const egg = earnedEgg({ completed, total: queue.length, isOwnQueue: targetReviewerId === user.id })
 
   const [selectedId, setSelectedId] = useState<string | null>(null)
 
@@ -255,6 +260,7 @@ export default function ApplicationCompare() {
     goNext(submission.comparisonId, nextQueue)
 
     // 3. Persist in background with rollback on error
+    setSaving((n) => n + 1)
     try {
       await submitPairwiseComparison({
         comparisonId: submission.comparisonId,
@@ -288,6 +294,8 @@ export default function ApplicationCompare() {
           message: err instanceof Error ? err.message : 'Unable to submit this comparison.',
         }),
       )
+    } finally {
+      setSaving((n) => n - 1)
     }
   }
 
@@ -471,13 +479,22 @@ export default function ApplicationCompare() {
       <EarnedEasterEgg
         image={lilhariImg}
         imageAlt="Lahari"
-        completed={completed}
-        isOwnQueue={targetReviewerId === user.id}
+        earned={egg === 'halfway'}
         storageKey={eggSeenKey(cycle.id, user.id)}
         heading={`${EGG_THRESHOLD} comparisons down`}
         subheading="Tap the egg to keep going"
         title="Mid round check in"
         message="Still comparing? Lahari is proud of you. Keep going 🫶"
+      />
+      <EarnedEasterEgg
+        image={ryan2Img}
+        imageAlt="Ryan"
+        earned={egg === 'finished' && saving === 0}
+        storageKey={finishEggSeenKey(cycle.id, user.id)}
+        heading={`All ${queue.length} comparisons done`}
+        subheading="Tap the egg to celebrate"
+        title="Congrats on Finishing."
+        message="Here is a little reward 😉!"
       />
     </div>
   )

@@ -134,7 +134,7 @@ Runs 1 to 9 are finished; do not repeat them. If you come across one of these st
 - The applicant panel has tabs for admins and none for members. It opens on Application in the Application round and on Scores after that.
 - On Cycles, moving a round takes two presses ("Move to ..." or "Move here", then "Confirm move"), and so does choosing a phase. Application dates can't be changed there.
 - Only optional questions are marked on the application form. "Finish later" leaves with the draft kept. On a phone, the step bar opens a list of every step.
-- Sign-up does not verify the email address. The easter egg after 40 comparisons.
+- Sign-up does not verify the email address. The easter eggs after 40 comparisons and after a member's last one.
 
 ## The full sweep
 Every major feature on the merged code, in parts. One part per conversation.
