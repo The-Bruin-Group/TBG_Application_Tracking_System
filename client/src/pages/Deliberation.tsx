@@ -24,7 +24,8 @@ import {
 import { talliesByApp } from '../lib/deliberationVotes'
 import { MAKEUP_STAGES } from '../lib/makeups'
 import { usePersistedToggle } from '../components/usePersistedToggle'
-import { extractKeywords, type WordFrequency } from '../lib/wordCloud'
+import { useKeywords } from '../lib/useKeywords'
+import type { WordFrequency } from '../lib/wordCloud'
 import { deliberationNotes, notesMatching } from '../lib/deliberationNotes'
 import {
   countByCohort,
@@ -342,11 +343,8 @@ export default function Deliberation() {
   // Extract descriptive keywords (TF-IDF weighted, with phrases) from submitted
   // member notes — the same notes the list below shows, so every word in the
   // cloud can be found by clicking it.
-  const candidateKeywords = useMemo(() => {
-    const texts = noteTextsFrom(submitted(stageReviews))
-    if (texts.length === 0) return []
-    return extractKeywords(texts, { corpus, pos: true, sentiment: true })
-  }, [stageReviews, corpus])
+  const noteTexts = useMemo(() => noteTextsFrom(submitted(stageReviews)), [stageReviews])
+  const candidateKeywords = useKeywords(noteTexts, corpus)
 
   // The round's member notes as Deliberation shows them: anonymous, submitted only
   const stageNotes = useMemo(() => deliberationNotes(stageReviews), [stageReviews])

@@ -22,7 +22,8 @@ import { getRoundReviewNotes } from '../api/scoring'
 import { castDeliberationVote, getMyDeliberationVotes, type DeliberationVote } from '../api/deliberation'
 import { WordCloud } from './WordCloud'
 import { HighlightedText } from './HighlightedText'
-import { extractKeywords, type WordFrequency } from '../lib/wordCloud'
+import { useKeywords } from '../lib/useKeywords'
+import type { WordFrequency } from '../lib/wordCloud'
 import { ownReviews } from '../lib/ownReviews'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { adjustedScoresQuery, applicationsQuery, deliberationDetailQuery, groupNotesQuery, referralsQuery } from '../lib/queries'
@@ -189,14 +190,14 @@ export default function ApplicationDrawer({
     () => (adjustedFinalRound ?? []).find((a) => a.application_id === app.id) ?? null,
     [adjustedFinalRound, app.id],
   )
-  const keywords = useMemo(() => {
-    if (!isReviewRound) return []
+  const { noteTexts, corpus } = useMemo(() => {
     const rows = roundNotes ?? []
-    const target = rows.filter((r) => r.application_id === app.id).map((r) => r.notes)
-    if (target.length === 0) return []
-    const corpus = rows.filter((r) => r.application_id !== app.id).map((r) => [r.notes])
-    return extractKeywords(target, { corpus, pos: true, sentiment: true })
-  }, [isReviewRound, roundNotes, app.id])
+    return {
+      noteTexts: rows.filter((r) => r.application_id === app.id).map((r) => r.notes),
+      corpus: rows.filter((r) => r.application_id !== app.id).map((r) => [r.notes]),
+    }
+  }, [roundNotes, app.id])
+  const keywords = useKeywords(isReviewRound && noteTexts.length > 0 ? noteTexts : null, corpus)
 
   const [savingVote, setSavingVote] = useState(false)
   const [voteMsg, setVoteMsg] = useState<string | null>(null)

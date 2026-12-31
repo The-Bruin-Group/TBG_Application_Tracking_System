@@ -79,6 +79,17 @@ import type { Application, Cycle, PairwiseComparisonQueueItem, Referral, Review,
 const SLOW_CHANGING = { staleTime: 15 * 60_000, gcTime: 30 * 60_000 } as const
 
 /**
+ * The read behind cyclesQuery. SessionContext starts it beside the profile, with
+ * the session's own token, so a page doesn't wait for one and then the other.
+ */
+export function cyclesRead(userId: string | undefined, token?: string) {
+  return {
+    queryKey: ['cycles', userId] as const,
+    queryFn: (): Promise<Cycle[]> => apiGet<Cycle[]>('/api/cycles', { token }),
+  }
+}
+
+/**
  * Every cycle, with the round and phase each is in. Keyed on who is signed in,
  * so a profile refresh doesn't load them again.
  *
@@ -88,8 +99,7 @@ const SLOW_CHANGING = { staleTime: 15 * 60_000, gcTime: 30 * 60_000 } as const
  */
 export function cyclesQuery(userId: string | undefined, role: Role | null | undefined) {
   return {
-    queryKey: ['cycles', userId] as const,
-    queryFn: (): Promise<Cycle[]> => apiGet<Cycle[]>('/api/cycles'),
+    ...cyclesRead(userId),
     refetchOnWindowFocus: true,
     refetchInterval: role ? 60_000 : (false as const),
   }
