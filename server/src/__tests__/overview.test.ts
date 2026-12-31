@@ -279,6 +279,30 @@ describe('computeAdminOverview', () => {
       assert.strictEqual(undecided?.count, 1, 'not the one who already moved on')
     })
 
+    // The database moves everyone decided in the showcase to 'decision', and leaves the undecided.
+    for (const [current_stage, late] of [['group_showcase', { advanced: 2, rejected: 1, pending: 1 }], ['decision', { advanced: 1, rejected: 1, pending: 2 }]] as const) {
+      it(`counts the showcase's decisions in ${current_stage}`, async () => {
+        const app = (id: string, stage: string, status: string) => ({ id, stage, status, cycle_id: 'c1' })
+        const res = await computeAdminOverview('c1', createMockSupabase({
+          cycles: [{ id: 'c1', name: 'Fall 2026', season: 'fall', year: 2026, is_active: true, current_stage }],
+          applications: [
+            app('cut-earlier', 'coffee_chat', 'rejected'),
+            app('rejected', 'decision', 'rejected'),
+            app('accepted', 'decision', 'accepted'),
+            app('moved-on', 'decision', 'in_progress'),
+            app('undecided', 'group_showcase', 'in_progress'),
+          ],
+          pairwise_comparisons: [],
+          reviews: [],
+          review_scores: [],
+          review_assignments: [],
+          round_categories: [],
+        }) as any)
+        assert.deepStrictEqual(res.decisions, late)
+        assert.strictEqual(res.attention.find((item) => item.key === 'undecided')?.count, late.pending)
+      })
+    }
+
     it('computes Round 1 pairwise metrics, coverage, and blockers', async () => {
       const mockSupa = createMockSupabase({
         cycles: [
@@ -640,6 +664,8 @@ describe('computeAdminOverview', () => {
         round_categories: [],
       }) as any)
       assert.deepEqual([res.reviewed, res.awaiting_review, res.total_reviews], [1, 2, 4])
+      // Two of them have one review already.
+      assert.equal(res.attention.find((a) => a.key === 'awaiting_first_review')?.title, '2 people not fully reviewed')
       // Interviews hand out no assignments, so only the showcase's count.
       assert.equal(res.attention.find((a) => a.key === 'unassigned')?.count, 1)
     })

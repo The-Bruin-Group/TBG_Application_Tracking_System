@@ -191,7 +191,8 @@ export default function AdminHome() {
           </dl>
           {stage !== 'decision' && overview.in_round > 0 && (
             <p className="mt-4 text-sm text-slate-700">
-              {overview.reviewed} of the {overview.in_round} undecided {overview.in_round === 1 ? 'has' : 'have'} a review.{' '}
+              {overview.reviewed} of the {overview.in_round} undecided {overview.in_round === 1 ? 'has' : 'have'}{' '}
+              {stage === 'group_showcase' ? 'both reviews' : 'a review'}.{' '}
               <Link to="/applicants?show=undecided" className={linkClass}>
                 See who
               </Link>

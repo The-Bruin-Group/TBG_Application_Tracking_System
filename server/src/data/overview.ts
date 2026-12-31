@@ -1,7 +1,7 @@
 import type { Bindings, Stage } from '../types'
 import type { Actor } from '../authz/actor'
 import { requireAdmin } from '../authz/policies'
-import { COHORT_STAGES, cohortStage, roundLabel } from '../lib/stages'
+import { COHORT_STAGES, cohortStage, decisionRound, roundLabel } from '../lib/stages'
 import { serviceClient } from './client'
 import { chunks } from './shape'
 
@@ -319,6 +319,20 @@ export async function computeAdminOverview(cycleId: string, db: Db): Promise<Adm
     unassignedCount = 0
   }
 
+  // Deciding someone in the showcase moves them to 'decision', and whoever is still
+  // undecided stays behind, so the Decision stage counts the showcase's people too.
+  // Someone cut in an earlier round was never in this one.
+  const place = (stage: Stage) => COHORT_STAGES.indexOf(stage)
+  const decidingFrom = place(decisionRound(currentStage))
+  const decisions: DecisionBreakdown = { advanced: 0, rejected: 0, pending: 0 }
+  for (const { stage, status } of activeApps) {
+    if (status === 'accepted') decisions.advanced++
+    else if (place(stage) < decidingFrom) continue
+    else if (status === 'rejected') decisions.rejected++
+    else if (place(stage) > place(currentCohort)) decisions.advanced++
+    else decisions.pending++
+  }
+
   // Construct Attention Items
   const attention: OverviewAttentionItem[] = []
   // Grading lives on a different screen each round; this overview only ever
@@ -330,11 +344,11 @@ export async function computeAdminOverview(cycleId: string, db: Db): Promise<Adm
     if (count > 0) attention.push({ ...item, detail: '', count, severity: 'warning', tone: 'warn', action_url: item.to })
   }
 
-  add(in_round, {
+  add(decisions.pending, {
     id: 'undecided-applicants',
     key: 'undecided',
     type: 'undecided_stage',
-    title: `${people(in_round)} undecided`,
+    title: `${people(decisions.pending)} undecided`,
     description: `In ${roundLabel(currentStage)}`,
     action_label: 'Decide',
     to: '/deliberation',
@@ -352,8 +366,9 @@ export async function computeAdminOverview(cycleId: string, db: Db): Promise<Adm
     id: 'awaiting-review',
     key: 'awaiting_first_review',
     type: 'stale_review',
-    title: `${people(awaiting_review)} without a review`,
-    description: 'Nobody has submitted one yet',
+    title: currentCohort === 'group_showcase' ? `${people(awaiting_review)} not fully reviewed` : `${people(awaiting_review)} without a review`,
+    description:
+      currentCohort === 'group_showcase' ? 'Each needs a showcase and an interview review' : 'Nobody has submitted one yet',
     action_label: 'Review',
     to: reviewRoute,
   })
@@ -379,16 +394,6 @@ export async function computeAdminOverview(cycleId: string, db: Db): Promise<Adm
     action_label: 'See who',
     to: '/scoreboard',
   })
-
-  const decisions: DecisionBreakdown = {
-    // Accepted, or already moved to a later round.
-    advanced: activeApps.filter(
-      (a) => a.status === 'accepted' || COHORT_STAGES.indexOf(a.stage) > COHORT_STAGES.indexOf(currentCohort),
-    ).length,
-    // Only this round's: someone cut earlier was never in it.
-    rejected: activeApps.filter((a) => a.status === 'rejected' && a.stage === currentCohort).length,
-    pending: activeApps.filter((a) => a.status === 'in_progress' && a.stage === currentCohort).length,
-  }
 
   const reviewer_breakdown: ReviewerProgressSummary[] = []
   if (currentStage === 'application' && pwProg && Array.isArray(pwProg)) {

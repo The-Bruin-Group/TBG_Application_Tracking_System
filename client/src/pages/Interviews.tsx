@@ -21,6 +21,9 @@ import { byInterviewDay, interviewDay, interviewTimeRange } from '../lib/intervi
 import { pageTitle } from '../lib/pageTitles'
 import { bookedInterviewsQuery, interviewScheduleQuery, teamQuery } from '../lib/queries'
 
+/** Someone who withdrew is still listed at their time, but no longer takes a place. */
+const takenIn = (slot: { applicants: { gone: string | null }[] }) => slot.applicants.filter((a) => a.gone !== 'withdrawn').length
+
 /** Final Round interview times: set them, open sign-up, and book for anyone who needs it. */
 export default function Interviews() {
   const { cycle } = useCycle()
@@ -198,11 +201,11 @@ export default function Interviews() {
                               }
                             />
                           ))}
-                          {slot.applicants.length < slot.capacity && (
+                          {takenIn(slot) < slot.capacity && (
                             <div className="flex items-center justify-between gap-3 text-slate-600">
                               {slot.applicants.length === 0 && slot.capacity === 1
                                 ? 'Free'
-                                : `${slot.applicants.length} of ${slot.capacity} booked`}
+                                : `${takenIn(slot)} of ${slot.capacity} booked`}
                               {slot.applicants.length === 0 && (
                                 <Button
                                   variant="ghost"
