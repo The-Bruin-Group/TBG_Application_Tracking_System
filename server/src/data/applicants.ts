@@ -32,7 +32,8 @@ export async function listApplications(env: Bindings, actor: Actor, cycleId: str
   requireStaff(actor)
   const db = serviceClient(env)
   const [{ data: rows, error }, { data: cycle, error: cycleError }] = await Promise.all([
-    db.from('applications').select(APPLICATION_COLUMNS).eq('cycle_id', cycleId).order('full_name'),
+    // By id too: two people of the same name would otherwise change places when one is decided on.
+    db.from('applications').select(APPLICATION_COLUMNS).eq('cycle_id', cycleId).order('full_name').order('id'),
     db.from('cycles').select('current_stage').eq('id', cycleId).maybeSingle(),
   ])
   if (error) throw new Error(`applications read failed: ${error.message}`)
