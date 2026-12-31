@@ -39,3 +39,10 @@ supabase/.temp/
 synthetic/output/
 
 *.tsbuildinfo
+
+# QA kit: made on each machine
+qa/accounts.json
+qa/fixtures/
+qa/results/
+qa/supabase/.temp/
+qa/supabase/.branches/

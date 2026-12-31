@@ -40,9 +40,9 @@ jobs:
 
       # tsx strips types without checking them and the build only covers the
       # client, so this is the only typecheck the Worker gets.
-      - name: Typecheck Worker
+      - name: Typecheck Worker and QA scripts
         id: typecheck
-        run: npx tsc --noEmit -p server/tsconfig.json
+        run: npx tsc --noEmit -p server/tsconfig.json && npx tsc --noEmit -p qa/tsconfig.json
 
       - name: TypeScript & Vite Build
         id: build
