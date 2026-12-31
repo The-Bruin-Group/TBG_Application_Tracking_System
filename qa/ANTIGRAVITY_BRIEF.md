@@ -59,11 +59,11 @@ Runs 1 to 9 are finished; do not repeat them. If you come across one of these st
 | F21 | Members are told nothing about who was accepted, rejected, advanced or withdrew, on screen or in any `/api/` response, and receive no phone numbers. Decided people look the same as everyone else; withdrawn people are left out. |
 | F22 | Applicants and the other lists say when they could not load, and Retry works once the connection is back. |
 | F23 | Two admins can't both withdraw one half of a duplicate pair. The second is told why nothing changed, and the pair refreshes. |
-| F24 | Home's "Undecided" and "Unassigned" counts open a list of exactly those people, with a button to stop filtering. |
-| F25 | A long name with no spaces wraps in the drawer. At 1024 wide the Score column is on screen, and the table's edge fades when there is more to the right. |
+| F24 | Home's "Undecided" and "Unassigned" counts open a list of exactly those people, with the matching filter button on. Pressing it again stops filtering. |
+| F25 | A long name with no spaces wraps in the drawer. The Applicants table's edge fades when there is more to the right. |
 | F26 | "Remove club access" works, asks first, and takes effect at once. |
 | F27 | Rejecting someone changes nothing a member can see in Groups, Grading or Applicants until the cycle reaches Decision. Admins do see them leave the group. |
-| F28 | Members **never** see other graders' scores, averages or note keywords for the in-person rounds, on screen or in a response. Their Applicants list has no Score column after the resume round. |
+| F28 | Members **never** see other graders' scores, averages or note keywords for the in-person rounds, on screen or in a response. Their Applicants list shows no scores or strength in any round, and `/api/scoring/rankings` answers them with an empty list. |
 | F29 | Rankings says "Ready to rank" once each pool is connected. Freshmen and older students are separate pools on purpose. |
 | F30 | "Offload backlog" says how many comparisons stayed and why, and does not raise the goal. |
 | F31 | Your own application is not counted in your group's total on Grading. |
@@ -110,12 +110,14 @@ Runs 1 to 9 are finished; do not repeat them. If you come across one of these st
 - Members read written answers in Compare without names, and in Grading with names after the resume round.
 - The phone menu button hides on scrolling down and returns on scrolling up.
 - Members can see applicant names on the Applicants screen. Compare Applications hides them.
-- Photos are simple drawn portraits, on purpose. Photos are off in the list until "Show photos" is pressed.
+- Photos are simple drawn portraits, on purpose.
 - People who already applied must answer newly required questions before saving an edit.
 - Nobody, admins included, can review, vote on, refer or interview themselves.
 - Members can change reviews and group notes only for the round that is running. Admins can still correct earlier rounds.
 - More than 1,000 requests in a minute from one account gets "Too many requests". You will not reach this by hand; don't try to.
-- Search, sort and the referral filter on Applicants reset on reload. Only the round is kept.
+- On Applicants, search and sort reset on reload. The round and the filters are kept in the address. Choosing another round clears the filters.
+- Applicants shows scores for the round on screen. "All" shows none, because the rounds use different scales.
+- An email shows in the Applicants list only when two people share a name.
 - Compare's web address and responses contain application IDs. A pair can be looked up that way by someone determined; do not report it again.
 - In the drawer, admins see only their own notes under "Your notes". Everyone's notes are on Deliberation.
 - A full interview time is not listed to applicants. Sessions are never full.
@@ -166,7 +168,7 @@ Leave this out. `npm run test:browser` does it now, in `qa/browser/together.spec
 
 ### Part D: running the club (31 to 40)
 `qa/reset.sh`.
-31. **Applicants screen.** Search, every sort, and every filter. Do the counts match the rows? (A2)
+31. **Applicants screen.** Every round's tab, search, every sort, every filter, and "Include people who moved on". Do the counts match the rows? Refer someone from the drawer, at 375 wide too. (A2)
 32. **The drawer.** Open `submitted`, `comma`, `withdrawn` and `accepted`. Open every file. (A2)
 33. **Duplicates.** Keep one pair apart and settle the other. (A3)
 34. **Members' view.** As `member1`, on screen and in the `/api/` responses: no phone numbers, decisions, withdrawn people, or other graders' scores, averages and notes. (A4)
