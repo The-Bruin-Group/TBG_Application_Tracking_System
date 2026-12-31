@@ -221,8 +221,8 @@ export default function Deliberation() {
   const showRightRail = showStats || showHeadshot
   const [columnWidths, setColumnWidths] = useState(readColumnWidths)
 
-  function resizeColumn(width: DraggedWidths) {
-    const next = { ...columnWidths, ...width }
+  function resizeColumns(widths: DraggedWidths) {
+    const next = { ...columnWidths, ...widths }
     setColumnWidths(next)
     saveColumnWidths(next)
   }
@@ -800,8 +800,8 @@ export default function Deliberation() {
           </div>
         )}
 
-        <ColumnDivider column="list" onResize={(list) => resizeColumn({ list })} />
-        {showRightRail && <ColumnDivider column="side" onResize={(side) => resizeColumn({ side })} />}
+        <ColumnDivider column="list" onResize={resizeColumns} />
+        {showRightRail && <ColumnDivider column="side" onResize={resizeColumns} />}
       </div>
       )}
 

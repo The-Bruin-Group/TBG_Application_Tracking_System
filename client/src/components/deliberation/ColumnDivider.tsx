@@ -1,15 +1,19 @@
 import { useRef, type PointerEvent } from 'react'
-import { draggedWidth } from '../../lib/columnWidths'
+import { type DraggedWidths, draggedWidth } from '../../lib/columnWidths'
 
 /**
  * The gap beside one of Deliberation's side columns, dragged to resize it.
  *
  * While dragging it sets the width on the grid directly, so the whole page does
- * not render again for every pixel. `onResize` gets the width once, at the end.
+ * not render again for every pixel. `onResize` gets the widths once, at the end.
+ *
+ * Both columns' widths are set, starting from what is on screen. A small window
+ * shows them narrower than they were saved, and measuring one column against the
+ * other's saved width would make it stick or jump.
  * Mouse and touch only, so assistive tech is not told about it.
  */
-export function ColumnDivider({ column, onResize }: { column: 'list' | 'side'; onResize: (width: number) => void }) {
-  const drag = useRef<{ x: number; width: number; middle: number; now: number | null } | null>(null)
+export function ColumnDivider({ column, onResize }: { column: 'list' | 'side'; onResize: (widths: DraggedWidths) => void }) {
+  const drag = useRef<{ x: number; shown: DraggedWidths; middle: number; now: DraggedWidths | null } | null>(null)
 
   function start(event: PointerEvent<HTMLDivElement>) {
     const grid = event.currentTarget.parentElement
@@ -17,21 +21,27 @@ export function ColumnDivider({ column, onResize }: { column: 'list' | 'side'; o
     // Stops the drag from selecting text.
     event.preventDefault()
     event.currentTarget.setPointerCapture(event.pointerId)
-    // What is on screen, which a small window can make narrower than what was saved.
-    const [list, middle, side] = getComputedStyle(grid).gridTemplateColumns.split(' ').map(parseFloat)
-    drag.current = { x: event.clientX, width: column === 'list' ? list : side, middle, now: null }
+    // No third column when the side panel is hidden or under the list.
+    const [list, middle, side] = getComputedStyle(grid)
+      .gridTemplateColumns.split(' ')
+      .map((width) => Math.floor(parseFloat(width)))
+    drag.current = { x: event.clientX, shown: side ? { list, side } : { list }, middle, now: null }
   }
 
   function move(event: PointerEvent<HTMLDivElement>) {
     if (!drag.current) return
-    drag.current.now = draggedWidth(column, drag.current, event.clientX - drag.current.x)
-    event.currentTarget.parentElement?.style.setProperty(`--${column}-width`, `${drag.current.now}px`)
+    const { x, shown, middle } = drag.current
+    const now = { ...shown, [column]: draggedWidth(column, { width: shown[column] ?? 0, middle }, event.clientX - x) }
+    drag.current.now = now
+    for (const [name, width] of Object.entries(now)) {
+      event.currentTarget.parentElement?.style.setProperty(`--${name}-width`, `${width}px`)
+    }
   }
 
   function end() {
-    const width = drag.current?.now
+    const widths = drag.current?.now
     drag.current = null
-    if (width) onResize(width)
+    if (widths) onResize(widths)
   }
 
   return (
