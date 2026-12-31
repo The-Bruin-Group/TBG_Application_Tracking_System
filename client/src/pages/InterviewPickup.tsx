@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { setInterviewer, type BookedInterview } from '../api/interviews'
-import { Button, Card, EmptyState, SectionHeading, Spinner } from '../components/ui'
+import { Button, Card, EmptyState, LoadError, SectionHeading, Spinner } from '../components/ui'
 import { useCycle } from '../context/CycleContext'
 import { useAuthedSession } from '../context/SessionContext'
 import { byInterviewDay, interviewTimeRange, interviewsOverlap } from '../lib/interviews'
@@ -35,12 +35,7 @@ export default function InterviewPickup() {
     return (
       <Card>
         {isError ? (
-          <div className="flex flex-col items-center gap-3 py-8 text-sm text-slate-600">
-            <p>Could not load the interviews.</p>
-            <Button variant="secondary" size="sm" onClick={() => void refetch()}>
-              Retry
-            </Button>
-          </div>
+          <LoadError title="Couldn't load the interviews" onRetry={() => void refetch()} />
         ) : (
           <Spinner label="Loading interviews" />
         )}
@@ -72,14 +67,10 @@ export default function InterviewPickup() {
     <div className="space-y-6">
       <SectionHeading
         title={pageTitle('/interviews')!}
-        subtitle={`You're on ${mine.length} · ${unstaffed} without an interviewer`}
+        subtitle={`You’re on ${mine.length}. ${unstaffed === 0 ? 'Every interview has someone.' : `${unstaffed} still ${unstaffed === 1 ? 'needs' : 'need'} someone.`} All times are Los Angeles time.`}
       />
-      <p className="text-sm text-slate-600">
-        Pick up the interviews you can make. If the applicant changes the time, you’re taken off, so check back. All times
-        are Los Angeles time.
-      </p>
       {error && (
-        <p role="alert" className="rounded-xl border border-danger/30 bg-danger-bg px-5 py-3 text-sm text-danger-fg">
+        <p role="alert" className="rounded-xl bg-danger-bg px-5 py-3 text-sm text-danger-fg">
           {error}
         </p>
       )}
@@ -90,35 +81,27 @@ export default function InterviewPickup() {
         </Card>
       ) : (
         byInterviewDay(shown).map(([day, interviews]) => (
-          <Card key={day} className="px-5 py-4">
-            <h2 className="text-sm font-semibold text-slate-900">{day}</h2>
-            <ul className="mt-2 divide-y divide-slate-100">
+          <Card key={day} className="px-7 py-6">
+            <h2 className="text-base font-semibold text-slate-900">{day}</h2>
+            <ul className="mt-1.5 divide-y divide-slate-100 text-sm">
               {interviews.map((i) => {
                 const on = isMine(i)
                 const started = Date.parse(i.starts_at) <= Date.now()
                 const clash = !on && mine.some((m) => interviewsOverlap(m, i))
                 return (
-                  <li key={i.application_id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-3">
-                    <div className="min-w-0">
-                      <p className="text-sm font-medium text-slate-800">
-                        <span className="tabular">{interviewTimeRange(i.starts_at, i.minutes)}</span> · {i.full_name}
-                      </p>
-                      <p className="text-xs text-slate-500">
-                        {[
-                          i.location,
-                          i.interviewers.map((p) => (p.user_id === user.id ? 'You' : p.full_name)).join(', '),
-                        ]
-                          .filter(Boolean)
-                          .join(' · ')}
-                      </p>
+                  <li key={i.application_id} className="flex flex-wrap items-center gap-x-6 gap-y-1.5 py-3.5">
+                    <span className="w-36 shrink-0 text-slate-700 tabular">{interviewTimeRange(i.starts_at, i.minutes)}</span>
+                    <div className="min-w-40 flex-1">
+                      <p className="font-semibold text-slate-900">{i.full_name}</p>
+                      {i.location && <p className="text-slate-600">{i.location}</p>}
                     </div>
-                    <div className="flex items-center gap-3">
-                      {i.interviewers.length === 0 && (
-                        <span className="text-xs font-medium text-warning-fg">Nobody yet</span>
-                      )}
+                    <span className={`min-w-32 ${i.interviewers.length === 0 ? 'font-medium text-warning-fg' : 'text-slate-700'}`}>
+                      {i.interviewers.map((p) => (p.user_id === user.id ? 'You' : p.full_name)).join(', ') || 'Needs someone'}
+                    </span>
+                    <span className="flex w-28 justify-end max-sm:ml-auto">
                       {started ? null : on ? (
                         <Button
-                          variant="secondary"
+                          variant="ghost"
                           size="sm"
                           disabled={busy}
                           aria-label={`Drop ${i.full_name}'s interview`}
@@ -127,9 +110,10 @@ export default function InterviewPickup() {
                           Drop
                         </Button>
                       ) : clash ? (
-                        <span className="text-xs text-slate-500">Overlaps yours</span>
+                        <span className="text-slate-600">Overlaps yours</span>
                       ) : (
                         <Button
+                          variant="secondary"
                           size="sm"
                           disabled={busy}
                           aria-label={`Pick up ${i.full_name}'s interview`}
@@ -138,7 +122,7 @@ export default function InterviewPickup() {
                           Pick up
                         </Button>
                       )}
-                    </div>
+                    </span>
                   </li>
                 )
               })}
@@ -146,6 +130,10 @@ export default function InterviewPickup() {
           </Card>
         ))
       )}
+
+      <p className="text-sm text-slate-600">
+        Pick up the interviews you can make. If an applicant changes their time, you’re taken off that interview, so check back.
+      </p>
     </div>
   )
 }

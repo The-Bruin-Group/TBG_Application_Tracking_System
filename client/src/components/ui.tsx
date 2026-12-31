@@ -11,6 +11,7 @@ import { roundLabel } from '../types'
 import { useCycle } from '../context/CycleContext'
 import { useBodyScrollLock } from '../lib/useBodyScrollLock'
 import { avatarSrc } from '../lib/headshots'
+import { SearchIcon } from './icons'
 
 /** Small shared primitives. Kept in one file until any of them earns its own. */
 
@@ -217,6 +218,58 @@ export function Tag({ tone = 'neutral', children }: { tone?: 'neutral' | 'good' 
     info: 'bg-bruin-100 text-bruin-800',
   }
   return <span className={`${TAG} ${tones[tone]}`}>{children}</span>
+}
+
+/** A filter you turn on and off. */
+export function Chip({ on, onClick, title, children }: { on: boolean; onClick: () => void; title?: string; children: ReactNode }) {
+  return (
+    <button
+      type="button"
+      aria-pressed={on}
+      onClick={onClick}
+      title={title}
+      className={`h-11 shrink-0 cursor-pointer rounded-lg border px-3.5 text-sm font-medium whitespace-nowrap md:h-[34px] ${
+        on ? 'border-bruin-100 bg-bruin-100 text-bruin-800' : 'border-slate-400 text-slate-700 hover:bg-card'
+      }`}
+    >
+      {on && <span aria-hidden>✓ </span>}
+      {children}
+    </button>
+  )
+}
+
+export function SearchBox({
+  label,
+  value,
+  onChange,
+  placeholder,
+  outlined = false,
+  className = '',
+}: {
+  /** What it searches, for screen readers. */
+  label: string
+  value: string
+  onChange: (value: string) => void
+  placeholder: string
+  /** On a card or panel, which has nothing behind the box to set it apart. */
+  outlined?: boolean
+  className?: string
+}) {
+  return (
+    <label
+      className={`flex h-11 w-full items-center gap-2.5 rounded-full px-4 text-slate-500 ${outlined ? 'border border-slate-300 bg-field' : 'bg-card shadow-sm'} focus-within:ring-2 focus-within:ring-bruin-500 md:max-w-[30rem] ${className}`}
+    >
+      <SearchIcon />
+      <input
+        type="search"
+        aria-label={label}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        placeholder={placeholder}
+        className="min-w-0 flex-1 bg-transparent text-base text-slate-900 outline-none focus-visible:shadow-none md:text-sm"
+      />
+    </label>
+  )
 }
 
 /** How much of something is done. The number is always written beside it too. */

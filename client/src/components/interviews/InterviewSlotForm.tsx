@@ -38,10 +38,10 @@ export function InterviewSlotForm({ cycleId, onAdded }: { cycleId: string; onAdd
   }
 
   return (
-    <Card className="px-5 py-4">
+    <Card className="px-7 py-6">
       <form onSubmit={handleSubmit} className="space-y-4">
-        <h2 className="text-sm font-semibold text-slate-900">Add times</h2>
-        <div className="grid grid-cols-2 gap-3 lg:grid-cols-3">
+        <h2 className="text-base font-semibold text-slate-900">Add times</h2>
+        <div className="grid grid-cols-2 gap-x-5 gap-y-4 lg:grid-cols-3">
           <label className={labelClass}>
             Date
             <input type="date" required value={date} onChange={(e) => setDate(e.target.value)} disabled={saving} className={inputClass} />
@@ -80,7 +80,7 @@ export function InterviewSlotForm({ cycleId, onAdded }: { cycleId: string; onAdd
           </p>
         )}
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <p className="text-xs text-slate-500">
+          <p className="text-sm text-slate-600">
             {!complete
               ? 'Times are Los Angeles time.'
               : starts.length === 0
@@ -89,7 +89,7 @@ export function InterviewSlotForm({ cycleId, onAdded }: { cycleId: string; onAdd
                   ? `That makes ${starts.length} times. Add ${MAX_TIMES} or fewer at once.`
                   : `${starts.length} time${starts.length === 1 ? '' : 's'}, room for ${starts.length * capacity} applicant${starts.length * capacity === 1 ? '' : 's'}.`}
           </p>
-          <Button type="submit" size="sm" disabled={saving || starts.length === 0 || starts.length > MAX_TIMES}>
+          <Button type="submit" disabled={saving || starts.length === 0 || starts.length > MAX_TIMES}>
             {saving ? 'Adding…' : 'Add times'}
           </Button>
         </div>

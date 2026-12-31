@@ -4,7 +4,7 @@ import { interviewTimeRange } from '../../lib/interviews'
 import { inputClass, labelClass } from '../formClasses'
 import { SlotPicker } from '../interviews/SlotPicker'
 import { GoneTag } from '../GoneTag'
-import { Button } from '../ui'
+import { Button, Tag } from '../ui'
 
 /** One session on the admin page: its place, and who picked it. */
 export function SessionRow({
@@ -28,23 +28,21 @@ export function SessionRow({
   const time = interviewTimeRange(session.starts_at, session.minutes)
 
   return (
-    <li className="space-y-3 py-3">
+    <li className="space-y-3 py-4 text-sm">
       <div className="flex items-start justify-between gap-x-4 gap-y-2 max-sm:flex-wrap">
         <div className="min-w-0 wrap-anywhere">
-          <p className="text-sm font-medium text-slate-800 tabular">
+          <p className="flex flex-wrap items-center gap-2 font-semibold text-slate-900 tabular">
             {time}
-            {session.is_makeup && (
-              <span className="ml-2 rounded-full bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-600">Make-up</span>
-            )}
+            {session.is_makeup && <Tag>Make-up</Tag>}
           </p>
-          <p className="text-xs text-slate-500">
+          <p className="text-slate-600">
             {[session.location, `${session.applicants.filter((a) => a.gone !== 'withdrawn').length} signed up`].filter(Boolean).join(' · ')}
           </p>
         </div>
         {!editing && (
-          <div className="flex shrink-0 gap-2">
+          <div className="-mr-3 flex shrink-0">
             <Button
-              variant="secondary"
+              variant="ghost"
               size="sm"
               disabled={disabled}
               aria-label={`Edit the ${time} session`}
@@ -56,7 +54,7 @@ export function SessionRow({
               Edit
             </Button>
             {session.applicants.length === 0 && (
-              <Button variant="secondary" size="sm" disabled={disabled} aria-label={`Delete the ${time} session`} onClick={onDelete}>
+              <Button variant="ghost" size="sm" disabled={disabled} aria-label={`Delete the ${time} session`} onClick={onDelete}>
                 Delete
               </Button>
             )}
@@ -94,11 +92,11 @@ export function SessionRow({
 
       {session.applicants.length > 0 && (
         <details>
-          <summary className="cursor-pointer text-xs font-semibold text-bruin-800">Who’s coming</summary>
+          <summary className="cursor-pointer font-medium text-bruin-800">Who’s coming</summary>
           <ul className="mt-2 divide-y divide-slate-100">
             {session.applicants.map((person) => (
               <li key={person.application_id} className="flex flex-wrap items-center justify-between gap-2 py-2">
-                <span className="text-sm text-slate-800">
+                <span className="text-slate-900">
                   {person.full_name}
                   {person.gone && <GoneTag gone={person.gone} />}
                 </span>
@@ -112,7 +110,7 @@ export function SessionRow({
                       onPick={(id) => onMove(person, id)}
                     />
                     <Button
-                      variant="secondary"
+                      variant="ghost"
                       size="sm"
                       disabled={disabled}
                       aria-label={`Take ${person.full_name} out`}

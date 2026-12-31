@@ -1,221 +1,107 @@
+import type { ReactNode } from 'react'
 import type { PairwiseAssignmentSummary } from '../../types'
-import { Card, ProgressBar } from '../ui'
-import { CheckIcon, ClockIcon } from '../icons'
+import { Button, Card, Meter } from '../ui'
 
-export function Metric({ label, value }: { label: string; value: number }) {
-  return (
-    <Card className="px-5 py-4">
-      <div className="text-xs font-semibold text-slate-500">
-        {label}
-      </div>
-      <div className="mt-1 tabular text-2xl font-semibold text-slate-900">
-        {Number.isInteger(value) ? value : value.toFixed(0)}
-      </div>
-    </Card>
-  )
-}
+const people = (n: number) => `${n} ${n === 1 ? 'person' : 'people'}`
 
-export function CoverageBadge({
-  assigned,
-  judged,
-  target,
-  uncertainty,
-}: {
-  /** Comparisons this candidate is assigned (judged or not) — what they "get". */
-  assigned: number
-  /** Of those, how many have been submitted/judged so far. */
-  judged: number
-  /** Coverage goal from the generator input, for the low-coverage threshold. */
-  target: number
-  uncertainty: number
-}) {
-  const lowCoverage = assigned < target
-  return (
-    <span
-      className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-semibold ${
-        lowCoverage
-          ? 'border-warning/30 bg-warning-bg text-warning-fg'
-          : 'border-success/30 bg-success-bg text-success-fg'
-      }`}
-      title={`${judged} of ${assigned} judged · uncertainty ±${uncertainty.toFixed(2)}`}
-    >
-      <span className="tabular">{assigned}</span> comparison{assigned === 1 ? '' : 's'}
-    </span>
-  )
-}
-
-/**
- * Reads the pairwise coverage summary and says, in plain language, whether the
- * pool can be ranked yet and what to do about it — leading with a verdict, then
- * two progress meters (coverage and connectivity) and per-reviewer progress,
- * rather than raw graph-theory counts.
- */
-export function PairwiseCoverageSummary({
-  summary,
-  lastSummary,
-  onOffloadReviewer,
-}: {
-  summary: PairwiseAssignmentSummary
-  lastSummary: PairwiseAssignmentSummary | null
-  onOffloadReviewer?: (reviewerId: string, reviewerName: string) => Promise<void> | void
-}) {
+/** Whether everyone can be ranked yet, and in plain words what is missing if not. */
+export function coverageVerdict(summary: PairwiseAssignmentSummary) {
   const total = summary.total_applicants
   const under = summary.low_coverage_applicant_ids.length
-  const covered = Math.max(0, total - under)
-  const gaps = summary.disconnected_groups
   const cutOff = summary.disconnected_applicant_ids.length
-  const target = summary.target_comparisons_per_applicant
-  const ready = total > 0 && gaps === 0 && under === 0
+  const gaps = summary.disconnected_groups > 0
+  if (total > 0 && !gaps && under === 0) {
+    return { title: 'Ready to rank', detail: 'Everyone has enough comparisons and is connected to the rest of their pool.' }
+  }
+  const missing = [
+    gaps && `${people(cutOff)} can’t be ranked against the rest of their pool`,
+    under > 0 && `${people(under)} ${under === 1 ? 'needs' : 'need'} more comparisons`,
+  ].filter(Boolean)
+  return {
+    title: 'Not ready to rank yet',
+    detail: missing.length > 0 ? `${missing.join(', and ')}. Generate more to close the gap.` : 'Nobody is in this round yet.',
+  }
+}
 
-  const assigned = summary.total
-  const judged = summary.submitted
-  const judgedPct = assigned > 0 ? Math.round((judged / assigned) * 100) : 0
-
+/** The two things ranking needs, each against its goal. */
+export function CoverageMeters({ summary }: { summary: PairwiseAssignmentSummary }) {
+  const total = summary.total_applicants
+  const covered = Math.max(0, total - summary.low_coverage_applicant_ids.length)
+  const connected = total - summary.disconnected_applicant_ids.length
   return (
-    <div className="space-y-5">
-      {/* Verdict — the one-line answer */}
-      <div
-        className={`rounded-xl border p-4 ${
-          ready ? 'border-success/30 bg-success-bg' : 'border-warning/30 bg-warning-bg'
-        }`}
-      >
-        <div
-          className={`flex items-center gap-2 text-sm font-semibold ${
-            ready ? 'text-success-fg' : 'text-warning-fg'
-          }`}
-        >
-          {ready ? <CheckIcon /> : <ClockIcon />}
-          {ready ? 'Ready to rank' : 'Not ready to rank yet'}
-        </div>
-        <p
-          className={`mt-1 text-xs leading-relaxed ${
-            ready ? 'text-success-fg' : 'text-warning-fg'
-          }`}
-        >
-          {ready ? (
-            'Every candidate has enough comparisons and is connected to the rest of their pool.'
-          ) : (
-            <>
-              {gaps > 0 && (
-                <>
-                  <strong>
-                    {cutOff} candidate{cutOff === 1 ? '' : 's'}
-                  </strong>{' '}
-                  can’t be ranked against the rest of their pool yet
-                  {under > 0 ? ', and ' : '. '}
-                </>
-              )}
-              {under > 0 && (
-                <>
-                  <strong>
-                    {under} candidate{under === 1 ? '' : 's'}
-                  </strong>{' '}
-                  still {under === 1 ? 'needs' : 'need'} more comparisons.{' '}
-                </>
-              )}
-              Generate more assignments to close the gap.
-            </>
-          )}
-        </p>
-        {lastSummary && lastSummary.moved !== undefined ? (
-          <p className="mt-2 flex items-center gap-1.5 text-xs font-medium text-success-fg">
-            <CheckIcon /> Rebalanced {lastSummary.moved} reviewer assignment
-            {lastSummary.moved === 1 ? '' : 's'} just now.
-          </p>
-        ) : (
-          lastSummary && (
-            <p className="mt-2 flex items-center gap-1.5 text-xs font-medium text-success-fg">
-              <CheckIcon /> Created {lastSummary.created} new comparison
-              {lastSummary.created === 1 ? '' : 's'} just now.
-            </p>
-          )
-        )}
+    <div className="grid gap-x-10 gap-y-6 sm:grid-cols-2">
+      <Coverage label="Have enough comparisons" value={covered} total={total}>
+        The goal is {summary.target_comparisons_per_applicant} or more each.
+      </Coverage>
+      <Coverage label="Connected to their pool" value={connected} total={total}>
+        Freshmen and older students are ranked separately.
+      </Coverage>
+    </div>
+  )
+}
+
+function Coverage({ label, value, total, children }: { label: string; value: number; total: number; children: ReactNode }) {
+  return (
+    <div>
+      <div className="mb-2 flex items-baseline justify-between gap-3 text-sm">
+        <span className="font-medium text-slate-900">{label}</span>
+        <span className="tabular text-slate-700">
+          {value} of {total}
+        </span>
       </div>
+      <Meter value={value} total={total} label={`${label}: ${value} of ${total}`} />
+      <p className="mt-1.5 text-xs text-slate-600">{children}</p>
+    </div>
+  )
+}
 
-      {/* Two progress meters, each against its goal */}
-      <div className="grid gap-5 sm:grid-cols-2">
-        <div>
-          <div className="mb-1.5 flex items-baseline justify-between text-xs">
-            <span className="font-semibold text-slate-700">Enough comparisons</span>
-            <span className="tabular text-slate-500">
-              {covered} / {total} candidates
-            </span>
-          </div>
-          <ProgressBar
-            total={total}
-            segments={[{ value: covered, className: 'bg-bruin-500', label: 'Covered' }]}
-          />
-          <div className="mt-1 text-xs text-slate-500">
-            Goal: every candidate at {target}+ comparisons
-          </div>
-        </div>
-
-        <div>
-          <div className="mb-1.5 flex items-baseline justify-between text-xs">
-            <span className="font-semibold text-slate-700">Connected to their pool</span>
-            <span className="tabular text-slate-500">
-              {total - cutOff} / {total} candidates
-            </span>
-          </div>
-          <ProgressBar
-            total={total}
-            segments={[
-              {
-                value: total - cutOff,
-                className: ready ? 'bg-success' : 'bg-bruin-500',
-                label: 'Connected',
-              },
-            ]}
-          />
-          <div className="mt-1 text-xs text-slate-500">
-            Freshmen and older students are ranked separately
-          </div>
-        </div>
+/** How far each reviewer is, with a way to hand on what someone won't get to. */
+export function ReviewerProgress({
+  summary,
+  onOffload,
+}: {
+  summary: PairwiseAssignmentSummary
+  onOffload: (reviewerId: string, reviewerName: string) => void
+}) {
+  return (
+    <Card className="px-7 py-6">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+        <h2 className="text-base font-semibold text-slate-900">Reviewers</h2>
+        <span className="text-sm tabular text-slate-700">
+          {summary.submitted} of {summary.total} comparisons done
+        </span>
       </div>
-
-      {/* Reviewing progress */}
-      <div>
-        <div className="mb-2 flex items-baseline justify-between">
-          <span className="text-xs font-semibold text-slate-700">Reviewing progress</span>
-          <span className="tabular text-xs text-slate-500">
-            {judged} of {assigned} comparisons judged ({judgedPct}%)
-          </span>
-        </div>
-        {summary.reviewer_load.length === 0 ? (
-          <p className="rounded-lg border border-slate-200 px-3 py-4 text-center text-sm text-slate-500">
-            No active reviewers found.
-          </p>
-        ) : (
-          <div className="space-y-2.5 rounded-lg border border-slate-200 p-3">
-            {summary.reviewer_load.map((row) => (
-              <div key={row.reviewer.id} className="flex items-center gap-3">
-                <span className="w-32 shrink-0 truncate text-sm font-medium text-slate-800">
-                  {row.reviewer.full_name}
-                </span>
-                <div className="flex-1">
-                  <ProgressBar
-                    total={row.assigned}
-                    segments={[{ value: row.submitted, className: 'bg-success', label: 'Judged' }]}
-                  />
-                </div>
-                <span className="w-24 shrink-0 text-right tabular text-xs text-slate-500">
-                  {row.submitted} / {row.assigned} done
-                </span>
-                {onOffloadReviewer && row.assigned > row.submitted && (
-                  <button
-                    type="button"
-                    onClick={() => onOffloadReviewer(row.reviewer.id, row.reviewer.full_name)}
-                    className="shrink-0 rounded-md border border-warning/30 bg-warning-bg px-2 py-1 text-xs font-semibold text-warning-fg hover:bg-warning/20 transition shadow-2xs cursor-pointer"
-                    title="Reassign unsubmitted comparisons to other active reviewers"
+      {summary.reviewer_load.length === 0 ? (
+        <p className="mt-2 text-sm text-slate-600">Nobody has comparisons yet.</p>
+      ) : (
+        <ul className="mt-1.5 divide-y divide-slate-100 text-sm">
+          {summary.reviewer_load.map(({ reviewer, assigned, submitted }) => (
+            <li key={reviewer.id} className="flex flex-wrap items-center gap-x-5 gap-y-1.5 py-2.5">
+              <span className="w-40 truncate font-medium text-slate-900">{reviewer.full_name}</span>
+              <div className="min-w-32 flex-1">
+                <Meter value={submitted} total={assigned} label={`${reviewer.full_name}: ${submitted} of ${assigned}`} />
+              </div>
+              <span className="w-16 text-right tabular text-slate-700">
+                {submitted} of {assigned}
+              </span>
+              <span className="flex w-40 justify-end">
+                {assigned > submitted ? (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => onOffload(reviewer.id, reviewer.full_name)}
+                    title="Give the comparisons they haven’t done to the other reviewers"
                   >
                     Offload backlog
-                  </button>
+                  </Button>
+                ) : (
+                  assigned > 0 && <span className="pr-4 text-success-fg">All done</span>
                 )}
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
-    </div>
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Card>
   )
 }

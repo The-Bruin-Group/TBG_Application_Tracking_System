@@ -8,10 +8,11 @@ import {
   updateSession,
 } from '../api/sessions'
 import { ActionMessage } from '../components/ActionMessage'
-import { SlotPicker } from '../components/interviews/SlotPicker'
+import { SignupToggle } from '../components/interviews/SignupToggle'
+import { UnplacedPeople } from '../components/interviews/UnplacedPeople'
 import { SessionForm } from '../components/sessions/SessionForm'
 import { SessionRow } from '../components/sessions/SessionRow'
-import { Button, Card, EmptyState, SectionHeading, Spinner } from '../components/ui'
+import { Button, Card, EmptyState, LoadError, SectionHeading, Spinner } from '../components/ui'
 import { useCycle } from '../context/CycleContext'
 import { byInterviewDay, interviewDay, interviewTimeRange } from '../lib/interviews'
 import { pageTitle } from '../lib/pageTitles'
@@ -30,6 +31,8 @@ export default function Sessions() {
     refetchOnWindowFocus: true,
   })
   const [busy, setBusy] = useState(false)
+  // Null until pressed: the form starts open when there is nothing else here.
+  const [formOpen, setFormOpen] = useState<boolean | null>(null)
   const [message, setMessage] = useState<{ text: string; failed: boolean } | null>(null)
 
   if (!cycle || !stage) {
@@ -43,12 +46,7 @@ export default function Sessions() {
     return (
       <Card>
         {loadError ? (
-          <div className="flex flex-col items-center gap-3 py-8 text-sm text-slate-600">
-            <p>Could not load the sessions.</p>
-            <Button variant="secondary" size="sm" onClick={() => void refetch()}>
-              Retry
-            </Button>
-          </div>
+          <LoadError title="Couldn't load the sessions" onRetry={() => void refetch()} />
         ) : (
           <Spinner label="Loading sessions" />
         )}
@@ -100,107 +98,100 @@ export default function Sessions() {
     )
   }
 
+  const days = byInterviewDay(sessions)
+  const adding = formOpen ?? sessions.length === 0
+
   return (
     <div className="space-y-6">
       <SectionHeading
         title={pageTitle('/sessions', stage)!}
-        subtitle={`${signedUp} signed up · ${unsigned.length} still to pick`}
-      />
-
-      <Card className="px-5 py-4">
-        <h2 className="text-sm font-semibold text-slate-900">Applicant sign-up</h2>
-        <p className="mt-0.5 text-xs text-slate-500">
-          While it’s open, applicants pick one session on their status page and can change it until 24 hours before.
-        </p>
-        <ul className="mt-2 divide-y divide-slate-100">
-          {kinds.map((kind) => (
-            <li key={kind.label} className="flex flex-wrap items-center justify-between gap-3 py-2.5">
-              <span className="text-sm text-slate-800">
-                {kind.label}{' '}
-                <span className={`text-xs font-semibold ${kind.open ? 'text-success-fg' : 'text-slate-500'}`}>
-                  {kind.open ? 'Open' : 'Closed'}
-                </span>
-              </span>
-              <Button
-                variant={kind.open ? 'secondary' : 'primary'}
-                size="sm"
+        subtitle={`${signedUp} signed up, ${unsigned.length} still to pick`}
+        action={
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+            {kinds.map((kind) => (
+              <SignupToggle
+                key={kind.label}
+                kind={kind.label}
+                open={kind.open}
+                showKind={kinds.length > 1}
                 disabled={busy || (!kind.open && !sessions.some((s) => s.is_makeup === kind.isMakeup))}
-                aria-label={`${kind.open ? 'Close' : 'Open'} ${kind.label} sign-up`}
-                onClick={() =>
-                  run(
+                onToggle={() =>
+                  void run(
                     () => setSessionsOpen({ cycle_id: cycle.id, stage, is_makeup: kind.isMakeup, open: !kind.open }),
                     kind.open
                       ? `${kind.label} sign-up is closed. Everyone signed up keeps their session.`
                       : `${kind.label} sign-up is open. Let applicants know; the system doesn't email them.`,
                   )
                 }
-              >
-                {kind.open ? 'Close sign-up' : 'Open sign-up'}
-              </Button>
-            </li>
-          ))}
-        </ul>
-      </Card>
+              />
+            ))}
+            <Button aria-expanded={adding} onClick={() => setFormOpen(!adding)}>
+              {adding ? 'Done adding' : 'Add a session'}
+            </Button>
+          </div>
+        }
+      />
 
       {message && <ActionMessage {...message} />}
 
-      <SessionForm
-        key={stage}
-        cycleId={cycle.id}
-        stage={stage}
-        onAdded={async (text) => {
-          setMessage({ text, failed: false })
-          await reload()
-        }}
-      />
+      {adding && (
+        <SessionForm
+          key={stage}
+          cycleId={cycle.id}
+          stage={stage}
+          onAdded={async (text) => {
+            // Stays open: sessions are usually added a few at a time.
+            setFormOpen(true)
+            setMessage({ text, failed: false })
+            await reload()
+          }}
+        />
+      )}
 
       {sessions.length === 0 ? (
         <Card>
           <EmptyState title="No sessions yet" hint="Add the first one above, then open sign-up." />
         </Card>
       ) : (
-        byInterviewDay(sessions).map(([day, daySessions]) => (
-          <Card key={day} className="px-5 py-4">
-            <h2 className="text-sm font-semibold text-slate-900">{day}</h2>
-            <ul className="mt-2 divide-y divide-slate-100">
-              {daySessions.map((session) => (
-                <SessionRow
-                  key={session.id}
-                  session={session}
-                  others={upcoming.filter((s) => s.id !== session.id)}
-                  disabled={busy}
-                  onSave={(input) => run(() => updateSession(session.id, input), 'Saved.')}
-                  onDelete={() => void run(() => deleteSession(session.id), 'Deleted the session.')}
-                  onMove={(person, id) => void place(person, id)}
-                />
-              ))}
-            </ul>
-          </Card>
-        ))
+        <div className={`grid items-start gap-6 ${unsigned.length > 0 ? 'xl:grid-cols-[minmax(0,1fr)_400px]' : ''}`}>
+          <div className="space-y-6">
+            {days.map(([day, daySessions]) => (
+              <Card key={day} className="px-7 py-6">
+                <h2 className="text-base font-semibold text-slate-900">{day}</h2>
+                <ul className="mt-1.5 divide-y divide-slate-100">
+                  {daySessions.map((session) => (
+                    <SessionRow
+                      key={session.id}
+                      session={session}
+                      others={upcoming.filter((s) => s.id !== session.id)}
+                      disabled={busy}
+                      onSave={(input) => run(() => updateSession(session.id, input), 'Saved.')}
+                      onDelete={() => void run(() => deleteSession(session.id), 'Deleted the session.')}
+                      onMove={(person, id) => void place(person, id)}
+                    />
+                  ))}
+                </ul>
+              </Card>
+            ))}
+          </div>
+          {unsigned.length > 0 && (
+            <UnplacedPeople
+              title="Still to pick"
+              verb="Place"
+              prompt="Place in…"
+              people={unsigned}
+              slots={upcoming}
+              disabled={busy}
+              onPick={(person, id) => void place(person, id)}
+            />
+          )}
+        </div>
       )}
 
-      {sessions.length > 0 && unsigned.length > 0 && (
-        <Card className="px-5 py-4">
-          <h2 className="text-sm font-semibold text-slate-900">Still to pick ({unsigned.length})</h2>
-          <ul className="mt-2 divide-y divide-slate-100">
-            {unsigned.map((person) => (
-              <li key={person.application_id} className="flex flex-wrap items-center justify-between gap-2 py-2">
-                <span className="min-w-0 text-sm text-slate-800">
-                  {person.full_name}
-                  <span className="block truncate text-xs text-slate-500">{person.email}</span>
-                </span>
-                <SlotPicker
-                  label={`Place ${person.full_name}`}
-                  prompt="Place in…"
-                  slots={upcoming}
-                  disabled={busy}
-                  onPick={(id) => void place(person, id)}
-                />
-              </li>
-            ))}
-          </ul>
-        </Card>
-      )}
+      <p className="text-sm text-slate-600">
+        While sign-up is open, applicants pick one session on their status page and can change it until 24 hours before. Los
+        Angeles time.
+      </p>
     </div>
   )
 }

@@ -5,7 +5,6 @@ import {
   generatePairwiseAssignments,
   getAssignedComparisonCounts,
   getPairwiseSummary,
-  getPoolComparisonCount,
   previewPairwiseAssignments,
   prunePairwiseAssignments,
   reassignReviewerQueue,
@@ -25,21 +24,22 @@ import { type RankingRow } from '../api/scoring'
 import { useCycle } from '../context/CycleContext'
 import {
   GRADE_COHORT_LABELS,
+  roundLabel,
   type Application,
   type GradeCohort,
-  type PairwiseAssignmentSummary,
   type Stage,
 } from '../types'
 import { pageTitle } from '../lib/pageTitles'
 import { toCohortStage } from '../api/deliberation'
 import { COHORT_ORDER, type CohortFilter } from '../lib/rosterFilters'
-import { Card, LoadError, LoadWarning } from '../components/ui'
+import { buttonClass, Card, Chip, LoadError, LoadWarning, SectionHeading } from '../components/ui'
+import { outcomeIn } from '../lib/rosterView'
 import { failedLoads } from '../lib/failedLoads'
 import {
   ApplicationRankingsTable,
   CoffeeChatRankingsTable,
   FinalRoundRankingsTable,
-  Metric,
+  ReviewerProgress,
   PairwiseOperationsPanel,
 } from '../components/rankings'
 
@@ -82,7 +82,7 @@ export default function ApplicationRankings() {
   })
   const { data: apps, isLoading: appsLoading } = appsLoad
 
-  // The cohort dropdown only filters the ranked-pool table below; generation,
+  // The year chips only filter the ranked-pool table below; generation,
   // rebalance, and the coverage summary all operate across every cohort.
   const [cohortFilter, setCohortFilter] = useState<CohortFilter>('all')
 
@@ -131,19 +131,10 @@ export default function ApplicationRankings() {
   })
   const { data: assignedCounts } = assignedCountsLoad
 
-  // 4. Total comparisons generated across all cohorts.
-  const poolCountLoad = useQuery({
-    queryKey: ['pairwise', cycle?.id, 'pool-count'],
-    queryFn: () => getPoolComparisonCount(cycle!.id, 'all'),
-    enabled: pairwiseEnabled,
-  })
-  const { data: poolComparisonCount } = poolCountLoad
-
   const [mode, setMode] = useState<'full' | 'top_up'>('full')
   const [generating, setGenerating] = useState(false)
   const [rebalancing, setRebalancing] = useState(false)
   const [pruning, setPruning] = useState(false)
-  const [lastSummary, setLastSummary] = useState<PairwiseAssignmentSummary | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
   const [actionSuccess, setActionSuccess] = useState<string | null>(null)
 
@@ -372,17 +363,11 @@ export default function ApplicationRankings() {
   const tableFailed = failedLoads<Load>([appsLoad, isApplicationReview ? rankingsLoad : scoresLoad])
   const missing = failedLoads<Load>(
     isApplicationReview
-      ? [assignedCountsLoad, poolCountLoad, teamLoad, signupsLoad, summaryLoad]
+      ? [assignedCountsLoad, teamLoad, signupsLoad, summaryLoad]
       : currentStage === 'coffee_chat'
         ? [coffeeChatAdjustedLoad]
         : [],
   )
-  const tableError = (
-    <Card>
-      <LoadError title="Couldn't load the rankings" onRetry={() => tableFailed.forEach((load) => void load.refetch())} />
-    </Card>
-  )
-
   async function handleGenerateAssignments() {
     if (!cycle) return
     if (effectiveActiveReviewerIds.length === 0) {
@@ -402,12 +387,11 @@ export default function ApplicationRankings() {
         activeReviewerIds: effectiveActiveReviewerIds,
         mode,
       })
-      setLastSummary(summary)
       const per = summary.coveragePlan.coverage
       setActionSuccess(
         summary.created === 0
-          ? `Nothing to add: every candidate already has ${per} comparisons, the most these reviewers can carry. Add reviewers to raise it (up to 12).`
-          : `Created ${summary.created} new comparison${summary.created === 1 ? '' : 's'}, ${per} per candidate.`,
+          ? `Nothing to add: everyone already has ${per} comparisons, the most these reviewers can carry. Add reviewers to raise it (up to 12).`
+          : `Created ${summary.created} new comparison${summary.created === 1 ? '' : 's'}, ${per} per person.`,
       )
       invalidatePairwise()
     } catch (err) {
@@ -536,7 +520,6 @@ export default function ApplicationRankings() {
         targetComparisonsPerApplicant: targetCoverage,
         reviewerIds: effectiveActiveReviewerIds,
       })
-      setLastSummary(summary)
       setActionSuccess(`Rebalanced ${summary.moved ?? 0} assignment${(summary.moved ?? 0) === 1 ? '' : 's'} across reviewers.`)
       invalidatePairwise()
     } catch (err) {
@@ -546,69 +529,53 @@ export default function ApplicationRankings() {
     }
   }
 
-  // Cohort filter — lives in each ranked-table header (its "topbar"), not the page header.
-  const cohortSelect = (
-    <select
-      value={cohortFilter}
-      onChange={(event) => setCohortFilter(event.target.value as CohortFilter)}
-      className="rounded-md border border-slate-300 bg-field px-3 py-1.5 text-xs outline-none focus:border-bruin-500 shadow-xs"
-    >
-      <option value="all">All cohorts</option>
-      {COHORT_ORDER.map((cohort) => (
-        <option key={cohort} value={cohort}>
-          {GRADE_COHORT_LABELS[cohort]}
-        </option>
+  const rows = isApplicationReview ? applicationRows : currentStage === 'coffee_chat' ? coffeeChatRows : finalRoundRows
+  const outcomes = rows.map(({ app }) => outcomeIn(app, currentStage))
+  const count = (match: (outcome: (typeof outcomes)[number], row: (typeof rows)[number]) => boolean) =>
+    outcomes.filter((outcome, i) => match(outcome, rows[i])).length
+  const undecided = count((outcome) => outcome === null)
+  const subtitle = !cycle
+    ? undefined
+    : isApplicationReview
+      ? `Hands out the resume comparisons that rank everyone in ${cycle.name}`
+      : loading || tableFailed.length > 0
+        ? roundLabel(currentStage)
+        : currentStage === 'coffee_chat'
+          ? `${roundLabel(currentStage)} · ${rows.length} in the round, ${coffeeChatRows.filter((r) => r.mean !== null).length} scored, ${undecided} undecided`
+          : `${roundLabel(currentStage)} · ${rows.length} finalists, ${count((outcome) => outcome === 'accepted')} accepted, ${undecided} undecided`
+
+  const yearChips = (
+    <div role="group" aria-label="Year" className="flex gap-2 overflow-x-auto">
+      {(['all', ...COHORT_ORDER] as const).map((cohort) => (
+        <Chip key={cohort} on={cohortFilter === cohort} onClick={() => setCohortFilter(cohort)}>
+          {cohort === 'all' ? 'Everyone' : GRADE_COHORT_LABELS[cohort]}
+        </Chip>
       ))}
-    </select>
+    </div>
   )
 
   return (
     <div className="space-y-6">
-      {/* Header */}
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <div className="flex flex-wrap items-center gap-2.5">
-            <h1 className="text-2xl font-semibold tracking-tight text-bruin-900">
-              {pageTitle('/rankings', currentStage)}
-            </h1>
-          </div>
-          <p className="mt-1 text-sm text-slate-500">
-            {isApplicationReview
-              ? cycle
-                ? `Generate Resume Assignments Here For (${cycle.name}).`
-                : 'Generate Resume Assignments Here'
-              : cycle
-                ? `View Candidate Scores and Rankings Here For (${cycle.name}).`
-                : 'View Candidate Scores Here'}
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-3">
-          {/* Primary Deliberation Mode Entry Button */}
-          <Link
-            to="/deliberation"
-            className="inline-flex items-center gap-2 rounded-lg bg-gold-400 px-4 py-2 text-sm font-semibold text-on-gold shadow-sm transition hover:bg-gold-500"
-          >
-            Begin Deliberation Here
+      <SectionHeading
+        title={pageTitle('/rankings', currentStage)!}
+        subtitle={subtitle}
+        action={
+          <Link to="/deliberation" className={buttonClass(isApplicationReview ? 'secondary' : 'primary')}>
+            Start deliberation
           </Link>
-        </div>
-      </div>
+        }
+      />
 
       {missing.length > 0 && (
         <LoadWarning onRetry={() => missing.forEach((load) => void load.refetch())}>
           {isApplicationReview
             ? 'Some reviewer and coverage numbers didn’t load.'
-            : 'The bias-adjusted scores didn’t load.'}
+            : 'The adjusted scores didn’t load.'}
         </LoadWarning>
       )}
 
-      {/* ========================================================================= */}
-      {/* STAGE 1: APPLICATION (RESUME) ROUND */}
-      {/* ========================================================================= */}
-      {currentStage === 'application' && (
-        <div className="space-y-6">
-
-          {/* Assignment Generator Panel */}
+      {isApplicationReview && (
+        <>
           <PairwiseOperationsPanel
             coveragePlan={coveragePlan}
             mode={mode}
@@ -629,81 +596,45 @@ export default function ApplicationRankings() {
             onRebalance={handleRebalance}
             rebalancing={rebalancing}
             cyclePresent={Boolean(cycle)}
-            poolComparisonCount={poolComparisonCount ?? null}
             actionSuccess={actionSuccess}
             onDismissSuccess={() => setActionSuccess(null)}
             actionError={actionError}
             onDismissError={() => setActionError(null)}
             summaryLoading={summaryLoading}
-            assignmentSummary={assignmentSummary ?? null}
-            lastSummary={lastSummary}
-            onOffloadReviewer={handleOffloadReviewer}
+            summary={assignmentSummary ?? null}
           />
-
-          {/* Rankings Table */}
-          {tableFailed.length > 0 ? (
-            tableError
-          ) : (
-            <ApplicationRankingsTable
-              applicationRows={applicationRows}
-              targetCoverage={targetCoverage}
-              assignedCounts={assignedCounts}
-              cohortSelect={cohortSelect}
-              loading={loading}
-            />
-          )}
-        </div>
+          {assignmentSummary && <ReviewerProgress summary={assignmentSummary} onOffload={handleOffloadReviewer} />}
+        </>
       )}
 
-      {/* ========================================================================= */}
-      {/* STAGE 2: COFFEE CHATS ROUND */}
-      {/* ========================================================================= */}
-      {(currentStage === 'coffee_chat' || currentStage === 'group_showcase') && tableFailed.length > 0 && tableError}
-      {currentStage === 'coffee_chat' && tableFailed.length === 0 && (
-        <div className="space-y-6">
-          <div className="grid gap-4 sm:grid-cols-3">
-            <Metric label="Candidates in Round" value={coffeeChatRows.length} />
-            <Metric
-              label="Scored by Reviewers"
-              value={coffeeChatRows.filter((r) => r.mean !== null).length}
-            />
-            <Metric
-              label="Undecided"
-              value={coffeeChatRows.filter((r) => r.app.status === 'in_progress').length}
-            />
-          </div>
+      <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
+        {isApplicationReview && <h2 className="text-base font-semibold text-slate-900">Ranked so far</h2>}
+        {yearChips}
+      </div>
 
-          <CoffeeChatRankingsTable
-            coffeeChatRows={coffeeChatRows}
-            cohortSelect={cohortSelect}
-            loading={loading}
-          />
-        </div>
+      {tableFailed.length > 0 ? (
+        <Card>
+          <LoadError title="Couldn't load the rankings" onRetry={() => tableFailed.forEach((load) => void load.refetch())} />
+        </Card>
+      ) : isApplicationReview ? (
+        <ApplicationRankingsTable
+          rows={applicationRows}
+          targetCoverage={targetCoverage}
+          assignedCounts={assignedCounts}
+          loading={loading}
+        />
+      ) : currentStage === 'coffee_chat' ? (
+        <CoffeeChatRankingsTable rows={coffeeChatRows} loading={loading} />
+      ) : (
+        <FinalRoundRankingsTable rows={finalRoundRows} loading={loading} />
       )}
 
-      {/* ========================================================================= */}
-      {/* STAGE 3: SHOWCASE & FINAL ROUND */}
-      {/* ========================================================================= */}
-      {currentStage === 'group_showcase' && tableFailed.length === 0 && (
-        <div className="space-y-6">
-          <div className="grid gap-4 sm:grid-cols-3">
-            <Metric label="Finalists" value={finalRoundRows.length} />
-            <Metric
-              label="Selected / Accepted"
-              value={finalRoundRows.filter((r) => r.app.status === 'accepted').length}
-            />
-            <Metric
-              label="Remaining Undecided"
-              value={finalRoundRows.filter((r) => r.app.status === 'in_progress').length}
-            />
-          </div>
-
-          <FinalRoundRankingsTable
-            finalRoundRows={finalRoundRows}
-            cohortSelect={cohortSelect}
-            loading={loading}
-          />
-        </div>
+      {!isApplicationReview && (
+        <p className="text-sm text-slate-600">
+          {currentStage === 'coffee_chat'
+            ? 'Adjusted takes out how strict each scorer is.'
+            : 'Average covers the showcase and the interview.'}
+        </p>
       )}
 
       {/* Pre-Flight Preview Modal */}

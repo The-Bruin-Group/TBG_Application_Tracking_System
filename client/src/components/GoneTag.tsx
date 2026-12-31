@@ -7,7 +7,7 @@ export function GoneTag({ gone }: { gone: 'rejected' | 'withdrawn' }) {
   const rejected = gone === 'rejected'
   return (
     <span
-      className={`ml-2 rounded-full px-2 py-0.5 text-xs font-semibold ${rejected ? 'bg-danger-bg text-danger-fg' : 'bg-slate-100 text-slate-600'}`}
+      className={`ml-2 rounded-lg px-2.5 py-0.5 text-xs font-medium ${rejected ? 'bg-danger-bg text-danger-fg' : 'bg-slate-100 text-slate-600'}`}
       title={rejected ? 'They don’t know yet, so they keep this time' : undefined}
     >
       {rejected ? 'Rejected' : 'Withdrawn'}

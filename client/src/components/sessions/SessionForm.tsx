@@ -51,10 +51,10 @@ export function SessionForm({
   }
 
   return (
-    <Card className="px-5 py-4">
+    <Card className="px-7 py-6">
       <form onSubmit={handleSubmit} className="space-y-4">
-        <h2 className="text-sm font-semibold text-slate-900">Add a session</h2>
-        <div className="grid grid-cols-2 gap-3 lg:grid-cols-3">
+        <h2 className="text-base font-semibold text-slate-900">Add a session</h2>
+        <div className="grid grid-cols-2 gap-x-5 gap-y-4 lg:grid-cols-3">
           {stage === 'coffee_chat' && (
             <label className={labelClass}>
               Kind
@@ -99,8 +99,8 @@ export function SessionForm({
           </p>
         )}
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <p className="text-xs text-slate-500">Times are Los Angeles time.</p>
-          <Button type="submit" size="sm" disabled={saving}>
+          <p className="text-sm text-slate-600">Times are Los Angeles time.</p>
+          <Button type="submit" disabled={saving}>
             {saving ? 'Adding…' : 'Add session'}
           </Button>
         </div>
