@@ -6,12 +6,11 @@ import { Card, linkClass } from '../components/ui'
 /**
  * The privacy policy, open to everyone, signed in or not.
  *
- * It describes what the app does, so it changes with the app: a new form field,
- * a new outside service, or a change to who sees what belongs here too, with a
- * new date. Cloudflare's analytics and bot check are switched on in its
- * dashboard, not in this repository.
+ * It describes what the app does, so it changes with the app: a new form field
+ * belongs here too, with a new date. Cloudflare's analytics and bot check are
+ * switched on in its dashboard, not in this repository.
  */
-const LAST_UPDATED = 'December 30, 2026'
+const LAST_UPDATED = 'December 31, 2026'
 const CONTACT = 'thebruingroup@gmail.com'
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
@@ -48,11 +47,17 @@ export default function Privacy() {
         <p className="mt-1 text-sm text-slate-600">Last updated {LAST_UPDATED}</p>
 
         <Card className="mt-6 space-y-8 px-5 py-6 text-base text-slate-700 sm:px-7">
-          <p>
-            The Bruin Group is a student organization at UCLA. This policy covers our application portal: what we collect
-            when you use it, why, who sees it, and what you can do about it. It does not cover UCLA’s own websites or
-            services.
-          </p>
+          <Section title="Who this covers">
+            <p>
+              This policy covers everyone who uses The Bruin Group’s application portal: people who create an account or
+              apply, and the members and admins who run recruitment. It explains what we collect, why, and what you can
+              do about it.
+            </p>
+            <p>
+              The Bruin Group is a student organization at UCLA. The Bruin Group is responsible for this portal; it is not
+              operated by UCLA. This policy does not cover UCLA’s own websites or services.
+            </p>
+          </Section>
 
           <Section title="What we collect">
             <List>
@@ -70,15 +75,10 @@ export default function Privacy() {
                 attended, and your reason for withdrawing if you give one.
               </li>
               <li>
-                <B>What our team writes:</B> scores, comparisons, votes, notes, referrals and decisions about your
-                application.
+                <B>What our team writes:</B> scores, comparisons, votes, notes and decisions about your application.
               </li>
               <li>
                 <B>Technical information:</B> your IP address, browser, the pages you load and when, and any errors.
-              </li>
-              <li>
-                <B>If you’re a member or admin:</B> your profile photo if you add one, and the reviews and other work you do
-                here.
               </li>
             </List>
             <p>
@@ -93,51 +93,11 @@ export default function Privacy() {
               interviews, and contact you about them. We also use it to keep the portal working and secure, and to improve
               how we recruit.
             </p>
+            <p>
+              We share your information only with the members and admins who help with recruitment, the companies that help
+              us run our site and send our emails, and anyone the law requires.
+            </p>
             <p>We don’t sell your information, and we don’t use it or share it for advertising.</p>
-          </Section>
-
-          <Section title="Who can see it">
-            <List>
-              <li>
-                <B>Members of The Bruin Group</B> who help with recruitment can see your name, email, headshot, application
-                answers, academic details and resume. They can’t see your phone number here.
-              </li>
-              <li>
-                <B>Admins</B> can see everything in your application, including your phone number and what our team has
-                written. They can download lists of applicants to run recruitment.
-              </li>
-              <li>
-                <B>Other applicants</B> can’t see your application.
-              </li>
-            </List>
-            <p>
-              We may also share information if the law requires it, or to protect someone’s safety or the security of the
-              portal.
-            </p>
-          </Section>
-
-          <Section title="Services we rely on">
-            <p>These companies handle some information so the portal can work:</p>
-            <List>
-              <li>
-                <B>Supabase</B> stores accounts, applications and files, and handles signing in.
-              </li>
-              <li>
-                <B>Cloudflare</B> runs the site, protects it from bots and attacks, keeps request logs, and measures visits
-                and page speed.
-              </li>
-              <li>
-                <B>Resend</B> delivers our emails, so it receives your email address and what the email says.
-              </li>
-              <li>
-                <B>Google</B> provides the site’s fonts, so it receives your IP address when a page loads. It also provides
-                our email inbox, and the YouTube videos on the help page for members and admins.
-              </li>
-            </List>
-            <p>
-              Our database is in the United States. If you use the portal from another country, your information will be
-              sent there. Each company handles information under its own privacy policy.
-            </p>
           </Section>
 
           <Section title="Cookies and browser storage">
@@ -147,8 +107,8 @@ export default function Privacy() {
               when you submit or sign out. On a shared computer, sign out when you’re done.
             </p>
             <p>
-              Cloudflare may set a cookie to tell people from bots. Its visit measurements don’t use cookies. We don’t track
-              you across other websites, so the site does not change when your browser sends a “Do Not Track” signal.
+              Cloudflare, the company that runs our site, may set a cookie to tell people from bots. Its visit measurements
+              don’t use cookies. We don’t track you across other websites. We do not respond to Do Not Track signals.
             </p>
           </Section>
 
@@ -171,32 +131,26 @@ export default function Privacy() {
               </li>
               <li>
                 <B>Delete it:</B> choose “Delete account” on your status page. This permanently deletes your account,
-                applications and answers, your uploaded files, and the reviews linked to your application. Members and
-                admins can email us to ask for their account to be deleted.
+                applications and answers, your uploaded files, and the reviews linked to your application.
               </li>
             </List>
             <p>
               Some copies can remain after you delete your account: backups, lists an admin already downloaded, emails
-              already sent, and notes written about a whole group. You can email us to ask about these.
-            </p>
-            <p>
-              You can ask for a copy of your information, a correction or a deletion wherever you live. We may first check
-              that the request really comes from you.
+              already sent, and notes written about a whole group.
             </p>
           </Section>
 
           <Section title="Security">
             <p>
-              The portal uses encrypted connections, keeps uploaded files private, and limits what each person can see by
-              their role. No system is perfectly secure. If a breach affects your information, we will notify you as the law
-              requires.
+              Access is restricted by role, passwords are stored hashed, and uploaded documents are held in
+              access-controlled storage. No system is perfectly secure, and we do not claim otherwise.
             </p>
           </Section>
 
-          <Section title="Children">
+          <Section title="Students and age">
             <p>
-              The portal is for college students and is not meant for children under 13. If you think a child has given us
-              information, email us and we will delete it.
+              This portal is intended for UCLA students. It is not directed at children, and we do not knowingly collect
+              information from anyone under 13.
             </p>
           </Section>
 

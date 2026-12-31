@@ -646,7 +646,7 @@ export default function ApplicationForm() {
                 <Link to="/privacy" target="_blank" className={linkClass}>
                   privacy policy
                 </Link>{' '}
-                explains who sees your application and how to delete it.
+                explains how we use your application and how to delete it.
               </p>
             </>
           }
