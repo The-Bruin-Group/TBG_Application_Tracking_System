@@ -214,3 +214,45 @@ jobs:
               echo "</details>"
             fi
           } >> "$GITHUB_STEP_SUMMARY"
+
+  # What applicants and members must never see, checked in a real browser on the
+  # test season (qa/). Report-only: leave it out of the branch ruleset until it
+  # has gone ten pull requests without a false alarm.
+  hard-rules:
+    name: Hard Rules (browser)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v5
+        with:
+          # The same as the deploy job: wrangler needs a newer one than 22.18.
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Install the test browser
+        run: npx playwright install --with-deps --only-shell chromium
+
+      - name: Build the test season
+        run: npm run qa:setup
+
+      - name: Browser tests
+        run: npm run test:browser
+
+      # Invented people and a throwaway local database, so safe to keep.
+      - name: Keep the recordings of what failed
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: browser-test-report
+          path: |
+            qa/results/browser-report
+            qa/results/browser
+          retention-days: 7
