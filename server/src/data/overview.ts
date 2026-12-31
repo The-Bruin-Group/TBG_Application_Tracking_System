@@ -221,40 +221,27 @@ export async function computeAdminOverview(cycleId: string, db: Db): Promise<Adm
     // -------------------------------------------------------------------------
     // Round 1 Resume Screen: Pairwise Comparison Queue
     // -------------------------------------------------------------------------
-    const { data, error: pwErr } = await db.rpc('pairwise_reviewer_progress', { p_cycle: cycleId })
-    if (pwErr) throw new Error(`Failed to load grader progress for overview: ${pwErr.message}`)
-    pwProg = data ?? []
+    const [progress, counted] = await Promise.all([
+      db.rpc('pairwise_reviewer_progress', { p_cycle: cycleId }),
+      db.rpc('resume_round_counts', { p_cycle: cycleId }),
+    ])
+    if (progress.error) throw new Error(`Failed to load grader progress for overview: ${progress.error.message}`)
+    // Always one row, so no row is a failure and not a round with nothing in it.
+    const counts = counted.data?.[0]
+    if (counted.error || !counts) {
+      throw new Error(`Failed to load comparison counts for overview: ${counted.error?.message ?? 'no counts came back'}`)
+    }
+    pwProg = progress.data ?? []
     graders_total = pwProg.length
     graders_active = pwProg.filter((p: any) => (p.submitted || 0) > 0).length
     graders_not_started = pwProg.filter((p: any) => (p.assigned || 0) > 0 && (p.submitted || 0) === 0).length
     graders_behind = pwProg.filter((p: any) => (p.open || 0) > 0).length
     total_reviews = pwProg.reduce((acc: number, p: any) => acc + (p.submitted || 0), 0)
 
-    const comparisons = await everyRow('comparisons', (from, to) =>
-      db
-        .from('pairwise_comparisons')
-        .select('id, application_a_id, application_b_id, winner_application_id, submitted_at, reviewer_id')
-        .eq('cycle_id', cycleId)
-        .order('id')
-        .range(from, to),
-    )
-    drafts = comparisons.filter((c) => c.submitted_at === null).length
-
-    const evaluatedAppIds = new Set<string>()
-    const assignedAppIds = new Set<string>()
-
-    for (const c of comparisons) {
-      assignedAppIds.add(c.application_a_id)
-      assignedAppIds.add(c.application_b_id)
-      if (c.submitted_at !== null && c.winner_application_id !== null) {
-        evaluatedAppIds.add(c.application_a_id)
-        evaluatedAppIds.add(c.application_b_id)
-      }
-    }
-
-    reviewed = inRoundApps.filter((a) => evaluatedAppIds.has(a.id)).length
+    drafts = counts.drafts
+    reviewed = counts.reviewed
     awaiting_review = Math.max(0, in_round - reviewed)
-    unassignedCount = inRoundApps.filter((a) => !assignedAppIds.has(a.id)).length
+    unassignedCount = counts.unassigned
   } else if (currentStage !== 'decision') {
     // -------------------------------------------------------------------------
     // Interview Rounds: 1-5 Rubric Reviews

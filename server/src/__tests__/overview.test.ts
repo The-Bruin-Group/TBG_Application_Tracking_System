@@ -9,12 +9,13 @@ import { computeAdminOverview } from '../data/overview'
 interface MockDbState {
   cycles: any[]
   applications: any[]
-  pairwise_comparisons: any[]
   reviews: any[]
   review_scores: any[]
   review_assignments: any[]
   round_categories: any[]
   rpc_pairwise_reviewer_progress?: any[] | Error
+  /** What resume_round_counts returns; db/tests/test_resume_round_counts.sql tests the counting. */
+  rpc_resume_round_counts?: any[] | Error
   /** A table whose reads fail. */
   failing?: string
 }
@@ -75,6 +76,10 @@ function createMockSupabase(db: MockDbState) {
         }
         return { data: db.rpc_pairwise_reviewer_progress ?? [], error: null }
       }
+      if (fnName === 'resume_round_counts') {
+        if (db.rpc_resume_round_counts instanceof Error) return { data: null, error: db.rpc_resume_round_counts }
+        return { data: db.rpc_resume_round_counts ?? [{ reviewed: 0, unassigned: 0, drafts: 0 }], error: null }
+      }
       return { data: [], error: null }
     },
   }
@@ -88,7 +93,6 @@ describe('computeAdminOverview', () => {
       const mockSupa = createMockSupabase({
         cycles: [],
         applications: [],
-        pairwise_comparisons: [],
         reviews: [],
         review_scores: [],
         review_assignments: [],
@@ -113,7 +117,6 @@ describe('computeAdminOverview', () => {
       const mockSupa = createMockSupabase({
         cycles: [],
         applications: [],
-        pairwise_comparisons: [],
         reviews: [],
         review_scores: [],
         review_assignments: [],
@@ -123,44 +126,6 @@ describe('computeAdminOverview', () => {
       const res = await computeAdminOverview('non-existent-uuid', mockSupa as any)
       assert.strictEqual(res.applicants, 0)
       assert.strictEqual(res.cycle, undefined)
-    })
-
-    it('reads every comparison, not just the first 1,000 — the old unpaged read stopped there', async () => {
-      const app = (id: string) => ({ id, cycle_id: 'c1', stage: 'application', status: 'in_progress', pool: 'freshman' })
-      const open = Array.from({ length: 1200 }, (_, i) => ({
-        id: `p${String(i).padStart(5, '0')}`,
-        cycle_id: 'c1',
-        application_a_id: 'a1',
-        application_b_id: 'a2',
-        winner_application_id: null,
-        submitted_at: null,
-        reviewer_id: 'r1',
-      }))
-      // The one judged comparison — and the only mention of a3 — is row 1,201.
-      const judged = {
-        id: 'p99999',
-        cycle_id: 'c1',
-        application_a_id: 'a3',
-        application_b_id: 'a1',
-        winner_application_id: 'a3',
-        submitted_at: '2026-09-10T00:00:00Z',
-        reviewer_id: 'r1',
-      }
-      const mockSupa = createMockSupabase({
-        cycles: [{ id: 'c1', name: 'Fall 2026', current_stage: 'application' }],
-        applications: [app('a1'), app('a2'), app('a3')],
-        pairwise_comparisons: [...open, judged],
-        reviews: [],
-        review_scores: [],
-        review_assignments: [],
-        round_categories: [],
-        rpc_pairwise_reviewer_progress: [],
-      })
-
-      const res = await computeAdminOverview('c1', mockSupa as any)
-      assert.strictEqual(res.drafts, 1200)
-      assert.strictEqual(res.reviewed, 2, 'a3 and a1 were judged in the last row')
-      assert.strictEqual(res.awaiting_review, 1)
     })
 
     it('handles cycle with 0 applicants in application stage', async () => {
@@ -176,7 +141,6 @@ describe('computeAdminOverview', () => {
           },
         ],
         applications: [],
-        pairwise_comparisons: [],
         reviews: [],
         review_scores: [],
         review_assignments: [],
@@ -217,7 +181,6 @@ describe('computeAdminOverview', () => {
           { id: 'a3', stage: 'application', status: 'withdrawn', cycle_id: 'c1' },
           { id: 'a4', stage: 'coffee_chat', status: 'withdrawn', cycle_id: 'c1' },
         ],
-        pairwise_comparisons: [],
         reviews: [],
         review_scores: [],
         review_assignments: [],
@@ -244,7 +207,6 @@ describe('computeAdminOverview', () => {
           app('a5', 'decision', 'rejected'),
           app('a6', 'decision', 'withdrawn'),
         ],
-        pairwise_comparisons: [],
         reviews: [],
         review_scores: [],
         review_assignments: [],
@@ -266,7 +228,6 @@ describe('computeAdminOverview', () => {
           app('a3', 'coffee_chat', 'in_progress'),
           app('a4', 'group_showcase', 'in_progress'),
         ],
-        pairwise_comparisons: [],
         reviews: [],
         review_scores: [],
         review_assignments: [],
@@ -292,7 +253,6 @@ describe('computeAdminOverview', () => {
             app('moved-on', 'decision', 'in_progress'),
             app('undecided', 'group_showcase', 'in_progress'),
           ],
-          pairwise_comparisons: [],
           reviews: [],
           review_scores: [],
           review_assignments: [],
@@ -321,44 +281,7 @@ describe('computeAdminOverview', () => {
           { id: 'app3', stage: 'application', status: 'in_progress', cycle_id: 'c1' },
           { id: 'app4', stage: 'application', status: 'in_progress', cycle_id: 'c1' },
         ],
-        pairwise_comparisons: [
-          {
-            id: 'pw1',
-            cycle_id: 'c1',
-            application_a_id: 'app1',
-            application_b_id: 'app2',
-            winner_application_id: 'app1',
-            submitted_at: '2026-08-20T10:00:00Z',
-            reviewer_id: 'rev1',
-          },
-          {
-            id: 'pw2',
-            cycle_id: 'c1',
-            application_a_id: 'app1',
-            application_b_id: 'app3',
-            winner_application_id: 'app3',
-            submitted_at: '2026-08-20T10:30:00Z',
-            reviewer_id: 'rev1',
-          },
-          {
-            id: 'pw3',
-            cycle_id: 'c1',
-            application_a_id: 'app2',
-            application_b_id: 'app3',
-            winner_application_id: null,
-            submitted_at: null,
-            reviewer_id: 'rev2',
-          },
-          {
-            id: 'pw4',
-            cycle_id: 'c1',
-            application_a_id: 'app1',
-            application_b_id: 'app4',
-            winner_application_id: null,
-            submitted_at: null,
-            reviewer_id: 'rev2',
-          },
-        ],
+        rpc_resume_round_counts: [{ reviewed: 3, unassigned: 1, drafts: 2 }],
         reviews: [],
         review_scores: [],
         review_assignments: [],
@@ -373,7 +296,6 @@ describe('computeAdminOverview', () => {
       const res = await computeAdminOverview('c1', mockSupa as any)
       assert.strictEqual(res.applicants, 4)
       assert.strictEqual(res.in_round, 4)
-      // app1, app2, app3 participated in completed comparisons with a winner. app4 was only in draft pw4
       assert.strictEqual(res.reviewed, 3)
       assert.strictEqual(res.awaiting_review, 1)
       assert.strictEqual(res.drafts, 2)
@@ -394,7 +316,19 @@ describe('computeAdminOverview', () => {
       const draftAttention = res.attention.find((a) => a.key === 'drafts')
       assert.strictEqual(draftAttention?.count, 2)
       assert.strictEqual(draftAttention?.to, '/scoreboard')
+      assert.strictEqual(res.attention.find((a) => a.key === 'unassigned')?.count, 1)
     })
+
+    for (const [what, counts] of [['can’t be read', new Error('timed out')], ['come back empty', []]] as const) {
+      it(`fails, rather than showing zeros, when the comparison counts ${what}`, async () => {
+        const mockSupa = createMockSupabase({
+          cycles: [{ id: 'c1', name: 'Fall 2026', current_stage: 'application' }],
+          applications: [], reviews: [], review_scores: [], review_assignments: [], round_categories: [],
+          rpc_resume_round_counts: counts as any[] | Error,
+        })
+        await assert.rejects(computeAdminOverview('c1', mockSupa as any), /comparison counts/)
+      })
+    }
 
     it('fails, rather than counting no graders, when their progress can’t be read', async () => {
       const mockSupa = createMockSupabase({
@@ -411,17 +345,6 @@ describe('computeAdminOverview', () => {
         applications: [
           { id: 'app1', stage: 'application', status: 'in_progress', cycle_id: 'c1' },
           { id: 'app2', stage: 'application', status: 'in_progress', cycle_id: 'c1' },
-        ],
-        pairwise_comparisons: [
-          {
-            id: 'pw1',
-            cycle_id: 'c1',
-            application_a_id: 'app1',
-            application_b_id: 'app2',
-            winner_application_id: 'app1',
-            submitted_at: '2026-08-20T10:00:00Z',
-            reviewer_id: 'rev1',
-          },
         ],
         reviews: [],
         review_scores: [],
@@ -445,7 +368,7 @@ describe('computeAdminOverview', () => {
         return createMockSupabase({
           cycles: [{ id: 'c1', name: 'Fall 2026', season: 'fall', year: 2026, is_active: true, current_stage: 'coffee_chat' }],
           applications, reviews: rows, review_scores: rows, review_assignments: rows,
-          pairwise_comparisons: [], round_categories: [], failing,
+          round_categories: [], failing,
         })
       }
 
@@ -482,7 +405,6 @@ describe('computeAdminOverview', () => {
           { id: 'app3', stage: 'coffee_chat', status: 'in_progress', cycle_id: 'c1' },
           { id: 'app4', stage: 'coffee_chat', status: 'in_progress', cycle_id: 'c1' },
         ],
-        pairwise_comparisons: [],
         reviews: [
           {
             id: 'r1',
@@ -563,7 +485,6 @@ describe('computeAdminOverview', () => {
           { id: 'app1', stage: 'decision', status: 'in_progress', cycle_id: 'c1' },
           { id: 'app2', stage: 'decision', status: 'in_progress', cycle_id: 'c1' },
         ],
-        pairwise_comparisons: [],
         reviews: [],
         review_scores: [],
         review_assignments: [],
@@ -596,7 +517,6 @@ describe('computeAdminOverview', () => {
           { id: 'app1', stage: 'custom_unknown_stage', status: 'in_progress', cycle_id: 'c1' },
           { id: 'app2', stage: 'application', status: 'in_progress', cycle_id: 'c1' },
         ],
-        pairwise_comparisons: [],
         reviews: [],
         review_scores: [],
         review_assignments: [],
@@ -628,7 +548,6 @@ describe('computeAdminOverview', () => {
           { id: 'app3', stage: 'group_showcase', status: 'rejected', cycle_id: 'c1' },
           { id: 'app4', stage: 'group_showcase', status: 'in_progress', cycle_id: 'c1' },
         ],
-        pairwise_comparisons: [],
         reviews: [],
         review_scores: [],
         review_assignments: [],
@@ -652,7 +571,6 @@ describe('computeAdminOverview', () => {
         applications: ['both', 'showcase', 'interview'].map((id) => ({
           id, stage: 'group_showcase', status: 'in_progress', cycle_id: 'c1',
         })),
-        pairwise_comparisons: [],
         reviews: [],
         review_scores: [
           done('both', 'group_showcase'), done('both', 'final_round'),
@@ -668,46 +586,6 @@ describe('computeAdminOverview', () => {
       assert.equal(res.attention.find((a) => a.key === 'awaiting_first_review')?.title, '2 people not fully reviewed')
       // Interviews hand out no assignments, so only the showcase's count.
       assert.equal(res.attention.find((a) => a.key === 'unassigned')?.count, 1)
-    })
-
-    it('requires both submitted_at and winner_application_id for pairwise comparisons to count as evaluated', async () => {
-      const mockSupa = createMockSupabase({
-        cycles: [
-          {
-            id: 'c1',
-            name: 'Fall 2026',
-            season: 'fall',
-            year: 2026,
-            is_active: true,
-            current_stage: 'application',
-          },
-        ],
-        applications: [
-          { id: 'app1', stage: 'application', status: 'in_progress', cycle_id: 'c1' },
-          { id: 'app2', stage: 'application', status: 'in_progress', cycle_id: 'c1' },
-        ],
-        pairwise_comparisons: [
-          {
-            id: 'pw1',
-            cycle_id: 'c1',
-            application_a_id: 'app1',
-            application_b_id: 'app2',
-            winner_application_id: 'app1',
-            submitted_at: null, // Winner selected but unsubmitted (draft)
-            reviewer_id: 'rev1',
-          },
-        ],
-        reviews: [],
-        review_scores: [],
-        review_assignments: [],
-        round_categories: [],
-      })
-
-      const res = await computeAdminOverview('c1', mockSupa as any)
-      assert.strictEqual(res.in_round, 2)
-      assert.strictEqual(res.reviewed, 0, 'Unsubmitted comparison must not count as evaluated')
-      assert.strictEqual(res.awaiting_review, 2)
-      assert.strictEqual(res.drafts, 1)
     })
   })
 })

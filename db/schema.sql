@@ -3740,36 +3740,6 @@ revoke all on function application_scores_adjusted(uuid, stage) from public, ano
 grant execute on function application_scores_adjusted(uuid, stage) to service_role;
 
 -- ---------------------------------------------------------------------------
--- Round note corpus (for TF-IDF word clouds)
--- ---------------------------------------------------------------------------
---
--- All submitted note text for a round, one row per candidate. The applicants
--- drawer uses the target candidate's row as the document and every other row as
--- the corpus, so distinctive terms outrank pool-wide filler.
-create or replace function round_review_notes(p_cycle uuid, p_stage stage)
-returns table (
-  application_id uuid,
-  notes          text
-)
-language plpgsql stable security definer set search_path = public as $$
-begin
-
-  return query
-  select r.application_id, string_agg(nf.value, ' ')
-  from reviews r
-  join applications a on a.id = r.application_id
-  cross join lateral jsonb_each_text(coalesce(r.note_fields, '{}'::jsonb)) as nf(key, value)
-  where a.cycle_id = p_cycle and r.stage = p_stage
-    and r.submitted_at is not null
-  group by r.application_id;
-end;
-$$;
-
-revoke all on function round_review_notes(uuid, stage) from public, anon, authenticated;
-grant execute on function round_review_notes(uuid, stage) to service_role;
-
-
--- ---------------------------------------------------------------------------
 -- Reviewer progress
 -- ---------------------------------------------------------------------------
 
@@ -3814,6 +3784,34 @@ $$;
 
 revoke all on function pairwise_reviewer_progress(uuid, applicant_pool) from public, anon, authenticated;
 grant execute on function pairwise_reviewer_progress(uuid, applicant_pool) to service_role;
+
+-- The admin home's three counts for the resume round, over the people still
+-- waiting on a decision in it: how many have been judged in at least one
+-- submitted comparison, how many are in no comparison at all, and how many of
+-- the cycle's comparisons are not submitted yet.
+create or replace function resume_round_counts(p_cycle uuid)
+returns table (reviewed integer, unassigned integer, drafts integer)
+language sql stable security definer set search_path = public as $$
+  with compared as (
+    select side.application_id,
+           bool_or(c.submitted_at is not null and c.winner_application_id is not null) as judged
+      from pairwise_comparisons c
+     cross join lateral (values (c.application_a_id), (c.application_b_id)) side(application_id)
+     where c.cycle_id = p_cycle
+     group by side.application_id
+  )
+  select (count(*) filter (where compared.judged))::integer,
+         (count(*) filter (where compared.application_id is null))::integer,
+         (select count(*) from pairwise_comparisons c where c.cycle_id = p_cycle and c.submitted_at is null)::integer
+    from applications a
+    left join compared on compared.application_id = a.id
+   where a.cycle_id = p_cycle
+     and a.stage = 'application'
+     and a.status not in ('withdrawn', 'accepted', 'rejected');
+$$;
+
+revoke all on function resume_round_counts(uuid) from public, anon, authenticated;
+grant execute on function resume_round_counts(uuid) to service_role;
 
 -- Collision-safe apply for the reviewer-load rebalance. Applies a plan of
 -- {id, reviewer_id} moves in one round trip (no Worker subrequest cap, no
@@ -4346,8 +4344,11 @@ begin
         'comparison_count', ar.comparison_count,
         'uncertainty', ar.uncertainty
       ) as ranking
+    -- Only the resume round is ranked by them, and they are slow to work out,
+    -- so in later rounds the function is never run and every ranking is null.
     from application_rankings(p_cycle) ar
-    where ar.application_id in (select id from app_list)
+    where v_cohort_stage = 'application'
+      and ar.application_id in (select id from app_list)
   )
   select jsonb_build_object(
     'stage', v_cohort_stage,
