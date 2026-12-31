@@ -123,10 +123,6 @@ function watch(page: Page) {
   }
 }
 
-/** Leave some of it out. */
-export const without = (sight: Sight, part: RegExp): Sight =>
-  Object.fromEntries(Object.entries(sight).filter(([key]) => !part.test(key)))
-
 /** Fails naming each place that differs, which one big comparison would bury. */
 export function expectSame(before: Sight, after: Sight, what: string) {
   expect(Object.keys(before).length, 'something was captured').toBeGreaterThan(20)

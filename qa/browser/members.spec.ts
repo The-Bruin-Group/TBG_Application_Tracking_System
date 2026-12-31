@@ -1,7 +1,7 @@
 import { type Browser, test } from '@playwright/test'
 import { call } from '../lib'
 import { type Person, type Round, type Season, advance, decide, freshSeason, setPhase, startRound } from './season'
-import { type Sight, answers, expectNowhere, expectSame, expectSomewhere, screens, without } from './see'
+import { type Sight, answers, expectNowhere, expectSame, expectSomewhere, screens } from './see'
 
 /**
  * Hard rules: members never learn a decision, who withdrew, a phone number, or
@@ -10,9 +10,6 @@ import { type Sight, answers, expectNowhere, expectSame, expectSomewhere, screen
 const PATHS = ['/member', '/applicants', '/groups', '/interviews', '/compare', '/grade', '/settings', '/help']
 const THEO = '02', GRACE = '07', CALEB = '08', ROHAN = '14'
 const PHONE = /\(?310\)?[ -]?555-?01\d\d/
-/** Known gaps, each with its own test at the end. Take one out of here when it is fixed. */
-const FINAL_QUEUE = /reviews\/queue\?.*stage=final_round/
-const ATTENDANCE = /api\/attendance\?/
 const NOTE = 'secret-note-from-member-2'
 
 async function look(browser: Browser, userId: string, people: Person[], groups: string[]): Promise<Sight> {
@@ -37,7 +34,7 @@ for (const round of ['application', 'coffee_chat', 'group_showcase'] as Round[])
       const [theo, grace, rohan] = people
       const groups = await startRound(season, round, people, true)
       setPhase(round, phase)
-      const see = async () => without(await look(browser, season.member, people, groups), round === 'coffee_chat' ? FINAL_QUEUE : /^$/)
+      const see = () => look(browser, season.member, people, groups)
       const before = await see()
       await decide(season, theo, 'rejected', round)
       if (round === 'group_showcase') await decide(season, rohan, 'accepted', round)
@@ -79,7 +76,7 @@ test('members never get a phone number, or anything about someone who withdrew',
       const seen = await look(browser, season.member, people, groups)
       expectNowhere(seen, PHONE, 'a phone number')
       if (round !== 'application') {
-        for (const secret of [gone.name, gone.email, gone.appId, 'secret-withdrawal-reason']) expectNowhere(without(seen, ATTENDANCE), secret, 'someone who withdrew')
+        for (const secret of [gone.name, gone.email, gone.appId, 'secret-withdrawal-reason']) expectNowhere(seen, secret, 'someone who withdrew')
       }
     })
   }
@@ -88,34 +85,11 @@ test('members never get a phone number, or anything about someone who withdrew',
   expectSomewhere(admin, 'secret-withdrawal-reason', 'the reason')
 })
 
-test.describe('known gaps, expected to fail until they are fixed', () => {
-  test.fail()
-
-  test('rejecting someone before their session leaves them in their group for members', async () => {
-    const season = await freshSeason()
-    const theo = season.person(THEO)
-    const groups = await startRound(season, 'coffee_chat', [theo, season.person(GRACE)])
-    const see = () => answers(season.member, { apps: [theo.appId], groups })
-    const before = await see()
-    await decide(season, theo, 'rejected', 'coffee_chat')
-    expectSame(before, await see(), 'after rejecting')
-  })
-
-  test('the final round queue shows members nobody before the cycle gets there', async () => {
-    const season = await freshSeason()
-    const [theo, grace] = [THEO, GRACE].map(season.person)
-    const groups = await startRound(season, 'coffee_chat', [theo, grace], true)
-    const see = () => answers(season.member, { apps: [grace.appId], groups })
-    const before = await see()
-    await advance(season, grace, 'coffee_chat')
-    expectSame(before, await see(), 'after advancing')
-  })
-
-  test('check-ins leave out someone who withdrew', async () => {
-    const season = await freshSeason()
-    const [theo, gone] = [THEO, CALEB].map(season.person)
-    await startRound(season, 'coffee_chat', [theo, gone], true)
-    await call(gone.userId, 'POST', '/api/applications/withdraw', { cycle_id: season.cycleId, reason: null })
-    expectNowhere(await answers(season.member, { apps: [theo.appId] }), gone.appId, 'someone who withdrew')
-  })
+test('rejecting someone before their session leaves them in their group', async ({ browser }) => {
+  const season = await freshSeason()
+  const people = [THEO, GRACE].map(season.person)
+  const groups = await startRound(season, 'coffee_chat', people)
+  const before = await look(browser, season.member, people, groups)
+  await decide(season, people[0], 'rejected', 'coffee_chat')
+  expectSame(before, await look(browser, season.member, people, groups), 'after rejecting')
 })

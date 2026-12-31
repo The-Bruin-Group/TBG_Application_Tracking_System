@@ -51,8 +51,7 @@ difference. New routes are included by themselves. One that takes a new kind of 
 until `qa/browser/see.ts` knows what to put there.
 
 The first run needs `npx playwright install --only-shell chromium`. A failure keeps a
-recording in `qa/results/browser`, opened with `npx playwright show-trace`. Tests under
-"known gaps" are expected to fail, and turn red once the gap is fixed: delete the marker then.
+recording in `qa/results/browser`, opened with `npx playwright show-trace`.
 
 ## SQL suites in CI
 `db/tests/run_suites.sh` runs every `db/tests/test_*.sql` in the

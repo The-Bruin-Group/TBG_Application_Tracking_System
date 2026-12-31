@@ -258,7 +258,15 @@ describe('GET /api/reviews/queue', () => {
     assert.deepEqual(all.map((r) => r.id).sort(), [A1, A2].sort())
   })
 
+  it('final round: a member sees nobody in it before the cycle gets there', async () => {
+    cycle.current_stage = 'coffee_chat'
+    apps[A1].stage = 'group_showcase'
+    assert.deepEqual(await queue(OTHER_MEMBER.id, 'final_round'), [])
+    assert.deepEqual((await queue(ADMIN.id, 'final_round')).map((r) => r.id), [A1])
+  })
+
   it('final round: every active candidate, and a member cannot tell who was rejected', async () => {
+    cycle.current_stage = 'group_showcase'
     apps[A1].stage = 'group_showcase'
     apps[A2].stage = 'final_round'
     apps[A2].status = 'rejected'

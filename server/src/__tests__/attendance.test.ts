@@ -19,6 +19,7 @@ interface Captured {
   headers: Headers[]
 }
 let captured: Captured
+let checkIns: unknown[] = []
 let writeError: { code: string; message: string } | null
 
 const realFetch = globalThis.fetch
@@ -49,6 +50,7 @@ function installStub() {
         captured.upserts.push({ url, body: JSON.parse(init!.body as string) })
         return new Response(null, { status: 201 })
       }
+      if (method === 'GET') return pgrst(init, checkIns)
       if (method === 'DELETE') {
         captured.deletes.push(url)
         return new Response(null, { status: 204 })
@@ -71,6 +73,19 @@ describe('attendance', () => {
 
   afterEach(() => {
     globalThis.fetch = realFetch
+  })
+
+  it('GET leaves out someone who withdrew, for members only', async () => {
+    const row = (application_id: string, status: string) => ({ application_id, stage: 'coffee_chat', checked_in_at: '2026-10-01T00:00:00Z', applications: { status } })
+    checkIns = [row('stayed', 'in_progress'), row('cut', 'rejected'), row('left', 'withdrawn')]
+    const read = async (who: string) => {
+      const res = await call('GET', `/api/attendance?cycle_id=${CYCLE_ID}&stage=coffee_chat`, who)
+      return (await res.json()) as { application_id: string }[]
+    }
+    assert.deepEqual((await read(MEMBER.id)).map((r) => r.application_id), ['stayed', 'cut'])
+    const admin = await read(ADMIN.id)
+    assert.deepEqual(admin.map((r) => r.application_id), ['stayed', 'cut', 'left'])
+    assert.ok(admin.every((r) => !('applications' in r)))
   })
 
   describe('POST /api/attendance', () => {

@@ -3,7 +3,7 @@
 --
 --   K1. Withdrawing gives up a session to come and its group, with the hosts'
 --       assignments; coming back starts with neither. Being rejected gives up
---       only the group: they aren't told yet, and would see the session go.
+--       neither: it isn't announced yet, to them or to the group's members.
 --   K2. One that has happened keeps both.
 --   K3. Picking a session leaves a group that has none, so its draw seats them;
 --       joining a group with no session leaves a session to come.
@@ -110,7 +110,7 @@ begin
   update applications set status = 'in_progress' where id in (pg_temp.app(1), pg_temp.app(2));
   v := v || array[pg_temp.at(1), pg_temp.pick(1, 3), pg_temp.draw(3), pg_temp.at(1), pg_temp.move(9, g1), pg_temp.at(9)];
   perform pg_temp.expect('K1: leaving the round gives up the session and its group', v,
-    array['1', '-/-', '1/-', '0', '-/-', 'ok', 'ok', '3/3', 'ok', '1/1']);
+    array['1', '-/-', '1/1', '0', '-/-', 'ok', 'ok', '3/3', 'ok', '1/1']);
 
   delete from pnm_groups where session_id = pg_temp.sess(3);
   v := array[pg_temp.at(14), pg_temp.pick(14, 3), pg_temp.at(14), pg_temp.draw(3), pg_temp.at(14)];
