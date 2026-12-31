@@ -23,9 +23,9 @@ export interface DeliberationNote {
  *   badge would single out the one person who hasn't submitted yet.
  * - **Non-empty only.** A review can carry scores and no written note; with
  *   scores off this list it would render as an empty card.
- * - **Every note field, configured ones first.** The word cloud indexes every
- *   value in `note_fields`, so the list must show all of them too — otherwise
- *   clicking a word could filter to a note that doesn't visibly contain it.
+ * - **Every note field, configured ones first.** Older reviews can hold
+ *   text under a key the round no longer uses, and nothing anyone wrote
+ *   should go missing.
  * - **Ordered by review id.** Reviews arrive newest-submitted first, and that
  *   order hints at who wrote what. Ids are random UUIDs: stable between visits,
  *   and they carry nothing about the writer or the time.
@@ -36,15 +36,6 @@ export function deliberationNotes(reviews: Review[]): DeliberationNote[] {
     .map((review) => ({ id: review.id, stage: review.stage, text: noteText(review) }))
     .filter((note) => note.text !== '')
     .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
-}
-
-/** Keep the notes that mention any of a keyword's surface forms, case-insensitively. */
-export function notesMatching(notes: DeliberationNote[], surfaceForms: string[]): DeliberationNote[] {
-  const forms = surfaceForms.map((form) => form.toLowerCase())
-  return notes.filter((note) => {
-    const lower = note.text.toLowerCase()
-    return forms.some((form) => lower.includes(form))
-  })
 }
 
 /**
