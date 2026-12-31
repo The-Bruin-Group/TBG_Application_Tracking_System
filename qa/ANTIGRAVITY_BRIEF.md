@@ -1,13 +1,17 @@
 # QA brief: The Bruin Group ATS
 
-You are testing a recruiting web app. Find bugs and confusing screens, and report them. **Do not fix anything.**
+`npm run qa -- <PR number or sweep part>` builds each run's instructions from this file and
+`FEATURES.md`, and leaves them in `prompt.md`. Keep the headings and step numbers: it reads them.
 
 ## Rules
+You are testing a recruiting web app. Find bugs and confusing screens, and report them. **Do not fix anything.**
+
 1. Use only `http://localhost:5174`. Never open thebruingroup-recruitment.com, any workers.dev address or any supabase.co address: those are the real site with real applicants.
 2. Do not edit files outside `qa/results/`. No git commands. Do not run `npm run deploy`, `db:*` scripts or `wrangler` yourself.
 3. Leave the other local stack alone (ports 5173, 8787, 54321 to 54324, containers ending `the-bruin-group-ats`).
 4. Invented data only. New accounts use `@example.test`.
-5. One run at a time. All runs share one database and one browser sign-in, so parallel runs corrupt each other.
+5. **Never press Notify, or "Send ... emails" inside the Send Emails window.** Opening that window to read a preview is fine.
+6. One run at a time. All runs share one database and one browser sign-in, so parallel runs corrupt each other.
 
 ## Setup
 - App: if `http://localhost:5174` does not load, run `qa/start.sh` and leave it running. If it says so, run `qa/setup.sh` first.
@@ -55,11 +59,11 @@ Runs 1 to 9 are finished; do not repeat them. If you come across one of these st
 | F21 | Members are told nothing about who was accepted, rejected, advanced or withdrew, on screen or in any `/api/` response, and receive no phone numbers. Decided people look the same as everyone else; withdrawn people are left out. |
 | F22 | Applicants and the other lists say when they could not load, and Retry works once the connection is back. |
 | F23 | Two admins can't both withdraw one half of a duplicate pair. The second is told why nothing changed, and the pair refreshes. |
-| F24 | Home's "Undecided" and "Unassigned" counts open a list of exactly those people, with a button to stop filtering. |
-| F25 | A long name with no spaces wraps in the drawer. At 1024 wide the Score column is on screen, and the table's edge fades when there is more to the right. |
+| F24 | Home's "Undecided" and "Unassigned" counts open a list of exactly those people, with the matching filter button on. Pressing it again stops filtering. |
+| F25 | A long name with no spaces wraps in the drawer. The Applicants table's edge fades when there is more to the right. |
 | F26 | "Remove club access" works, asks first, and takes effect at once. |
 | F27 | Rejecting someone changes nothing a member can see in Groups, Grading or Applicants until the cycle reaches Decision. Admins do see them leave the group. |
-| F28 | Members **never** see other graders' scores, averages or note keywords for the in-person rounds, on screen or in a response. Their Applicants list has no Score column after the resume round. |
+| F28 | Members **never** see other graders' scores, averages or note keywords for the in-person rounds, on screen or in a response. Their Applicants list shows no scores or strength in any round, and `/api/scoring/rankings` answers them with an empty list. |
 | F29 | Rankings says "Ready to rank" once each pool is connected. Freshmen and older students are separate pools on purpose. |
 | F30 | "Offload backlog" says how many comparisons stayed and why, and does not raise the goal. |
 | F31 | Your own application is not counted in your group's total on Grading. |
@@ -80,6 +84,9 @@ Runs 1 to 9 are finished; do not repeat them. If you come across one of these st
 | F46 | Someone who withdraws after their session or interview has started is labelled Withdrawn on the admin Sessions and Interviews pages, isn't counted, and isn't in members' interview list. |
 | F47 | "Without an interviewer" on the admin Interviews page counts interviews that have started too. |
 | F48 | In the Decision round, Home says Accepted, Undecided and Not selected, and shows no phases. |
+| F49 | A save from a page that is out of date is refused, and what was typed stays: grading, emails and the application form builder say who or what changed it and offer both versions. Cycles refuses and shows the current round. |
+| F50 | The same for an applicant with two tabs open. The message never says why it changed beyond "perhaps in another tab". |
+| F51 | People with the same name keep their places in the Applicants list when one of them is decided on. |
 
 ## By design: not bugs
 - Decisions can be made well before applicants may see them. **Until the Decision round, nobody may be told, or be able to work out, that theirs has been made**, whoever they are. Do not suggest a warning or a notice about it. Do report anything that gives it away, as Critical.
@@ -103,12 +110,14 @@ Runs 1 to 9 are finished; do not repeat them. If you come across one of these st
 - Members read written answers in Compare without names, and in Grading with names after the resume round.
 - The phone menu button hides on scrolling down and returns on scrolling up.
 - Members can see applicant names on the Applicants screen. Compare Applications hides them.
-- Photos are simple drawn portraits, on purpose. Photos are off in the list until "Show photos" is pressed.
+- Photos are simple drawn portraits, on purpose.
 - People who already applied must answer newly required questions before saving an edit.
 - Nobody, admins included, can review, vote on, refer or interview themselves.
 - Members can change reviews and group notes only for the round that is running. Admins can still correct earlier rounds.
 - More than 1,000 requests in a minute from one account gets "Too many requests". You will not reach this by hand; don't try to.
-- Search, sort and the referral filter on Applicants reset on reload. Only the round is kept.
+- On Applicants, search and sort reset on reload. The round and the filters are kept in the address. Choosing another round clears the filters.
+- Applicants shows scores for the round on screen. "All" shows none, because the rounds use different scales.
+- An email shows in the Applicants list only when two people share a name.
 - Compare's web address and responses contain application IDs. A pair can be looked up that way by someone determined; do not report it again.
 - In the drawer, admins see only their own notes under "Your notes". Everyone's notes are on Deliberation.
 - A full interview time is not listed to applicants. Sessions are never full.
@@ -121,11 +130,10 @@ Runs 1 to 9 are finished; do not repeat them. If you come across one of these st
 - Sign-up does not verify the email address. The easter egg after 40 comparisons.
 
 ## The full sweep
-Every major feature on the merged code, in six parts. **Do one part per conversation, in order**, and write each to its own file: `run-10a.md`, `run-10b.md` and so on, with screenshots in a folder of the same name.
-- **Never press Notify, or "Send ... emails" inside the Send Emails window.** Opening that window to read a preview is fine.
+Every major feature on the merged code, in parts. One part per conversation.
 - Work at 1440x900 for staff and 375x812 for applicants unless a step says otherwise.
 - Keep the browser console and network list open. Any red error or 500 response is a finding, even if the screen looks right.
-- Each step names its features from `qa/FEATURES.md`. End each part with a line per feature: works, broken, or not tested and why.
+- Each step names its features from `qa/FEATURES.md`.
 
 ### Part A: applying (1 to 10)
 `qa/reset.sh`. This is the most important screen in the app: real applicants see it once.
@@ -160,7 +168,7 @@ Leave this out. `npm run test:browser` does it now, in `qa/browser/together.spec
 
 ### Part D: running the club (31 to 40)
 `qa/reset.sh`.
-31. **Applicants screen.** Search, every sort, and every filter. Do the counts match the rows? (A2)
+31. **Applicants screen.** Every round's tab, search, every sort, every filter, and "Include people who moved on". Do the counts match the rows? Refer someone from the drawer, at 375 wide too. (A2)
 32. **The drawer.** Open `submitted`, `comma`, `withdrawn` and `accepted`. Open every file. (A2)
 33. **Duplicates.** Keep one pair apart and settle the other. (A3)
 34. **Members' view.** As `member1`, on screen and in the `/api/` responses: no phone numbers, decisions, withdrawn people, or other graders' scores, averages and notes. (A4)
@@ -189,13 +197,29 @@ Opinions are welcome here. Keep them apart from bugs.
 52. The ten changes that would most help an applicant, then the five that would most help an admin, in order.
 
 ## Reporting
-Write `qa/results/run-10a.md` (then `b`, `c` ...), with screenshots in `qa/results/run-10a/`. For each finding:
-- **Title**, and the feature ID
-- **Severity**: Critical (data lost, wrong person sees something, cannot apply), High, Medium, Low
-- **Steps** from a fresh reset, with account, state and width
-- **Expected** and **actual**, with a screenshot, and any console or network error
-- **Seen twice?** Repeat it from a fresh reset. If you could not repeat it, say so.
+Fill in `findings.json`, beside your instructions. It already lists every check. Save it as you go, so nothing is lost if you stop early.
+- **Each check** gets a `result`: `passed`, `failed` or `not tested`. The last two need a `note` saying what happened or why. Never pass a check you did not do.
+- **Each problem** is one entry in `findings`:
 
-Keep bugs apart from opinions on design. End with a table of every numbered step: passed, failed, or not tested and why.
-Never mark a step passed that you did not do.
-Save the file as you go, so nothing is lost if you stop early.
+```json
+{
+  "title": "Saving twice loses the second note",
+  "kind": "bug",
+  "feature": "R6",
+  "severity": "High",
+  "steps": ["qa/reset.sh, then qa/state.sh cohort coffee_chat", "As member1 at 1440 wide, open Grading", "..."],
+  "expected": "Both notes are kept",
+  "actual": "Only the first is there after a reload. PATCH /api/reviews answered 500",
+  "screenshots": ["lost-note.png"],
+  "seen_twice": true,
+  "from_this_change": "yes"
+}
+```
+
+- `kind`: `bug`, or `opinion` for anything about design or wording that works as intended.
+- `severity`: `Critical` (data lost, the wrong person sees something, someone cannot apply), `High`, `Medium` or `Low`.
+- `steps` start from a fresh reset and say the account, the state and the width.
+- `actual` includes any console or network error.
+- `screenshots` go in the same folder. Every bug you can see on screen needs one.
+- `seen_twice`: repeat it from a fresh reset. If it did not happen again, `false`.
+- `from_this_change`: `yes`, `no` or `unsure`. Report old bugs too.

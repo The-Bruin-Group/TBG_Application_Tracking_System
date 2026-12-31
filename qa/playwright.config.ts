@@ -18,7 +18,8 @@ export default defineConfig({
   webServer: {
     command: 'bash start.sh',
     url: `http://localhost:${port}/health`,
-    reuseExistingServer: !process.env.CI,
+    // One already running may be another branch's, from `npm run qa`.
+    reuseExistingServer: false,
     timeout: 90_000,
     gracefulShutdown: { signal: 'SIGTERM', timeout: 5_000 },
   },

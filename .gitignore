@@ -46,3 +46,4 @@ qa/fixtures/
 qa/results/
 qa/supabase/.temp/
 qa/supabase/.branches/
+.claude/worktrees/

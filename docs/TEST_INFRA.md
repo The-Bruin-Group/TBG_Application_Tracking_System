@@ -15,9 +15,10 @@ first and import it from both the page and the test.
 | Worker routes and data | `server/src/__tests__/*.test.ts` | `npm run test:worker` | Each route against a stubbed Supabase, through `support/worker.ts`. Who may do what is tested here. |
 | Database | `db/tests/test_*.sql` | `psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f <file>` | Plain `DO` blocks that `raise notice '[PASS] …'` and `raise exception` on failure. No pgTAP: CI does not install it. |
 | Schema and migrations | `db/tests/ci/check_schema_drift.sh` | CI only | Replays the migrations, so a broken one fails here, and checks the result matches `db/schema.sql`. |
+| QA handoff | `qa/*.test.ts` | `npm run test:qa` | What `npm run qa` asks for, and what it accepts back. |
 | Load | `db/tests/load/*` | `load-test.yml` (manual, or on PRs that change the schema or the load suite) | Times the hot read paths on a seeded cohort. |
 
-`npm test` runs the client and Worker suites. Typecheck separately: `npm run build`
+`npm test` runs the client, Worker and QA handoff suites. Typecheck separately: `npm run build`
 for the client, `npx tsc --noEmit -p server/tsconfig.json` for the Worker
 (tsx strips types without checking them). CI runs both.
 
@@ -33,13 +34,14 @@ project: every script refuses an address that isn't local.
 | `npm run qa:start` | Run the app on it at http://localhost:5174 |
 | `npm run qa:reset` | Back to the starting data. `-- --undecided` leaves out the decided examples |
 | `npm run test:browser` | The browser tests below. They reset the season as they go |
+| `npm run qa -- 270` | Get a pull request ready to test by hand, below |
 | `qa/state.sh` | Move the round, the application window, a session or an interview |
 
 Accounts and their password are written to `qa/accounts.json`, which is not committed.
 The applicants are listed in `qa/season/applicants.json`, and apply through the Worker
 itself. After changing that list run `qa/season/build.sh`, which writes their resumes
 with the generator in `synthetic/`. A new kind of question needs an answer in
-`qa/seed.ts`, or the type check fails. `qa/ANTIGRAVITY_BRIEF.md` is the manual test plan.
+`qa/seed.ts`, or the type check fails.
 
 ### Browser tests
 
@@ -72,6 +74,25 @@ They reset the test season as they go, and leave it wherever the last test ended
 
 The first run needs `npx playwright install --only-shell chromium`. A failure keeps a
 recording in `qa/results/browser`, opened with `npx playwright show-trace`.
+
+### Testing a pull request by hand
+
+`npm run qa -- 270` gets pull request 270 ready for Antigravity, or for a person. It loads the
+code as it would be once merged, builds the test season, starts the app, and says what to
+paste. `npm run qa -- D` does the same for part D of the full sweep, on `main`. Add `--print` to only
+read the instructions. It needs Docker, `gh`, and ports 5174 and 8788 free.
+
+- The code goes in `.claude/worktrees/qa-handoff`, which nobody else should work in.
+- `qa/scope.ts` works out which features changed, from `qa/FEATURES.md` and what imports what. A new
+  screen needs a line there, or `npm run test:qa` fails.
+- The instructions come from `qa/ANTIGRAVITY_BRIEF.md`. After a fix, add a line under "Fixed since"; when
+  something is reported that is on purpose, add one under "By design".
+- The report is `findings.json`, in the format `qa/findings.ts` sets. `npm run qa:check -- pr-270` says what
+  it still lacks, then sums it up. Reports are not committed: this repo is public.
+
+A report is a claim. For each bug, reproduce it, write a test that fails because of it, then fix it:
+in `qa/browser` if it takes a browser, or else in the Worker, client or SQL suites, which are faster. The
+test stays, so nobody has to look for that bug by hand again.
 
 ## SQL suites in CI
 `db/tests/run_suites.sh` runs every `db/tests/test_*.sql` in the
