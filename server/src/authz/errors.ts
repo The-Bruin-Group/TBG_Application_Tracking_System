@@ -11,6 +11,8 @@ export class HttpError extends Error {
   constructor(
     readonly status: 401 | 403 | 404 | 409 | 422,
     readonly detail: string,
+    /** Set where the client has to tell this refusal from others with the same status. */
+    readonly code?: 'stale',
   ) {
     super(detail)
     this.name = 'HttpError'
@@ -26,3 +28,6 @@ export const notFound = (detail: string) => new HttpError(404, detail)
 
 /** The request is allowed in principle but not in the current state (e.g. wrong phase). */
 export const conflict = (detail: string) => new HttpError(409, detail)
+
+/** Saving from a page that is out of date: writing would undo someone's newer work. */
+export const stale = (detail: string) => new HttpError(409, detail, 'stale')
