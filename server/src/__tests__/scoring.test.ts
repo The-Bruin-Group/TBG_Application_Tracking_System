@@ -56,21 +56,19 @@ describe('/api/scoring', () => {
     globalThis.fetch = realFetch
   })
 
-  it('members get no averages or notes from other graders, and nothing is read for them', async () => {
+  it('members get no averages, strengths or notes from other graders, and nothing is read for them', async () => {
     const stub = globalThis.fetch
     globalThis.fetch = (async (input: any, init?: RequestInit) => {
       const url = typeof input === 'string' ? input : input.url
       if (url.includes('/rest/v1/users')) return stub(input, init)
-      if (url.includes('/rest/v1/applications')) return Response.json([{ id: 'own' }])
-      return Response.json([{ application_id: 'own' }, { application_id: 'other' }])
+      return Response.json([{ application_id: 'someone' }])
     }) as typeof fetch
     const seen = async (path: string, id: string) =>
       ((await (await call('GET', path, id)).json()) as { application_id: string }[]).map((r) => r.application_id)
     for (const [path, rpc] of STAFF_ROUTES) {
       if (rpc === 'pairwise_reviewer_progress') continue
-      // The resume round's strength they do see, but never their own.
-      assert.deepEqual(await seen(path, MEMBER.id), rpc === 'application_rankings' ? ['other'] : [], path)
-      assert.deepEqual(await seen(path, ADMIN.id), ['own', 'other'], path)
+      assert.deepEqual(await seen(path, MEMBER.id), [], path)
+      assert.deepEqual(await seen(path, ADMIN.id), ['someone'], path)
     }
   })
 

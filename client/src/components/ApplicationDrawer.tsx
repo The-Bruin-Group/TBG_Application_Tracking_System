@@ -11,6 +11,7 @@ import {
 } from './ui'
 import { XIcon } from './icons'
 import { HeadshotLightbox } from './HeadshotLightbox'
+import { ReferButton } from './ReferralCell'
 import { useSession } from '../context/SessionContext'
 import { useCycle } from '../context/CycleContext'
 import { listReviews } from '../api/applications'
@@ -406,9 +407,19 @@ export default function ApplicationDrawer({
           {isApplicationRound && (
             <>
               <section>
-                <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500">
-                  Referrals
-                </h3>
+                <div className="flex items-center justify-between gap-3">
+                  <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+                    Referrals
+                  </h3>
+                  {cycle && user && referrals && (
+                    <ReferButton
+                      app={app}
+                      cycleId={cycle.id}
+                      mine={appReferrals.find((r) => r.author_id === user.id)}
+                      onChanged={() => void referralsLoad.refetch()}
+                    />
+                  )}
+                </div>
                 {appReferrals.length > 0 ? (
                   <ul className="mt-2 space-y-3">
                     {appReferrals.map((r) => (

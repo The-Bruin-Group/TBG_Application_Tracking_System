@@ -1,7 +1,6 @@
 import type { ApplicantPool, Bindings, Stage } from '../types'
 import type { Actor } from '../authz/actor'
 import { isAdmin, requireStaff } from '../authz/policies'
-import { withoutOwn } from './applications'
 import { serviceClient } from './client'
 
 /**
@@ -20,13 +19,9 @@ async function staffRpc(env: Bindings, actor: Actor, fn: string, args: Record<st
   return data ?? []
 }
 
-/** staffRpc for rows about candidates: a member never gets their own. */
-const candidateRpc = async (env: Bindings, actor: Actor, fn: string, args: Record<string, unknown>) =>
-  withoutOwn(env, actor, (await staffRpc(env, actor, fn, args)) as unknown[])
-
 /**
- * Interview-round averages and notes come from other graders, so members get
- * none of them, in any phase. Empty rather than a 403, which an already open tab
+ * Averages, notes and the resume round's strengths come from other graders, so
+ * members get none of them, in any phase: they would sway a member's own work. Empty rather than a 403, which an already open tab
  * would show as a failed load.
  */
 const graderRpc = async (env: Bindings, actor: Actor, fn: string, args: Record<string, unknown>): Promise<unknown[]> => {
@@ -48,7 +43,7 @@ export async function applicationScores(env: Bindings, actor: Actor, cycleId: st
 }
 
 export const applicationRankings = (env: Bindings, actor: Actor, cycleId: string, pool?: ApplicantPool) =>
-  candidateRpc(env, actor, 'application_rankings', { p_cycle: cycleId, p_pool: pool ?? null })
+  graderRpc(env, actor, 'application_rankings', { p_cycle: cycleId, p_pool: pool ?? null })
 
 export const pairwiseReviewerProgress = (env: Bindings, actor: Actor, cycleId: string, pool?: ApplicantPool) =>
   staffRpc(env, actor, 'pairwise_reviewer_progress', { p_cycle: cycleId, p_pool: pool ?? null })

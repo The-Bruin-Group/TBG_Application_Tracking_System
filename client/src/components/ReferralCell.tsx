@@ -1,81 +1,105 @@
 import { useState, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import type { Application, Referral } from '../types'
 import { saveReferral, deleteReferral } from '../api/referrals'
 import { Avatar, Button, Dialog } from './ui'
 import { XIcon } from './icons'
 
-interface Props {
+/** Write a referral for someone, or change the one you wrote. */
+export function ReferButton({
+  app,
+  cycleId,
+  mine,
+  onChanged,
+  className = '',
+}: {
   app: Application
   cycleId: string
-  currentUserId: string
-  /** All referrals in the cycle, so we can resolve this member's one slot. */
-  referrals: Referral[]
-  forApp?: Referral[]
-  mine?: Referral | null
+  /** The one referral this member may have for them. */
+  mine: Referral | undefined
   onChanged: () => void
+  className?: string
+}) {
+  const [writing, setWriting] = useState(false)
+  return (
+    <>
+      <button
+        type="button"
+        onClick={() => setWriting(true)}
+        aria-label={`${mine ? 'Edit your referral for' : 'Refer'} ${app.full_name}`}
+        className={`shrink-0 cursor-pointer rounded-lg px-2 py-1 font-medium text-bruin-700 hover:bg-bruin-100 ${className}`}
+      >
+        {mine ? 'Edit yours' : 'Refer'}
+      </button>
+      {writing && (
+        <WriteReferralModal
+          app={app}
+          cycleId={cycleId}
+          existing={mine ?? null}
+          onClose={() => setWriting(false)}
+          onSaved={() => {
+            setWriting(false)
+            onChanged()
+          }}
+        />
+      )}
+    </>
+  )
 }
 
 /**
- * The two referral controls that sit in each Applicants row: write your own
- * endorsement of this candidate, and read the ones other members have written.
+ * Who referred someone, in their row: the names open what they wrote. The refer
+ * button waits for the pointer or the keyboard, and always shows on a touch screen.
  *
- * The row itself is clickable (it opens the detail drawer), so every control
- * here stops propagation — a click on a button must not also open the drawer.
+ * The row itself opens the applicant, so a click in here stops here.
  */
 export default function ReferralCell({
   app,
   cycleId,
   currentUserId,
-  referrals,
-  forApp: forAppProp,
-  mine: mineProp,
+  forApp,
   onChanged,
-}: Props) {
-  const [mode, setMode] = useState<null | 'write' | 'view'>(null)
-
-  const forApp = forAppProp ?? referrals.filter((r) => r.application_id === app.id)
-  const mine = mineProp !== undefined ? mineProp : (forApp.find((r) => r.author_id === currentUserId) ?? null)
-  const mineIsHere = !!mine
+}: {
+  app: Application
+  cycleId: string
+  currentUserId: string
+  forApp: Referral[]
+  onChanged: () => void
+}) {
+  const [reading, setReading] = useState(false)
+  const names = forApp.map((r) => r.author_name).join(', ')
 
   return (
-    <div className="flex flex-wrap items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
-      <Button
-        variant={mineIsHere ? 'gold' : 'secondary'}
-        size="sm"
-        onClick={() => setMode('write')}
-      >
-        {mineIsHere ? 'Edit referral' : 'Refer'}
-      </Button>
-
-      <Button variant="ghost" size="sm" onClick={() => setMode('view')}>
-        Referrals · {forApp.length}
-      </Button>
-
-      {mode === 'write' && (
-        <WriteReferralModal
+    <div className="flex min-w-0 items-center gap-1" onClick={(e) => e.stopPropagation()}>
+      {forApp.length > 0 && (
+        <button
+          type="button"
+          onClick={() => setReading(true)}
+          title={names}
+          aria-label={`Read referrals for ${app.full_name}, by ${names}`}
+          className="min-w-0 cursor-pointer truncate rounded py-1 hover:underline"
+        >
+          {names}
+        </button>
+      )}
+      {app.stage === 'application' && (
+        <ReferButton
           app={app}
           cycleId={cycleId}
-          existing={mineIsHere ? mine : null}
-          onClose={() => setMode(null)}
-          onSaved={() => {
-            setMode(null)
-            onChanged()
-          }}
+          mine={forApp.find((r) => r.author_id === currentUserId)}
+          onChanged={onChanged}
+          className={`opacity-0 focus-visible:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100 ${forApp.length === 0 ? '-ml-2' : ''}`}
         />
       )}
-
-      {mode === 'view' && (
-        <ViewReferralsModal
-          app={app}
-          referrals={forApp}
-          onClose={() => setMode(null)}
-        />
-      )}
+      {reading && <ViewReferralsModal app={app} referrals={forApp} onClose={() => setReading(false)} />}
     </div>
   )
 }
 
-/** Shared centered-overlay shell for the two small referral dialogs. */
+/**
+ * Shared centered-overlay shell for the two small referral dialogs. Drawn on the
+ * page itself: inside a table cell it would inherit the cell's one-line text.
+ */
 function ModalShell({
   title,
   subtitle,
@@ -87,7 +111,7 @@ function ModalShell({
   onClose: () => void
   children: ReactNode
 }) {
-  return (
+  return createPortal(
     <Dialog label={title} onClose={onClose} closeOnBackdrop className="max-w-lg overflow-hidden">
       <div className="flex items-start justify-between gap-4 border-b border-slate-100 px-5 py-4">
         <div className="min-w-0">
@@ -103,7 +127,8 @@ function ModalShell({
         </button>
       </div>
       {children}
-    </Dialog>
+    </Dialog>,
+    document.body,
   )
 }
 

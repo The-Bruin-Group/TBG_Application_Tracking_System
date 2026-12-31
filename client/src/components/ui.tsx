@@ -143,30 +143,6 @@ const STATUS_STYLES: Record<
   },
 }
 
-/**
- * Row tints for the applicant roster, which codes status by colouring the whole
- * row instead of spending a column on a badge. Lives beside STATUS_STYLES so the
- * two readings of a status cannot drift apart.
- *
- * The roster query filters by cycle and nothing else, so a decided or withdrawn
- * candidate sits in the list looking exactly like a live one. That is what the
- * tint is for. `in_progress` stays untinted because it is the overwhelming
- * majority of rows — tinting it would colour the whole table and leave nothing
- * to notice. The accent is a left border, which survives the hover tint and
- * gives the eye a hard edge to scan down.
- *
- * A candidate who has advanced is `in_progress` at a later stage — advancing
- * moves the stage and resets the status — so they are untinted here and the
- * Round column says how far they got. Being a Record keyed by the status type,
- * this map fails to compile if a status is ever added without a decision here.
- */
-export const STATUS_ROW_STYLES: Record<ApplicationStatus, string> = {
-  in_progress: 'border-l-transparent hover:bg-slate-50/80',
-  accepted: 'border-l-success bg-success-bg/70 hover:bg-success-bg',
-  rejected: 'border-l-danger/60 bg-danger-bg/40 hover:bg-danger-bg/70',
-  withdrawn: 'border-l-slate-300 bg-slate-50 hover:bg-slate-100/80',
-}
-
 /** The plain-text reading of a status, for tooltips and screen readers. */
 export const statusLabel = (status: ApplicationStatus) => STATUS_STYLES[status].label
 
