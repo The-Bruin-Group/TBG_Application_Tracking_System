@@ -99,6 +99,14 @@ function GroupNoteEditor({
     return () => window.removeEventListener('beforeunload', onBeforeUnload)
   }, [autosave])
 
+  // A save that failed offline goes through by itself once there is a connection.
+  useEffect(() => {
+    if (disabled || tooLong || status !== 'error') return
+    const retry = () => void autosave.flush()
+    window.addEventListener('online', retry)
+    return () => window.removeEventListener('online', retry)
+  }, [autosave, disabled, tooLong, status])
+
   return (
     <>
       <div className="flex items-baseline justify-between gap-2">

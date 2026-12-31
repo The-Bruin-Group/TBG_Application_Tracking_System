@@ -31,6 +31,12 @@ export class ApiError extends Error {
   }
 }
 
+/** What to say when no answer came back. Browsers word it their own way: "Failed to fetch", "Load failed". */
+export const UNREACHABLE = "Couldn't reach the server. Check your connection and try again."
+
+/** The message in a failed file upload, unless it failed for want of an answer. */
+export const uploadMessage = (error: Error & { status?: number }): string => (error.status ? error.message : UNREACHABLE)
+
 /** Refused because the page was out of date: saving would have undone newer work. */
 export function isStale(err: unknown): boolean {
   return err instanceof ApiError && err.code === 'stale'
@@ -64,7 +70,7 @@ async function authHeader(options?: RequestOptions): Promise<Record<string, stri
     const { data, error } = await supabase.auth.getSession()
     // The token expired and couldn't be renewed. Asking without one would come
     // back as a 401, which reads as "not allowed" and is never retried.
-    if (!data.session && isAuthRetryableFetchError(error)) throw error
+    if (!data.session && isAuthRetryableFetchError(error)) throw new Error(UNREACHABLE, { cause: error })
     token = data.session?.access_token
   }
   return token ? { Authorization: `Bearer ${token}` } : {}
@@ -89,13 +95,14 @@ function detailMessage(detail: unknown): string | null {
 }
 
 async function request<T>(method: string, path: string, body?: unknown, options?: RequestOptions): Promise<T> {
+  const headers = { 'Content-Type': 'application/json', ...(await authHeader(options)) }
+  // fetch rejects only when no answer came back; a refusal is an answer.
   const resp = await fetch(`${API_BASE}${path}`, {
     method,
-    headers: {
-      'Content-Type': 'application/json',
-      ...(await authHeader(options)),
-    },
+    headers,
     body: body === undefined ? undefined : JSON.stringify(body),
+  }).catch((cause: unknown) => {
+    throw new Error(UNREACHABLE, { cause })
   })
 
   if (!resp.ok) {

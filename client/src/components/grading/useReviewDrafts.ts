@@ -24,6 +24,7 @@ interface DraftMeta {
   error?: string | null
   stale?: boolean
   submittedAt?: string | null
+  submitFailed?: boolean
 }
 
 /** One candidate's review as the grader is editing it. */
@@ -33,6 +34,8 @@ export interface Draft extends DraftValues {
   /** Saved from another device since: nothing saves until the grader picks a version. */
   stale: boolean
   submittedAt: string | null
+  /** They pressed Submit and it failed, so a draft saved since must not read as submitted. */
+  submitFailed: boolean
   /** A review exists on the server (a draft was saved at some point). */
   started: boolean
   /** Every category has a score — the one requirement to submit. */
@@ -110,6 +113,8 @@ export function useReviewDrafts({
   })
   const [values, setValues] = useState(restored)
   const [meta, setMeta] = useState<Record<string, DraftMeta>>({})
+  const metaRef = useRef(meta)
+  metaRef.current = meta
 
   // Saves run from timers and chained promises, long after the render that
   // scheduled them — so everything they read comes through refs.
@@ -189,7 +194,7 @@ export function useReviewDrafts({
           if (submit) analytics.submitReview({ stage, score: average(draft.scores) })
           return review
         } catch (err) {
-          patchMeta(appId, { status: 'error', error: err instanceof Error ? err.message : 'Could not save.', stale: isStale(err) })
+          patchMeta(appId, { status: 'error', error: err instanceof Error ? err.message : 'Could not save.', stale: isStale(err), ...(submit && { submitFailed: true }) })
           throw err
         } finally {
           inFlight.current -= 1
@@ -202,6 +207,28 @@ export function useReviewDrafts({
 
   const saveRef = useRef(save)
   saveRef.current = save
+
+  /** Try a failed save again, as a draft: submitting is only ever the grader's own press. */
+  function retry(appId: string) {
+    // Only the submit failed; the draft itself is already on the server.
+    if (!isUnsaved(appId)) patchMeta(appId, { status: 'saved', error: null })
+    else void save(appId, false).catch(() => undefined)
+  }
+  const retryRef = useRef(retry)
+  retryRef.current = retry
+
+  // Whatever failed offline saves by itself once there is a connection. Not over
+  // a newer version from another device: the grader is being asked about that.
+  useEffect(() => {
+    function onOnline() {
+      if (live.current.disabled) return
+      for (const [appId, m] of Object.entries(metaRef.current)) {
+        if (m.status === 'error' && !m.stale) retryRef.current(appId)
+      }
+    }
+    window.addEventListener('online', onOnline)
+    return () => window.removeEventListener('online', onOnline)
+  }, [])
 
   function edit(appId: string, change: (v: DraftValues) => DraftValues) {
     if (live.current.disabled) return
@@ -294,6 +321,7 @@ export function useReviewDrafts({
       error: m.error ?? null,
       stale: m.stale ?? false,
       submittedAt: m.submittedAt ?? review?.submitted_at ?? null,
+      submitFailed: m.submitFailed ?? false,
       started: review !== null || m.status === 'saved',
       ready: categoryIds.length > 0 && categoryIds.every((id) => typeof v.scores[id] === 'number'),
       tooLong: isTooLong(v),
@@ -315,8 +343,7 @@ export function useReviewDrafts({
     flush: (appId: string) => {
       if (timers.current.has(appId)) void save(appId, false).catch(() => undefined)
     },
-    /** Try a failed save again. */
-    retry: (appId: string) => void save(appId, false).catch(() => undefined),
+    retry,
     settle: (appId: string, keep: 'theirs' | 'mine') => void settle(appId, keep),
     /** Submit one candidate. Resolves false on failure; the draft carries the error. */
     submit: (appId: string) =>

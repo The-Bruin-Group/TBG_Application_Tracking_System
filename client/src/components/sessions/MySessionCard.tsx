@@ -49,6 +49,7 @@ export function MySessionCard({ cycleId, userId }: { cycleId: string; userId: st
 
   function startChanging() {
     setChanging(true)
+    setChosen(null)
     heading.current?.focus()
     // The list may be from when the page opened, and sessions come and go.
     void refetch()
@@ -62,12 +63,13 @@ export function MySessionCard({ cycleId, userId }: { cycleId: string; userId: st
     try {
       await setMySession(cycleId, sessionId)
       setChanging(false)
+      setChosen(null)
       done = !sessionId ? 'You gave up your session.' : signup && !missed ? 'Your time is changed.' : 'You’re signed up.'
     } catch (err) {
+      // Keep what they picked, so trying again is one press. If it has gone, so has the button.
       setError(err instanceof Error ? err.message : 'Could not save. Try again.')
     } finally {
-      setChosen(null)
-      // After a failure too: it usually means the list is out of date.
+      // After a failure too: it can mean the list is out of date.
       await queryClient.invalidateQueries({ queryKey: query.queryKey })
       setSaving(false)
       setSaid(done)

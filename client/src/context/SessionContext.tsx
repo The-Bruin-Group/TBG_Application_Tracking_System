@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import type { Session } from '@supabase/supabase-js'
 import { useQueryClient } from '@tanstack/react-query'
 import { isAuthRetryableFetchError, supabase } from '../lib/supabase'
-import { onRefused } from '../lib/api'
+import { onRefused, UNREACHABLE } from '../lib/api'
 import { loadProfile } from '../lib/profile'
 import { cyclesRead } from '../lib/queries'
 import type { Role, User } from '../types'
@@ -191,7 +191,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
           email: email.trim(),
           password,
         })
-        return { error: error ? friendlyAuthError(error.message) : null }
+        return { error: error ? friendlyAuthError(error) : null }
       },
 
       signUp: async ({ email, password, firstName, lastName }) => {
@@ -207,7 +207,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
             },
           },
         })
-        if (error) return { error: friendlyAuthError(error.message), needsConfirmation: false }
+        if (error) return { error: friendlyAuthError(error), needsConfirmation: false }
         return { error: null, needsConfirmation: !data.session }
       },
 
@@ -215,7 +215,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), {
           redirectTo: typeof window !== 'undefined' ? window.location.origin : undefined,
         })
-        return { error: error ? friendlyAuthError(error.message) : null }
+        return { error: error ? friendlyAuthError(error) : null }
       },
 
       updatePassword: async (password: string) => {
@@ -223,7 +223,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         if (!error) {
           setIsPasswordRecovery(false)
         }
-        return { error: error ? friendlyAuthError(error.message) : null }
+        return { error: error ? friendlyAuthError(error) : null }
       },
 
       signOut: async () => {
@@ -253,7 +253,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 }
 
 /** Supabase's messages are terse and occasionally alarming. Say the useful thing. */
-function friendlyAuthError(message: string): string {
+function friendlyAuthError(error: Error): string {
+  if (isAuthRetryableFetchError(error)) return UNREACHABLE
+  const { message } = error
   const m = message.toLowerCase()
   if (m.includes('invalid login credentials')) return 'That email and password do not match.'
   if (m.includes('email not confirmed')) return 'Check your email and confirm your address first.'

@@ -1,5 +1,5 @@
 import { uploadToSignedUrl } from './supabase'
-import { apiDelete, apiPost, apiPut } from './api'
+import { apiDelete, apiPost, apiPut, uploadMessage } from './api'
 import { imageFormatError, prepareAvatar } from './imageUploads'
 
 /**
@@ -48,7 +48,7 @@ export async function uploadOwnAvatar(
       cacheControl: '3600',
       contentType: photo.type || 'image/jpeg',
     })
-    if (uploadError) return { path: null, error: uploadError.message }
+    if (uploadError) return { path: null, error: uploadMessage(uploadError) }
 
     const { path } = await apiPut<{ path: string }>('/api/me/avatar', { ext })
     return { path, error: null }
