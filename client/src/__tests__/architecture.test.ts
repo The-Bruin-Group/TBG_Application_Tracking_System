@@ -50,41 +50,16 @@ describe('client architecture', () => {
   })
 
   /**
-   * A headshot URL is a full-size upload (lib/headshots.ts), so a list of
-   * people that passes one per row asks Storage for hundreds of megabytes — the
-   * egress failure of 2026-10-03. Every screen that lists people must put its
-   * headshotUrl behind the preference; the one-photo-at-a-time screens (the
-   * drawer, the lightbox, the deliberation panel, the in-person grading sheets)
-   * may pass it outright, so they are not in scope here.
-   *
-   * A composed gate counts: `revealName && showPhotos ? …` satisfies this, so
-   * an identity gate and the cost gate can both apply to the same avatar.
-   *
-   * Matching on the prop expression rather than on a call graph keeps this
-   * honest about what it checks: a gate named something else fails it, which is
-   * the right way round for a guard that exists to be noticed.
+   * `headshot_url` is a photo of up to 5MB (lib/headshots.ts), and a list of them
+   * is hundreds of megabytes: the egress failure of 2026-10-03. An avatar takes
+   * the thumbnail, on every screen.
    */
-  it('every list of people gates its headshots behind the photo preference', () => {
-    const listScreens = [
-      'pages/Applicants.tsx',
-      'components/rankings/RankingsTable.tsx',
-      // Both render a whole round's cohort and neither is virtualized, so they
-      // cost what the roster used to. Their stageRevealsIdentity gates decide
-      // whether a face may be shown, which is not the same question.
-      'pages/CheckIn.tsx',
-      'pages/Groups.tsx',
-    ]
-    const ungated: string[] = []
-
-    for (const path of listScreens) {
-      const file = files.find((f) => f.path === path)
-      assert.ok(file, `${path} not found — update this test if it moved`)
-      for (const [expression] of file.code.matchAll(/headshotUrl=\{([^}]*)\}/g)) {
-        if (!/show(Photos|Headshots)\s*\?/.test(expression)) ungated.push(`${path}: ${expression}`)
-      }
-    }
-
-    assert.deepEqual(ungated, [])
+  it('avatars load thumbnails, never full photos', () => {
+    const props = files.flatMap((f) =>
+      [...f.code.matchAll(/headshotUrl=\{([^}]*)\}/g)].map(([, expression]) => `${f.path}: ${expression}`),
+    )
+    assert.ok(props.some((p) => p.includes('headshot_thumb_url')))
+    assert.deepEqual(props.filter((p) => /\bheadshot_url\b/.test(p)), [])
   })
 
   /**
@@ -136,15 +111,6 @@ describe('client architecture', () => {
       )
       .map((f) => f.path)
     assert.deepEqual(offenders, [])
-  })
-
-  it('the photo preference is one key, so the screens cannot disagree', () => {
-    const keys = files
-      .filter((f) => f.path !== 'lib/headshots.ts')
-      .filter((f) => f.code.includes('tbg_roster_show_headshots'))
-      .map((f) => f.path)
-    // Everyone reads the exported constant; nobody re-types the string.
-    assert.deepEqual(keys, [])
   })
 
   /**

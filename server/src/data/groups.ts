@@ -18,6 +18,7 @@ import { inRound, ownsApplication, requireAdmin, requireStaff, storagePathBelong
 import { serviceClient } from './client'
 import { signObjects } from './documents'
 import { refusal } from './refusal'
+import { thumbPath } from './thumbnails'
 
 const parse = (data: unknown) => (typeof data === 'string' ? JSON.parse(data) : data) as Record<string, any> | null
 
@@ -296,7 +297,7 @@ const MEMBER_APP_COLUMNS =
   'id, applicant_id, full_name, pool, cohort, standing, status, grad_year, majors, documents ( kind, storage_path, sync_status )'
 
 /**
- * Sign each applicant's ready headshot, in their own folders only. The browser
+ * Sign the thumbnail of each applicant's ready headshot, in their own folders only. The browser
  * used to hand the raw storage path to the avatar, which can't load a private
  * bucket object — so group rosters showed initials.
  */
@@ -304,7 +305,7 @@ async function headshotUrls(env: Bindings, apps: MemberApp[]) {
   const chosen = new Map<string, string>()
   for (const app of apps) {
     const d = (app.documents ?? []).find((doc) => doc.kind === 'headshot' && doc.sync_status === 'ready')
-    if (d && storagePathBelongsTo(d.storage_path, 'headshot', app)) chosen.set(app.id, d.storage_path)
+    if (d && storagePathBelongsTo(d.storage_path, 'headshot', app)) chosen.set(app.id, thumbPath(d.storage_path))
   }
   const signed = await signObjects(env, [...chosen.values()])
   return (appId: string) => {
@@ -321,7 +322,7 @@ const toMember = (actor: Actor, app: MemberApp, headshot: (id: string) => string
   standing: app.standing ?? null,
   grad_year: app.grad_year ?? 0,
   majors: app.majors ?? null,
-  headshot_url: headshot(app.id),
+  headshot_thumb_url: headshot(app.id),
   // Nobody grades themselves, so the screen leaves them out of its count.
   ...(ownsApplication(actor, app) ? { is_you: true } : {}),
 })

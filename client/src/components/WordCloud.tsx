@@ -1,8 +1,9 @@
 import { useState } from 'react'
+import type { Keywords } from '../lib/useKeywords'
 import type { SentimentLabel, WordFrequency } from '../lib/wordCloud'
 
 interface WordCloudProps {
-  words: WordFrequency[]
+  words: Keywords
   selectedWord: WordFrequency | null
   onSelectWord: (word: WordFrequency | null) => void
   className?: string
@@ -30,11 +31,15 @@ export function WordCloud({
 }: WordCloudProps) {
   const [showTone, setShowTone] = useState(true)
 
-  if (words.length === 0) {
+  if (typeof words === 'string' || words.length === 0) {
     return (
       <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50/50 p-6 text-center">
         <p className="text-xs text-slate-400 italic">
-          Keywords will appear here once members add notes.
+          {words === 'loading'
+            ? 'Loading keywords…'
+            : words === 'failed'
+              ? 'Keywords couldn’t load. Refresh the page to try again.'
+              : 'Keywords will appear here once members add notes.'}
         </p>
       </div>
     )

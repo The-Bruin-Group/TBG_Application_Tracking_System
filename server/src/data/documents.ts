@@ -12,8 +12,9 @@ import {
 } from '../authz/policies'
 import { WITHDRAWN } from './applications'
 import { serviceClient } from './client'
-import { draftPath, isOwnUpload } from './draftFiles'
+import { draftPath, isOwnUpload, removeFiles } from './draftFiles'
 import { chunks } from './shape'
+import { thumbPath } from './thumbnails'
 
 /**
  * Files in the `documents` bucket. The browser never reads or writes the bucket
@@ -113,6 +114,10 @@ export function clearSignedUrlMemo(): void {
  * The file name is chosen here, never by the browser, so a request can only
  * ever name one of those paths. The bucket's own size and MIME limits still
  * apply to the upload itself.
+ *
+ * A headshot also gets a URL for its thumbnail, which the browser makes. The old
+ * thumbnail is removed first: if the new one never arrives, lists must show
+ * initials rather than the previous photo.
  */
 export async function createUploadUrl(env: Bindings, actor: Actor, input: UploadUrlPayload) {
   if (!UPLOAD_EXTENSIONS[input.kind].includes(input.ext)) {
@@ -141,6 +146,14 @@ export async function createUploadUrl(env: Bindings, actor: Actor, input: Upload
     path = `${app.id}/${input.kind}.${input.ext}`
   }
 
+  const target = await signUpload(env, path)
+  if (input.kind !== 'headshot') return target
+  await removeFiles(env, [thumbPath(path)])
+  const { path: thumb, token } = await signUpload(env, thumbPath(path))
+  return { ...target, thumb: { path: thumb, token } }
+}
+
+async function signUpload(env: Bindings, path: string) {
   // This upload upserts, so whatever is at `path` is about to be replaced and
   // any URL we are still handing out for it points at the old bytes.
   forgetSignedUrl(path)

@@ -59,7 +59,7 @@ export function uploadToSignedUrl(
   bucket: 'documents' | 'avatars',
   path: string,
   token: string,
-  file: File,
+  file: Blob,
   options: { contentType: string; cacheControl?: string },
 ) {
   return client.storage.from(bucket).uploadToSignedUrl(path, token, file, options)

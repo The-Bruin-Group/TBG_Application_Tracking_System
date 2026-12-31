@@ -14,8 +14,6 @@ import {
 } from '../api/groups'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { attendanceQuery, groupableQuery, groupsQuery, sessionScheduleQuery } from '../lib/queries'
-import { usePersistedToggle } from '../components/usePersistedToggle'
-import { ROSTER_HEADSHOTS_KEY } from '../lib/headshots'
 import {
   Avatar,
   Button,
@@ -24,7 +22,6 @@ import {
   LoadError,
   LoadWarning,
   NumberField,
-  ShowPhotosToggle,
   Spinner,
 } from '../components/ui'
 import { CheckIcon } from '../components/icons'
@@ -72,20 +69,6 @@ export default function Groups() {
   const [addingMakeup, setAddingMakeup] = useState(false)
   const [addingGroup, setAddingGroup] = useState(false)
   const [deletingGroupId, setDeletingGroupId] = useState<string | null>(null)
-
-  /**
-   * Photos on the group lists, off by default and sharing the roster's key.
-   *
-   * Neither list here is virtualized, so one headshot per member is one
-   * full-size upload per member (see lib/headshots.ts) — a whole round's cohort
-   * across the group cards. stageRevealsIdentity decides whether a face may be
-   * shown at all; this decides whether it is worth the bytes.
-   *
-   * Up here with the other hooks, not beside the render that uses it: this
-   * component returns early for no cycle, no permission and still-loading, so
-   * a hook below those runs on some renders and not others.
-   */
-  const [showPhotos, toggleShowPhotos] = usePersistedToggle(ROSTER_HEADSHOTS_KEY, () => false)
 
   // Shared with check-in and the grading sheet (lib/queries.ts) — the three
   // screens open at once on a round day. Disabled rather than resolving [] when
@@ -437,15 +420,6 @@ export default function Groups() {
                 ? 'Draw each session’s groups. A group made by hand meets in the session its people picked.'
                 : 'Drawn groups keep Freshman and Sophomore+ apart, unless there are only one or two of either. You can also make groups by hand, then draw the rest.'}
           </p>
-          {/* Only where identity is revealed: anywhere else the gates below hide
-              photos regardless, and a control that changes nothing is worse
-              than no control. Outside the admin block on purpose — members read
-              this screen too. */}
-          {stageRevealsIdentity(stage) && (
-            <div className="mt-3">
-              <ShowPhotosToggle checked={showPhotos} onToggle={toggleShowPhotos} />
-            </div>
-          )}
         </div>
         {isAdmin && (
           <div className="flex flex-wrap items-center justify-end gap-2">
@@ -595,7 +569,6 @@ export default function Groups() {
         <UnassignedCard
           applicants={unassigned}
           stage={stage}
-          showPhotos={showPhotos}
           moveTargets={moveTargets}
           movingAppId={movingAppId}
           onMove={handleMove}
@@ -650,7 +623,6 @@ export default function Groups() {
                   onChoose={() => handleChoose(group)}
                   checkedInAppIds={checkedInAppIds}
                   upcoming={checkIns !== null && isUpcomingGroup(group, checkIns, groupRows)}
-                  showPhotos={showPhotos}
                   phase={cycle?.current_phase}
                   canMove={canMove}
                   moveTargets={moveTargets}
@@ -698,7 +670,6 @@ function GroupCard({
   onChoose,
   checkedInAppIds,
   upcoming,
-  showPhotos,
   phase,
   canMove,
   moveTargets,
@@ -718,9 +689,6 @@ function GroupCard({
   checkedInAppIds: Set<string> | null
   /** A session or make-up that hasn't met: absence isn't a verdict on its people yet. */
   upcoming: boolean
-  /** Required, not optional: a photo per member is a full-size upload per
-   * member, so a new caller has to decide rather than inherit a default. */
-  showPhotos: boolean
   /** Before grading, attendance is still filling in; from grading on it's a verdict. */
   phase?: RoundPhase
   canMove: boolean
@@ -812,11 +780,7 @@ function GroupCard({
               <Avatar
                 name={member.full_name}
                 size="sm"
-                headshotUrl={
-                  stageRevealsIdentity(group.stage) && showPhotos
-                    ? member.headshot_url
-                    : undefined
-                }
+                headshotUrl={stageRevealsIdentity(group.stage) ? member.headshot_thumb_url : undefined}
               />
               {removable ? (
                 <button
@@ -927,7 +891,6 @@ function GroupCard({
 function UnassignedCard({
   applicants,
   stage,
-  showPhotos,
   moveTargets,
   movingAppId,
   onMove,
@@ -937,7 +900,6 @@ function UnassignedCard({
   applicants: PnmGroupMember[]
   stage: Stage
   /** Required for the same reason as GroupCard's: see that prop. */
-  showPhotos: boolean
   moveTargets: MoveTargetGroup[]
   movingAppId: string | null
   onMove: (applicationId: string, toGroupId: string) => void
@@ -975,9 +937,7 @@ function UnassignedCard({
             <Avatar
               name={applicant.full_name}
               size="sm"
-              headshotUrl={
-                stageRevealsIdentity(stage) && showPhotos ? applicant.headshot_url : undefined
-              }
+              headshotUrl={stageRevealsIdentity(stage) ? applicant.headshot_thumb_url : undefined}
             />
             <div className="min-w-0 flex-1">
               <p className="truncate text-sm font-medium text-slate-900">{applicant.full_name}</p>
