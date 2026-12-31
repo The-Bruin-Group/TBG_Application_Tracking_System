@@ -745,10 +745,3 @@ export function formatDeadline(iso: string) {
     timeZoneName: 'short',
   })
 }
-
-export function getVoteButtonClasses(isSelected: boolean) {
-  if (!isSelected) {
-    return 'border-slate-300 bg-card text-slate-600 hover:border-slate-400 hover:bg-slate-50'
-  }
-  return 'border-selected bg-selected text-white'
-}

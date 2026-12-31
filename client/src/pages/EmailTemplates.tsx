@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useReducer, useRef, useState } 
 import { Button, Card, Chip, Dialog, LoadError, SearchBox, SectionHeading, Spinner, Tag, linkClass } from '../components/ui'
 import { inputClass, labelClass } from '../components/formClasses'
 import { MailIcon } from '../components/icons'
+import { Tabs } from '../components/Tabs'
 import { RichTextEditor, type TextInserter } from '../components/RichTextEditor'
 import { getEmailTemplates, updateEmailTemplate, type EmailTemplate } from '../api/templates'
 import {
@@ -417,23 +418,20 @@ export default function EmailManagement() {
         }
       />
 
-      <div role="tablist" aria-label="Email" className="flex gap-1 overflow-x-auto border-b border-slate-300">
-        {TEMPLATE_TYPES.map((type) => (
-          <button
-            key={type.id}
-            type="button"
-            role="tab"
-            aria-selected={selectedType === type.id}
-            onClick={() => selectTemplate(type.id)}
-            className={`h-11 shrink-0 cursor-pointer border-b-[3px] px-3.5 text-sm font-medium ${
-              selectedType === type.id ? 'border-selected text-slate-900' : 'border-transparent text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            {type.label}
-            {isUnsaved(type.id) && <span className="ml-1.5 text-warning-fg">(not saved)</span>}
-          </button>
-        ))}
-      </div>
+      <Tabs
+        label="Email"
+        value={selectedType}
+        onChange={selectTemplate}
+        tabs={TEMPLATE_TYPES.map(({ id, label }) => ({
+          id,
+          label: (
+            <>
+              {label}
+              {isUnsaved(id) && <span className="ml-1.5 text-warning-fg">(not saved)</span>}
+            </>
+          ),
+        }))}
+      />
 
       {notification && (
         <div

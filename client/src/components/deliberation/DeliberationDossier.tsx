@@ -6,6 +6,7 @@ import type { GradeCohort, Stage } from '../../types'
 import { GRADE_COHORT_LABELS, ROUND_CONFIG, roundLabel, STAGE_LABELS, reviewCategories } from '../../types'
 import type { Keywords } from '../../lib/useKeywords'
 import type { WordFrequency } from '../../lib/wordCloud'
+import { ScoresTable, type ScoreLine } from '../ScoresTable'
 import { WordCloud } from '../WordCloud'
 import { HighlightedText } from '../HighlightedText'
 import { yesPercent, type VoteTally } from '../../lib/deliberationVotes'
@@ -45,45 +46,6 @@ function VoteCard({ tally }: { tally: VoteTally | null }) {
           </p>
         </>
       )}
-    </Card>
-  )
-}
-
-/** One line of the Scores table; dashes for a part nobody has graded. */
-interface ScoreLine {
-  part: string
-  mean: number | null | undefined
-  adjusted: number | null | undefined
-  reviews: number
-}
-
-function ScoresCard({ lines }: { lines: ScoreLine[] }) {
-  const cell = 'tabular px-3 py-3 text-right'
-  return (
-    <Card className="overflow-x-auto pt-5 pb-2">
-      <h3 className="px-7 text-base font-semibold text-slate-900">Scores</h3>
-      <table className="mt-1 w-full text-left text-sm text-slate-700">
-        <thead className="border-b border-slate-200 text-slate-600">
-          <tr>
-            <th className="py-3 pr-3 pl-7 font-medium">Part</th>
-            <th className="px-3 py-3 text-right font-medium">Average</th>
-            <th className="px-3 py-3 text-right font-medium" title="Evened out for graders who score high or low">
-              Adjusted
-            </th>
-            <th className="py-3 pr-7 pl-3 text-right font-medium">Reviews</th>
-          </tr>
-        </thead>
-        <tbody className="divide-y divide-slate-100">
-          {lines.map(({ part, mean, adjusted, reviews }) => (
-            <tr key={part}>
-              <td className="py-3 pr-3 pl-7">{part}</td>
-              <td className={`${cell} font-semibold text-slate-900`}>{mean?.toFixed(2) ?? '–'}</td>
-              <td className={cell}>{(mean != null && adjusted?.toFixed(2)) || '–'}</td>
-              <td className={`${cell} pr-7`}>{reviews || '–'}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
     </Card>
   )
 }
@@ -350,7 +312,12 @@ export function DeliberationDossier({
         </div>
       </Card>
 
-      {currentStage === 'application' ? <ComparisonCard ranking={activeCandidate.ranking} /> : <ScoresCard lines={lines} />}
+      {currentStage === 'application' ? <ComparisonCard ranking={activeCandidate.ranking} /> : (
+        <Card className="overflow-x-auto pt-5 pb-2">
+          <h3 className="px-7 text-base font-semibold text-slate-900">Scores</h3>
+          <ScoresTable lines={lines} inset />
+        </Card>
+      )}
       <VoteCard tally={votes} />
       {currentStage === 'application' && activeDetail && stageReviews.map((r) => <ReviewerCard key={r.id} review={r} />)}
 
