@@ -4,6 +4,7 @@ import type {
 } from '../../api/deliberation'
 import type { Stage } from '../../types'
 import { ROUND_CONFIG, roundLabel, STAGE_LABELS, reviewCategories } from '../../types'
+import type { Keywords } from '../../lib/useKeywords'
 import type { WordFrequency } from '../../lib/wordCloud'
 import { WordCloud } from '../WordCloud'
 import { HighlightedText } from '../HighlightedText'
@@ -97,7 +98,7 @@ export function DeliberationDossier({
    * out an hour ago needs reissuing.
    */
   onOpenResume: () => Promise<string | null>
-  candidateKeywords: WordFrequency[]
+  candidateKeywords: Keywords
   selectedTerm: WordFrequency | null
   onSelectTerm: (term: WordFrequency | null) => void
   /** Every review this round — the Application stage's reviewer cards still read these. */
@@ -124,7 +125,7 @@ export function DeliberationDossier({
                 <Avatar
                   name={activeCandidate.application.full_name}
                   size="md"
-                  headshotUrl={activeCandidate.application.headshot_url}
+                  headshotUrl={activeCandidate.application.headshot_thumb_url}
                 />
                 <div>
                   <h2 className="font-display text-xl font-bold text-bruin-900">

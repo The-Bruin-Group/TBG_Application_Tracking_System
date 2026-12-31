@@ -95,7 +95,7 @@ describe('DELETE /api/account', () => {
     await call('DELETE', '/api/account', APPLICANT.id)
     assert.equal(captured.storageRemoves.length, 1)
     const { prefixes } = captured.storageRemoves[0].body
-    assert.deepEqual(prefixes.slice(0, 2), ['app-1/resume.pdf', 'app-1/headshot.jpg'])
+    assert.deepEqual(prefixes.slice(0, 3), ['app-1/resume.pdf', 'app-1/headshot.jpg', 'app-1/headshot-thumb.jpg'])
   })
 
   it('also purges what they uploaded but never submitted, and nobody else\'s; blank paths are ignored', async () => {
@@ -104,6 +104,7 @@ describe('DELETE /api/account', () => {
     const { prefixes } = captured.storageRemoves[0].body
     assert.ok(prefixes.includes(`${APPLICANT.id}/draft-resume.pdf`))
     assert.ok(prefixes.includes(`${APPLICANT.id}/draft-headshot.png`))
+    assert.ok(prefixes.includes(`${APPLICANT.id}/draft-headshot-thumb.jpg`))
     assert.ok(prefixes.every((p: string) => p.startsWith(`${APPLICANT.id}/`)))
   })
 

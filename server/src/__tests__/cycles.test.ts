@@ -221,7 +221,7 @@ describe('/api/cycles', () => {
     const res = await call('DELETE', `/api/cycles/${CYCLE_ID}`, ADMIN.id)
     assert.deepEqual(await res.json(), { unremoved_files: 0 })
     assert.equal(captured.storage.length, 1)
-    assert.deepEqual(captured.storage[0].body, { prefixes: ['a/resume.pdf', 'b/headshot.jpg'] })
+    assert.deepEqual(captured.storage[0].body, { prefixes: ['a/resume.pdf', 'b/headshot.jpg', 'b/headshot-thumb.jpg'] })
   })
 
   it('a failed file removal is reported, not hidden and not a failed delete', async () => {

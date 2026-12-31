@@ -24,15 +24,12 @@ import DuplicateWarnings from '../components/DuplicateWarnings'
 import ReferralCell from '../components/ReferralCell'
 import { ErrorBoundary } from '../components/ErrorBoundary'
 import { COMPACT_QUERY, MOBILE_QUERY, useMediaQuery } from '../lib/useMediaQuery'
-import { usePersistedToggle } from '../components/usePersistedToggle'
-import { ROSTER_HEADSHOTS_KEY } from '../lib/headshots'
 import { matchesPerson } from '../lib/personSearch'
 import {
   Avatar,
   Card,
   EmptyState,
   SectionHeading,
-  ShowPhotosToggle,
   Skeleton,
   STATUS_ROW_STYLES,
   StatusBadge,
@@ -465,14 +462,6 @@ function Roster({
    * exactly what the virtualizer below exists to avoid. */
   const isMobile = useMediaQuery(MOBILE_QUERY)
 
-  /**
-   * Photos in the roster, off by default. Each one is the full uploaded image
-   * (see lib/headshots.ts), so a scroll through a few hundred rows is most of a
-   * gigabyte of Supabase egress — the roster is the screen that exhausted our
-   * quota. Off, every row shows initials, which is what Avatar does with no URL.
-   */
-  const [showPhotos, toggleShowPhotos] = usePersistedToggle(ROSTER_HEADSHOTS_KEY, () => false)
-
   /** id → user, so reviewer avatars resolve without rescanning the roster per cell. */
   const userById = useMemo(() => new Map(users.map((u) => [u.id, u])), [users])
 
@@ -839,16 +828,9 @@ function Roster({
               ))}
             </select>
           </div>
-          <div className="flex items-center gap-3">
-            <ShowPhotosToggle
-              checked={showPhotos}
-              onToggle={toggleShowPhotos}
-              count={visible.filter((app) => app.headshot_url).length}
-            />
-            <span className="text-xs font-medium text-slate-500 tabular">
-              {visible.length} of {totalInScope} applicants
-            </span>
-          </div>
+          <span className="text-xs font-medium text-slate-500 tabular">
+            {visible.length} of {totalInScope} applicants
+          </span>
         </div>
 
         {/* The virtualizer measures against this box, so above `md` it has to be
@@ -884,7 +866,7 @@ function Roster({
                       <Avatar
                         name={app.full_name}
                         size="md"
-                        headshotUrl={showPhotos ? app.headshot_url : undefined}
+                        headshotUrl={app.headshot_thumb_url}
                       />
                       <div className="min-w-0 flex-1">
                         <div className="truncate text-sm font-semibold text-slate-900">
@@ -973,7 +955,7 @@ function Roster({
                               <Avatar
                                 name={app.full_name}
                                 size="sm"
-                                headshotUrl={showPhotos ? app.headshot_url : undefined}
+                                headshotUrl={app.headshot_thumb_url}
                               />
                               <div className="min-w-0">
                                 {/* The row's onClick is the mouse affordance; this

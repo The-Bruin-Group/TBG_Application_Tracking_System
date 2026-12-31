@@ -2,6 +2,7 @@ import type { Bindings, DocumentKind } from '../types'
 import { HttpError } from '../authz/errors'
 import { UPLOAD_EXTENSIONS, storagePathBelongsTo } from '../authz/policies'
 import { serviceClient } from './client'
+import { thumbPath, withThumbs } from './thumbnails'
 
 /**
  * Files uploaded before their application exists.
@@ -27,14 +28,28 @@ export function isOwnUpload(path: string, kind: DocumentKind, userId: string): b
 
 /** Every path a user's own folder can hold. */
 export const ownUploadPaths = (userId: string): string[] =>
-  (Object.keys(UPLOAD_EXTENSIONS) as DocumentKind[]).flatMap((kind) =>
-    UPLOAD_EXTENSIONS[kind].flatMap((ext) => [draftPath(userId, kind, ext), `${userId}/${kind}.${ext}`]),
-  )
+  [
+    ...new Set(
+      withThumbs(
+        (Object.keys(UPLOAD_EXTENSIONS) as DocumentKind[]).flatMap((kind) =>
+          UPLOAD_EXTENSIONS[kind].flatMap((ext) => [draftPath(userId, kind, ext), `${userId}/${kind}.${ext}`]),
+        ),
+      ),
+    ),
+  ]
 
 export interface FileCopy {
   kind: DocumentKind
   from: string
   to: string
+  /** A copy that may fail without failing the submission. */
+  optional?: boolean
+}
+
+/** One upload's copies: the file, and a headshot's thumbnail with it. */
+export function copiesOf(kind: DocumentKind, from: string, to: string): FileCopy[] {
+  const file = { kind, from, to }
+  return kind === 'headshot' ? [file, { kind, from: thumbPath(from), to: thumbPath(to), optional: true }] : [file]
 }
 
 /** Copy uploads into a new application's folder. A missing one is a 422 the applicant can fix. */
@@ -42,9 +57,9 @@ export async function copyUploads(env: Bindings, copies: FileCopy[]): Promise<vo
   const bucket = serviceClient(env).storage.from('documents')
   // allSettled, so no copy is still running when the caller cleans up after a failure.
   const results = await Promise.allSettled(
-    copies.map(async ({ kind, from, to }) => {
+    copies.map(async ({ kind, from, to, optional }) => {
       const { error } = await bucket.copy(from, to)
-      if (!error) return
+      if (!error || optional) return
       const { status, statusCode } = error as { status?: number; statusCode?: string }
       if (status === 404 || statusCode === '404') {
         throw new HttpError(422, `Your ${kind.replace(/_/g, ' ')} did not finish uploading. Please upload it again.`)
