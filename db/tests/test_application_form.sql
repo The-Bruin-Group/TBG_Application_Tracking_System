@@ -13,6 +13,8 @@
 --   A8. "How did you hear about us?" is a question on a new cycle, and stays a
 --       standard field on a cycle that already has applications. Blind review never
 --       shows it.
+--   A9. A save from an out-of-date page is refused and changes nothing. What
+--       applicants and the cycle's phase do never makes a page out of date.
 -- ===========================================================================
 
 begin;
@@ -100,6 +102,22 @@ begin
   perform hear_about_as_question(c1);
   assert not exists (select 1 from questions where cycle_id = c1 and key = 'hear_about'), 'A8: converted under applicants';
   raise notice '  [PASS] A8';
+
+  v := read_application_form(c1) ->> 'version';
+  perform pg_temp.answer('team', 'B') where not exists (
+    select 1 from application_responses r join questions q on q.id = r.question_id where q.cycle_id = c1 and q.key = 'team');
+  update application_responses set answer = to_jsonb('B'::text) where application_id = 'fb000000-0000-4000-8000-0000000000a1';
+  update cycles set current_phase = 'grading', updated_at = now() + interval '1 hour' where id = c1;
+  assert read_application_form(c1) ->> 'version' = v, 'A9: an answer or the phase counted as a change';
+  perform save_application_form(c1, '{"steps": []}', '{}', jsonb_build_array(pg_temp.q('team', 'dropdown', '["C", "A", "B"]')), v);
+  assert read_application_form(c1) ->> 'version' <> v, 'A9: a save did not count as a change';
+  begin
+    perform save_application_form(c1, '{"steps": [1]}', '{}', '[]', v);
+    raise exception 'A9: an out-of-date save went through';
+  exception when sqlstate 'PT412' then null;
+  end;
+  assert (select form_layout = '{"steps": []}' from cycles where id = c1), 'A9: the refused save changed something';
+  raise notice '  [PASS] A9';
   raise notice 'Application form suite complete';
 end;
 $$;

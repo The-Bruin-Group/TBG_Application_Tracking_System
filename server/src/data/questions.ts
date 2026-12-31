@@ -41,6 +41,7 @@ export async function saveForm(env: Bindings, actor: Actor, cycleId: string, for
     p_layout: { steps: form.steps, help: form.help },
     p_field_config: fieldConfig,
     p_questions: form.questions,
+    p_seen: form.seen_version ?? null,
   })
   if (error) throw refusal('save form', error)
   return readForm(env, actor, cycleId)
