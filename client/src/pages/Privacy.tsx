@@ -135,7 +135,7 @@ export default function Privacy() {
               </li>
               <li>
                 <B>Google</B> provides the site’s fonts, so it receives your IP address when a page loads. It also provides
-                our email inbox, and the YouTube videos on the help page for members and admins.
+                our email inbox.
               </li>
             </List>
             <p>
