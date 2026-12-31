@@ -246,7 +246,7 @@ export function GradingPane({
           onOpenRubric={isFinalRound ? () => setRubricOpen(true) : undefined}
         />
       ) : isMember ? (
-        <div className="flex flex-wrap items-center gap-3 rounded-xl bg-bruin-800 px-6 py-4 text-white">
+        <div className="flex flex-wrap items-center gap-3 rounded-xl bg-selected px-6 py-4 text-white">
           {queueLength > 0 && (
             <div className="flex items-center gap-2">
               <NavArrows
@@ -272,20 +272,20 @@ export function GradingPane({
             <span className="rounded-full bg-white/15 px-3 py-1.5 text-xs font-semibold">
               {roundLabel(app.stage)}
             </span>
-            <span className="rounded-full bg-gold-500 px-3 py-1.5 text-xs font-semibold text-bruin-900">
+            <span className="rounded-full bg-gold-500 px-3 py-1.5 text-xs font-semibold text-on-gold">
               Applied {formatDate(app.submitted_at)}
             </span>
           </div>
         </div>
       ) : (
-        <div className="flex flex-wrap items-center gap-4 rounded-xl bg-bruin-800 px-6 py-5 text-white">
+        <div className="flex flex-wrap items-center gap-4 rounded-xl bg-selected px-6 py-5 text-white">
           <CandidateIdentity app={app} size="lg" />
 
           <div className="flex flex-wrap items-center gap-2">
             <span className="rounded-full bg-white/15 px-3 py-1.5 text-xs font-semibold">
               {roundLabel(app.stage)}
             </span>
-            <span className="rounded-full bg-gold-500 px-3 py-1.5 text-xs font-semibold text-bruin-900">
+            <span className="rounded-full bg-gold-500 px-3 py-1.5 text-xs font-semibold text-on-gold">
               Applied {formatDate(app.submitted_at)}
             </span>
             {/* Lived in the app's top bar until the grading screens stopped
@@ -365,7 +365,7 @@ export function GradingPane({
                     
                     const rowColor = isSelected
                       ? bandSelected(band.score)
-                      : 'bg-white text-slate-800 hover:bg-slate-50'
+                      : 'bg-card text-slate-800 hover:bg-slate-50'
 
                     return (
                       <button
@@ -415,7 +415,7 @@ export function GradingPane({
             <button
               onClick={submitAndNext}
               disabled={!draft.ready || draft.tooLong || draft.status === 'submitting' || disabled}
-              className="rounded-lg bg-bruin-600 px-3.5 py-2 text-sm font-medium text-white hover:bg-bruin-700 disabled:cursor-not-allowed disabled:bg-slate-300"
+              className="rounded-lg bg-primary px-3.5 py-2 text-sm font-medium text-on-primary hover:bg-primary-hover disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-500"
             >
               {draft.status === 'submitting' ? 'Submitting…' : 'Submit & next'}
             </button>

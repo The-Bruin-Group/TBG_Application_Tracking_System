@@ -650,7 +650,7 @@ export default function ApplicationForm() {
                   className="mt-0.5 h-4 w-4 rounded border-slate-300 text-bruin-600 focus:ring-bruin-500"
                 />
                 <span className="text-xs leading-relaxed text-slate-800">
-                  <span className="block font-semibold text-bruin-950">I confirm that I have reviewed my application</span>
+                  <span className="block font-semibold text-slate-900">I confirm that I have reviewed my application</span>
                   All information and responses provided above are accurate and my own work. I am ready to submit my
                   application for this recruitment cycle.
                 </span>
@@ -710,7 +710,7 @@ export default function ApplicationForm() {
                       key="submit"
                       type="submit"
                       disabled={submitting || uploading.length > 0 || firstBadStep !== -1 || !reviewConfirmed}
-                      className="rounded-lg bg-success px-6 py-2.5 text-xs font-semibold text-white shadow-xs transition hover:bg-success-fg disabled:cursor-not-allowed disabled:opacity-40"
+                      className="rounded-lg bg-success-solid px-6 py-2.5 text-xs font-semibold text-white shadow-xs transition hover:bg-success-solid-hover disabled:cursor-not-allowed disabled:opacity-40"
                     >
                       {uploading.length > 0 ? 'Uploading files…' : submitting ? 'Submitting Application…' : editing ? 'Save Changes' : 'Submit Application'}
                     </button>

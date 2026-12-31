@@ -43,7 +43,7 @@ export function InterviewerEditor({
           const chosen = others.find((s) => s.user_id === e.target.value)
           if (chosen) onChange(chosen, true)
         }}
-        className="max-w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-800 outline-none focus:border-bruin-800 focus:ring-1 focus:ring-bruin-800 disabled:text-slate-400"
+        className="max-w-full rounded-lg border border-slate-300 bg-field px-2.5 py-1.5 text-xs text-slate-800 outline-none focus:border-bruin-800 focus:ring-1 focus:ring-bruin-800 disabled:text-slate-400"
       >
         <option value="" disabled>
           Add interviewer…

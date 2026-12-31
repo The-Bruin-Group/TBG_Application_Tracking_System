@@ -483,7 +483,7 @@ export default function EmailManagement() {
                         onClick={() => selectTemplate(type.id)}
                         className={`px-3 py-1 rounded-full text-xs font-medium transition-colors cursor-pointer ${
                           selectedType === type.id
-                            ? 'bg-bruin-800 text-white shadow-xs'
+                            ? 'bg-selected text-white shadow-xs'
                             : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
                         } ${isForCurrentRound ? 'ring-2 ring-gold-400' : ''}`}
                       >
@@ -569,7 +569,7 @@ export default function EmailManagement() {
                 {EMAIL_VARIABLES.map((v) => (
                   <div
                     key={v.tag}
-                    className="flex items-center gap-2 rounded-md bg-white border border-slate-200/80 px-2.5 py-1.5 text-xs shadow-2xs"
+                    className="flex items-center gap-2 rounded-md bg-card border border-slate-200/80 px-2.5 py-1.5 text-xs shadow-2xs"
                   >
                     <span className="font-mono text-xs font-semibold text-bruin-800 bg-bruin-50 px-1.5 py-0.5 rounded border border-bruin-200/60">
                       {v.tag}
@@ -608,7 +608,7 @@ export default function EmailManagement() {
                   }}
                   className={`py-1.5 rounded-md text-center transition cursor-pointer ${
                     candidateFilter === 'advancing'
-                      ? 'bg-white text-success-fg shadow-xs font-semibold'
+                      ? 'bg-card text-success-fg shadow-xs font-semibold'
                       : 'text-slate-600 hover:text-slate-900'
                   }`}
                 >
@@ -622,7 +622,7 @@ export default function EmailManagement() {
                   }}
                   className={`py-1.5 rounded-md text-center transition cursor-pointer ${
                     candidateFilter === 'rejected'
-                      ? 'bg-white text-danger-fg shadow-xs font-semibold'
+                      ? 'bg-card text-danger-fg shadow-xs font-semibold'
                       : 'text-slate-600 hover:text-slate-900'
                   }`}
                 >
@@ -691,7 +691,7 @@ export default function EmailManagement() {
               </div>
 
               {/* Candidate Roster Scrollable List */}
-              <div className="flex-1 overflow-y-auto divide-y divide-slate-100 rounded-md border border-slate-200 bg-white">
+              <div className="flex-1 overflow-y-auto divide-y divide-slate-100 rounded-md border border-slate-200 bg-card">
                 {candidatesLoading ? (
                   <div className="py-12 text-center">
                     <Spinner label="Loading candidates…" />
@@ -858,7 +858,7 @@ export default function EmailManagement() {
                       ).map(
                         ([label, email, unsaved]) =>
                           email && (
-                            <div key={label} className="overflow-hidden rounded-lg border border-slate-200 bg-white">
+                            <div key={label} className="overflow-hidden rounded-lg border border-slate-200 bg-card">
                               <div className="space-y-0.5 border-b border-slate-100 p-2.5">
                                 <div className="text-xs font-semibold text-slate-500">
                                   {label} · to {email.to}
@@ -866,7 +866,7 @@ export default function EmailManagement() {
                                 </div>
                                 <div className="font-medium text-slate-900">{email.subject}</div>
                               </div>
-                              <iframe title={`${label} email`} sandbox="" srcDoc={email.html} className="h-52 w-full" />
+                              <iframe title={`${label} email`} sandbox="" srcDoc={email.html} className="h-52 w-full bg-white" />
                             </div>
                           ),
                       )}
@@ -899,7 +899,7 @@ export default function EmailManagement() {
                           Will receive {advancingTemplateLabel}
                         </span>
                       </div>
-                      <div className="max-h-28 overflow-y-auto rounded-md border border-slate-200 bg-white divide-y divide-slate-100 text-xs">
+                      <div className="max-h-28 overflow-y-auto rounded-md border border-slate-200 bg-card divide-y divide-slate-100 text-xs">
                         {advancingToSend.map((c) => (
                           <div key={c.application.id} className="p-1.5 flex justify-between">
                             <span className="font-medium text-slate-800">{c.application.full_name}</span>
@@ -919,7 +919,7 @@ export default function EmailManagement() {
                           Will receive Rejection template
                         </span>
                       </div>
-                      <div className="max-h-28 overflow-y-auto rounded-md border border-slate-200 bg-white divide-y divide-slate-100 text-xs">
+                      <div className="max-h-28 overflow-y-auto rounded-md border border-slate-200 bg-card divide-y divide-slate-100 text-xs">
                         {rejectedToSend.map((c) => (
                           <div key={c.application.id} className="p-1.5 flex justify-between">
                             <span className="font-medium text-slate-800">{c.application.full_name}</span>

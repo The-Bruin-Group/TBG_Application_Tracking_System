@@ -163,7 +163,7 @@ export function MoveApplicantMenu({
         aria-haspopup="menu"
         aria-expanded={open}
         aria-label={`Move ${applicantName} to another group`}
-        className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2 py-1 text-xs font-semibold text-slate-600 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-45 cursor-pointer"
+        className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-card px-2 py-1 text-xs font-semibold text-slate-600 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-45 cursor-pointer"
       >
         {busy ? 'Moving…' : label}
         <ArrowRightIcon className="h-3 w-3 text-slate-400" />
@@ -181,7 +181,7 @@ export function MoveApplicantMenu({
             maxHeight: pos.maxHeight,
             width: MENU_WIDTH,
           }}
-          className="z-50 flex max-w-[calc(100vw-1rem)] flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-lg"
+          className="z-50 flex max-w-[calc(100vw-1rem)] flex-col overflow-hidden rounded-xl border border-slate-200 bg-card shadow-lg"
         >
           <div className="shrink-0 border-b border-slate-100 px-3 py-2">
             <p className="truncate text-xs font-semibold text-slate-900">{applicantName}</p>

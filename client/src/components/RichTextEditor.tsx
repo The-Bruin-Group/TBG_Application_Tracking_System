@@ -65,7 +65,7 @@ export function RichTextEditor({ value, onChange, placeholder }: RichTextEditorP
   }
 
   return (
-    <div className="rounded-md border border-slate-300 bg-white overflow-hidden focus-within:border-bruin-500 focus-within:ring-1 focus-within:ring-bruin-500">
+    <div className="rounded-md border border-slate-300 bg-field overflow-hidden focus-within:border-bruin-500 focus-within:ring-1 focus-within:ring-bruin-500">
       <div className="flex items-center gap-1 bg-slate-50 px-2 py-1.5 border-b border-slate-200">
         <button
           type="button"

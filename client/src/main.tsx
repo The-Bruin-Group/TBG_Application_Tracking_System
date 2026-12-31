@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import './index.css'
 import './lib/analytics'
 import App from './App.tsx'
+import { startTheme } from './lib/theme'
 import { isRetryable } from './lib/api'
 import { SessionProvider } from './context/SessionContext.tsx'
 import { CycleProvider } from './context/CycleContext.tsx'
@@ -30,6 +31,8 @@ const queryClient = new QueryClient({
     },
   },
 })
+
+startTheme()
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

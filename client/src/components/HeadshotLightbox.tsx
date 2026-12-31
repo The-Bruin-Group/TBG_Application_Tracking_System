@@ -57,7 +57,7 @@ export function HeadshotLightbox({
     >
       <button
         type="button"
-        className="absolute inset-0 cursor-zoom-out bg-slate-950/80 backdrop-blur-xs"
+        className="absolute inset-0 cursor-zoom-out bg-black/80 backdrop-blur-xs"
         onClick={onClose}
         aria-label="Close headshot"
         tabIndex={-1}
@@ -68,7 +68,7 @@ export function HeadshotLightbox({
           ref={closeRef}
           type="button"
           onClick={onClose}
-          className="absolute -top-2 -right-2 z-10 rounded-full bg-white p-1.5 text-slate-600 shadow-lg transition hover:bg-slate-100 hover:text-slate-900 cursor-pointer"
+          className="absolute -top-2 -right-2 z-10 rounded-full bg-card p-1.5 text-slate-600 shadow-lg transition hover:bg-slate-100 hover:text-slate-900 cursor-pointer"
           aria-label="Close headshot"
         >
           <XIcon className="h-4 w-4" />

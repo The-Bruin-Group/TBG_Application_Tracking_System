@@ -23,7 +23,7 @@ export function Card({
 }) {
   return (
     <div
-      className={`rounded-2xl border border-slate-200/80 bg-white shadow-sm ${className}`}
+      className={`rounded-2xl border border-slate-200/80 bg-card shadow-sm ${className}`}
     >
       {children}
     </div>
@@ -65,12 +65,12 @@ type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'gold' | 'danger'
 type ButtonSize = 'sm' | 'md' | 'lg'
 
 const BUTTON_VARIANTS: Record<ButtonVariant, string> = {
-  primary: 'bg-bruin-800 text-white hover:bg-bruin-900 active:bg-bruin-950 shadow-sm',
+  primary: 'bg-primary text-on-primary hover:bg-primary-hover shadow-sm',
   secondary:
-    'bg-white text-slate-700 border border-slate-300 hover:bg-slate-50 hover:border-slate-400 shadow-sm',
+    'bg-card text-slate-700 border border-slate-300 hover:bg-slate-50 hover:border-slate-400 shadow-sm',
   ghost: 'text-bruin-800 hover:bg-bruin-100/60',
-  gold: 'bg-gold-500 text-bruin-950 font-semibold hover:bg-gold-600 shadow-sm',
-  danger: 'bg-danger text-white hover:bg-danger-fg shadow-sm',
+  gold: 'bg-gold-500 text-on-gold font-semibold hover:bg-gold-600 shadow-sm',
+  danger: 'bg-danger-solid text-white hover:bg-danger-solid-hover shadow-sm',
 }
 
 const BUTTON_SIZES: Record<ButtonSize, string> = {
@@ -561,7 +561,7 @@ export function Drawer({
     >
       <button
         type="button"
-        className="absolute inset-0 bg-slate-900/40 backdrop-blur-xs"
+        className="absolute inset-0 bg-black/40 backdrop-blur-xs"
         onClick={onClose}
         aria-label={`Close ${label}`}
         tabIndex={-1}
@@ -573,7 +573,7 @@ export function Drawer({
         aria-modal="true"
         aria-label={label}
         tabIndex={-1}
-        className={`relative flex w-full flex-col bg-white shadow-2xl outline-none ${
+        className={`relative flex w-full flex-col bg-card shadow-2xl outline-none ${
           side === 'bottom'
             ? 'max-h-[80vh] rounded-t-2xl pb-[env(safe-area-inset-bottom)]'
             : 'h-full'
@@ -607,7 +607,7 @@ export function Dialog({
   const panelRef = useDialog(onClose)
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4 backdrop-blur-xs"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4 backdrop-blur-xs"
       onClick={(e) => closeOnBackdrop && e.target === e.currentTarget && onClose()}
     >
       <div
@@ -616,7 +616,7 @@ export function Dialog({
         aria-modal="true"
         aria-label={label}
         tabIndex={-1}
-        className={`relative w-full rounded-2xl bg-white shadow-xl outline-none ${className}`}
+        className={`relative w-full rounded-2xl bg-card shadow-xl outline-none ${className}`}
       >
         {children}
       </div>
@@ -680,7 +680,7 @@ export function formatDeadline(iso: string) {
 
 export function getVoteButtonClasses(choice: VoteChoice, isSelected: boolean) {
   if (!isSelected) {
-    return 'border-slate-300 bg-white text-slate-600 hover:border-slate-400 hover:bg-slate-50'
+    return 'border-slate-300 bg-card text-slate-600 hover:border-slate-400 hover:bg-slate-50'
   }
   return choice === 'yes'
     ? 'border-emerald-600 bg-emerald-600 text-white shadow-sm ring-2 ring-emerald-600/20'

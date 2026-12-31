@@ -10,7 +10,7 @@ implementation is the source of truth:
   (`Button`, `Card`, `StageBadge`, `StatusBadge`, `Avatar`, `ProgressBar`, `NumberField`,
   `EmptyState`, `LoadError`, `Spinner`, `Skeleton`, `Dialog`, `Modal`, `Drawer`). Reuse these before building a new variant.
 
-Palette is anchored on the official **UCLA brand colors**. Fonts are open-source
+The navy and blues are the ones on the club's website. Fonts are open-source
 (Outfit via Google Fonts).
 
 ---
@@ -34,7 +34,7 @@ Palette is anchored on the official **UCLA brand colors**. Fonts are open-source
 
 ## 1. Principles
 
-1. **Blue leads, gold is earned.** UCLA Blue (the `bruin-*` ramp) carries all structural
+1. **Blue leads, gold is earned.** The club's navy and blues (`primary`, `selected`, the `bruin-*` ramp) carry all structural
    work: primary actions, links, focus, active nav. The solid primary button is the deep
    end of the ramp (`bruin-800`). **Gold is reserved** for a single meaningful signal —
    it marks *only* the stage the cycle is currently on (see §7), so gold appears in
@@ -54,51 +54,44 @@ Palette is anchored on the official **UCLA brand colors**. Fonts are open-source
 
 ## 2. Design Tokens (canonical)
 
-Defined in `client/src/index.css` as a Tailwind v4 `@theme` block, so every token is
-also a utility class. Two names are historical: UCLA Blue is exposed as **`bruin-*`**
-(the original class names, retuned to UCLA Blue), and the stock **`slate-*`** ramp is
-retuned to the blue-tinted neutrals so existing utilities adopt the system without a
-rename.
+Defined in `client/src/index.css`, so every token is also a utility class. Edit the
+values there; this section says what they are for. The navy (`#0e1c52`) and blue
+(`#2c4c8c`) are the ones on thebruingroupconsulting.com.
 
-```css
-@theme {
-  /* Brand — UCLA Blue (primary / structural), exposed as bruin-* */
-  --color-bruin-50:#eff6fc;  --color-bruin-100:#daebfe; --color-bruin-200:#b4d3f0;
-  --color-bruin-300:#8bb8e8; --color-bruin-400:#4e93ce; --color-bruin-500:#2774ae; /* core */
-  --color-bruin-600:#216395; --color-bruin-700:#1a4f78; --color-bruin-800:#003b5c; /* darkest */
-  --color-bruin-900:#002a42;
-  /* Note: a few components reference `bruin-950`, which is NOT defined here —
-     that utility currently resolves to nothing. Define it or switch those
-     usages to `bruin-900`. */
+**Surfaces and fills** are named for their job, because their light and dark values have
+nothing in common:
 
-  /* Brand — UCLA Gold (accent, restrained) */
-  --color-gold-50:#fffbeb; --color-gold-100:#fff3c4; --color-gold-200:#ffe699;
-  --color-gold-300:#ffd965; --color-gold-400:#ffd100; /* UCLA Gold */
-  --color-gold-500:#ffb81c; --color-gold-600:#b9820a; /* gold-on-white text floor */
-  --color-gold-700:#8a6108;
+| Class | Light | Dark | Job |
+|---|---|---|---|
+| `bg-page` | `#eff6fc` | `#11151f` | behind everything |
+| `bg-card` | white | `#1b212e` | cards, tables, dialogs, secondary buttons |
+| `bg-field` | white | `#11151f` | inputs, selects, text boxes |
+| `bg-menu` | white | `#0c0f17` | the sidebar |
+| `bg-primary` + `text-on-primary` | navy + white | white + blue | the main button |
+| `bg-selected` + `text-white` | `#2c4c8c` | `#2c4c8c` | the current page, a chosen tab |
+| `bg-success-solid`, `bg-danger-solid` + `text-white` | strong | strong | the active step, Reject |
+| gold fills + `text-on-gold` | near-black text | the same | see §3 |
 
-  /* Neutral — slate backbone, retuned blue-tinted */
-  --color-slate-50:#f7f9fb; --color-slate-100:#eef2f6; --color-slate-200:#e1e7ee;
-  --color-slate-300:#cad3de; --color-slate-400:#9aa7b7; --color-slate-500:#5f6d80; /* lightest grey that reads as text */
-  --color-slate-600:#4e5b6b; --color-slate-700:#37424f; --color-slate-800:#232c36;
-  --color-slate-900:#131a21;
+**Ramps**: `bruin-*` (blues), `gold-*`, `slate-*` (blue-tinted neutrals), and `success`,
+`warning`, `danger`, `info`, each with a `-bg` tint and the `-fg` text that goes on it. In
+dark mode the ramps run the other way round: 50 is still the faintest tint and 900 still
+the strongest text, so `bg-bruin-50 text-bruin-800` is readable in both.
 
-  /* Semantic — pair -bg (tint block) with -fg (text on that tint) */
-  --color-success:#1e8e5a; --color-success-bg:#e7f5ee; --color-success-fg:#14663f;
-  --color-warning:#b7791f; --color-warning-bg:#fcf2e1; --color-warning-fg:#8a5a11; /* browner than gold */
-  --color-danger:#c0392b;  --color-danger-bg:#fbebe9;  --color-danger-fg:#8e271c;
-  --color-info:#216395;    --color-info-bg:#eff6fc;    --color-info-fg:#1a4f78;
+### Light and dark
 
-  /* Type */
-  --font-sans:'Outfit', system-ui, sans-serif;
-  --font-mono:ui-monospace, monospace;
-  /* Five sizes only; see §4 */
-  --text-*:initial; --text-xs:13px; --text-sm:14px; --text-base:16px; --text-xl:20px; --text-2xl:28px;
+The menu has **Auto, Light, Dark**. Auto is the default and follows the device, also when
+it switches by itself with the page open. Light and Dark override it in that browser until
+Auto is chosen again.
 
-  /* Focus ring */
-  --tbg-ring:0 0 0 3px rgba(39,116,174,.35);
-}
-```
+- `client/src/lib/theme.ts` decides, and sets `data-theme` on `<html>`. The small script in
+  `client/index.html` does the same before the first paint, so a dark page never flashes
+  white. Change the two together.
+- `:root[data-theme='dark']` in `index.css` gives the tokens their dark values. A screen
+  built from tokens needs nothing else.
+- `dark:` is only for what a color swap can't do, like the logo's tile (`LogoMark`).
+- Never `bg-white`, stock Tailwind colors, or white text on a ramp color.
+  `client/src/__tests__/dark_mode.test.ts` fails on them.
+- Resumes and email previews stay white in both: that is what they look like.
 
 **Spacing, radius, and elevation** are **not** custom tokens — they use Tailwind's
 default scales via utilities (4px spacing base; see §5 for the radius/shadow conventions
@@ -111,7 +104,7 @@ actually in use).
 <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600&display=swap" rel="stylesheet">
 ```
 
-**Global base** (`index.css`): body is `bg-bruin-50 text-slate-800 antialiased`, `14px`,
+**Global base** (`index.css`): body is `bg-page text-slate-800 antialiased`, `14px`,
 `line-height:1.5`.
 
 ---
@@ -120,15 +113,14 @@ actually in use).
 
 | Role | Utility / token | Notes |
 |---|---|---|
-| Primary action button | `bg-bruin-800` (hover `bruin-900`, active `bruin-950`) | deep UCLA Blue |
+| Primary action button | `bg-primary text-on-primary` (hover `primary-hover`) | |
 | Link / active nav / accent structure | `bruin-*` (mid ramp) | |
 | Headings / high-emphasis text | `text-slate-900` | display face |
 | Body text | `text-slate-800` | |
 | Muted / secondary text | `text-slate-500` | |
 | Placeholder | `text-slate-500` | set globally in `index.css` |
 | Decorative icons | `text-slate-400` | too faint for text |
-| Surface (cards, table, inputs) | `bg-white` | |
-| App background | `bg-bruin-50` | |
+| Surfaces | `bg-card`, `bg-field`, `bg-menu`, `bg-page` | see §2 |
 | Borders | `border-slate-200` / `slate-300` | slate-300 for inputs & interactive edges |
 | Advancing signal | `gold-*` (see §7) | **only the cycle's active stage** |
 | Success / Warning / Danger / Info | semantic tokens | pair `-bg` + `-fg` for tinted blocks |
@@ -139,7 +131,7 @@ actually in use).
 - ✅ Small accents: a highlighted search term (`bg-gold-200`).
 - ❌ Never a default/primary button. ❌ Never large background fills. ❌ Never gold text
   below `gold-600` on white.
-- Warning amber (`--color-warning #b7791f`) is intentionally **browner** than UCLA gold
+- Warning amber (`--color-warning #b7791f`) is intentionally **browner** than the gold
   so "on hold / caution" is never confused with "advancing."
 
 ---
@@ -197,14 +189,14 @@ font-semibold rounded-lg` · `lg` `px-5 py-2.5 text-sm font-semibold rounded-xl`
 
 | Variant | Classes | Use |
 |---|---|---|
-| `primary` | `bg-bruin-800 text-white hover:bg-bruin-900 active:bg-bruin-950 shadow-sm` | main action |
-| `secondary` | `bg-white text-slate-700 border border-slate-300 hover:bg-slate-50 hover:border-slate-400 shadow-sm` | cancel / secondary |
+| `primary` | `bg-primary text-on-primary hover:bg-primary-hover shadow-sm` | main action |
+| `secondary` | `bg-card text-slate-700 border border-slate-300 hover:bg-slate-50 hover:border-slate-400 shadow-sm` | cancel / secondary |
 | `ghost` | `text-bruin-800 hover:bg-bruin-100/60` | low-emphasis / inline |
-| `gold` | `bg-gold-500 text-bruin-950 font-semibold hover:bg-gold-600 shadow-sm` | **the** advancement action only |
-| `danger` | `bg-danger text-white hover:bg-danger-fg shadow-sm` | reject / destructive |
+| `gold` | `bg-gold-500 text-on-gold font-semibold hover:bg-gold-600 shadow-sm` | **the** advancement action only |
+| `danger` | `bg-danger-solid text-white hover:bg-danger-solid-hover shadow-sm` | reject / destructive |
 
 ### Card (`Card`)
-`rounded-2xl border border-slate-200/80 bg-white shadow-sm`. The default container for
+`rounded-2xl border border-slate-200/80 bg-card shadow-sm`. The default container for
 grouped content.
 
 ### Section heading (`SectionHeading`)
@@ -245,7 +237,7 @@ invite action / explain what's loading — see §9. A failed load is never an em
 ### Forms
 - **Label:** ~12.5px, weight 600, `text-slate-700`. Required → `*` in `text-danger`.
 - **Input / select / textarea:** full width, 14px, ~`px-3 py-2`, border `slate-300`,
-  `rounded-lg`, `bg-white`. Focus → border `bruin` + global ring. Error → border `danger`.
+  `rounded-lg`, `bg-field`. Focus → border `bruin` + global ring. Error → border `danger`.
 - **Helper text:** ~11.5px `text-slate-500`; error variant `text-danger-fg`.
 - **Checkbox/radio:** `accent-color` the bruin blue.
 - **Validation copy:** say what to fix, not "invalid" (e.g. *"Enter a UCLA email ending in
@@ -334,8 +326,6 @@ in a dense table, and it's the one place gold isn't decorative.
 ## Implementation status
 
 - **Tokens:** live in `client/src/index.css` (Tailwind v4 `@theme`). Edit there, not here.
-- **Dark mode:** not implemented — the app ships a single light theme. Everything is
-  tokenized, so a dark theme could be added by overriding the `@theme` colors, but no
-  `dark:` variants exist today.
+- **Dark mode:** live; see §2.
 - **Rendered styleguide:** there is no standalone styleguide HTML page; the running app
   and `ui.tsx` are the live reference.

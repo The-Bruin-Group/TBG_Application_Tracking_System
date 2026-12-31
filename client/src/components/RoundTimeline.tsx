@@ -35,7 +35,7 @@ export default function RoundTimeline({
   })
 
   return (
-    <div className="rounded-2xl border border-slate-200/80 bg-white p-6 shadow-sm">
+    <div className="rounded-2xl border border-slate-200/80 bg-card p-6 shadow-sm">
       <div className="flex flex-col gap-5">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
           <div className="text-sm font-semibold text-slate-900">

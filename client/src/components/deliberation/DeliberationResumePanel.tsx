@@ -60,7 +60,7 @@ export function DeliberationResumePanel({
 
   return (
     <>
-      <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 bg-white p-4">
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 bg-card p-4">
         <div>
           <h4 className="text-xs font-semibold text-slate-700">{title}</h4>
           <p className="mt-0.5 text-xs text-slate-500">
@@ -73,7 +73,7 @@ export function DeliberationResumePanel({
           type="button"
           onClick={open}
           disabled={state.phase === 'loading'}
-          className="rounded-lg bg-bruin-600 px-3.5 py-2 text-sm font-medium text-white hover:bg-bruin-700 disabled:opacity-60"
+          className="rounded-lg bg-primary px-3.5 py-2 text-sm font-medium text-on-primary hover:bg-primary-hover disabled:opacity-60"
         >
           {state.phase === 'loading'
             ? 'Opening…'

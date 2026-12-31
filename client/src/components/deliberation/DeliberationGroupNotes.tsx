@@ -24,7 +24,7 @@ export function DeliberationGroupNotes({ applicationId }: { applicationId: strin
         )
       ) : data.notes.length > 0 ? (
         data.notes.map((note, i) => (
-          <div key={i} className="rounded-lg border border-slate-200 bg-white p-4 shadow-2xs">
+          <div key={i} className="rounded-lg border border-slate-200 bg-card p-4 shadow-2xs">
             <p className="whitespace-pre-wrap text-xs leading-relaxed text-slate-700">{note.text}</p>
           </div>
         ))

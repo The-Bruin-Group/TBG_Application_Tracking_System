@@ -23,7 +23,7 @@ export function MetricCard({
   }
 
   return (
-    <div className="rounded-xl border border-slate-200/80 bg-white p-2.5 shadow-2xs">
+    <div className="rounded-xl border border-slate-200/80 bg-card p-2.5 shadow-2xs">
       <div className="text-xs font-semibold text-slate-500 truncate">
         {label}
       </div>
@@ -120,7 +120,7 @@ export function DeliberationStatsPanel({
         <div className="rounded-xl border border-bruin-100 bg-bruin-50/60 p-2.5 text-xs text-bruin-800 leading-relaxed">
           <div className="font-semibold text-bruin-900 text-xs">Shortcuts</div>
           <p className="mt-1 text-bruin-700 text-xs">
-            Use <kbd className="rounded border border-slate-300 bg-white px-1 py-0.5 font-mono text-xs text-slate-800 shadow-2xs">↓</kbd> / <kbd className="rounded border border-slate-300 bg-white px-1 py-0.5 font-mono text-xs text-slate-800 shadow-2xs">↑</kbd> or <kbd className="rounded border border-slate-300 bg-white px-1 py-0.5 font-mono text-xs text-slate-800 shadow-2xs">j</kbd> / <kbd className="rounded border border-slate-300 bg-white px-1 py-0.5 font-mono text-xs text-slate-800 shadow-2xs">k</kbd> to cycle candidates.
+            Use <kbd className="rounded border border-slate-300 bg-card px-1 py-0.5 font-mono text-xs text-slate-800 shadow-2xs">↓</kbd> / <kbd className="rounded border border-slate-300 bg-card px-1 py-0.5 font-mono text-xs text-slate-800 shadow-2xs">↑</kbd> or <kbd className="rounded border border-slate-300 bg-card px-1 py-0.5 font-mono text-xs text-slate-800 shadow-2xs">j</kbd> / <kbd className="rounded border border-slate-300 bg-card px-1 py-0.5 font-mono text-xs text-slate-800 shadow-2xs">k</kbd> to cycle candidates.
           </p>
         </div>
       </div>
@@ -149,7 +149,7 @@ function GradeBreakdown({
   filtersActive: boolean
 }) {
   return (
-    <div className="rounded-xl border border-slate-200/80 bg-white p-2.5 shadow-2xs">
+    <div className="rounded-xl border border-slate-200/80 bg-card p-2.5 shadow-2xs">
       <div className="flex items-baseline justify-between gap-2">
         <div className="text-xs font-semibold text-slate-500">By grade</div>
         <div className="text-xs text-slate-400 tabular">
@@ -167,7 +167,7 @@ function GradeBreakdown({
                 <span className="tabular font-semibold text-slate-900">{n}</span>
               </div>
               <div className="mt-0.5 h-1 rounded-full bg-slate-100" aria-hidden>
-                <div className="h-1 rounded-full bg-bruin-800" style={{ width: `${pct}%` }} />
+                <div className="h-1 rounded-full bg-bruin-500" style={{ width: `${pct}%` }} />
               </div>
             </li>
           )

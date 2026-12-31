@@ -72,7 +72,7 @@ export default function RoundSignups({
   if (isLoading) return <Spinner label="Loading sign-ups" />
   if (!signups) {
     return (
-      <div className="rounded-2xl border border-slate-200/80 bg-white p-6 text-sm text-slate-600 shadow-sm">
+      <div className="rounded-2xl border border-slate-200/80 bg-card p-6 text-sm text-slate-600 shadow-sm">
         <p>Couldn't load round sign-ups{loadError instanceof Error ? `: ${loadError.message}` : '.'}</p>
         <Button variant="secondary" size="sm" className="mt-3" onClick={() => refetch()}>
           Retry
@@ -84,7 +84,7 @@ export default function RoundSignups({
   const editingIds = editing ? byStage.get(editing)!.map((s) => s.user_id) : []
 
   return (
-    <div className="rounded-2xl border border-slate-200/80 bg-white p-6 shadow-sm">
+    <div className="rounded-2xl border border-slate-200/80 bg-card p-6 shadow-sm">
       <h2 className="text-sm font-semibold text-slate-900">Round sign-ups</h2>
       <p className="mt-0.5 text-xs text-slate-500">
         Mark the rounds you'll take part in.{' '}

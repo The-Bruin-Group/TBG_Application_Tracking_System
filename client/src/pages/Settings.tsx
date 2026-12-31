@@ -136,7 +136,7 @@ export default function Settings() {
               )}
 
               <span
-                className={`absolute inset-0 flex items-center justify-center bg-slate-900/55 text-xs font-medium text-white transition-opacity ${
+                className={`absolute inset-0 flex items-center justify-center bg-black/55 text-xs font-medium text-white transition-opacity ${
                   photoBusy
                     ? 'opacity-100'
                     : 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100'
@@ -221,7 +221,7 @@ export default function Settings() {
               {busy ? 'Saving…' : 'Save changes'}
             </Button>
             {saved && !error && (
-              <span className="text-sm text-emerald-700" role="status">
+              <span className="text-sm text-success-fg" role="status">
                 Name updated.
               </span>
             )}

@@ -129,7 +129,7 @@ export function QueuePanel({
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Search candidate..."
-              className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs text-slate-900 placeholder:text-slate-400 focus:border-bruin-500 focus:bg-white focus:outline-none focus:ring-1 focus:ring-bruin-500"
+              className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs text-slate-900 placeholder:text-slate-400 focus:border-bruin-500 focus:bg-field focus:outline-none focus:ring-1 focus:ring-bruin-500"
             />
           </div>
         )}
@@ -160,7 +160,7 @@ export function QueuePanel({
                     <span className="flex items-center gap-2">
                       {group.label}
                       {isCurrent && (
-                        <span className="rounded bg-bruin-600 px-1.5 py-0.5 text-xs font-semibold text-white">
+                        <span className="rounded bg-selected px-1.5 py-0.5 text-xs font-semibold text-white">
                           Current
                         </span>
                       )}

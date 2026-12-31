@@ -77,7 +77,7 @@ export function AnswerField({
           max={q.type === 'date' ? DATE_MAX : undefined}
           placeholder={q.type === 'link' ? 'https://' : undefined}
           maxLength={q.type === 'short_text' ? SHORT_TEXT_MAX : 2000}
-          className={`rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:ring-1 focus:ring-bruin-500 ${
+          className={`rounded-lg border border-slate-300 bg-field px-3 py-2 text-sm outline-none focus:ring-1 focus:ring-bruin-500 ${
             q.type === 'date' ? 'block' : 'w-full'
           }`}
         />
@@ -89,7 +89,7 @@ export function AnswerField({
           {...invalid}
           value={q.options.includes(answer) ? answer : ''}
           onChange={(e) => onChange(e.target.value)}
-          className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:ring-1 focus:ring-bruin-500"
+          className="w-full rounded-lg border border-slate-300 bg-field px-3 py-2 text-sm outline-none focus:ring-1 focus:ring-bruin-500"
         >
           <option value="">Select an option…</option>
           {q.options.map((o) => (

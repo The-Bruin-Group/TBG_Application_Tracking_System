@@ -43,7 +43,7 @@ export function FormPreview({
               type="button"
               aria-pressed={phone === p}
               onClick={() => setPhone(p)}
-              className={`cursor-pointer rounded-md px-3 py-1 ${phone === p ? 'bg-white text-bruin-900 shadow-xs' : ''}`}
+              className={`cursor-pointer rounded-md px-3 py-1 ${phone === p ? 'bg-card text-bruin-900 shadow-xs' : ''}`}
             >
               {p ? 'Phone' : 'Laptop'}
             </button>

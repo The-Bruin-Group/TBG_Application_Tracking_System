@@ -20,7 +20,23 @@
       name="description"
       content="Apply to The Bruin Group at UCLA. Submit your application, track your status, and complete each round of recruitment."
     />
-    <meta name="theme-color" content="#003b5c" />
+    <meta name="theme-color" content="#0e1c52" />
+
+    <!--
+      Light or dark, settled before anything is drawn so a dark page never
+      flashes white. Same key and rules as src/lib/theme.ts, which takes over
+      once the app starts.
+    -->
+    <script>
+      {
+        let saved = null
+        try {
+          saved = localStorage.getItem('tbg.theme')
+        } catch {}
+        const dark = saved === 'dark' || (saved !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches)
+        document.documentElement.dataset.theme = dark ? 'dark' : 'light'
+      }
+    </script>
     <link rel="canonical" href="https://thebruingroup-recruitment.com/" />
 
     <!-- Open Graph. The logo on its blue, because white on nothing vanishes in a chat. -->

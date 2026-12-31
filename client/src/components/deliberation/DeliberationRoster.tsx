@@ -77,13 +77,13 @@ export function DeliberationRoster({
           placeholder="Search candidate, email, major…"
           value={searchQuery}
           onChange={(e) => onSearchChange(e.target.value)}
-          className="w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs outline-none focus:border-bruin-500"
+          className="w-full rounded-md border border-slate-300 bg-field px-2.5 py-1.5 text-xs outline-none focus:border-bruin-500"
         />
         <div className="grid grid-cols-2 gap-1.5">
           <select
             value={cohortFilter}
             onChange={(e) => onCohortFilterChange(e.target.value as CohortFilter)}
-            className="w-full truncate rounded-md border border-slate-300 bg-white px-1.5 py-1 text-xs outline-none focus:border-bruin-500 shadow-2xs"
+            className="w-full truncate rounded-md border border-slate-300 bg-field px-1.5 py-1 text-xs outline-none focus:border-bruin-500 shadow-2xs"
           >
             <option value="all">All cohorts ({cohortCounts.total})</option>
             {COHORT_ORDER.map((cohort) => (
@@ -95,7 +95,7 @@ export function DeliberationRoster({
           <select
             value={statusFilter}
             onChange={(e) => onStatusFilterChange(e.target.value as StatusFilter)}
-            className="w-full truncate rounded-md border border-slate-300 bg-white px-1.5 py-1 text-xs outline-none focus:border-bruin-500 shadow-2xs"
+            className="w-full truncate rounded-md border border-slate-300 bg-field px-1.5 py-1 text-xs outline-none focus:border-bruin-500 shadow-2xs"
           >
             <option value="all">All decisions</option>
             <option value="undecided">Undecided</option>
@@ -254,7 +254,7 @@ export function DeliberationRoster({
                       </span>
                     )}
                     {c.notified_at && (
-                      <span className="inline-flex items-center gap-1 rounded-full bg-blue-50 px-2 py-0.5 text-xs font-medium text-blue-700">
+                      <span className="inline-flex items-center gap-1 rounded-full bg-info-bg px-2 py-0.5 text-xs font-medium text-info-fg">
                         Notified
                       </span>
                     )}

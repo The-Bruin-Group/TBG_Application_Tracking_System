@@ -44,7 +44,7 @@ export const fieldLabel = (name: FieldName, { cycle, form }: Pick<FormValues, 'c
   name === 'gpa' ? gpaQuestion(cycle, form.standing, form.grad_year).label : fieldSpec(name).label
 
 const controlClass =
-  'w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:ring-1 focus:ring-bruin-500 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-500'
+  'w-full rounded-lg border border-slate-300 bg-field px-3 py-2 text-sm outline-none focus:ring-1 focus:ring-bruin-500 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-500'
 
 export const SameResumeWarning = () => (
   <p role="status" className="rounded-lg border border-warning/30 bg-warning-bg px-3 py-2 text-xs text-warning-fg">
@@ -123,12 +123,12 @@ function StandardField({
         </div>
         <div className="mt-4 space-y-2">
           {filename && (
-            <div className="flex items-center justify-between gap-2 rounded-lg border border-slate-200 bg-white p-2.5 text-xs">
+            <div className="flex items-center justify-between gap-2 rounded-lg border border-slate-200 bg-card p-2.5 text-xs">
               <span className="truncate font-medium text-slate-800">{filename}</span>
               <span className="font-semibold text-success">Ready</span>
             </div>
           )}
-          <label className="flex cursor-pointer items-center justify-center rounded-lg bg-bruin-800 px-3 py-2 text-xs font-semibold text-white shadow-xs transition hover:bg-bruin-900 has-focus-visible:ring-2 has-focus-visible:ring-bruin-400 has-focus-visible:ring-offset-2">
+          <label className="flex cursor-pointer items-center justify-center rounded-lg bg-primary px-3 py-2 text-xs font-semibold text-on-primary shadow-xs transition hover:bg-primary-hover has-focus-visible:ring-2 has-focus-visible:ring-bruin-400 has-focus-visible:ring-offset-2">
             {uploading.includes(name) ? 'Uploading…' : filename ? 'Replace file' : choose}
             <input
               type="file"

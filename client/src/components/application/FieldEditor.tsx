@@ -15,7 +15,7 @@ import { fieldSpec, helpFor, isFieldName, questionKey, type FieldName } from '..
 import { ArrowDownIcon, ArrowUpIcon, CopyIcon, GripIcon, LockIcon, TrashIcon, XIcon } from '../icons'
 
 const boxClass =
-  'rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-sm text-slate-800 outline-none focus:border-bruin-500 focus:ring-1 focus:ring-bruin-500 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-500'
+  'rounded-lg border border-slate-300 bg-field px-2.5 py-2 text-sm text-slate-800 outline-none focus:border-bruin-500 focus:ring-1 focus:ring-bruin-500 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-500'
 const underlineClass =
   'w-full border-b border-slate-200 bg-transparent px-1 py-1.5 text-sm text-slate-800 outline-none focus:border-bruin-500'
 
@@ -47,8 +47,8 @@ function Switch({ label, title, checked, onChange }: {
       className="inline-flex cursor-pointer items-center gap-2 px-2 text-xs font-medium text-slate-700"
     >
       {label}
-      <span className={`relative h-5 w-9 rounded-full transition-colors ${checked ? 'bg-bruin-800' : 'bg-slate-300'}`}>
-        <span className={`absolute top-0.5 h-4 w-4 rounded-full bg-white transition-all ${checked ? 'left-4.5' : 'left-0.5'}`} />
+      <span className={`relative h-5 w-9 rounded-full transition-colors ${checked ? 'bg-bruin-500' : 'bg-slate-300'}`}>
+        <span className={`absolute top-0.5 h-4 w-4 rounded-full bg-card transition-all ${checked ? 'left-4.5' : 'left-0.5'}`} />
       </span>
     </button>
   )
@@ -99,7 +99,7 @@ export function FieldEditor({
   return (
     <div
       ref={card}
-      className="relative my-1 scroll-my-24 space-y-3 rounded-xl border border-bruin-500 bg-white px-4 pt-5 pb-2 shadow-lg shadow-bruin-950/10"
+      className="relative my-1 scroll-my-24 space-y-3 rounded-xl border border-bruin-500 bg-card px-4 pt-5 pb-2 shadow-lg"
     >
       <Grip onDragStart={onDragStart} visible />
 

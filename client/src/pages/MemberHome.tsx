@@ -145,7 +145,7 @@ export default function MemberHome() {
         {cta && (
           <Link
             to={reviewRouteForStage(stage, role)}
-            className="mt-6 inline-flex items-center justify-center rounded-xl bg-bruin-800 px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-bruin-900"
+            className="mt-6 inline-flex items-center justify-center rounded-xl bg-primary px-5 py-2.5 text-sm font-semibold text-on-primary shadow-sm transition hover:bg-primary-hover"
           >
             {cta}
           </Link>
@@ -176,7 +176,7 @@ function Centered({ name, children }: { name: string; children: ReactNode }) {
 
 function WelcomeBox({ children }: { children: ReactNode }) {
   return (
-    <div className="mx-auto w-full max-w-lg rounded-2xl border border-slate-200/80 bg-white px-8 py-10 text-center shadow-sm">
+    <div className="mx-auto w-full max-w-lg rounded-2xl border border-slate-200/80 bg-card px-8 py-10 text-center shadow-sm">
       {children}
     </div>
   )

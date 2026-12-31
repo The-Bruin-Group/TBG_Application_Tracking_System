@@ -210,7 +210,7 @@ export default function PdfViewer({
     >
       {/* Floating control bar for multi-page or zooming */}
       {numPages > 1 && (
-        <div className="sticky top-2 z-10 my-2 flex items-center gap-2 rounded-full border border-slate-200/90 bg-white/95 px-3 py-1 text-xs font-medium text-slate-700 shadow-md backdrop-blur">
+        <div className="sticky top-2 z-10 my-2 flex items-center gap-2 rounded-full border border-slate-200/90 bg-card/95 px-3 py-1 text-xs font-medium text-slate-700 shadow-md backdrop-blur">
           <button
             type="button"
             onClick={() => setPageNumber((p) => Math.max(1, p - 1))}

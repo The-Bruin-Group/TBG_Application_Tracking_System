@@ -43,7 +43,7 @@ export function ApplicantPicker({
         onKeyDown={(e) => e.key === 'Enter' && e.preventDefault()}
         placeholder="Search by name or major"
         aria-label="Search applicants"
-        className="mt-2 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm text-slate-800 outline-none transition focus:border-bruin-800 focus:ring-1 focus:ring-bruin-800"
+        className="mt-2 w-full rounded-lg border border-slate-300 bg-field px-3 py-1.5 text-sm text-slate-800 outline-none transition focus:border-bruin-800 focus:ring-1 focus:ring-bruin-800"
       />
       <div className="mt-2 grid max-h-60 gap-1 overflow-y-auto sm:grid-cols-2">
         {shown.map((a) => {
