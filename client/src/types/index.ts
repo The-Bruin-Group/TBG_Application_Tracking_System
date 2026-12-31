@@ -250,6 +250,8 @@ export interface Application {
   name_blocked_resume_url?: string
   headshot_filename?: string
   /** The photo itself, for showing one at a time. Lists use the thumbnail (lib/headshots.ts). */
+  /** What the applicant's own form sends back, so a save from an out-of-date page is refused. */
+  version?: string
   headshot_url?: string
   headshot_thumb_url?: string
   /**

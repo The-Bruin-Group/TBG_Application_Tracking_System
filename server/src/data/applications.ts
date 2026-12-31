@@ -7,7 +7,7 @@ import type {
 } from '../types'
 import type { Actor } from '../authz/actor'
 import type { RoundPhase } from '../authz/phase'
-import { HttpError, conflict, forbidden, notFound } from '../authz/errors'
+import { HttpError, conflict, forbidden, notFound, stale } from '../authz/errors'
 import {
   applicantCanEdit,
   canEditApplication,
@@ -112,6 +112,8 @@ const PROFILE_COLUMNS = [
   'gpa_type',
   'hear_about',
 ] as const
+
+const DOCUMENT_KINDS: DocumentKind[] = ['resume', 'name_blocked_resume', 'headshot']
 
 type DocumentFields = Pick<
   ApplicationUpdatePayload,
@@ -461,6 +463,15 @@ export async function updateApplication(
   // Checked before anything is written, so a refused path changes nothing.
   const docs = documentRows(payload, app)
 
+  if (payload.seen_version !== undefined) {
+    const stored = await loadApplicationView(env, appId, actor)
+    // Saving what is already there is fine: a retry whose first answer was lost.
+    if (stored.version !== payload.seen_version && stored.version !== (await versionOf(withEdits(stored, payload, docs)))) {
+      // Says only that it changed, never why: an applicant reads this.
+      throw stale('Your application was changed after you opened this page, perhaps in another tab. What you typed is still here.')
+    }
+  }
+
   const { error: updateError } = await db
     .from('applications')
     .update({ ...pick(payload, PROFILE_COLUMNS), updated_at: new Date().toISOString() })
@@ -490,6 +501,37 @@ export async function updateApplication(
   }
 
   return loadApplicationView(env, appId, actor)
+}
+
+type EditableView = Record<(typeof PROFILE_COLUMNS)[number], unknown> &
+  Record<`${DocumentKind}_url` | `${DocumentKind}_filename`, unknown> & { responses: { prompt_id: string; answer: unknown }[] }
+
+/**
+ * A fingerprint of what the applicant can edit, to tell a page that is out of
+ * date. Not `updated_at`: a decision moves that too, and refusing a save because
+ * of one would give it away. Never add stage, status or a time to this.
+ */
+async function versionOf(view: EditableView): Promise<string> {
+  const content = [
+    ...PROFILE_COLUMNS.map((c) => view[c] || null),
+    ...DOCUMENT_KINDS.flatMap((k) => [view[`${k}_url`] || null, view[`${k}_filename`] || null]),
+    // Blank ones go when an admin takes the question off the form.
+    ...view.responses.filter((r) => r.answer).map((r) => [r.prompt_id, r.answer]).sort(),
+  ]
+  const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify(content)))
+  return Array.from(new Uint8Array(hash), (b) => b.toString(16).padStart(2, '0')).join('')
+}
+
+/** What `view` would be once `payload` is saved. */
+function withEdits(view: EditableView, payload: ApplicationUpdatePayload, docs: ReturnType<typeof documentRows>): EditableView {
+  const answers = new Map(view.responses.map((r) => [r.prompt_id, r.answer]))
+  for (const r of payload.responses ?? []) if (r.prompt_id) answers.set(r.prompt_id, r.answer)
+  return {
+    ...view,
+    ...pick(payload, PROFILE_COLUMNS),
+    ...Object.fromEntries(docs.flatMap((d) => [[`${d.kind}_url`, d.storage_path], [`${d.kind}_filename`, d.filename]])),
+    responses: [...answers].map(([prompt_id, answer]) => ({ prompt_id, answer })),
+  }
 }
 
 /**
@@ -543,7 +585,7 @@ async function loadApplicationView(env: Bindings, appId: string, viewer: Actor) 
   const byKind: Record<string, { storage_path: string; filename: string; sync_status: string }> = {}
   for (const d of docs || []) byKind[d.kind] = d
 
-  return {
+  const view = {
     id: app.id,
     applicant_id: app.applicant_id,
     full_name: app.full_name,
@@ -576,6 +618,7 @@ async function loadApplicationView(env: Bindings, appId: string, viewer: Actor) 
     responses: formattedResponses,
     assigned_reviewer_ids: [],
   }
+  return { ...view, version: await versionOf(view) }
 }
 
 // ---------------------------------------------------------------------------

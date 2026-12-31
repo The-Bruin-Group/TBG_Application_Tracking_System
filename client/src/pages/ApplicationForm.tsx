@@ -10,7 +10,7 @@ import {
   type ApplicationSubmissionPayload,
   type Question,
 } from '../api/applications'
-import { ApiError } from '../lib/api'
+import { ApiError, isStale } from '../lib/api'
 import { fileHash, uploadApplicationDocument } from '../lib/documents'
 import { useAsync } from '../components/useAsync'
 import { Button, Card, EmptyState, LoadError, SectionHeading, Skeleton, formatDeadline } from '../components/ui'
@@ -60,7 +60,7 @@ export default function ApplicationForm() {
   const { activeCycle: cycle, loading: cycleLoading, error: cycleError, refetch: refetchCycles } = useCycle()
   const navigate = useNavigate()
 
-  const { data: existingApp, loading: appLoading, error: appError, refetch: refetchApp } = useAsync<Application | null>(
+  const { data: existingApp, loading: appLoading, error: appError, refetch: refetchApp, setData: setApp } = useAsync<Application | null>(
     () => (cycle?.id ? getMyApplication(cycle.id) : Promise.resolve(null)),
     [user.id, cycle?.id],
   )
@@ -126,6 +126,9 @@ export default function ApplicationForm() {
     setCurrentStep(step)
     document.querySelector('main')?.scrollTo({ top: 0 })
   }
+  // It was saved elsewhere since this page loaded, so they choose which to keep.
+  const [clash, setClash] = useState<'choose' | 'kept' | null>(null)
+  const [seenVersion, setSeenVersion] = useState<string>()
   const [lastSaved, setLastSaved] = useState<Date | null>(null)
   const [restoredDraft, setRestoredDraft] = useState(false)
   const [reviewConfirmed, setReviewConfirmed] = useState(false)
@@ -285,6 +288,26 @@ export default function ApplicationForm() {
     }
   }
 
+  async function settle(keep: 'latest' | 'mine') {
+    if (!cycle) return
+    setSubmitting(true)
+    setError(null)
+    try {
+      const latest = await getMyApplication(cycle.id)
+      setSeenVersion(latest?.version)
+      if (keep === 'latest') {
+        if (draftKey) localStorage.removeItem(draftKey)
+        setApp(latest) // the form starts again from this
+        setReviewConfirmed(false)
+      }
+      setClash(keep === 'mine' ? 'kept' : null)
+    } catch {
+      setError('Could not load the latest version. Check your connection and try again.')
+    } finally {
+      setSubmitting(false)
+    }
+  }
+
   async function handleSubmit(event: React.FormEvent) {
     event.preventDefault()
     setError(null)
@@ -333,7 +356,7 @@ export default function ApplicationForm() {
       }
 
       if (existingApp) {
-        await updateApplication(existingApp.id, payload)
+        await updateApplication(existingApp.id, { ...payload, seen_version: seenVersion ?? existingApp.version })
       } else {
         await createApplication(payload)
       }
@@ -345,6 +368,7 @@ export default function ApplicationForm() {
       analytics.submitApplication({ grad_year: form.grad_year })
       navigate('/progress')
     } catch (err) {
+      if (isStale(err)) return setClash('choose')
       // Refused, perhaps because the form changed after this page loaded it.
       if (err instanceof ApiError && err.status === 422 && (await loadChangedForm(cycle.id))) {
         setReviewConfirmed(false)
@@ -647,6 +671,27 @@ export default function ApplicationForm() {
                     </p>
                   )}
                 </div>
+              )}
+              {clash === 'choose' && (
+                <div role="alert" className="space-y-2 rounded-xl border border-warning/30 bg-warning-bg px-4 py-3 text-sm font-medium text-warning-fg">
+                  <p>
+                    Your application was changed after you opened this page, perhaps in another tab. Nothing was saved
+                    just now, and what you typed is still here.
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    <Button type="button" variant="secondary" disabled={submitting} onClick={() => settle('latest')}>
+                      Use the latest version
+                    </Button>
+                    <Button type="button" variant="secondary" disabled={submitting} onClick={() => settle('mine')}>
+                      Keep what’s on this page
+                    </Button>
+                  </div>
+                </div>
+              )}
+              {clash === 'kept' && (
+                <p role="status" className="text-sm font-medium text-slate-700">
+                  Kept what’s on this page. Save your changes to replace the other version.
+                </p>
               )}
               <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-4">
                 <div>
