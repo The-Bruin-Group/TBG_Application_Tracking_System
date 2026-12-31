@@ -62,7 +62,8 @@ export default function Privacy() {
           <Section title="What we collect">
             <List>
               <li>
-                <B>Your account:</B> your name, email address and password.
+                <B>Your account:</B> your name, email address and password. Passwords are stored in scrambled (hashed)
+                form, so we can’t read them.
               </li>
               <li>
                 <B>Your application:</B> your contact details, year, graduation year, major, minor and GPA, your answers to
@@ -72,6 +73,12 @@ export default function Privacy() {
               <li>
                 <B>Your time in recruitment:</B> the sessions and interviews you sign up for, your groups, whether you
                 attended, and your reason for withdrawing if you give one.
+              </li>
+              <li>
+                <B>What our team writes:</B> scores, comparisons, votes, notes and decisions about your application.
+              </li>
+              <li>
+                <B>Technical information:</B> your IP address, browser, the pages you load and when, and any errors.
               </li>
             </List>
             <p>
