@@ -121,7 +121,7 @@ export function DeliberationRoster({
             </div>
             <div className="grid grid-cols-2 gap-1">
               <Button
-                variant="gold"
+                variant="primary"
                 size="sm"
                 className="py-0.5 px-1.5 text-xs justify-center"
                 onClick={onBatchAdvance}
@@ -210,7 +210,7 @@ export function DeliberationRoster({
                     {/* Fixed width so names line up down the list whether the
                         rank is #1 or #142; unscored candidates get a dash. */}
                     <span
-                      className="w-8 shrink-0 tabular text-xs font-semibold text-slate-400"
+                      className="w-8 shrink-0 tabular text-xs font-semibold text-slate-500"
                       title={rank === null ? 'Not scored yet' : `Rank ${rank} in the round`}
                     >
                       {rank === null ? '—' : `#${rank}`}

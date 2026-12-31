@@ -74,7 +74,7 @@ export function BatchDecisionModal({
           Cancel
         </Button>
         <Button
-          variant={action === 'reject' ? 'danger' : 'gold'}
+          variant={action === 'reject' ? 'danger' : 'primary'}
           size="sm"
           onClick={onConfirm}
           disabled={busy || n === 0}

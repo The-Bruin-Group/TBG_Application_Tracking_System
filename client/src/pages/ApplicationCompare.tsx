@@ -16,10 +16,25 @@ import type {
   PairwiseComparisonReason,
   User,
 } from '../types'
-import { GRADE_COHORT_LABELS, type Cycle } from '../types'
-import { Button, Card, Drawer, EmptyState, LoadError, SectionHeading, Spinner, formatDate } from '../components/ui'
+import { GRADE_COHORT_LABELS, ROUND_PHASE_LABELS, type Cycle } from '../types'
+import {
+  Button,
+  buttonClass,
+  Card,
+  Chip,
+  Drawer,
+  EmptyState,
+  formatDate,
+  linkClass,
+  LoadError,
+  Meter,
+  SearchBox,
+  SectionHeading,
+  Spinner,
+  Tag,
+} from '../components/ui'
 import { GroupHeading, GuidanceDrawer, GuidanceList } from '../components/GuidancePanel'
-import { ArrowRightIcon, CheckIcon, ExternalLinkIcon } from '../components/icons'
+import { CheckIcon, ChevronLeftIcon, ChevronRightIcon } from '../components/icons'
 import PdfViewer from '../components/PdfViewer'
 import { EarnedEasterEgg } from '../components/EasterEgg'
 import { EGG_THRESHOLD, eggSeenKey } from '../lib/easterEgg'
@@ -54,7 +69,7 @@ function getPairComparisonLabel(item: PairwiseComparisonQueueItem): string {
     item.application_b.cohort
 
   if (cohortA === cohortB) {
-    return `${GRADE_COHORT_LABELS[cohortA]} Pool`
+    return `${GRADE_COHORT_LABELS[cohortA]} pool`
   }
   return `${GRADE_COHORT_LABELS[cohortA]} vs ${GRADE_COHORT_LABELS[cohortB]}`
 }
@@ -290,7 +305,7 @@ export default function ApplicationCompare() {
   if (!cycle) {
     return (
       <Card className="p-6">
-        <EmptyState title="No active recruitment cycle found." />
+        <EmptyState title="There’s no cycle running." />
       </Card>
     )
   }
@@ -315,7 +330,7 @@ export default function ApplicationCompare() {
           hint={
             role === 'admin'
               ? showOnlyMine
-                ? 'You currently have no pairs assigned directly to your reviewer account. You can switch to view all reviewer pairs or generate new assignments.'
+                ? 'You can look through everyone’s pairs, or generate more.'
                 : 'Generate comparison pairs from the Pairwise Generator screen to start reviewing.'
               : 'Assigned comparisons will appear here when an admin assigns them to you.'
           }
@@ -324,11 +339,11 @@ export default function ApplicationCompare() {
           <div className="mt-4 flex justify-center gap-3">
             {showOnlyMine && (
               <Button variant="secondary" onClick={() => setShowOnlyMine(false)}>
-                View all reviewer pairs
+                See everyone’s pairs
               </Button>
             )}
-            <Link to="/rankings">
-              <Button>Go to pairwise generator <ArrowRightIcon /></Button>
+            <Link to="/rankings" className={buttonClass()}>
+              Go to Pairwise Generator
             </Link>
           </div>
         )}
@@ -347,7 +362,7 @@ export default function ApplicationCompare() {
       {failedElsewhere.length > 0 && (
         <div
           role="alert"
-          className="sticky top-0 z-30 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-danger/30 bg-danger-bg px-5 py-3 text-sm text-danger-fg shadow-sm"
+          className="sticky top-0 z-30 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-danger-bg px-5 py-3 text-sm text-danger-fg shadow-sm"
         >
           <span>
             {failedElsewhere.length === 1
@@ -361,128 +376,75 @@ export default function ApplicationCompare() {
       )}
 
       {cycle && cycle.current_phase !== 'grading' && (
-        <div className="flex items-center gap-2 rounded-xl border border-warning/30 bg-warning-bg px-5 py-3 text-sm font-medium text-warning-fg shadow-sm">
-          <span>Grading is locked for this round (phase: {cycle.current_phase}).</span>
-        </div>
+        <p className="rounded-xl bg-warning-bg px-5 py-3 text-sm font-medium text-warning-fg">
+          Grading is locked. This round is in {ROUND_PHASE_LABELS[cycle.current_phase]}.
+        </p>
       )}
 
       <SectionHeading
         title="Compare Applications"
-        subtitle={cycle.name}
+        subtitle={[
+          `Comparison ${selectedIndex + 1} of ${queue.length}`,
+          getPairComparisonLabel(selected),
+          role === 'admin' &&
+            `assigned to ${userById.get(selected.comparison.reviewer_id)?.full_name ?? 'someone unknown'}`,
+          selected.comparison.submitted_at
+            ? `submitted ${formatDate(selected.comparison.submitted_at)}`
+            : 'pick the stronger one',
+        ]
+          .filter(Boolean)
+          .join(' · ')}
         action={
-          <div className="flex flex-wrap items-center justify-end gap-3 sm:gap-4">
-            {role === 'admin' && (
-              <div className="flex items-center rounded-xl border border-slate-200 bg-card p-1 text-xs font-medium text-slate-600 shadow-xs">
-                <button
-                  type="button"
-                  onClick={() => setShowOnlyMine(true)}
-                  className={`rounded-lg px-3 py-1.5 transition-all cursor-pointer ${
-                    showOnlyMine
-                      ? 'bg-selected font-semibold text-white shadow-sm'
-                      : 'text-slate-500 hover:text-slate-900'
-                  }`}
-                >
-                  My assigned queue
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setShowOnlyMine(false)}
-                  className={`rounded-lg px-3 py-1.5 transition-all cursor-pointer ${
-                    !showOnlyMine
-                      ? 'bg-selected font-semibold text-white shadow-sm'
-                      : 'text-slate-500 hover:text-slate-900'
-                  }`}
-                >
-                  All reviewer pairs
-                </button>
-              </div>
-            )}
-
-            {/* What this round is judged on. A drawer rather than inline text:
-                the two resume panes below already own the screen, and guidance
-                is read once or twice and then recalled. */}
-            <button
-              type="button"
-              onClick={() => setGuidelinesOpen(true)}
-              className="inline-flex items-center gap-2 rounded-xl border border-slate-300 bg-card px-3.5 py-2 text-xs font-semibold text-slate-700 shadow-sm hover:bg-slate-50 hover:text-slate-900 cursor-pointer transition"
-            >
-              <svg className="h-4 w-4 text-slate-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  strokeWidth={2}
-                  d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253"
-                />
-              </svg>
-              <span>Guidelines</span>
-            </button>
-
-            {/* View Queue Button — its badge is the round's progress count (the
-                top bar's "done" circle used to repeat it). */}
-            <button
-              type="button"
-              onClick={() => setQueueOpen(true)}
-              className="inline-flex items-center gap-2 rounded-xl border border-slate-300 bg-card px-3.5 py-2 text-xs font-semibold text-slate-700 shadow-sm hover:bg-slate-50 hover:text-slate-900 cursor-pointer transition"
-            >
-              <svg className="h-4 w-4 text-slate-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 6h16M4 12h16M4 18h16" />
-              </svg>
-              <span>View queue</span>
-              <span className="rounded-full bg-bruin-50 px-2 py-0.5 text-xs font-semibold text-bruin-800 border border-bruin-200">
-                {completed}/{queue.length}
-              </span>
-            </button>
+          <div className="flex flex-wrap items-center gap-2">
+            {role === 'admin' && <WhoseQueue mine={showOnlyMine} onChange={setShowOnlyMine} />}
+            {/* What this round is judged on. A panel rather than inline text:
+                it is read once or twice and then recalled. */}
+            <Button variant="ghost" onClick={() => setGuidelinesOpen(true)}>
+              Guidelines
+            </Button>
+            <Button variant="secondary" onClick={() => setQueueOpen(true)}>
+              View queue
+            </Button>
           </div>
         }
       />
 
+      <div className="flex items-center gap-4 text-sm whitespace-nowrap text-slate-700">
+        <Meter value={completed} total={queue.length} label={`${completed} of ${queue.length} done`} />
+        <span className="tabular">
+          {completed} of {queue.length} done
+        </span>
+      </div>
+
       {allCompleted && (
-        <Card className="flex flex-wrap items-center justify-between gap-3 px-5 py-4">
-          <p className="text-sm font-semibold text-slate-900">
-            All {queue.length} comparisons submitted
-          </p>
+        <Card className="flex flex-wrap items-center justify-between gap-3 px-7 py-5">
+          <p className="text-base font-semibold text-slate-900">All {queue.length} comparisons submitted</p>
           <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setQueueOpen(true)}
-              className="rounded-lg border border-slate-300 bg-card px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
-            >
+            <Button variant="secondary" onClick={() => setQueueOpen(true)}>
               Review queue
-            </button>
+            </Button>
             {role === 'admin' && (
-              <Link
-                to="/rankings"
-                className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-on-primary shadow-sm hover:bg-primary-hover"
-              >
-                Pairwise generator
-                <ArrowRightIcon />
+              <Link to="/rankings" className={buttonClass()}>
+                Pairwise Generator
               </Link>
             )}
           </div>
         </Card>
       )}
 
-      <div className="relative">
-        <ComparisonPane
-          key={selected.comparison.id}
-          item={selected}
-          failure={failures.get(selected.comparison.id)}
-          role={role}
-          currentIndex={selectedIndex}
-          totalCount={queue.length}
-          hasPrev={selectedIndex > 0}
-          hasNext={selectedIndex < queue.length - 1}
-          onPrev={() => step(-1)}
-          onNextPair={() => step(1)}
-          assignedReviewerName={
-            userById.get(selected.comparison.reviewer_id)?.full_name ?? 'Unknown reviewer'
-          }
-          isMine={selected.comparison.reviewer_id === user.id}
-          isParentCelebrating={celebrating}
-          cycle={cycle}
-          onSubmitChoice={handleSubmitChoice}
-        />
-      </div>
+      <ComparisonPane
+        key={selected.comparison.id}
+        item={selected}
+        failure={failures.get(selected.comparison.id)}
+        hasPrev={selectedIndex > 0}
+        hasNext={selectedIndex < queue.length - 1}
+        onPrev={() => step(-1)}
+        onNextPair={() => step(1)}
+        isMine={selected.comparison.reviewer_id === user.id}
+        isParentCelebrating={celebrating}
+        cycle={cycle}
+        onSubmitChoice={handleSubmitChoice}
+      />
 
       {/* Slide-over Queue Panel */}
       {queueOpen && (
@@ -524,14 +486,10 @@ export default function ApplicationCompare() {
 function ComparisonPane({
   item,
   failure,
-  role,
-  currentIndex,
-  totalCount,
   hasPrev,
   hasNext,
   onPrev,
   onNextPair,
-  assignedReviewerName,
   onSubmitChoice,
   isParentCelebrating,
   isMine,
@@ -539,14 +497,10 @@ function ComparisonPane({
 }: {
   item: PairwiseComparisonQueueItem
   failure: FailedChoice | undefined
-  role: 'admin' | 'member' | 'applicant'
-  currentIndex: number
-  totalCount: number
   hasPrev: boolean
   hasNext: boolean
   onPrev: () => void
   onNextPair: () => void
-  assignedReviewerName: string
   onSubmitChoice: (submission: {
     comparisonId: string
     winnerApplicationId: string
@@ -598,8 +552,8 @@ function ComparisonPane({
   }
 
   const submitted = item.comparison.submitted_at !== null
-  const canSubmit = winnerId !== null && !saving && !isParentCelebrating && isMine && cycle?.current_phase === 'grading'
-  const poolLabel = getPairComparisonLabel(item)
+  const locked = cycle?.current_phase !== 'grading'
+  const canSubmit = winnerId !== null && !saving && !isParentCelebrating && isMine && !locked
 
   async function save() {
     if (!winnerId) return
@@ -618,65 +572,7 @@ function ComparisonPane({
   }
 
   return (
-    <Card className="relative shadow-sm">
-      {/* Top Banner with Navigation & Grade cohort Context */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-slate-50/70 px-5 py-3.5">
-        <div className="flex items-center gap-3">
-          {/* Previous / Next Stepper */}
-          <div className="flex items-center gap-1">
-            <button
-              type="button"
-              onClick={onPrev}
-              disabled={!hasPrev || isParentCelebrating}
-              aria-label="Previous pair"
-              className="flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-card text-slate-600 transition-colors hover:bg-slate-100 disabled:opacity-30"
-            >
-              <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
-              </svg>
-            </button>
-            <button
-              type="button"
-              onClick={onNextPair}
-              disabled={!hasNext || isParentCelebrating}
-              aria-label="Next pair"
-              className="flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-card text-slate-600 transition-colors hover:bg-slate-100 disabled:opacity-30"
-            >
-              <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
-              </svg>
-            </button>
-          </div>
-          <div className="flex items-center gap-2">
-            <span className="text-xs font-semibold text-slate-700">
-              Pair {currentIndex + 1} <span className="font-normal text-slate-400">/ {totalCount}</span>
-            </span>
-            <span className="inline-flex items-center rounded bg-bruin-100 px-2 py-0.5 text-xs font-semibold text-bruin-800">
-              {poolLabel}
-            </span>
-            {role === 'admin' && (
-              <span className="text-xs text-slate-500">
-                · Assigned to <strong>{assignedReviewerName}</strong>
-              </span>
-            )}
-          </div>
-        </div>
-
-        {submitted ? (
-          <span className="inline-flex items-center gap-1 rounded-full bg-success-bg px-3 py-1 text-xs font-semibold text-success-fg">
-            <svg className="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M5 13l4 4L19 7" />
-            </svg>
-            Submitted {formatDate(item.comparison.submitted_at!)}
-          </span>
-        ) : (
-          <span className="inline-flex items-center gap-1 rounded-full bg-warning-bg px-2.5 py-1 text-xs font-semibold text-warning-fg">
-            <span className="h-1.5 w-1.5 rounded-full bg-warning" />
-            Awaiting comparison
-          </span>
-        )}
-      </div>
-
+    <>
       {/* Mobile Tab Bar. Sticky offsets are measured inside <main>'s padding,
           and on phones that top padding is the strip the floating menu button
           sits in (AppLayout) — so the negative top pins the bar flush to the
@@ -686,13 +582,13 @@ function ComparisonPane({
         <div
           role="tablist"
           aria-label="Candidate"
-          className="flex sticky -top-[calc(4rem+env(safe-area-inset-top))] z-20 bg-card border-b border-slate-200 shadow-sm"
+          className="flex sticky -top-[calc(4rem+env(safe-area-inset-top))] z-20 -mx-4 border-b border-slate-200 bg-card px-4"
         >
           <button
             role="tab"
             aria-selected={activeTab === 'a'}
             aria-controls="candidate-pane-a"
-            className={`flex-1 py-3 text-sm font-semibold text-center border-b-2 ${activeTab === 'a' ? 'border-bruin-600 text-bruin-800' : 'border-transparent text-slate-500'}`}
+            className={`flex-1 border-b-[3px] py-3 text-center text-sm font-medium ${activeTab === 'a' ? 'border-bruin-700 text-bruin-800' : 'border-transparent text-slate-600'}`}
             onClick={() => selectTab('a')}
           >
             Candidate 1
@@ -701,7 +597,7 @@ function ComparisonPane({
             role="tab"
             aria-selected={activeTab === 'b'}
             aria-controls="candidate-pane-b"
-            className={`flex-1 py-3 text-sm font-semibold text-center border-b-2 ${activeTab === 'b' ? 'border-bruin-600 text-bruin-800' : 'border-transparent text-slate-500'}`}
+            className={`flex-1 border-b-[3px] py-3 text-center text-sm font-medium ${activeTab === 'b' ? 'border-bruin-700 text-bruin-800' : 'border-transparent text-slate-600'}`}
             onClick={() => selectTab('b')}
           >
             Candidate 2
@@ -710,7 +606,7 @@ function ComparisonPane({
       )}
 
       {/* Side-by-side Candidate Cards */}
-      <div className="grid gap-0 md:grid-cols-2 md:divide-x md:divide-slate-200">
+      <div className="grid gap-6 md:grid-cols-2">
         {paneRendered('a') && (
           <div
             id="candidate-pane-a"
@@ -720,9 +616,6 @@ function ComparisonPane({
               candidate={item.application_a}
               label="Candidate 1"
               selected={winnerId === item.application_a.id}
-              onSelect={() => setPicked(item.application_a.id)}
-              isMine={isMine}
-              disabled={cycle?.current_phase !== 'grading'}
             />
           </div>
         )}
@@ -735,174 +628,130 @@ function ComparisonPane({
               candidate={item.application_b}
               label="Candidate 2"
               selected={winnerId === item.application_b.id}
-              onSelect={() => setPicked(item.application_b.id)}
-              isMine={isMine}
-              disabled={cycle?.current_phase !== 'grading'}
             />
           </div>
         )}
       </div>
 
-      {/* Submission Action Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-4 bg-slate-50/50 px-6 py-4">
-        <div>
-          {winnerId ? (
-            <p className="text-sm font-medium text-slate-700">
-              Selected winner:{' '}
-              <span className="font-semibold text-bruin-700">
-                {winnerId === item.application_a.id ? 'Candidate 1' : 'Candidate 2'}
-              </span>
-            </p>
-          ) : (
-            <p className="text-sm text-slate-500">
-              Click &quot;Choose as stronger&quot; on Candidate 1 or Candidate 2 above to record your vote.
-            </p>
-          )}
-          {failure && (
-            <p role="alert" className="mt-1 text-sm font-medium text-danger">
-              This choice didn’t save. {failure.message}
-            </p>
-          )}
-        </div>
+      {/* Always on screen, however long the resumes run. The offset cancels the
+          page's bottom padding, which sticky positions are measured inside. */}
+      <div className="sticky -bottom-2 z-20 rounded-2xl bg-card px-4 py-3 shadow-lg ring-1 ring-slate-200 md:px-5">
+        {failure && (
+          <p role="alert" className="pb-3 text-sm font-medium text-danger-fg">
+            This choice didn’t save. {failure.message}
+          </p>
+        )}
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2.5">
+          <div className="flex items-center gap-1 max-md:order-2">
+            <Button variant="ghost" className="px-3!" onClick={onPrev} disabled={!hasPrev || isParentCelebrating} aria-label="Previous pair">
+              <ChevronLeftIcon />
+              <span className="max-lg:hidden">Previous</span>
+            </Button>
+            <Button variant="ghost" className="px-3!" onClick={onNextPair} disabled={!hasNext || isParentCelebrating} aria-label="Next pair">
+              <span className="max-lg:hidden">Next</span>
+              <ChevronRightIcon />
+            </Button>
+          </div>
 
-        <div className="flex items-center gap-3"> 
-          <Button onClick={save} disabled={!canSubmit} className="min-w-36">
-            {!isMine ? (
-              'Not assigned'
-            ) : cycle?.current_phase !== 'grading' ? (
-              'Grading locked'
-            ) : saving ? (
-              'Submitting…'
-            ) : isParentCelebrating ? (
-              <>
-                <CheckIcon /> Recorded
-              </>
-            ) : submitted ? (
-              'Update choice'
-            ) : (
-              <>
-                Submit &amp; next pair <ArrowRightIcon />
-              </>
-            )}
+          <div role="group" aria-label="Who is stronger?" className="flex gap-2 max-md:order-1 max-md:w-full">
+            {[item.application_a, item.application_b].map((candidate, i) => {
+              const chosen = winnerId === candidate.id
+              return (
+                <button
+                  key={candidate.id}
+                  type="button"
+                  aria-pressed={chosen}
+                  onClick={() => setPicked(candidate.id)}
+                  disabled={!isMine || locked}
+                  className={`flex min-h-12 cursor-pointer items-center justify-center gap-2 rounded-full border px-5 text-sm font-semibold transition-colors disabled:cursor-not-allowed max-md:flex-1 max-md:px-2 ${
+                    chosen
+                      ? 'border-selected bg-selected text-white'
+                      : 'border-slate-400 text-bruin-800 hover:bg-bruin-50 disabled:border-slate-300 disabled:text-slate-500'
+                  }`}
+                >
+                  {chosen && <CheckIcon />}
+                  Candidate {i + 1} is stronger
+                </button>
+              )
+            })}
+          </div>
+
+          <Button onClick={save} disabled={!canSubmit} className="min-w-44 max-md:order-3">
+            {!isMine
+              ? 'Not assigned to you'
+              : locked
+                ? 'Grading is locked'
+                : saving
+                  ? 'Submitting…'
+                  : isParentCelebrating
+                    ? 'Recorded'
+                    : submitted
+                      ? 'Update choice'
+                      : 'Submit & next pair'}
           </Button>
         </div>
       </div>
-    </Card>
+    </>
   )
 }
 
 function CandidateCard({
   candidate,
-  label = 'Candidate 1',
+  label,
   selected,
-  onSelect,
-  isMine,
-  disabled,
 }: {
   candidate: PairwiseApplicationSummary
-  label?: string
+  label: string
   selected: boolean
-  onSelect: () => void
-  isMine: boolean
-  disabled?: boolean
 }) {
-  const previewUrl = resolveDocumentUrl(candidate.name_blocked_resume_url)
-  const cohort = candidate.cohort as GradeCohort
-  const cohortLabel = GRADE_COHORT_LABELS[cohort]
+  const resumeUrl = resolveDocumentUrl(candidate.name_blocked_resume_url)
 
   return (
-    <section className={`flex flex-col h-full transition-colors ${selected ? 'bg-bruin-50/40' : ''}`}>
-      <div className="flex flex-col space-y-4 p-6 flex-1">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <div className="flex items-center gap-2">
-              <h2 className="text-xl font-semibold text-slate-900">
-                {label}
-              </h2>
-              {selected && (
-                <span className="inline-flex items-center rounded-full bg-selected px-2 py-0.5 text-xs font-semibold text-white">
-                  Selected
-                </span>
-              )}
-            </div>
-            <p className="mt-0.5 text-xs text-slate-500">
-              <span className="font-semibold text-slate-700">{cohortLabel}</span> ·{' '}
-              {candidate.major} ·{' '}
-              {candidate.gpa === null ? 'GPA not reported' : `GPA ${candidate.gpa.toFixed(2)}`}
-            </p>
-          </div>
-        </div>
-
-        {/* Name-blind resume via PdfViewer */}
+    <Card className={`h-full px-7 py-6 max-md:px-5 ${selected ? 'ring-2 ring-selected' : ''}`}>
+      <div className="flex items-start justify-between gap-3">
         <div>
-          <div className="mb-2 flex items-center justify-between">
-            <span className="text-xs font-semibold text-slate-500">
-              Candidate resume ({cohortLabel})
-            </span>
-            {previewUrl && (
-              <a
-                href={previewUrl}
-                target="_blank"
-                rel="noreferrer"
-                className="inline-flex items-center gap-1 text-xs font-medium text-bruin-600 hover:underline"
-              >
-                Open in new tab
-                <ExternalLinkIcon />
-              </a>
-            )}
-          </div>
-
-          <PdfViewer
-            key={candidate.id}
-            url={candidate.name_blocked_resume_url}
-            title={`${label} Redacted Resume`}
-            className="w-full shadow-inner"
-            syncStatus={candidate.name_blocked_resume_sync_status}
-          />
-
-          {candidate.responses && candidate.responses.length > 0 && (
-            <div className="mt-6 flex flex-col gap-4 border-t border-slate-200 pt-5">
-              <h3 className="text-xs font-semibold text-slate-500">
-                Free responses
-              </h3>
-              {candidate.responses.map((resp, i) => (
-                <div key={resp.prompt_id || i} className="rounded-xl border border-slate-200 bg-card p-4 shadow-sm">
-                  <p className="mb-2 text-xs font-semibold text-slate-900">{resp.prompt}</p>
-                  <p className="whitespace-pre-wrap text-sm text-slate-700">{resp.answer}</p>
-                </div>
-              ))}
-            </div>
-          )}
+          <h2 className="text-xl font-semibold text-slate-900">{label}</h2>
+          <p className="mt-0.5 text-sm text-slate-700">
+            {GRADE_COHORT_LABELS[candidate.cohort]} · {candidate.major} ·{' '}
+            {candidate.gpa === null ? 'GPA not reported' : `GPA ${candidate.gpa.toFixed(2)}`}
+          </p>
         </div>
+        {resumeUrl && (
+          <a href={resumeUrl} target="_blank" rel="noreferrer" className={`mt-1 shrink-0 text-sm ${linkClass}`}>
+            Open resume
+          </a>
+        )}
       </div>
-      
-      {/* Sticky footer for the button */}
-      {/* Sticky rather than fixed on mobile too. `fixed` took this out of the
-          document, so it floated over whatever happened to be beneath it and
-          needed a matching `pb-24` on the grid to reserve room — a spacer that
-          had to be kept in sync by hand. Sticky keeps it pinned to the bottom of
-          the pane while it still occupies its own space in the flow. */}
-      <div className={`sticky bottom-0 z-10 mt-auto flex justify-center border-t border-slate-200 p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] backdrop-blur-sm shadow-[0_-4px_6px_-1px_rgba(0,0,0,0.05)] md:pb-4 ${selected ? 'bg-bruin-100/95' : 'bg-page/95'}`}>
-        <Button
-          variant={selected ? 'primary' : 'secondary'}
-          onClick={onSelect}
-          disabled={!isMine || disabled}
-          className={`w-full max-w-xs ${
-            selected 
-              ? 'bg-primary text-on-primary hover:bg-primary-hover' 
-              : '!bg-transparent !border-slate-200 !shadow-none text-slate-500 hover:text-slate-700 hover:!bg-card/60 hover:!border-slate-300'
-          }`}
-        >
-          {selected ? (
-            <>
-              <CheckIcon /> Stronger candidate
-            </>
-          ) : (
-            'Choose as stronger'
-          )}
-        </Button>
-      </div>
-    </section>
+
+      <PdfViewer
+        key={candidate.id}
+        url={candidate.name_blocked_resume_url}
+        title={`${label}, name-blocked resume`}
+        className="mt-5 w-full"
+        syncStatus={candidate.name_blocked_resume_sync_status}
+      />
+
+      {candidate.responses?.map((resp, i) => (
+        <div key={resp.prompt_id || i} className="mt-6">
+          <h3 className="text-base font-semibold text-slate-900">{resp.prompt}</h3>
+          <p className="mt-1 text-base whitespace-pre-wrap text-slate-700">{resp.answer}</p>
+        </div>
+      ))}
+    </Card>
+  )
+}
+
+/** Admins can look through everyone's pairs, not only their own. */
+function WhoseQueue({ mine, onChange }: { mine: boolean; onChange: (mine: boolean) => void }) {
+  return (
+    <div role="group" aria-label="Whose comparisons" className="flex gap-2">
+      <Chip on={mine} onClick={() => onChange(true)}>
+        Mine
+      </Chip>
+      <Chip on={!mine} onClick={() => onChange(false)}>
+        Everyone’s
+      </Chip>
+    </div>
   )
 }
 
@@ -940,8 +789,6 @@ function ComparisonQueueDrawer({
   }, [])
 
   const completed = queue.filter((item) => item.comparison.submitted_at !== null).length
-  const percent = queue.length > 0 ? Math.round((completed / queue.length) * 100) : 0
-
   const filteredQueue = useMemo(() => {
     return queue.filter((item) => {
       const cohortA = item.application_a.cohort
@@ -966,171 +813,78 @@ function ComparisonQueueDrawer({
 
   return (
     <Drawer label="Comparison queue" onClose={onClose} className="max-w-md">
-        {/* Header */}
-        <div className="border-b border-slate-200 px-6 py-4">
-          <div className="flex items-center justify-between">
-            <div>
-              <h2 className="text-xl font-semibold text-slate-900">Queue</h2>
-              <p className="text-xs text-slate-500">
-                {completed} of {queue.length} submitted ({percent}%)
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={onClose}
-              className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
-              aria-label="Close"
-            >
-              <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-              </svg>
-            </button>
+      <div className="space-y-4 px-7 pt-6 pb-4">
+        <div className="flex items-start justify-between">
+          <div>
+            <h2 className="text-xl font-semibold text-slate-900">Queue</h2>
+            <p className="text-sm text-slate-600">
+              {completed} of {queue.length} submitted
+            </p>
           </div>
-
-          {/* Progress Bar */}
-          <div className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
-            <div
-              className="h-full bg-bruin-500 transition-all duration-300"
-              style={{ width: `${percent}%` }}
-            />
-          </div>
-
-          {/* Admin Queue View Toggle */}
-          {role === 'admin' && (
-            <div className="mt-3 flex rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-xs font-medium">
-              <button
-                type="button"
-                onClick={() => setShowOnlyMine(true)}
-                className={`flex-1 rounded-md py-1 text-center transition-all ${
-                  showOnlyMine
-                    ? 'bg-card font-semibold text-slate-900 shadow-xs'
-                    : 'text-slate-500 hover:text-slate-900'
-                }`}
-              >
-                My queue
-              </button>
-              <button
-                type="button"
-                onClick={() => setShowOnlyMine(false)}
-                className={`flex-1 rounded-md py-1 text-center transition-all ${
-                  !showOnlyMine
-                    ? 'bg-card font-semibold text-slate-900 shadow-xs'
-                    : 'text-slate-500 hover:text-slate-900'
-                }`}
-              >
-                All reviewers
-              </button>
-            </div>
-          )}
-
-          {/* Search & Filters */}
-          <div className="mt-3 space-y-2">
-            <input
-              type="text"
-              placeholder="Filter pairs or reviewer…"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full rounded-lg border border-slate-200 px-3 py-1.5 text-xs text-slate-800 placeholder-slate-400 focus:border-bruin-500 focus:outline-none focus:ring-1 focus:ring-bruin-500"
-            />
-
-            {/* Filter Dropdowns */}
-            <div className="grid grid-cols-2 gap-2 pt-1">
-              <div>
-                <label className="block text-xs font-semibold text-slate-500 mb-1">
-                  Grade cohort
-                </label>
-                <select
-                  value={selectedCohort}
-                  onChange={(e) => setSelectedCohort(e.target.value as GradeCohort | 'all')}
-                  className="w-full rounded-lg border border-slate-200 bg-field px-2.5 py-1.5 text-xs text-slate-800 shadow-xs focus:border-bruin-500 focus:outline-none focus:ring-1 focus:ring-bruin-500"
-                >
-                  <option value="all">All grades</option>
-                  {COHORT_ORDER.map((cohort) => (
-                    <option key={cohort} value={cohort}>
-                      {GRADE_COHORT_LABELS[cohort]}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-slate-500 mb-1">
-                  Review status
-                </label>
-                <select
-                  value={statusFilter}
-                  onChange={(e) => setStatusFilter(e.target.value as 'all' | 'open' | 'submitted')}
-                  className="w-full rounded-lg border border-slate-200 bg-field px-2.5 py-1.5 text-xs text-slate-800 shadow-xs focus:border-bruin-500 focus:outline-none focus:ring-1 focus:ring-bruin-500"
-                >
-                  <option value="all">All statuses</option>
-                  <option value="open">Open (Awaiting)</option>
-                  <option value="submitted">Submitted</option>
-                </select>
-              </div>
-            </div>
-          </div>
+          <Button variant="ghost" size="sm" className="-mr-3" onClick={onClose}>
+            Close
+          </Button>
         </div>
+        {role === 'admin' && <WhoseQueue mine={showOnlyMine} onChange={setShowOnlyMine} />}
+        <SearchBox outlined label="Search pairs" value={searchQuery} onChange={setSearchQuery} placeholder="Search by code or reviewer" />
+        <div className="grid grid-cols-2 gap-3 text-sm">
+          <select
+            aria-label="Year"
+            value={selectedCohort}
+            onChange={(e) => setSelectedCohort(e.target.value as GradeCohort | 'all')}
+            className="h-10 rounded-lg border border-slate-400 bg-field px-3"
+          >
+            <option value="all">Every year</option>
+            {COHORT_ORDER.map((cohort) => (
+              <option key={cohort} value={cohort}>
+                {GRADE_COHORT_LABELS[cohort]}
+              </option>
+            ))}
+          </select>
+          <select
+            aria-label="Progress"
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value as 'all' | 'open' | 'submitted')}
+            className="h-10 rounded-lg border border-slate-400 bg-field px-3"
+          >
+            <option value="all">Done or not</option>
+            <option value="open">To do</option>
+            <option value="submitted">Submitted</option>
+          </select>
+        </div>
+      </div>
 
-        {/* Pairwise Queue List */}
-        <div className="flex-1 overflow-y-auto divide-y divide-slate-100">
-          {filteredQueue.length === 0 ? (
-            <div className="p-8 text-center text-xs text-slate-400">
-              No comparison pairs matching your filter criteria.
-            </div>
-          ) : (
-            filteredQueue.map((item) => {
-              const active = item.comparison.id === selectedId
-              const done = item.comparison.submitted_at !== null
-              const index = queue.findIndex((q) => q.comparison.id === item.comparison.id)
-              const pairLabel = getPairComparisonLabel(item)
-
-              return (
-                <button
-                  key={item.comparison.id}
-                  ref={active ? selectedRef : undefined}
-                  type="button"
-                  onClick={() => onSelect(item.comparison.id)}
-                  className={`flex w-full items-center justify-between gap-3 px-6 py-3.5 text-left transition-colors ${
-                    active ? 'bg-bruin-50 ring-1 ring-inset ring-bruin-300/70' : 'hover:bg-slate-50'
-                  }`}
-                >
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-2">
-                      <span className="font-semibold text-xs text-slate-900">Pair {index + 1}</span>
-                      <span className="text-xs text-slate-500 font-normal">
-                        · Candidate 1 vs Candidate 2
-                      </span>
-                      {active && (
-                        <span className="rounded bg-selected px-1.5 py-0.2 text-xs font-semibold text-white">
-                          Current
-                        </span>
-                      )}
-                    </div>
-                    <div className="mt-1 flex items-center gap-2 text-xs text-slate-500">
-                      <span className="rounded bg-slate-100 px-1.5 py-0.5 text-xs font-medium text-slate-700">
-                        {pairLabel}
-                      </span>
-                      {role === 'admin' && (
-                        <span className="truncate">
-                          · {userById.get(item.comparison.reviewer_id)?.full_name ?? 'Unknown reviewer'}
-                        </span>
-                      )}
-                    </div>
-                  </div>
-
-                  <span
-                    className={`shrink-0 rounded-full px-2.5 py-0.5 text-xs font-semibold ${
-                      done ? 'bg-success-bg text-success-fg' : 'bg-warning-bg text-warning-fg'
-                    }`}
-                  >
-                    {done ? 'Submitted' : 'Open'}
+      <div className="flex-1 space-y-1 overflow-y-auto px-4 pb-6">
+        {filteredQueue.length === 0 ? (
+          <p className="p-6 text-center text-sm text-slate-600">No pairs match. Try clearing the search or a filter.</p>
+        ) : (
+          filteredQueue.map((item) => {
+            const active = item.comparison.id === selectedId
+            const index = queue.findIndex((q) => q.comparison.id === item.comparison.id)
+            return (
+              <button
+                key={item.comparison.id}
+                ref={active ? selectedRef : undefined}
+                type="button"
+                aria-current={active ? 'true' : undefined}
+                onClick={() => onSelect(item.comparison.id)}
+                className={`flex w-full cursor-pointer items-center gap-3 rounded-xl px-3 py-3 text-left text-sm transition-colors ${
+                  active ? 'bg-bruin-100' : 'hover:bg-slate-50'
+                }`}
+              >
+                <span className="min-w-0 flex-1">
+                  <span className="block font-semibold text-slate-900">Pair {index + 1}</span>
+                  <span className="block truncate text-xs text-slate-600">
+                    {getPairComparisonLabel(item)}
+                    {role === 'admin' && ` · ${userById.get(item.comparison.reviewer_id)?.full_name ?? 'Unknown reviewer'}`}
                   </span>
-                </button>
-              )
-            })
-          )}
-        </div>
-
+                </span>
+                {item.comparison.submitted_at ? <Tag tone="good">Submitted</Tag> : <span className="text-xs text-slate-600">To do</span>}
+              </button>
+            )
+          })
+        )}
+      </div>
     </Drawer>
   )
 }
@@ -1252,12 +1006,12 @@ function ReviewGuidelinesDrawer({ onClose }: { onClose: () => void }) {
       <GroupHeading label="General guidance" />
 
       <div className="divide-y divide-slate-100">
-        <section className="px-6 py-4">
+        <section className="px-7 py-4">
           <ToneHeading tone="for" />
           <GuidanceList points={RUBRIC_FOR} tone="for" />
         </section>
 
-        <section className="px-6 py-4">
+        <section className="px-7 py-4">
           <ToneHeading tone="against" />
           <GuidanceList points={RUBRIC_AGAINST} tone="against" />
         </section>
@@ -1266,7 +1020,7 @@ function ReviewGuidelinesDrawer({ onClose }: { onClose: () => void }) {
       <GroupHeading label="GPA and response guidance" />
 
       <div className="divide-y divide-slate-100">
-        <section className="px-6 py-4">
+        <section className="px-7 py-4">
           <h3 className="text-sm font-semibold text-slate-900">Clears the bar</h3>
           <GuidanceList points={['Meets the minimum response length.']} tone="bar" />
           <p className="mt-3 text-xs font-semibold text-slate-900">GPA:</p>
@@ -1278,7 +1032,7 @@ function ReviewGuidelinesDrawer({ onClose }: { onClose: () => void }) {
 
       <div className="divide-y divide-slate-100">
         {GRADE_GUIDANCE.map((grade) => (
-          <section key={grade.heading} className="px-6 py-4">
+          <section key={grade.heading} className="px-7 py-4">
             <h3 className="text-sm font-semibold text-slate-900">{grade.heading}</h3>
 
             <div className="mt-3">

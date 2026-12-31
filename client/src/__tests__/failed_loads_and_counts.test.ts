@@ -30,16 +30,16 @@ describe('isVoteOpen', () => {
 
 describe('roundBrief', () => {
   it('never says finished before there is any work', () => {
-    for (const stats of [null, { assigned: 0, remaining: 0 }]) {
-      assert.equal(roundBrief('application', stats).hint, 'No comparisons are assigned to you yet.')
+    for (const stats of [null, { assigned: 0, done: 0 }]) {
+      assert.equal(roundBrief('application', stats).hint, 'They show up here once an admin hands them out.')
       assert.equal(roundBrief('coffee_chat', stats).cta, 'Pick your group')
       assert.equal(roundBrief('group_showcase', stats).cta, 'Pick your group')
     }
   })
   it('says finished once the work is done', () => {
-    const done = { assigned: 4, remaining: 0 }
-    assert.match(roundBrief('application', done).hint, /finished every comparison/)
-    assert.match(roundBrief('coffee_chat', done).hint, /reviewed everyone/)
+    const done = { assigned: 4, done: 4 }
+    assert.match(roundBrief('application', done).headline, /All 4 comparisons done/)
+    assert.match(roundBrief('coffee_chat', done).headline, /Everyone in your groups is scored/)
     assert.match(roundBrief('group_showcase', done).hint, /Interviews are graded separately/)
   })
 })

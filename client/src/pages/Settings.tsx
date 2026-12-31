@@ -165,7 +165,7 @@ export default function Settings() {
             </div>
 
             <div className="flex flex-col items-center gap-1">
-              <p className="text-xs text-slate-400">
+              <p className="text-xs text-slate-500">
                 Click the picture to upload · JPG, PNG, or WEBP · up to 5MB
               </p>
               {avatarUrl && (
@@ -199,7 +199,7 @@ export default function Settings() {
             </label>
             <label className="flex flex-col gap-1.5">
               <span className="text-xs font-medium text-slate-600">
-                Last name <span className="text-slate-400">(optional)</span>
+                Last name <span className="text-slate-500">(optional)</span>
               </span>
               <input
                 value={lastName}

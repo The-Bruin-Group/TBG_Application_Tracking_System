@@ -120,7 +120,7 @@ function ModalShell({
         </div>
         <button
           onClick={onClose}
-          className="rounded-md p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+          className="rounded-md p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-700"
           aria-label="Close"
         >
           <XIcon className="h-4 w-4" />
@@ -194,7 +194,7 @@ function WriteReferralModal({
           rows={5}
           autoFocus
           placeholder="Why are you referring this candidate?"
-          className="w-full resize-y rounded-xl border border-slate-300 bg-field px-3.5 py-2.5 text-sm outline-none placeholder:text-slate-400 focus:border-bruin-800 focus:ring-1 focus:ring-bruin-800 transition"
+          className="w-full resize-y rounded-xl border border-slate-300 bg-field px-3.5 py-2.5 text-sm outline-none placeholder:text-slate-500 focus:border-bruin-800 focus:ring-1 focus:ring-bruin-800 transition"
         />
         {error && <p className="text-xs font-medium text-danger">{error}</p>}
         <div className="flex items-center justify-between gap-3">
@@ -238,7 +238,7 @@ function ViewReferralsModal({
     >
       <div className="max-h-[60vh] overflow-y-auto px-5 py-4">
         {referrals.length === 0 ? (
-          <p className="py-6 text-center text-sm text-slate-400">
+          <p className="py-6 text-center text-sm text-slate-500">
             No one has referred this candidate yet.
           </p>
         ) : (

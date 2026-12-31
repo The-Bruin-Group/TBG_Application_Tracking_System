@@ -22,9 +22,10 @@ import {
   SectionHeading,
   formatDateTime,
   Spinner,
-  StageBadge,
+  Meter,
+  SearchBox,
+  Tag,
 } from '../components/ui'
-import { CheckIcon, ClipboardIcon } from '../components/icons'
 
 /**
  * Round-day check-in.
@@ -181,7 +182,7 @@ export default function CheckIn() {
     return (
       <Card className="p-8 text-center">
         <p className="text-xl font-semibold text-slate-800">Admins only</p>
-        <p className="mt-2 text-sm text-slate-500">Check-in is restricted to club administrators.</p>
+        <p className="mt-2 text-sm text-slate-600">Check-in is restricted to club administrators.</p>
       </Card>
     )
   }
@@ -230,68 +231,55 @@ export default function CheckIn() {
     <div className="space-y-6">
       <SectionHeading
         title={pageTitle('/check-in', stage)!}
+        subtitle={loading ? undefined : `${checkedInCount} of ${roster.length} here`}
+        action={
+          sessions.length > 0 && (
+            <select
+              aria-label="Session"
+              value={sessionId}
+              onChange={(e) => setPickedSession(e.target.value)}
+              className="h-11 max-w-full rounded-lg border border-slate-400 bg-field px-3 text-sm text-slate-900"
+            >
+              {sessions.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {[interviewShortTime(s.starts_at), s.is_makeup && 'Make-up', s.location].filter(Boolean).join(' · ')}
+                </option>
+              ))}
+              <option value="all">Everyone in the round</option>
+            </select>
+          )
+        }
       />
 
       {notice && <LoadWarning onRetry={retry}>{notice}</LoadWarning>}
 
-      <Card className="overflow-hidden">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 bg-card px-5 py-4">
-          <div className="flex min-w-0 max-w-full flex-wrap items-center gap-3">
-            <input
-              type="search"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search name, email, or major..."
-              className="w-72 max-w-full rounded-xl border border-slate-300 bg-field px-3.5 py-2 text-xs outline-none placeholder:text-slate-400 focus:border-bruin-800 focus:ring-1 focus:ring-bruin-800 transition"
-            />
-            <StageBadge stage={stage} />
-            {sessions.length > 0 && (
-              <select
-                aria-label="Session"
-                value={sessionId}
-                onChange={(e) => setPickedSession(e.target.value)}
-                className="max-w-full rounded-xl border border-slate-300 bg-field px-3 py-2 text-xs text-slate-800 outline-none focus:border-bruin-800 focus:ring-1 focus:ring-bruin-800"
-              >
-                {sessions.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {[interviewShortTime(s.starts_at), s.is_makeup && 'Make-up', s.location].filter(Boolean).join(' · ')}
-                  </option>
-                ))}
-                <option value="all">Everyone in the round</option>
-              </select>
-            )}
-          </div>
-          <div className="flex items-center gap-3">
-            {!loading && (
-              <span className="text-xs font-medium text-slate-500 tabular">
-                {checkedInCount} of {roster.length} checked in
-              </span>
-            )}
-          </div>
-        </div>
+      {!loading && roster.length > 0 && (
+        <Meter value={checkedInCount} total={roster.length} label={`${checkedInCount} of ${roster.length} here`} />
+      )}
+      <SearchBox label="Search the list" value={query} onChange={setQuery} placeholder="Search name, email or major" />
 
+      <Card className="pt-1 pb-2">
         {loading ? (
-          <Spinner label="Loading roster..." />
+          <Spinner label="Loading the list" />
         ) : roster.length === 0 ? (
           <EmptyState
-            title={inRound.length > 0 ? 'Nobody has signed up for this session' : 'No candidates in this round'}
+            title={inRound.length > 0 ? 'Nobody has signed up for this session' : 'Nobody is in this round'}
             hint={
               inRound.length > 0
                 ? 'Pick another session, or everyone in the round, above.'
-                : "Once applicants advance into this round, they'll appear here to check in."
+                : "People appear here once they advance into it."
             }
           />
         ) : visible.length === 0 ? (
-          <EmptyState title="No candidates match" hint="Try clearing the search." />
+          <EmptyState title="No one matches" hint="Try clearing the search." />
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left text-sm">
-              <thead className="border-b border-slate-100 bg-slate-50/80 text-xs font-semibold text-slate-500">
-                <tr>
-                  <th className="px-4 py-3.5 sm:px-5">Candidate</th>
-                  <th className="hidden px-5 py-3.5 sm:table-cell">Year / Major</th>
-                  <th className="hidden px-5 py-3.5 sm:table-cell">Group</th>
-                  <th className="px-4 py-3.5 text-right sm:px-5">Check-in</th>
+              <thead className="border-b border-slate-200 text-slate-600">
+                <tr className="h-11">
+                  <th className="px-4 font-medium sm:pl-6">Applicant</th>
+                  <th className="hidden px-3 font-medium sm:table-cell">Group</th>
+                  <th className="px-4 text-right font-medium sm:pr-6">Check-in</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -307,28 +295,18 @@ export default function CheckIn() {
                   const place = (
                     <>
                       {group ? (
-                        <div>
-                          <span className="inline-flex items-center rounded-full bg-bruin-50 px-2.5 py-1 text-xs font-semibold text-bruin-700 ring-1 ring-inset ring-bruin-100">
-                            {group.label}
-                          </span>
-                          {group.makeup && (
-                            <div className="mt-1 text-xs font-medium text-gold-700">
-                              {group.makeup}
-                            </div>
-                          )}
-                          {group.hosts.length > 0 && (
-                            <div className="mt-1 text-xs text-slate-400">
-                              with {group.hosts.join(', ')}
-                            </div>
-                          )}
-                        </div>
+                        <>
+                          <div className="font-semibold text-slate-900">{group.label}</div>
+                          {group.makeup && <div className="text-slate-600">Make-up, {group.makeup}</div>}
+                          <div className="text-slate-600">{group.hosts.length > 0 ? `with ${group.hosts.join(', ')}` : 'No hosts yet'}</div>
+                        </>
                       ) : (
-                        <span className="text-xs text-slate-400">
-                          {groups ? 'Unassigned' : groupsLoad.isError ? 'Group not loaded' : 'Loading group…'}
+                        <span className="text-slate-600">
+                          {groups ? 'No group yet' : groupsLoad.isError ? 'Group not loaded' : 'Loading group…'}
                         </span>
                       )}
                       {sessions.length > 0 && sessionId === 'all' && (
-                        <div className="mt-1 text-xs text-slate-500">
+                        <div className="text-slate-600">
                           {session ? interviewShortTime(session.starts_at) : 'No session picked'}
                         </div>
                       )}
@@ -336,35 +314,26 @@ export default function CheckIn() {
                   )
 
                   return (
-                    <tr key={app.id} className="transition-colors hover:bg-slate-50/60">
-                      <td className="px-4 py-3.5 sm:px-5">
+                    <tr key={app.id} className="transition-colors hover:bg-slate-50">
+                      <td className="px-4 py-3 sm:pl-6">
                         <div className="flex items-center gap-3">
-                          <Avatar
-                            name={app.full_name}
-                            size="sm"
-                            headshotUrl={revealName ? app.headshot_thumb_url : undefined}
-                          />
+                          <Avatar name={app.full_name} headshotUrl={revealName ? app.headshot_thumb_url : undefined} />
                           <div>
-                            <div className="text-xs font-semibold text-slate-900">{app.full_name}</div>
-                            <div className="break-all text-xs text-slate-400">{app.email}</div>
+                            <div className="font-semibold text-slate-900">{app.full_name}</div>
+                            <div className="text-slate-600">
+                              {app.major} · {app.grad_year}
+                            </div>
+                            <div className="break-all text-xs text-slate-600">{app.email}</div>
                             <div className="mt-1.5 sm:hidden">{place}</div>
                           </div>
                         </div>
                       </td>
-                      <td className="hidden px-5 py-3.5 text-xs text-slate-600 sm:table-cell">
-                        &rsquo;{String(app.grad_year).slice(2)} · {app.major}
-                      </td>
-                      <td className="hidden px-5 py-3.5 sm:table-cell">
-                        {place}
-                      </td>
-                      <td className="px-4 py-3.5 sm:px-5">
+                      <td className="hidden px-3 py-3 sm:table-cell">{place}</td>
+                      <td className="px-4 py-3 sm:pr-6">
                         <div className="flex flex-col items-end gap-1 whitespace-nowrap sm:flex-row sm:items-center sm:justify-end sm:gap-2">
                           {isPresent ? (
                             <>
-                              <span className="inline-flex items-center gap-1.5 rounded-full bg-success-bg px-2.5 py-1 text-xs font-semibold text-success-fg ring-1 ring-inset ring-success">
-                                <CheckIcon className="h-3.5 w-3.5" />
-                                Checked in
-                              </span>
+                              <Tag tone="good">Checked in</Tag>
                               <Button
                                 variant="ghost"
                                 size="sm"
@@ -381,7 +350,6 @@ export default function CheckIn() {
                               disabled={busy}
                               onClick={() => toggle(app)}
                             >
-                              <CheckIcon className="h-4 w-4" />
                               Check in
                             </Button>
                           )}
@@ -402,10 +370,7 @@ export default function CheckIn() {
       </Card>
 
       {roster.length > 0 && (
-        <div className="flex items-center gap-2 text-xs text-slate-400">
-          <ClipboardIcon className="h-4 w-4" />
-          Tap Check in as each candidate arrives — arrivals are saved for every admin to see.
-        </div>
+        <p className="text-sm text-slate-600">Check each person in as they arrive. Every admin sees it right away.</p>
       )}
     </div>
   )

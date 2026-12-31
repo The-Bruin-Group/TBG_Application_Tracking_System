@@ -119,7 +119,7 @@ function GroupNoteEditor({
         aria-describedby="group-note-count"
         rows={3}
         placeholder="How did the group work together as a whole?"
-        className={`mt-1.5 block max-h-80 min-h-20 w-full resize-y rounded-lg border px-3 py-2 text-sm outline-none [field-sizing:content] placeholder:text-slate-400 focus:ring-1 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-500 ${
+        className={`mt-1.5 block max-h-80 min-h-20 w-full resize-y rounded-lg border px-3 py-2 text-sm outline-none [field-sizing:content] placeholder:text-slate-500 focus:ring-1 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-500 ${
           tooLong
             ? 'border-danger focus:border-danger focus:ring-danger'
             : 'border-slate-300 focus:border-bruin-500 focus:ring-bruin-500'

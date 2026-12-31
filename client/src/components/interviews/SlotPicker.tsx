@@ -1,6 +1,6 @@
 import { byInterviewDay, interviewTimeRange } from '../../lib/interviews'
 
-interface PickableTime {
+export interface PickableTime {
   id: string
   starts_at: string
   minutes: number
@@ -15,12 +15,14 @@ export function SlotPicker({
   slots,
   disabled,
   onPick,
+  className = 'max-w-full',
 }: {
   label: string
   prompt: string
   slots: PickableTime[]
   disabled: boolean
   onPick: (slotId: string) => void
+  className?: string
 }) {
   return (
     <select
@@ -28,7 +30,7 @@ export function SlotPicker({
       value=""
       disabled={disabled || slots.length === 0}
       onChange={(e) => onPick(e.target.value)}
-      className="min-w-0 max-w-full rounded-lg border border-slate-300 bg-field px-2.5 py-1.5 text-xs text-slate-800 outline-none focus:border-bruin-800 focus:ring-1 focus:ring-bruin-800 disabled:text-slate-400"
+      className={`h-10 min-w-0 rounded-lg border border-slate-400 bg-field px-3 text-sm text-slate-900 disabled:border-slate-300 disabled:text-slate-500 ${className}`}
     >
       <option value="" disabled>
         {slots.length === 0 ? 'No free times' : prompt}

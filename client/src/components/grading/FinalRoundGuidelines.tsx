@@ -78,11 +78,11 @@ const FUN_QUESTIONS: string[] = [
 /** A question with the document's conditional attached beneath it. */
 function QuestionWithNote({ question, note }: { question: string; note?: string }) {
   return (
-    <li className="flex gap-2 text-xs leading-relaxed text-slate-700">
-      <span aria-hidden className="mt-1.5 h-1 w-1 shrink-0 rounded-full bg-slate-300" />
+    <li className="flex gap-2.5 text-sm text-slate-700">
+      <span aria-hidden className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-slate-400" />
       <span>
         <span className="block">{question}</span>
-        {note && <span className="mt-0.5 block italic text-slate-500">{note}</span>}
+        {note && <span className="mt-0.5 block text-xs text-slate-600">{note}</span>}
       </span>
     </li>
   )
@@ -90,7 +90,7 @@ function QuestionWithNote({ question, note }: { question: string; note?: string 
 
 /** A heading for a list within a section, e.g. "Must ask". */
 function Instruction({ children }: { children: string }) {
-  return <p className="text-xs font-semibold text-slate-900">{children}</p>
+  return <p className="text-sm font-medium text-slate-900">{children}</p>
 }
 
 export function FinalRoundGuidelines({
@@ -109,17 +109,17 @@ export function FinalRoundGuidelines({
     >
       <GroupHeading label="Before you start" />
 
-      <section className="px-6 py-4">
-        <p className="rounded-lg bg-bruin-50 px-3 py-2 text-xs font-semibold text-bruin-800">
+      <section className="px-7 pt-3">
+        <p className="text-sm font-medium text-slate-900">
           {TIMING}
         </p>
-        <p className="mt-2 text-xs leading-relaxed text-slate-500">{TIMING_NOTE}</p>
+        <p className="mt-1 text-sm text-slate-600">{TIMING_NOTE}</p>
         <GuidanceList points={CONDUCT} tone="bar" className="mt-3" />
       </section>
 
       <GroupHeading label="1 · Behavioral" />
 
-      <section className="px-6 py-4">
+      <section className="px-7 pt-3">
         <div>
           <Instruction>Must ask</Instruction>
           <ul className="mt-2 space-y-2">
@@ -137,13 +137,13 @@ export function FinalRoundGuidelines({
 
       <GroupHeading label="2 · Case" />
 
-      <section className="px-6 py-4">
+      <section className="px-7 pt-3">
         <GuidanceList points={CASE_GUIDANCE} tone="bar" className="" />
       </section>
 
       <GroupHeading label="3 · Fun questions" />
 
-      <section className="px-6 py-4">
+      <section className="px-7 pt-3">
         <Instruction>Choose 1 to 2 depending on how they are doing on time</Instruction>
         <GuidanceList points={FUN_QUESTIONS} tone="bar" />
       </section>

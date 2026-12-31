@@ -119,7 +119,7 @@ test('someone applies', async ({ browser }) => {
 test('the resume round', async ({ browser }) => {
   await phase(browser, 'Grading')
   await test.step('an admin hands out the comparisons', () => as(browser, season.admin, '/rankings', async (page) => {
-    await page.getByRole('button', { name: 'Preview plan' }).click()
+    await page.getByRole('button', { name: 'Preview' }).click()
     await page.getByRole('button', { name: /^Confirm & Create \d+ Pairs$/ }).click()
     await expect(page.getByText(/^Created \d+ new comparisons/)).toBeVisible()
   }))
@@ -152,15 +152,15 @@ test('the resume round', async ({ browser }) => {
       await page.getByRole('dialog', { name: '40 comparisons down' }).getByRole('button').click()
       await page.getByRole('dialog', { name: 'Mid round check in' }).getByRole('button', { name: 'Close' }).click()
     }
-    await expect(page.getByText('Awaiting comparison')).toBeVisible()
+    await expect(page.getByText(/^Comparison \d+ of \d+ .* pick the stronger one$/)).toBeVisible()
     for (const id of [last.application_a_id, last.application_b_id]) {
       const { full_name } = ok(await db.from('applications').select('full_name').eq('id', id).single()) as { full_name: string }
       await expect(page.getByText(full_name), 'names are hidden').toHaveCount(0)
     }
     const second = page.locator('#candidate-pane-b')
     const line = await second.locator('p').filter({ hasText: 'GPA' }).first().innerText()
-    await second.getByRole('button', { name: 'Choose as stronger' }).click()
-    await page.getByRole('button', { name: /^Submit & next pair/ }).click()
+    await page.getByRole('button', { name: 'Candidate 2 is stronger' }).click()
+    await page.getByRole('button', { name: 'Submit & next pair' }).click()
     await expect.poll(async () => (await pairs()).filter((p) => !p.winner_application_id).length).toBe(0)
     const { winner_application_id } = (await pairs()).find((p) => p.id === last.id)!
     const winner = ok(await db.from('applications').select('majors, gpa').eq('id', winner_application_id!).single()) as { majors: string; gpa: number }
@@ -169,10 +169,10 @@ test('the resume round', async ({ browser }) => {
 
   await phase(browser, 'Deliberation')
   await test.step('whoever won every comparison leads their pool', () => as(browser, season.admin, '/rankings', async (page) => {
-    await page.getByRole('combobox').filter({ hasText: 'All cohorts' }).selectOption('freshman')
+    await page.getByRole('group', { name: 'Year' }).getByRole('button', { name: 'Freshman' }).click()
     const first = page.getByRole('row').nth(1)
     await expect(first).toContainText(hero.name)
-    await expect(first).toContainText(/\d+-0/)
+    await expect(first).toContainText(/(\d+) of \1/)
   }))
 
   await test.step('decide', () => as(browser, season.admin, '/deliberation', async (page) => {
@@ -233,7 +233,7 @@ const draw = (browser: Browser, people: number) => as(browser, season.admin, '/g
 /** An admin checks the hero in at the door; the rest are checked in directly. */
 async function checkIn(browser: Browser, stage: Round, people: Person[]) {
   await as(browser, season.admin, '/check-in', async (page) => {
-    await page.getByPlaceholder('Search name, email, or major...').fill(hero.name)
+    await page.getByRole('searchbox', { name: 'Search the list' }).fill(hero.name)
     await page.getByRole('button', { name: 'Check in', exact: true }).click()
     await expect(page.getByText('Checked in', { exact: true }).first()).toBeVisible()
   })
@@ -304,7 +304,7 @@ test('showcase and interviews', async ({ browser }) => {
     await page.getByLabel('Location').fill('Powell 2')
     await page.getByRole('button', { name: 'Add times' }).click()
     await expect(page.getByText('Added 6 times.')).toBeVisible()
-    await page.getByRole('button', { name: 'Open sign-up' }).click()
+    await page.getByRole('button', { name: 'Open Interview sign-up' }).click()
     await expect(page.getByText('Sign-up is open.')).toBeVisible()
   }))
   await test.step('applicants pick the showcase', () => signUp(browser, sessionId, showcase))

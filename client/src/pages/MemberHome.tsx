@@ -1,4 +1,4 @@
-import { useMemo, type ReactNode } from 'react'
+import { useMemo } from 'react'
 import { Link } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import {
@@ -9,21 +9,18 @@ import {
 } from '../lib/queries'
 import { useAuthedSession } from '../context/SessionContext'
 import { useCycle } from '../context/CycleContext'
-import { isLiveRound, reviewRouteForStage } from '../types'
+import { isLiveRound, reviewRouteForStage, roundLabel } from '../types'
 import { failedLoads } from '../lib/failedLoads'
 import { roundBrief, summarizeMemberQueue, type MemberQueueStats } from '../lib/memberQueue'
-import RoundTimeline from '../components/RoundTimeline'
+import Steps, { PhaseList, seasonSteps } from '../components/Steps'
 import { YourInterviews } from '../components/interviews/YourInterviews'
 import RoundSignups from '../components/RoundSignups'
-import { Button, Spinner } from '../components/ui'
+import { buttonClass, Card, formatDate, LoadError, Meter, SectionHeading, Spinner } from '../components/ui'
 
 /**
- * Club member landing screen. A welcome box with the round's single starting
- * action, and below it where the cycle stands. Where the button goes is the
- * round's own answer — comparisons during the application round, the group
- * picker for the interview rounds, the queue for the final round. The queue is
- * fetched only to tell a finished reviewer apart from a starting one, which is
- * the difference between "Get started" and "Review your comparisons".
+ * Club member landing screen: how much of the round's work is done and the one
+ * button that continues it, with where the season is beside it. The button goes
+ * to comparisons in the resume round and to grading after it.
  */
 export default function MemberHome() {
   const { user, role } = useAuthedSession()
@@ -88,96 +85,80 @@ export default function MemberHome() {
     return summarizeMemberQueue(stage, {})
   }, [stage, isPairwiseRound, isGradedRound, pairwise.data, gradingQueue.data, myReviews.data, categories.data])
 
-  const name = user.full_name ? user.full_name.split(' ')[0] : 'Member'
+  const heading = (
+    <SectionHeading title={`Hi ${user.full_name ? user.full_name.split(' ')[0] : 'there'}`} subtitle={cycle?.name} />
+  )
 
   if (cycleLoading || (statsLoading && !stats)) {
     return (
-      <Centered name={name}>
-        <WelcomeBox>
+      <div className="mx-auto w-full max-w-5xl space-y-6">
+        {heading}
+        <Card className="px-7 py-6">
           <Spinner label="Loading…" />
-        </WelcomeBox>
-      </Centered>
+        </Card>
+      </div>
     )
   }
 
   if (!cycle || !stage) {
     return (
-      <Centered name={name}>
-        <WelcomeBox>
-          <p className="text-xl font-semibold text-slate-900">No active cycle</p>
-          <p className="mt-1 text-sm text-slate-500">Nothing is open for review right now.</p>
-        </WelcomeBox>
-      </Centered>
-    )
-  }
-
-  if (failed.length > 0) {
-    return (
-      <Centered name={name}>
-        <WelcomeBox>
-          <p className="text-xl font-semibold text-slate-900">Couldn't load your queue</p>
-          <p className="mt-1 text-sm text-slate-500">Check your connection and try again.</p>
-          <div className="mt-5">
-            <Button variant="secondary" onClick={() => failed.forEach((load) => void load.refetch())}>
-              Retry
-            </Button>
-          </div>
-        </WelcomeBox>
-      </Centered>
+      <div className="mx-auto w-full max-w-5xl space-y-6">
+        {heading}
+        <Card className="px-7 py-6">
+          <h2 className="text-xl font-semibold text-slate-900">Nothing is open right now</h2>
+          <p className="mt-1 text-sm text-slate-700">The next season shows up here when it starts.</p>
+        </Card>
+      </div>
     )
   }
 
   const { headline, hint, cta } = roundBrief(stage, stats)
 
   return (
-    <Centered name={name}>
-      <WelcomeBox>
-        <p className="text-xs font-semibold text-slate-400">
-          {cycle.name}
-        </p>
+    <div className="mx-auto w-full max-w-5xl space-y-6">
+      {heading}
+      <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_19rem]">
+        <div className="space-y-6">
+          <Card className="px-7 py-6">
+            {failed.length > 0 ? (
+              <LoadError title="Couldn't load your queue" onRetry={() => failed.forEach((load) => void load.refetch())} />
+            ) : (
+              <>
+                <p className="text-sm text-slate-700">
+                  {stage === 'application' ? 'Resume round' : roundLabel(stage)}
+                  {cycle.round_ends_at && ` · ends ${formatDate(cycle.round_ends_at)}`}
+                </p>
+                <h2 className="mt-0.5 text-xl font-semibold text-slate-900">{headline}</h2>
+                {stats && stats.assigned > 0 && (
+                  <div className="mt-4">
+                    <Meter value={stats.done} total={stats.assigned} label={`${stats.done} of ${stats.assigned} done`} />
+                  </div>
+                )}
+                <p className="mt-3.5 text-sm text-slate-700">{hint}</p>
+                {cta && (
+                  <Link to={reviewRouteForStage(stage, role)} className={`mt-4 ${buttonClass()}`}>
+                    {cta}
+                  </Link>
+                )}
+              </>
+            )}
+          </Card>
+          {stage === 'group_showcase' && <YourInterviews cycleId={cycle.id} userId={user.id} />}
+          {/* Nothing left to sign up for once the last round is over. */}
+          {stage !== 'decision' && <RoundSignups cycle={cycle} />}
+        </div>
 
-        <h1 className="mt-2 text-2xl font-semibold tracking-tight text-slate-900">
-          {headline}
-        </h1>
-
-        {hint && <p className="mx-auto mt-2 max-w-sm text-sm text-slate-500">{hint}</p>}
-
-        {cta && (
-          <Link
-            to={reviewRouteForStage(stage, role)}
-            className="mt-6 inline-flex items-center justify-center rounded-xl bg-primary px-5 py-2.5 text-sm font-semibold text-on-primary shadow-sm transition hover:bg-primary-hover"
-          >
-            {cta}
-          </Link>
-        )}
-      </WelcomeBox>
-
-      <div className="mx-auto w-full max-w-4xl space-y-6">
-        {stage === 'group_showcase' && <YourInterviews cycleId={cycle.id} userId={user.id} />}
-        <RoundTimeline cycle={cycle} showPhase />
-        {/* Nothing left to sign up for once the last round is over. */}
-        {stage !== 'decision' && <RoundSignups cycle={cycle} />}
+        <Card className="px-7 py-6">
+          <h2 className="mb-4 text-base font-semibold text-slate-900">This season</h2>
+          <Steps
+            vertical
+            steps={seasonSteps(stage, (_, state) =>
+              // The Decision round has nothing to grade or deliberate, so no phase.
+              state === 'active' && stage !== 'decision' ? { children: <PhaseList phase={cycle.current_phase} /> } : {},
+            )}
+          />
+        </Card>
       </div>
-    </Centered>
-  )
-}
-
-/** Greeting, welcome card and cycle box, stacked and centred in the blue field. */
-function Centered({ name, children }: { name: string; children: ReactNode }) {
-  return (
-    <div className="flex min-h-full flex-col justify-center gap-6">
-      <p className="text-center text-xl font-semibold tracking-tight text-slate-900">
-        <span aria-hidden>Hi </span> {name} 👋 
-      </p>
-      {children}
-    </div>
-  )
-}
-
-function WelcomeBox({ children }: { children: ReactNode }) {
-  return (
-    <div className="mx-auto w-full max-w-lg rounded-2xl border border-slate-200/80 bg-card px-8 py-10 text-center shadow-sm">
-      {children}
     </div>
   )
 }

@@ -256,6 +256,53 @@ describe('computeAdminOverview', () => {
       assert.deepStrictEqual(res.reached_counts, { application: 5, coffee_chat: 3, group_showcase: 2, decision: 2 })
     })
 
+    it('counts only this round\'s decisions, and everyone past it as advanced', async () => {
+      const app = (id: string, stage: string, status: string) => ({ id, stage, status, cycle_id: 'c1' })
+      const mockSupa = createMockSupabase({
+        cycles: [{ id: 'c1', name: 'Fall 2026', season: 'fall', year: 2026, is_active: true, current_stage: 'coffee_chat' }],
+        applications: [
+          app('a1', 'application', 'rejected'),
+          app('a2', 'coffee_chat', 'rejected'),
+          app('a3', 'coffee_chat', 'in_progress'),
+          app('a4', 'group_showcase', 'in_progress'),
+        ],
+        pairwise_comparisons: [],
+        reviews: [],
+        review_scores: [],
+        review_assignments: [],
+        round_categories: [],
+      })
+
+      const res = await computeAdminOverview('c1', mockSupa as any)
+      assert.deepStrictEqual(res.decisions, { advanced: 1, rejected: 1, pending: 1 })
+      const undecided = res.attention.find((item) => item.key === 'undecided')
+      assert.strictEqual(undecided?.count, 1, 'not the one who already moved on')
+    })
+
+    // The database moves everyone decided in the showcase to 'decision', and leaves the undecided.
+    for (const [current_stage, late] of [['group_showcase', { advanced: 2, rejected: 1, pending: 1 }], ['decision', { advanced: 1, rejected: 1, pending: 2 }]] as const) {
+      it(`counts the showcase's decisions in ${current_stage}`, async () => {
+        const app = (id: string, stage: string, status: string) => ({ id, stage, status, cycle_id: 'c1' })
+        const res = await computeAdminOverview('c1', createMockSupabase({
+          cycles: [{ id: 'c1', name: 'Fall 2026', season: 'fall', year: 2026, is_active: true, current_stage }],
+          applications: [
+            app('cut-earlier', 'coffee_chat', 'rejected'),
+            app('rejected', 'decision', 'rejected'),
+            app('accepted', 'decision', 'accepted'),
+            app('moved-on', 'decision', 'in_progress'),
+            app('undecided', 'group_showcase', 'in_progress'),
+          ],
+          pairwise_comparisons: [],
+          reviews: [],
+          review_scores: [],
+          review_assignments: [],
+          round_categories: [],
+        }) as any)
+        assert.deepStrictEqual(res.decisions, late)
+        assert.strictEqual(res.attention.find((item) => item.key === 'undecided')?.count, late.pending)
+      })
+    }
+
     it('computes Round 1 pairwise metrics, coverage, and blockers', async () => {
       const mockSupa = createMockSupabase({
         cycles: [
@@ -341,7 +388,7 @@ describe('computeAdminOverview', () => {
       assert.ok(attentionKeys.includes('awaiting_first_review'))
       assert.ok(attentionKeys.includes('drafts'))
       assert.ok(attentionKeys.includes('not_started'))
-      assert.ok(attentionKeys.includes('behind'))
+      assert.ok(!attentionKeys.includes('behind'), 'comparisons left already says it')
       assert.ok(attentionKeys.includes('undecided'))
 
       const draftAttention = res.attention.find((a) => a.key === 'drafts')
@@ -617,6 +664,8 @@ describe('computeAdminOverview', () => {
         round_categories: [],
       }) as any)
       assert.deepEqual([res.reviewed, res.awaiting_review, res.total_reviews], [1, 2, 4])
+      // Two of them have one review already.
+      assert.equal(res.attention.find((a) => a.key === 'awaiting_first_review')?.title, '2 people not fully reviewed')
       // Interviews hand out no assignments, so only the showcase's count.
       assert.equal(res.attention.find((a) => a.key === 'unassigned')?.count, 1)
     })

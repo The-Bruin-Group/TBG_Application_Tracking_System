@@ -1,5 +1,5 @@
 import type { Application, PairwiseComparisonQueueItem, Review, Stage } from '../types'
-import { isComplete, isLiveRound, roundLabel } from '../types'
+import { isComplete, isLiveRound } from '../types'
 
 /** A reviewer's workload for the current stage, as shown on the member home. */
 export interface MemberQueueStats {
@@ -57,40 +57,36 @@ export function summarizeMemberQueue(stage: Stage, data: MemberQueueData): Membe
 }
 
 /** What this round asks of a member, and the words for it. */
-export function roundBrief(stage: Stage, stats: Pick<MemberQueueStats, 'assigned' | 'remaining'> | null) {
+export function roundBrief(stage: Stage, stats: Pick<MemberQueueStats, 'assigned' | 'done'> | null) {
   // An empty queue is not a finished one: nobody has been given work, or picked it.
-  const started = (stats?.assigned ?? 0) > 0
-  const caughtUp = started && stats?.remaining === 0
+  const { assigned, done } = stats ?? { assigned: 0, done: 0 }
+  const caughtUp = assigned > 0 && done === assigned
   switch (stage) {
     case 'application':
+      if (assigned === 0) {
+        return { headline: 'No comparisons yet', hint: 'They show up here once an admin hands them out.', cta: null }
+      }
       return {
-        headline: 'Welcome to Resume Review',
+        headline: caughtUp ? `All ${assigned} comparisons done` : `${done} of ${assigned} comparisons done`,
         hint: caughtUp
-          ? 'You have finished every comparison assigned to you.'
-          : started
-            ? 'Start your comparisons below.'
-            : 'No comparisons are assigned to you yet.',
-        cta: caughtUp ? 'Review your comparisons' : started ? 'Get started' : null,
+          ? 'That’s everything you were given. Thank you!'
+          : 'Read two resumes, then pick the stronger one. Names are hidden.',
+        cta: caughtUp ? 'See your comparisons' : done > 0 ? 'Keep comparing' : 'Start comparing',
       }
 
     case 'coffee_chat':
     case 'group_showcase':
     case 'final_round':
+      if (assigned === 0) {
+        return { headline: 'Pick your group', hint: 'Then score everyone in it.', cta: 'Pick your group' }
+      }
       return {
-        headline: `Welcome to ${roundLabel(stage)}`,
-        hint: !caughtUp
-          ? 'Pick your group first, then start your review.'
-          : stage === 'coffee_chat'
-            ? 'You have reviewed everyone in your groups.'
-            : 'You have reviewed everyone in your groups. Interviews are graded separately.',
-        cta: caughtUp ? 'View your groups' : 'Pick your group',
+        headline: caughtUp ? 'Everyone in your groups is scored' : `${done} of ${assigned} people scored`,
+        hint: stage === 'coffee_chat' ? 'These are the people in your groups.' : 'These are the people in your groups. Interviews are graded separately.',
+        cta: caughtUp ? 'See your groups' : done > 0 ? 'Keep grading' : 'Start grading',
       }
 
     case 'decision':
-      return {
-        headline: 'Deliberation round',
-        hint: 'There is nothing to review right now.',
-        cta: null,
-      }
+      return { headline: 'Nothing to review right now', hint: 'Grading is finished for this season.', cta: null }
   }
 }

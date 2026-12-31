@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Application, Review, Stage } from '../../types'
 import { roundLabel, overallScore } from '../../types'
 import { matchesPerson } from '../../lib/personSearch'
-import { Avatar, Drawer } from '../ui'
+import { Avatar, Button, Drawer, SearchBox, Tag } from '../ui'
 
 export type QueueRow = {
   app: Application
@@ -34,29 +34,20 @@ export function QueueRowButton({
   return (
     <button
       onClick={() => onSelect(app.id)}
-      className={`flex w-full items-center gap-2.5 px-4 py-3 text-left transition-colors ${
-        app.id === selectedId ? 'bg-bruin-50/80 font-medium' : 'hover:bg-slate-50'
+      aria-current={app.id === selectedId ? 'true' : undefined}
+      className={`flex w-full cursor-pointer items-center gap-3 rounded-xl px-3 py-3 text-left transition-colors ${
+        app.id === selectedId ? 'bg-bruin-100' : 'hover:bg-slate-50'
       }`}
     >
-      <span
-        className={`h-2 w-2 shrink-0 rounded-full ${done ? 'bg-success' : 'bg-warning'}`}
-        title={done ? 'Evaluated' : 'Pending evaluation'}
-        aria-hidden
-      />
-      <Avatar name={app.full_name} size="sm" headshotUrl={app.headshot_thumb_url} />
+      <Avatar name={app.full_name} headshotUrl={app.headshot_thumb_url} />
       <span className="min-w-0 flex-1">
-        <span className="flex items-center justify-between gap-1">
-          <span className="truncate text-sm font-medium text-slate-900">{app.full_name}</span>
-          {done && score !== null && (
-            <span className="shrink-0 tabular text-xs font-semibold text-success-fg">
-              ★ {score.toFixed(1)}
-            </span>
-          )}
-        </span>
-        <span className="block truncate text-xs text-slate-500">
+        <span className="block truncate text-sm font-semibold text-slate-900">{app.full_name}</span>
+        <span className="block truncate text-xs text-slate-600">
           {interview ?? (app.major || roundLabel(app.stage))}
         </span>
       </span>
+      {done && score !== null && <span className="tabular text-sm font-semibold text-slate-900">{score.toFixed(1)}</span>}
+      {done ? <Tag tone="good">Submitted</Tag> : <span className="text-xs text-slate-600">To do</span>}
     </button>
   )
 }
@@ -104,33 +95,24 @@ export function QueuePanel({
       onClose={onClose}
       className="max-w-sm"
     >
-        <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4">
+        <div className="flex items-center justify-between px-7 pt-6 pb-3">
           <div>
-            <h2 className="text-sm font-semibold text-slate-900">
+            <h2 className="text-xl font-semibold text-slate-900">
               {grouped ? 'Groups' : isFinal ? 'Candidates' : 'Your queue'}
             </h2>
-            <p className="text-xs text-slate-500">
+            <p className="text-sm text-slate-600">
               {groups && `${groups.length} group${groups.length === 1 ? '' : 's'} · `}
               {doneCount} of {queue.length} evaluated
             </p>
           </div>
-          <button
-            onClick={onClose}
-            className="rounded-md px-2 py-1 text-sm text-slate-500 hover:bg-slate-100"
-          >
+          <Button variant="ghost" size="sm" className="-mr-3" onClick={onClose}>
             Close
-          </button>
+          </Button>
         </div>
 
         {!grouped && (
-          <div className="border-b border-slate-100 p-3">
-            <input
-              type="text"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search candidate..."
-              className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs text-slate-900 placeholder:text-slate-400 focus:border-bruin-500 focus:bg-field focus:outline-none focus:ring-1 focus:ring-bruin-500"
-            />
+          <div className="px-7 pb-3">
+            <SearchBox outlined label="Search candidates" value={query} onChange={setQuery} placeholder="Search candidate..." />
           </div>
         )}
 
@@ -151,25 +133,19 @@ export function QueuePanel({
                     // sticky header would otherwise sit at z-index auto, and
                     // the rows come later in the DOM — so headshots scrolled
                     // over the top of the group bar instead of under it.
-                    className={`sticky top-0 z-10 flex w-full items-center justify-between border-b border-slate-200 px-5 py-2 text-xs font-semibold transition-colors ${
-                      isCurrent
-                        ? 'bg-bruin-50 text-bruin-700'
-                        : 'bg-slate-50 text-slate-500 hover:bg-slate-100'
-                    }`}
+                    className="sticky top-0 z-10 flex w-full cursor-pointer items-center justify-between bg-card px-7 py-2.5 text-sm font-semibold text-slate-900 hover:text-bruin-800"
                   >
                     <span className="flex items-center gap-2">
                       {group.label}
                       {isCurrent && (
-                        <span className="rounded bg-selected px-1.5 py-0.5 text-xs font-semibold text-white">
-                          Current
-                        </span>
+                        <Tag tone="info">Current</Tag>
                       )}
                     </span>
-                    <span className={isCurrent ? 'text-bruin-400' : 'text-slate-400'}>
-                      {groupDone} / {members.length}
+                    <span className="font-normal text-slate-600">
+                      {groupDone} of {members.length}
                     </span>
                   </button>
-                  <ul className="divide-y divide-slate-100">
+                  <ul className="space-y-1 px-4 pb-4">
                     {members.map((row) => (
                       <li
                         key={row.app.id}
@@ -184,9 +160,9 @@ export function QueuePanel({
             })}
           </div>
         ) : (
-          <ul className="flex-1 divide-y divide-slate-100 overflow-y-auto">
+          <ul className="flex-1 space-y-1 overflow-y-auto px-4 pb-6">
             {filteredQueue.length === 0 ? (
-              <li className="p-6 text-center text-xs text-slate-400">
+              <li className="p-6 text-center text-xs text-slate-500">
                 No candidates match &quot;{query}&quot;
               </li>
             ) : (

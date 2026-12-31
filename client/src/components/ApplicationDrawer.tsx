@@ -297,7 +297,7 @@ export default function ApplicationDrawer({
             </div>
             <button
               onClick={onClose}
-              className="shrink-0 rounded-md p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+              className="shrink-0 rounded-md p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-700"
               aria-label="Close"
             >
               <XIcon className="h-4 w-4" />
@@ -308,7 +308,7 @@ export default function ApplicationDrawer({
             {/* Round is shown to everyone; status stays admin-only. */}
             <StageBadge stage={app.stage} />
             {isAdmin && <StatusBadge status={app.status} />}
-            <span className="text-xs text-slate-400">Applied {formatDate(app.submitted_at)}</span>
+            <span className="text-xs text-slate-500">Applied {formatDate(app.submitted_at)}</span>
           </div>
 
           {app.withdrawal_reason && (
@@ -322,7 +322,7 @@ export default function ApplicationDrawer({
               nowhere a staff member could see it. It says nothing about who the
               applicant is, so it shows whether or not names do. */}
           {app.hear_about && app.hear_about.length > 0 && (
-            <p className="mt-2 text-xs text-slate-400">
+            <p className="mt-2 text-xs text-slate-500">
               Heard via {app.hear_about.map((h) => HEAR_ABOUT_LABELS[h] ?? h).join(' · ')}
             </p>
           )}
@@ -349,7 +349,7 @@ export default function ApplicationDrawer({
                     Voted: {VOTE_LABELS[existingVote]}
                   </span>
                 ) : (
-                  <span className="rounded-full bg-slate-100 border border-slate-200 px-2.5 py-0.5 text-xs font-medium text-slate-400">
+                  <span className="rounded-full bg-slate-100 border border-slate-200 px-2.5 py-0.5 text-xs font-medium text-slate-500">
                     {myVotes ? 'Vote: N/A' : 'Vote: –'}
                   </span>
                 )}
@@ -363,7 +363,7 @@ export default function ApplicationDrawer({
                     disabled={savingVote || !myVotes}
                     aria-pressed={existingVote === choice}
                     onClick={() => handleVote(choice)}
-                    className={`cursor-pointer disabled:cursor-default disabled:opacity-50 rounded-xl border p-3 text-center text-base font-semibold transition-all ${getVoteButtonClasses(choice, existingVote === choice)}`}
+                    className={`cursor-pointer disabled:cursor-default disabled:opacity-50 rounded-xl border p-3 text-center text-base font-semibold transition-all ${getVoteButtonClasses(existingVote === choice)}`}
                   >
                     {VOTE_LABELS[choice]}
                   </button>
@@ -530,7 +530,7 @@ export default function ApplicationDrawer({
                         return (
                           <div key={field.id} className="mt-1.5">
                             {labelled && (
-                              <div className="text-xs font-semibold text-slate-400">
+                              <div className="text-xs font-semibold text-slate-500">
                                 {field.label}
                               </div>
                             )}
@@ -655,11 +655,11 @@ function ScoreTile({
     <div className="rounded-xl border border-slate-200 bg-slate-50/60 px-4 py-3">
       <div className="text-xs font-semibold text-slate-500">{label}</div>
       {value === null ? (
-        <div className="mt-1 text-sm text-slate-400">N/A</div>
+        <div className="mt-1 text-sm text-slate-500">N/A</div>
       ) : (
         <div className="mt-1 text-sm font-semibold tabular text-slate-700">{value.toFixed(1)}</div>
       )}
-      <div className="mt-1 text-xs text-slate-400">{hint}</div>
+      <div className="mt-1 text-xs text-slate-500">{hint}</div>
     </div>
   )
 }
@@ -669,7 +669,7 @@ function ScoreChip({ label, value }: { label: string; value: number | null }) {
   return (
     <span
       className={`rounded px-1.5 py-0.5 text-xs font-medium capitalize ${
-        value === null ? 'bg-slate-100 text-slate-400' : 'bg-bruin-50 text-bruin-700'
+        value === null ? 'bg-slate-100 text-slate-500' : 'bg-bruin-50 text-bruin-700'
       }`}
     >
       {label} {value ?? '—'}

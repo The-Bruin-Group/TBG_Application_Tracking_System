@@ -44,7 +44,6 @@ export interface ReviewerProgressSummary {
 
 export interface DecisionBreakdown {
   advanced: number
-  hold: number
   rejected: number
   pending: number
 }
@@ -108,7 +107,6 @@ export function createEmptyOverview(): AdminOverview {
     attention: [],
     decisions: {
       advanced: 0,
-      hold: 0,
       rejected: 0,
       pending: 0,
     },

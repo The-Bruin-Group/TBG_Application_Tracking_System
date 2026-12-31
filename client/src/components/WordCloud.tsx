@@ -34,7 +34,7 @@ export function WordCloud({
   if (typeof words === 'string' || words.length === 0) {
     return (
       <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50/50 p-6 text-center">
-        <p className="text-xs text-slate-400 italic">
+        <p className="text-xs text-slate-500 italic">
           {words === 'loading'
             ? 'Loading keywords…'
             : words === 'failed'
@@ -126,7 +126,7 @@ export function WordCloud({
               <span>{item.word}</span>
               <span
                 className={`ml-1.5 tabular text-xs font-mono ${
-                  isSelected ? 'text-gold-700' : 'text-slate-400 group-hover:text-slate-600'
+                  isSelected ? 'text-gold-700' : 'text-slate-500 group-hover:text-slate-600'
                 }`}
               >
                 {item.count}
@@ -137,7 +137,7 @@ export function WordCloud({
       </div>
 
       {showTone && hasTone ? (
-        <p className="text-xs text-slate-400 text-center">
+        <p className="text-xs text-slate-500 text-center">
           Click any word to highlight it in your own notes below. Everyone’s notes are on Deliberation. Sized by how often members used the word. Tone (
           <span className="text-success-fg font-semibold">+</span> positive,{' '}
           <span className="text-danger-fg font-semibold">−</span> negative,{' '}
@@ -145,7 +145,7 @@ export function WordCloud({
           the surrounding note text, not a verdict.
         </p>
       ) : (
-        <p className="text-xs text-slate-400 text-center">
+        <p className="text-xs text-slate-500 text-center">
           Click any word to highlight it in your own notes below. Everyone’s notes are on Deliberation. Sized by how often members used the word.
         </p>
       )}

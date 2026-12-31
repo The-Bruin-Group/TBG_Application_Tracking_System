@@ -1,13 +1,14 @@
 import { useState } from 'react'
 import type { Application, GradeCategory, NoteField, Review, RubricBand, Stage } from '../../types'
 import { NOTE_MAX_LENGTH, NOTE_WARN_REMAINING, roundLabel, STAGE_LABELS, isLiveRound } from '../../types'
-import { Card, formatDate } from '../ui'
+import { Button, Card, formatDate } from '../ui'
+import { inputClass, labelClass } from '../formClasses'
 import { useMediaQuery } from '../../lib/useMediaQuery'
 import { CandidateIdentity, FinalRoundBar, NavArrows } from './GradingNav'
-import { InterviewContext, ResumeDocument } from './GradingDocuments'
+import { ResumeButton, ResumeDocument, WrittenAnswers } from './GradingDocuments'
 import { FinalRoundGuidelines } from './FinalRoundGuidelines'
 import { FinalRoundRubric } from './FinalRoundRubric'
-import { ScoreScale, bandSelected } from './ScoreScale'
+import { ScoreScale } from './ScoreScale'
 import { useReviewDrafts, type Draft } from './useReviewDrafts'
 
 /** "1,240 / 20,000", amber in the last NOTE_WARN_REMAINING and red over it. */
@@ -15,7 +16,7 @@ export function NoteCounter({ length, id }: { length: number; id?: string }) {
   const tone =
     length > NOTE_MAX_LENGTH ? 'font-semibold text-danger-fg'
     : length > NOTE_MAX_LENGTH - NOTE_WARN_REMAINING ? 'text-warning-fg'
-    : 'text-slate-400'
+    : 'text-slate-500'
   return (
     <span id={id} className={`tabular text-xs ${tone}`}>
       {length.toLocaleString()} / {NOTE_MAX_LENGTH.toLocaleString()}
@@ -83,14 +84,14 @@ export function NoteFieldsCard({
   const single = fields.length === 1
 
   return (
-    <Card className="space-y-4 px-5 py-4">
+    <Card className="space-y-4 px-7 py-6">
       {!single && <h3 className="text-sm font-semibold text-slate-900">Notes</h3>}
       {fields.map((field) => {
         const text = values[field.id] ?? ''
         return (
           <div key={field.id}>
             <div className="flex items-baseline justify-between gap-2">
-              <label htmlFor={`note-${field.id}`} className="text-sm font-semibold text-slate-900">
+              <label htmlFor={`note-${field.id}`} className={labelClass}>
                 {field.label}
               </label>
               <NoteCounter length={text.length} id={`note-${field.id}-count`} />
@@ -110,13 +111,9 @@ export function NoteFieldsCard({
               disabled={disabled}
               aria-invalid={text.length > NOTE_MAX_LENGTH}
               aria-describedby={`note-${field.id}-count`}
-              rows={single ? 6 : 3}
+              rows={single ? 13 : 4}
               placeholder={field.placeholder}
-              className={`mt-1.5 w-full rounded-lg border px-3 py-2 text-sm outline-none placeholder:text-slate-400 focus:ring-1 ${
-                text.length > NOTE_MAX_LENGTH
-                  ? 'border-danger focus:border-danger focus:ring-danger'
-                  : 'border-slate-300 focus:border-bruin-500 focus:ring-bruin-500'
-              } ${disabled ? 'cursor-not-allowed bg-slate-50 text-slate-500' : ''}`}
+              className={`${inputClass} aria-invalid:border-danger aria-invalid:focus:border-danger aria-invalid:focus:ring-danger`}
             />
           </div>
         )
@@ -144,6 +141,7 @@ export function GradingPane({
   queuePosition,
   queueLength,
   disabled,
+  actionsSlot,
 }: {
   app: Application
   review: Review | null
@@ -164,6 +162,8 @@ export function GradingPane({
   queuePosition: number
   queueLength: number
   disabled?: boolean
+  /** Where the page's heading keeps its buttons. */
+  actionsSlot?: HTMLElement | null
 }) {
   const drafts = useReviewDrafts({
     rows: [{ app, review }],
@@ -216,7 +216,7 @@ export function GradingPane({
     stage === 'application' ? (
       <ResumeDocument app={app} isMember={isMember} />
     ) : (
-      <InterviewContext app={app} />
+      <WrittenAnswers app={app} />
     )
 
   const notesCard = (
@@ -229,6 +229,31 @@ export function GradingPane({
     />
   )
 
+  const submitArea = (
+    <div>
+      <Button
+        className="w-full"
+        onClick={submitAndNext}
+        disabled={!draft.ready || draft.tooLong || draft.status === 'submitting' || disabled}
+      >
+        {draft.status === 'submitting' ? 'Submitting…' : 'Submit & next'}
+      </Button>
+      <p
+        aria-live="polite"
+        className={`mt-2.5 text-center text-xs ${draft.status === 'error' || draft.tooLong ? 'text-danger-fg' : 'text-slate-600'}`}
+      >
+        {!draft.ready && draft.status !== 'error'
+          ? `Score all ${total} categories to submit. ${saveStatusText(draft)}`
+          : saveStatusText(draft)}
+        <SaveFix
+          draft={draft}
+          onRetry={() => drafts.retry(app.id)}
+          onSettle={(keep) => drafts.settle(app.id, keep)}
+        />
+      </p>
+    </div>
+  )
+
   const leftColumn = (
     <>
       {notesCard}
@@ -237,14 +262,17 @@ export function GradingPane({
   )
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-6">
       {isLiveRound(stage) ? (
         <FinalRoundBar
           app={app}
           onPick={onOpenQueue}
           onOpenGuidelines={isFinalRound ? () => setGuidelinesOpen(true) : undefined}
           onOpenRubric={isFinalRound ? () => setRubricOpen(true) : undefined}
-        />
+          actionsSlot={actionsSlot}
+        >
+          <ResumeButton app={app} />
+        </FinalRoundBar>
       ) : isMember ? (
         <div className="flex flex-wrap items-center gap-3 rounded-xl bg-selected px-6 py-4 text-white">
           {queueLength > 0 && (
@@ -304,28 +332,16 @@ export function GradingPane({
         </div>
       )}
 
-      <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_24rem]">
-        <div className="space-y-5">{leftColumn}</div>
+      <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_24rem]">
+        <div className="space-y-6">{leftColumn}</div>
 
         <div className="space-y-4 xl:sticky xl:top-0">
-          {/*
-            Interview rounds get the compact picker; the application round keeps
-            the expanded list.
-
-            The expanded row is built around `band.detail`, and the live rounds
-            seed every detail as an empty string (db/schema.sql), so three
-            categories cost about 1,100px to render five words each — more than
-            the viewport, which is why the sticky column above could never
-            actually stick. The application round's bands do carry detail, where
-            that height buys something.
-
-            What the expanded list showed and this does not is all five titles
-            at once. They are on hover, on the radio's aria-label, and in full
-            with their definitions in the Rubric panel, which is the surface
-            that now owns the rubric.
-          */}
+          {/* The live rounds' bands carry no detail, so five titles would be five
+              tall rows of nothing: a compact picker, with the meaning of each
+              number in the Rubric panel. */}
           {compactScores ? (
-            <Card className="space-y-4 px-4 py-4">
+            <Card className="space-y-6 px-7 py-6">
+              <h2 className="text-xl font-semibold text-slate-900">Scores</h2>
               {shown.map((category) => (
                 <ScoreScale
                   key={category.id}
@@ -339,6 +355,7 @@ export function GradingPane({
                   disabled={disabled}
                 />
               ))}
+              {submitArea}
             </Card>
           ) : (
             shown.map((category) => {
@@ -364,7 +381,7 @@ export function GradingPane({
                     const isSelected = value === band.score
                     
                     const rowColor = isSelected
-                      ? bandSelected(band.score)
+                      ? 'bg-selected text-white'
                       : 'bg-card text-slate-800 hover:bg-slate-50'
 
                     return (
@@ -411,29 +428,7 @@ export function GradingPane({
             })
           )}
 
-          <Card className="px-5 py-4">
-            <button
-              onClick={submitAndNext}
-              disabled={!draft.ready || draft.tooLong || draft.status === 'submitting' || disabled}
-              className="rounded-lg bg-primary px-3.5 py-2 text-sm font-medium text-on-primary hover:bg-primary-hover disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-500"
-            >
-              {draft.status === 'submitting' ? 'Submitting…' : 'Submit & next'}
-            </button>
-
-            <p
-              aria-live="polite"
-              className={`mt-2 text-xs ${draft.status === 'error' || draft.tooLong ? 'text-danger-fg' : 'text-slate-500'}`}
-            >
-              {!draft.ready && draft.status !== 'error'
-                ? `Score all ${total} categories to submit. ${saveStatusText(draft)}`
-                : saveStatusText(draft)}
-              <SaveFix
-                draft={draft}
-                onRetry={() => drafts.retry(app.id)}
-                onSettle={(keep) => drafts.settle(app.id, keep)}
-              />
-            </p>
-          </Card>
+          {!compactScores && <Card className="px-7 py-5">{submitArea}</Card>}
         </div>
       </div>
 

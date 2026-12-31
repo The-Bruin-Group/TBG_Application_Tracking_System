@@ -62,7 +62,7 @@ export function HeadshotFallback({
     >
       <PersonIcon className="h-8 w-8 text-slate-300" />
       <span className="text-xs font-medium text-slate-500">{label}</span>
-      {hint && <span className="px-4 text-xs text-slate-400">{hint}</span>}
+      {hint && <span className="px-4 text-xs text-slate-500">{hint}</span>}
     </div>
   )
 }

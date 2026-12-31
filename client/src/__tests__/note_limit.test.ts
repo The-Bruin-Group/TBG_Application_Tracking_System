@@ -47,7 +47,7 @@ describe('Note length limit', () => {
 describe('Note counter', () => {
   it('is quiet with room to spare', () => {
     const html = counter(NOTE_MAX_LENGTH - NOTE_WARN_REMAINING - 1)
-    assert.match(html, /text-slate-400/)
+    assert.match(html, /text-slate-500/)
     assert.doesNotMatch(html, /text-warning-fg|text-danger-fg/)
   })
 
@@ -57,7 +57,7 @@ describe('Note counter', () => {
   })
 
   it('stays quiet at 18,000, where the old 90% rule would have warned', () => {
-    assert.match(counter(18000), /text-slate-400/)
+    assert.match(counter(18000), /text-slate-500/)
   })
 
   it('goes red over the limit', () => {
@@ -90,12 +90,11 @@ describe('Notes box', () => {
   it('reports an over-limit note rather than preventing it', () => {
     const over = notesCard('x'.repeat(NOTE_MAX_LENGTH + 1))
     assert.match(over, /aria-invalid="true"/)
-    assert.match(over, /border-danger/)
+    assert.match(over, /aria-invalid:border-danger/)
   })
 
   it('is valid while within the limit', () => {
     const ok = notesCard('x'.repeat(100))
     assert.doesNotMatch(ok, /aria-invalid="true"/)
-    assert.doesNotMatch(ok, /border-danger/)
   })
 })

@@ -117,7 +117,7 @@ actually in use).
 | Link / active nav / accent structure | `bruin-*` (mid ramp) | |
 | Headings / high-emphasis text | `text-slate-900` | display face |
 | Body text | `text-slate-800` | |
-| Muted / secondary text | `text-slate-500` | |
+| Secondary text | `text-slate-600` or `text-slate-500` | never `text-slate-400`: a test fails on it |
 | Placeholder | `text-slate-500` | set globally in `index.css` |
 | Decorative icons | `text-slate-400` | too faint for text |
 | Surfaces | `bg-card`, `bg-field`, `bg-menu`, `bg-page` | see §2 |
@@ -127,9 +127,9 @@ actually in use).
 
 **Gold rules (strict):**
 - ✅ The cycle's **current stage** — its `StageBadge` and the active step in the timeline.
-- ✅ One consequential action button: the `gold` `Button` variant (advance to the next round).
+- ✅ The current phase, and "undecided" in a chart.
 - ✅ Small accents: a highlighted search term (`bg-gold-200`).
-- ❌ Never a default/primary button. ❌ Never large background fills. ❌ Never gold text
+- ❌ Never a button. ❌ Never large background fills. ❌ Never gold text
   below `gold-600` on white.
 - Warning amber (`--color-warning #b7791f`) is intentionally **browner** than the gold
   so "on hold / caution" is never confused with "advancing."
@@ -181,77 +181,41 @@ These use **Tailwind's default scales** (no custom tokens), so utilities carry t
 Specs below follow `client/src/components/ui.tsx`. Build with those primitives.
 
 ### Buttons (`Button`)
-Base: inline-flex, `gap-2`, `font-semibold`, 150ms transitions, `disabled:opacity-45
-disabled:cursor-not-allowed`. Focus ring is global (§5). **One primary per view.**
+Pills, `font-semibold`, 150ms color transitions. Focus ring is global (§5). **One
+primary per view.** A link that acts like a button uses `buttonClass(variant, size)`.
+Turned off, a button goes grey but its label stays readable.
 
-Sizes: `sm` `px-3 py-1.5 text-xs rounded-lg` · `md` (default) `px-4 py-2 text-sm
-font-semibold rounded-lg` · `lg` `px-5 py-2.5 text-sm font-semibold rounded-xl`.
+Sizes: `sm` 36px tall · `md` (default) 40px · `lg` 48px. All are at least 44px on touch.
 
-| Variant | Classes | Use |
-|---|---|---|
-| `primary` | `bg-primary text-on-primary hover:bg-primary-hover shadow-sm` | main action |
-| `secondary` | `bg-card text-slate-700 border border-slate-300 hover:bg-slate-50 hover:border-slate-400 shadow-sm` | cancel / secondary |
-| `ghost` | `text-bruin-800 hover:bg-bruin-100/60` | low-emphasis / inline |
-| `gold` | `bg-gold-500 text-on-gold font-semibold hover:bg-gold-600 shadow-sm` | **the** advancement action only |
-| `danger` | `bg-danger-solid text-white hover:bg-danger-solid-hover shadow-sm` | reject / destructive |
+| Variant | Use |
+|---|---|
+| `primary` | the main action |
+| `secondary` | outlined: everything else that acts |
+| `ghost` | no outline: low-emphasis, beside other buttons |
+| `danger` | the confirm button of something destructive |
+| `dangerOutline` | opens something destructive, like Reject |
 
 ### Card (`Card`)
-`rounded-2xl border border-slate-200/80 bg-card shadow-sm`. The default container for
-grouped content.
+`rounded-2xl bg-card`, no border and no shadow: the pale page sets it apart. Pad it
+`px-7 py-6`. Don't put a card in a card; separate rows with `divide-slate-100`.
 
-### Section heading (`SectionHeading`)
-`text-2xl font-semibold tracking-tight text-slate-900`, optional `text-xs
-text-slate-500` subtitle and a right-aligned action slot.
+### Page heading (`SectionHeading`)
+The page's one `h1`, a line under it, and its buttons on the right.
 
-### Stage badge (`StageBadge`)
-Pill: `rounded-full border px-2.5 py-0.5 text-xs font-semibold`, with a 6px leading dot
-(`bg-current`). Color comes from the stage **and whether it's the cycle's current stage**
-(§7). Takes a `stage`; reads `cycle.current_stage` from context to decide the gold
-active treatment.
+### Side panels (`Drawer`, `GuidanceDrawer`)
+They slide over the page, which stays where it is, dimmed and blurred. Nothing on the
+page moves or shrinks to make room.
 
-### Status badge (`StatusBadge`)
-Same pill shape as StageBadge. Maps `ApplicationStatus` → label + color (§7). `withdrawn`
-adds `line-through`.
+### Steps (`Steps`, `PhaseStrip`, `PhaseList`)
+Where something is in a fixed order. Across a wide card, or `vertical` in a column.
 
-### Avatar (`Avatar`)
-Round, `bg-bruin-100 text-bruin-700` initials by default; `h-7` (`sm`) or `h-9` (`md`).
-When a `headshotUrl` is passed it loads that photo and falls back to initials on failure. For
-a candidate, pass `headshot_thumb_url` (a few KB), never `headshot_url`, the full photo; an
-architecture test checks. Who may see a photo is decided by the Worker.
+### Tags and meters (`Tag`, `StageBadge`, `StatusBadge`, `Meter`)
+A tag is a small `rounded-lg` label with no dot or border. A meter always has its
+number written beside it.
 
-### Dialogs (`Dialog`, `Modal`, `Drawer`)
-Build every overlay on these. They trap focus, close on Escape, give focus back, and let
-only the top layer answer the keyboard. `Modal` is a small titled `Dialog`; `Drawer` slides
-in from the side, or up from the bottom on phones.
-
-### Progress bar (`ProgressBar`)
-Segmented `rounded-full` track (`h-2 bg-slate-100`); each segment is a colored width
-proportional to its share of `total`. Zero total → empty track.
-
-### Empty state (`EmptyState`) & Spinner (`Spinner`)
-`EmptyState`: centered title (`text-slate-700`) + optional hint (`text-slate-500`), padded
-`py-16`. `Spinner`: centered spinning ring (`border-t-bruin-500`) with a label. Both
-invite action / explain what's loading — see §9. A failed load is never an empty state: use
-`LoadError`, which offers a retry.
-
-### Forms
-- **Label:** ~12.5px, weight 600, `text-slate-700`. Required → `*` in `text-danger`.
-- **Input / select / textarea:** full width, 14px, ~`px-3 py-2`, border `slate-300`,
-  `rounded-lg`, `bg-field`. Focus → border `bruin` + global ring. Error → border `danger`.
-- **Helper text:** ~11.5px `text-slate-500`; error variant `text-danger-fg`.
-- **Checkbox/radio:** `accent-color` the bruin blue.
-- **Validation copy:** say what to fix, not "invalid" (e.g. *"Enter a UCLA email ending in
-  @ucla.edu."*).
-
-### Data table
-The screen reviewers live in.
-- Header: `text-xs`, weight 500, sentence case, `text-slate-500`, `bg-slate-50`, bottom border
-  `slate-200`, left-aligned.
-- Cell: border-bottom `slate-200`, `text-slate-700`, vertically centered.
-- Row hover: `bg-slate-50`.
-- **UID / dates:** `.tabular`, muted. **Scores/counts:** `.tabular`, **right-aligned**;
-  empty = `—`.
-- **Applicant cell:** `Avatar` + name (weight 600, `text-slate-800`) over a muted meta line.
+### Score picker (`ScoreScale`)
+1 to 5 in one color. The chosen number is filled with `bg-selected` and its meaning is
+written beside the label: color alone never says how good a score is.
 
 ---
 

@@ -1,14 +1,10 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { PairwiseAssignmentSummary } from '../../types'
-import { Button, Card, Spinner } from '../ui'
+import { Button, buttonClass, Card } from '../ui'
 import { blockedCoverageMessage } from '../../api/pairwise'
-import {
-  COVERAGE_MAX,
-  REVIEWER_COMPARISON_CAP,
-  type CoveragePlan,
-} from '../../lib/pairwiseMatching'
-import { CheckIcon, MoreIcon, UsersIcon, XIcon } from '../icons'
-import { PairwiseCoverageSummary } from './PairwiseCoverageSummary'
+import { COVERAGE_MAX, REVIEWER_COMPARISON_CAP, type CoveragePlan } from '../../lib/pairwiseMatching'
+import { MoreIcon } from '../icons'
+import { CoverageMeters, coverageVerdict } from './PairwiseCoverageSummary'
 
 /**
  * Occasional corrective operations, kept out of the main action row.
@@ -76,7 +72,7 @@ function MaintenanceMenu({
         aria-expanded={open}
         aria-label="More assignment operations"
         title="More operations"
-        className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-slate-300 bg-card text-base text-slate-600 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-45 cursor-pointer"
+        className={`${buttonClass('ghost')} w-10 px-0!`}
       >
         <MoreIcon />
       </button>
@@ -84,11 +80,8 @@ function MaintenanceMenu({
       {open && (
         <div
           role="menu"
-          className="absolute right-0 z-20 mt-1.5 w-72 overflow-hidden rounded-xl border border-slate-200 bg-card shadow-lg"
+          className="absolute right-0 z-20 mt-1.5 w-72 overflow-hidden rounded-xl bg-menu py-1.5 shadow-lg ring-1 ring-slate-200"
         >
-          <p className="border-b border-slate-100 px-3 py-2 text-xs font-semibold text-slate-400">
-            Maintenance
-          </p>
           {items.map((item) => (
             <button
               key={item.hint}
@@ -98,10 +91,10 @@ function MaintenanceMenu({
                 setOpen(false)
                 item.onClick()
               }}
-              className="block w-full px-3 py-2.5 text-left transition hover:bg-slate-50 cursor-pointer"
+              className="block w-full px-4 py-2.5 text-left transition hover:bg-slate-50 cursor-pointer"
             >
-              <span className="block text-xs font-semibold text-slate-800">{item.label}</span>
-              <span className="mt-0.5 block text-xs leading-snug text-slate-500">
+              <span className="block text-sm font-medium text-slate-900">{item.label}</span>
+              <span className="mt-0.5 block text-xs leading-snug text-slate-600">
                 {item.hint}
               </span>
             </button>
@@ -113,19 +106,9 @@ function MaintenanceMenu({
 }
 
 /**
- * Admin controls for the name-blind pairwise round.
- *
- * Laid out in three bands rather than one wrapping row, so the panel answers
- * three separate questions in order: what this does, what it will run with,
- * and where coverage stands.
- *
- *   1. Header — what the generator is, plus the two actions of a normal run:
- *      Preview (secondary) and Generate (primary). Everything corrective lives
- *      behind the overflow menu.
- *   2. Settings strip — the inputs Preview and Generate both read. They are
- *      parameters, not commands, and previously sat inline with the buttons
- *      where they read as more things to click.
- *   3. Coverage — the current state of the pool.
+ * Admin controls for the name-blind resume comparisons: whether everyone can be
+ * ranked yet, the two buttons of a normal run, and the settings both of them read.
+ * Anything corrective is behind the menu.
  */
 export function PairwiseOperationsPanel({
   coveragePlan,
@@ -144,17 +127,14 @@ export function PairwiseOperationsPanel({
   onRebalance,
   rebalancing,
   cyclePresent,
-  poolComparisonCount,
   actionSuccess,
   onDismissSuccess,
   actionError,
   onDismissError,
   summaryLoading,
-  assignmentSummary,
-  lastSummary,
-  onOffloadReviewer,
+  summary,
 }: {
-  /** Comparisons per candidate the selected reviewers can carry; null while loading. */
+  /** Comparisons per person the selected reviewers can carry; null while loading. */
   coveragePlan: CoveragePlan | null
   mode: 'full' | 'top_up'
   onModeChange: (mode: 'full' | 'top_up') => void
@@ -172,44 +152,36 @@ export function PairwiseOperationsPanel({
   onRebalance: () => void
   rebalancing: boolean
   cyclePresent: boolean
-  poolComparisonCount: number | null
   actionSuccess: string | null
   onDismissSuccess: () => void
   actionError: string | null
   onDismissError: () => void
   summaryLoading: boolean
-  assignmentSummary: PairwiseAssignmentSummary | null
-  lastSummary: PairwiseAssignmentSummary | null
-  onOffloadReviewer: (reviewerId: string, reviewerName: string) => Promise<void> | void
+  summary: PairwiseAssignmentSummary | null
 }) {
   const noReviewers = activeReviewerCount === 0
   const blocked = !noReviewers && coveragePlan?.blocked === true
   const runDisabled = !cyclePresent || noReviewers || blocked
+  const verdict = summary
+    ? coverageVerdict(summary)
+    : {
+        title: 'Resume comparisons',
+        detail: summaryLoading ? 'Checking who has enough comparisons…' : 'How many comparisons people have isn’t available right now.',
+      }
 
   return (
-    <Card className="px-6 py-5">
-      {/* 1. What this is, and the two actions of a normal run. */}
+    <Card className="space-y-6 px-7 py-6">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="min-w-64 flex-1">
-          <h2 className="text-base font-semibold text-slate-900">
-            Pairwise generator
-          </h2>
-          <p className="mt-0.5 text-sm text-slate-500">
-            Hands out name-blind “which is stronger?” comparisons until the pool links
-            into a single ranking.
-          </p>
+          <h2 className="text-base font-semibold text-slate-900">{verdict.title}</h2>
+          <p className="mt-0.5 text-sm text-slate-700">{verdict.detail}</p>
         </div>
-
         <div className="flex flex-wrap items-center gap-2">
-          <Button
-            variant="secondary"
-            onClick={onPreview}
-            disabled={previewLoading || generating || runDisabled}
-          >
-            {previewLoading ? 'Analyzing…' : 'Preview plan'}
+          <Button variant="ghost" onClick={onPreview} disabled={previewLoading || generating || runDisabled}>
+            {previewLoading ? 'Working it out…' : 'Preview'}
           </Button>
           <Button onClick={onGenerateAssignments} disabled={generating || runDisabled}>
-            {generating ? 'Generating…' : 'Generate assignments'}
+            {generating ? 'Generating…' : 'Generate comparisons'}
           </Button>
           <MaintenanceMenu
             onPrune={onPrune}
@@ -221,148 +193,81 @@ export function PairwiseOperationsPanel({
         </div>
       </div>
 
-      {/* 2. The parameters both actions read. */}
-      <div className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-3 rounded-xl border border-slate-200 bg-slate-50/70 px-4 py-3">
-        <span className="text-xs font-semibold text-slate-400">
-          Settings
-        </span>
+      {actionSuccess && (
+        <Result tone="good" onDismiss={onDismissSuccess}>
+          {actionSuccess}
+        </Result>
+      )}
+      {actionError && (
+        <Result tone="bad" onDismiss={onDismissError}>
+          <span className="font-semibold">That didn’t work.</span> {actionError}
+        </Result>
+      )}
 
-        <CoverageReadout plan={coveragePlan} />
+      {summary && <CoverageMeters summary={summary} />}
 
-        <label className="flex items-center gap-2 text-sm text-slate-700">
-          <span>Mode</span>
+      <div className="flex flex-wrap items-end gap-x-6 gap-y-4 border-t border-slate-100 pt-5 text-sm">
+        <div>
+          <div className="mb-1.5 font-medium text-slate-900">Comparisons per person</div>
+          <div className="flex min-h-10 items-center gap-2 text-slate-600">
+            <span className="text-xl font-semibold tabular text-slate-900">{coveragePlan ? (coveragePlan.coverage ?? '–') : '…'}</span>
+            {coveragePlan?.coverage === COVERAGE_MAX ? 'the most there can be' : `up to ${COVERAGE_MAX} with more reviewers`}
+          </div>
+        </div>
+
+        <label className="font-medium text-slate-900">
+          <span className="mb-1.5 block">What to generate</span>
           <select
             value={mode}
-            onChange={(e) => {
-              onModeChange(e.target.value as 'full' | 'top_up')
-            }}
-            className="rounded-md border border-slate-300 bg-field px-2.5 py-1.5 text-sm outline-none focus:border-bruin-500 shadow-2xs"
+            onChange={(e) => onModeChange(e.target.value as 'full' | 'top_up')}
+            className="h-10 rounded-lg border border-slate-400 bg-field px-3 font-normal"
           >
             <option value="full">Full pool plan</option>
             <option value="top_up">Top up low coverage only</option>
           </select>
         </label>
 
-        <button
-          type="button"
-          onClick={onOpenReviewerModal}
-          className="inline-flex items-center gap-1.5 rounded-md border border-slate-300 bg-card px-2.5 py-1.5 text-sm text-slate-700 transition hover:bg-slate-50 shadow-2xs cursor-pointer"
-        >
-          <UsersIcon className="h-3.5 w-3.5 text-slate-500" />
-          <span>
-            Reviewers{' '}
-            <span className="tabular font-semibold">
-              {activeReviewerCount}/{totalReviewerCount}
-            </span>
-          </span>
-        </button>
+        <div>
+          <div className="mb-1.5 font-medium text-slate-900">Reviewers</div>
+          <Button variant="secondary" onClick={onOpenReviewerModal} aria-label={`Choose reviewers, ${activeReviewerCount} of ${totalReviewerCount} picked`}>
+            {activeReviewerCount === totalReviewerCount ? `All ${totalReviewerCount}` : `${activeReviewerCount} of ${totalReviewerCount}`}
+          </Button>
+        </div>
 
-        <p className="ml-auto text-xs text-slate-500">
-          <span className="tabular font-semibold text-slate-700">
-            {poolComparisonCount ?? '–'}
-          </span>{' '}
-          comparison{poolComparisonCount === 1 ? '' : 's'} generated across all cohorts
-        </p>
+        <div className="min-w-56 flex-1 space-y-0.5 text-xs text-slate-600">
+          {coveragePlan && !noReviewers && (
+            <p>
+              {coveragePlan.blocked ? 'The minimum needs' : 'Needs'} {coveragePlan.pairsNeeded} comparisons. There’s room for{' '}
+              {coveragePlan.capacity} more, at up to {REVIEWER_COMPARISON_CAP} per reviewer.
+            </p>
+          )}
+          {reviewerSource && cyclePresent && <p>{reviewerSource}</p>}
+        </div>
       </div>
 
-      {reviewerSource && cyclePresent && (
-        <p className="mt-2.5 text-xs text-slate-500">Reviewers: {reviewerSource}</p>
-      )}
-
-      {noReviewers && cyclePresent && (
-        <p className="mt-2.5 text-xs font-medium text-warning-fg">
-          No active reviewers selected — pick at least one before previewing or generating.
+      {cyclePresent && (noReviewers || (blocked && coveragePlan)) && (
+        <p className="text-sm font-medium text-warning-fg">
+          {noReviewers
+            ? 'No reviewers are picked. Pick at least one to preview or generate.'
+            : `Not enough reviewers. ${blockedCoverageMessage(coveragePlan!)}`}
         </p>
       )}
-
-      {blocked && cyclePresent && coveragePlan && (
-        <p className="mt-2.5 text-xs font-medium text-warning-fg">
-          Not enough reviewers. {blockedCoverageMessage(coveragePlan)}
-        </p>
-      )}
-
-      {actionSuccess && (
-        <div className="mt-4 flex items-center justify-between rounded-lg border border-success/30 bg-success-bg p-3 text-sm text-success-fg">
-          <div className="flex items-center gap-2">
-            <span className="shrink-0"><CheckIcon /></span>
-            <span>{actionSuccess}</span>
-          </div>
-          <button
-            onClick={onDismissSuccess}
-            className="text-xs font-semibold underline opacity-80 hover:opacity-100 cursor-pointer"
-          >
-            Dismiss
-          </button>
-        </div>
-      )}
-
-      {actionError && (
-        <div className="mt-4 flex items-start justify-between gap-2.5 rounded-lg border border-danger/30 bg-danger-bg p-3 text-sm text-danger-fg">
-          <div className="flex items-start gap-2.5">
-            <span className="mt-0.5 shrink-0">
-              <XIcon />
-            </span>
-            <div>
-              <span className="font-semibold">Operation failed.</span>{' '}
-              {actionError}
-            </div>
-          </div>
-          <button
-            onClick={onDismissError}
-            className="text-xs font-semibold underline opacity-80 hover:opacity-100 cursor-pointer shrink-0"
-          >
-            Dismiss
-          </button>
-        </div>
-      )}
-
-      {/* 3. Where coverage stands. */}
-      <div className="mt-5">
-        {summaryLoading ? (
-          <Spinner label="Loading coverage" />
-        ) : !assignmentSummary ? (
-          <p className="text-sm text-slate-500">Coverage isn’t available right now.</p>
-        ) : (
-          <PairwiseCoverageSummary
-            summary={assignmentSummary}
-            lastSummary={lastSummary}
-            onOffloadReviewer={onOffloadReviewer}
-          />
-        )}
-      </div>
     </Card>
   )
 }
 
-/**
- * Comparisons per candidate, as a result rather than an input (#164).
- *
- * The number is whatever the selected reviewers can carry under the cap. Its
- * working — reviewers, the room they have, what the number costs — sits in the
- * tooltip rather than on the strip, where it wrapped the row; hovering answers
- * "why 9 and not 10?" (pick more reviewers). Screen readers get it as text.
- */
-function CoverageReadout({ plan }: { plan: CoveragePlan | null }) {
-  if (!plan) {
-    return <span className="text-sm text-slate-400">Comparisons per candidate: …</span>
-  }
-  const working =
-    `${plan.reviewers} reviewer${plan.reviewers === 1 ? '' : 's'} × up to ${REVIEWER_COMPARISON_CAP} each · ` +
-    `room for ${plan.capacity} more · ${plan.blocked ? 'the minimum' : 'this'} needs ${plan.pairsNeeded}`
+function Result({ tone, onDismiss, children }: { tone: 'good' | 'bad'; onDismiss: () => void; children: ReactNode }) {
   return (
-    <div className="flex items-baseline gap-2 text-sm text-slate-700" title={working}>
-      <span>Comparisons per candidate</span>
-      <span
-        className={`tabular rounded-md px-2 py-0.5 font-semibold ${
-          plan.blocked ? 'bg-warning-bg text-warning-fg' : 'bg-card text-slate-900 ring-1 ring-slate-200'
-        }`}
-      >
-        {plan.coverage ?? '—'}
-      </span>
-      <span className="text-xs text-slate-400">
-        {plan.coverage === COVERAGE_MAX ? 'max' : `max ${COVERAGE_MAX}`}
-      </span>
-      <span className="sr-only">{working}</span>
+    <div
+      role="status"
+      className={`flex items-start justify-between gap-4 rounded-xl px-4 py-3 text-sm ${
+        tone === 'good' ? 'bg-success-bg text-success-fg' : 'bg-danger-bg text-danger-fg'
+      }`}
+    >
+      <p>{children}</p>
+      <button type="button" onClick={onDismiss} className="shrink-0 cursor-pointer font-medium underline underline-offset-2">
+        Dismiss
+      </button>
     </div>
   )
 }

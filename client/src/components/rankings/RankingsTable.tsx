@@ -1,346 +1,161 @@
 import type { ReactNode } from 'react'
-import { Link } from 'react-router-dom'
-import type { Application, GradeCohort } from '../../types'
-import { GRADE_COHORT_LABELS } from '../../types'
+import { GRADE_COHORT_LABELS, type Application, type Stage } from '../../types'
 import type { ApplicationScore, RankingRow } from '../../api/scoring'
-import { Avatar, Card, EmptyState, Spinner, StatusBadge } from '../ui'
-import { CoverageBadge } from './PairwiseCoverageSummary'
+import { DataTable, PersonCell, type TableColumn } from '../DataTable'
+import Outcome from '../Outcome'
+import { Card, EmptyState, Spinner, Tag } from '../ui'
+
+interface RankedRow {
+  app: Application
+  /** Null for someone nobody has scored, who has no rank either. */
+  mean?: number | null
+}
+
+const strong = (text: ReactNode) => <span className="font-semibold text-slate-900">{text}</span>
+const score = (value: number | null) => (value === null ? 'Not scored' : strong(value.toFixed(2)))
+
+/** One round's people in order. The rounds differ only in the numbers between Year and Decision. */
+function RankingsTable<Row extends RankedRow>({
+  stage,
+  rows,
+  numbers,
+  loading,
+  empty,
+}: {
+  stage: Stage
+  rows: Row[]
+  numbers: TableColumn<Row>[]
+  loading: boolean
+  empty: { title: string; hint: string }
+}) {
+  if (loading || rows.length === 0) {
+    return <Card>{loading ? <Spinner label="Loading rankings" /> : <EmptyState {...empty} />}</Card>
+  }
+  return (
+    <DataTable
+      label="Rankings"
+      rows={rows}
+      rowKey={(row) => row.app.id}
+      columns={[
+        {
+          key: 'applicant',
+          label: 'Applicant',
+          cell: ({ app }) => (
+            <PersonCell name={app.full_name} detail={`${app.major} · ${app.grad_year}`} photo={app.headshot_thumb_url} />
+          ),
+        },
+        { key: 'rank', label: 'Rank', numeric: true, cell: ({ mean }, i) => (mean === null ? '–' : strong(i + 1)) },
+        { key: 'year', label: 'Year', cell: ({ app }) => (app.cohort ? GRADE_COHORT_LABELS[app.cohort] : '–') },
+        ...numbers,
+        { key: 'decision', label: 'Decision', cell: ({ app }) => <Outcome app={app} tab={stage} /> },
+      ]}
+    />
+  )
+}
 
 export function ApplicationRankingsTable({
-  applicationRows,
+  rows,
   targetCoverage,
   assignedCounts,
-  cohortSelect,
   loading,
 }: {
-  applicationRows: { ranking: RankingRow; app: Application }[]
+  rows: { ranking: RankingRow; app: Application }[]
+  /** Comparisons everyone should have; fewer is marked. */
   targetCoverage: number
   assignedCounts?: Map<string, number> | null
-  cohortSelect: ReactNode
   loading: boolean
 }) {
   return (
-    <Card>
-      <div className="border-b border-slate-200 px-6 py-4 flex items-center justify-between">
-        <div>
-          <h2 className="text-sm font-semibold text-slate-900">
-            Ranked applications
-          </h2>
-        </div>
-        <div className="flex items-center gap-3">
-          {cohortSelect}
-        </div>
-      </div>
-
-      {loading ? (
-        <Spinner label="Loading rankings" />
-      ) : applicationRows.length === 0 ? (
-        <EmptyState
-          title="No ranked candidates yet"
-          hint="Submitted pairwise comparisons from the Compare screen will automatically populate this table."
-        />
-      ) : (
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-sm">
-            <thead className="border-b border-slate-200 bg-slate-50 text-xs font-semibold text-slate-500">
-              <tr>
-                <th className="px-4 py-2.5">Rank</th>
-                <th className="px-4 py-2.5">Applicant</th>
-                <th className="px-4 py-2.5">Cohort</th>
-                <th className="px-4 py-2.5">Status</th>
-                <th className="px-4 py-2.5 text-right">BT Score</th>
-                <th className="px-4 py-2.5 text-right">W-L</th>
-                <th className="px-4 py-2.5 text-right">Coverage</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {applicationRows.map(({ ranking, app }, index) => (
-                <tr key={ranking.application_id} className="hover:bg-slate-50">
-                  <td className="px-4 py-3">
-                    <span className="inline-flex h-7 min-w-7 items-center justify-center rounded-full bg-slate-100 px-2 tabular text-sm font-semibold text-slate-700">
-                      {index + 1}
-                    </span>
-                  </td>
-                  <td className="px-4 py-3">
-                    <div className="flex items-center gap-2.5">
-                      <Avatar
-                        name={app.full_name}
-                        size="sm"
-                        headshotUrl={app.headshot_thumb_url}
-                      />
-                      <div>
-                        <div className="font-semibold text-slate-800">
-                          {app.full_name}
-                        </div>
-                        <div className="text-xs text-slate-500">
-                          &rsquo;{String(app.grad_year).slice(2)} · {app.major}
-                        </div>
-                      </div>
-                    </div>
-                  </td>
-                  <td className="px-4 py-3 text-slate-600">
-                    {GRADE_COHORT_LABELS[app.cohort as GradeCohort]}
-                  </td>
-                  <td className="px-4 py-3">
-                    <StatusBadge status={app.status} />
-                  </td>
-                  <td className="px-4 py-3 text-right">
-                    <div className="tabular text-sm font-semibold text-slate-900">
-                      {(ranking.score * 100).toFixed(1)}
-                    </div>
-                    <div className="text-xs text-slate-400">BT strength</div>
-                  </td>
-                  <td className="px-4 py-3 text-right tabular text-slate-600">
-                    {ranking.wins}-{ranking.losses}
-                  </td>
-                  <td className="px-4 py-3 text-right">
-                    {assignedCounts ? (
-                      <CoverageBadge
-                        assigned={assignedCounts.get(ranking.application_id) ?? 0}
-                        judged={ranking.comparison_count}
-                        target={targetCoverage}
-                        uncertainty={ranking.uncertainty}
-                      />
-                    ) : (
-                      '–'
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-    </Card>
+    <RankingsTable
+      stage="application"
+      rows={rows}
+      loading={loading}
+      empty={{ title: 'No one is ranked yet', hint: 'People appear here as comparisons are submitted.' }}
+      numbers={[
+        {
+          key: 'strength',
+          label: 'Strength',
+          numeric: true,
+          hint: 'Worked out from who they won and lost against',
+          cell: ({ ranking }) => <span title={`Uncertainty ±${ranking.uncertainty.toFixed(2)}`}>{strong((ranking.score * 100).toFixed(1))}</span>,
+        },
+        {
+          key: 'won',
+          label: 'Won',
+          numeric: true,
+          cell: ({ ranking }) => `${ranking.wins} of ${ranking.wins + ranking.losses}`,
+        },
+        {
+          key: 'comparisons',
+          label: 'Comparisons',
+          numeric: true,
+          hint: 'How many they were given, done or not',
+          cell: ({ ranking }) => {
+            if (!assignedCounts) return '–'
+            const assigned = assignedCounts.get(ranking.application_id) ?? 0
+            return (
+              <span title={`${ranking.comparison_count} of ${assigned} done`}>
+                {assigned < targetCoverage ? <Tag tone="warn">{assigned}, needs more</Tag> : assigned}
+              </span>
+            )
+          },
+        },
+      ]}
+    />
   )
 }
 
 export function CoffeeChatRankingsTable({
-  coffeeChatRows,
-  cohortSelect,
+  rows,
   loading,
 }: {
-  coffeeChatRows: {
+  rows: {
     app: Application
     score: ApplicationScore | null
     mean: number | null
     /** Mean with reviewer leniency removed; null until the round has reviews. */
     adjusted: number | null
   }[]
-  cohortSelect: ReactNode
   loading: boolean
 }) {
   return (
-    <Card>
-      <div className="border-b border-slate-200 px-6 py-4 flex items-center justify-between">
-        <div>
-          <h2 className="text-sm font-semibold text-slate-900">
-            Coffee chat consensus
-          </h2>
-          <p className="text-xs text-slate-500">
-            Ranked by overall mean rubric score submitted by club interviewers.
-          </p>
-        </div>
-        <div className="flex items-center gap-3">
-          {cohortSelect}
-          <Link
-            to="/deliberation"
-            className="text-xs font-semibold text-bruin-600 hover:text-bruin-800 underline"
-          >
-            Open in Deliberation &rarr;
-          </Link>
-        </div>
-      </div>
-
-      {loading ? (
-        <Spinner label="Loading coffee chat scores" />
-      ) : coffeeChatRows.length === 0 ? (
-        <EmptyState
-          title="No coffee chat candidates yet"
-          hint="Advance candidates from Application Review to populate this round."
-        />
-      ) : (
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-sm">
-            <thead className="border-b border-slate-200 bg-slate-50 text-xs font-semibold text-slate-500">
-              <tr>
-                <th className="px-4 py-2.5">Rank</th>
-                <th className="px-4 py-2.5">Applicant</th>
-                <th className="px-4 py-2.5">Cohort</th>
-                <th className="px-4 py-2.5">Status</th>
-                <th className="px-4 py-2.5 text-right" title="Mean with each reviewer's leniency removed">
-                  Adjusted
-                </th>
-                <th className="px-4 py-2.5 text-right">Mean Score</th>
-                <th className="px-4 py-2.5 text-right">Reviews</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {coffeeChatRows.map(({ app, score, mean, adjusted }, idx) => (
-                <tr key={app.id} className="hover:bg-slate-50">
-                  <td className="px-4 py-3">
-                    <span className="inline-flex h-7 min-w-7 items-center justify-center rounded-full bg-slate-100 px-2 tabular text-sm font-semibold text-slate-700">
-                      {idx + 1}
-                    </span>
-                  </td>
-                  <td className="px-4 py-3">
-                    <div className="flex items-center gap-2.5">
-                      <Avatar
-                        name={app.full_name}
-                        size="sm"
-                        headshotUrl={app.headshot_thumb_url}
-                      />
-                      <div>
-                        <div className="font-semibold text-slate-800">
-                          {app.full_name}
-                        </div>
-                        <div className="text-xs text-slate-500">
-                          &rsquo;{String(app.grad_year).slice(2)} · {app.major}
-                        </div>
-                      </div>
-                    </div>
-                  </td>
-                  <td className="px-4 py-3 text-slate-600">
-                    {app.cohort ? GRADE_COHORT_LABELS[app.cohort] : '—'}
-                  </td>
-                  <td className="px-4 py-3">
-                    <StatusBadge status={app.status} />
-                  </td>
-                  <td className="px-4 py-3 text-right">
-                    {adjusted !== null ? (
-                      <span className="tabular text-sm font-semibold text-slate-900">
-                        {adjusted.toFixed(2)}
-                      </span>
-                    ) : (
-                      <span className="text-xs text-slate-400">—</span>
-                    )}
-                  </td>
-                  <td className="px-4 py-3 text-right">
-                    {mean !== null ? (
-                      <div>
-                        <div className="tabular text-sm font-semibold text-success">
-                          {mean.toFixed(2)}
-                        </div>
-                      </div>
-                    ) : (
-                      <span className="text-xs text-slate-400">Not scored</span>
-                    )}
-                  </td>
-                  <td className="px-4 py-3 text-right tabular text-slate-600">
-                    {score?.complete_reviews ?? 0}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-    </Card>
+    <RankingsTable
+      stage="coffee_chat"
+      rows={rows}
+      loading={loading}
+      empty={{ title: 'No one is in this round yet', hint: 'People appear here once they advance from the application round.' }}
+      numbers={[
+        { key: 'average', label: 'Average', numeric: true, cell: ({ mean }) => score(mean) },
+        {
+          key: 'adjusted',
+          label: 'Adjusted',
+          numeric: true,
+          hint: 'The average with each scorer’s strictness taken out',
+          cell: ({ adjusted }) => adjusted?.toFixed(2) ?? '–',
+        },
+        { key: 'reviews', label: 'Reviews', numeric: true, cell: (row) => row.score?.complete_reviews ?? 0 },
+      ]}
+    />
   )
 }
 
 export function FinalRoundRankingsTable({
-  finalRoundRows,
-  cohortSelect,
+  rows,
   loading,
 }: {
-  finalRoundRows: { app: Application; mean: number | null; totalReviews: number }[]
-  cohortSelect: ReactNode
+  rows: { app: Application; mean: number | null; totalReviews: number }[]
   loading: boolean
 }) {
   return (
-    <Card>
-      <div className="border-b border-slate-200 px-6 py-4 flex items-center justify-between">
-        <div>
-          <h2 className="text-sm font-semibold text-slate-900">
-            Showcase & Final Round
-          </h2>
-          <p className="text-xs text-slate-500">Average across both parts.</p>
-        </div>
-        <div className="flex items-center gap-3">
-          {cohortSelect}
-          <Link
-            to="/deliberation"
-            className="text-xs font-semibold text-bruin-600 hover:text-bruin-800 underline"
-          >
-            Open in Deliberation &rarr;
-          </Link>
-        </div>
-      </div>
-
-      {loading ? (
-        <Spinner label="Loading final round scores" />
-      ) : finalRoundRows.length === 0 ? (
-        <EmptyState
-          title="No finalists in this cohort yet"
-          hint="Candidates appear here once they advance from Coffee Chat."
-        />
-      ) : (
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-sm">
-            <thead className="border-b border-slate-200 bg-slate-50 text-xs font-semibold text-slate-500">
-              <tr>
-                <th className="px-4 py-2.5">Rank</th>
-                <th className="px-4 py-2.5">Applicant</th>
-                <th className="px-4 py-2.5">Cohort</th>
-                <th className="px-4 py-2.5">Decision</th>
-                <th className="px-4 py-2.5 text-right">Mean</th>
-                <th className="px-4 py-2.5 text-right">Reviews</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {finalRoundRows.map(({ app, mean, totalReviews }, idx) => {
-                return (
-                  <tr key={app.id} className="hover:bg-slate-50">
-                    <td className="px-4 py-3">
-                      <span className="inline-flex h-7 min-w-7 items-center justify-center rounded-full bg-slate-100 px-2 tabular text-sm font-semibold text-slate-700">
-                        {idx + 1}
-                      </span>
-                    </td>
-                    <td className="px-4 py-3">
-                      <div className="flex items-center gap-2.5">
-                        <Avatar
-                          name={app.full_name}
-                          size="sm"
-                          headshotUrl={app.headshot_thumb_url}
-                        />
-                        <div>
-                          <div className="font-semibold text-slate-800">
-                            {app.full_name}
-                          </div>
-                          <div className="text-xs text-slate-500">
-                            &rsquo;{String(app.grad_year).slice(2)} · {app.major}
-                          </div>
-                        </div>
-                      </div>
-                    </td>
-                    <td className="px-4 py-3 text-slate-600">
-                      {app.cohort ? GRADE_COHORT_LABELS[app.cohort] : '—'}
-                    </td>
-                    <td className="px-4 py-3">
-                      <StatusBadge status={app.status} />
-                    </td>
-                    <td className="px-4 py-3 text-right">
-                      {mean !== null ? (
-                        <div>
-                          <div className="tabular text-sm font-semibold text-success">
-                            {mean.toFixed(2)}
-                          </div>
-                        </div>
-                      ) : (
-                        <span className="text-xs text-slate-400">Not scored</span>
-                      )}
-                    </td>
-                    <td className="px-4 py-3 text-right tabular text-slate-600">
-                      {totalReviews}
-                    </td>
-                  </tr>
-                )
-              })}
-            </tbody>
-          </table>
-        </div>
-      )}
-    </Card>
+    <RankingsTable
+      stage="group_showcase"
+      rows={rows}
+      loading={loading}
+      empty={{ title: 'No one is in this round yet', hint: 'People appear here once they advance from Coffee Chat.' }}
+      numbers={[
+        { key: 'average', label: 'Average', numeric: true, cell: ({ mean }) => score(mean) },
+        { key: 'reviews', label: 'Reviews', numeric: true, cell: ({ totalReviews }) => totalReviews },
+      ]}
+    />
   )
 }

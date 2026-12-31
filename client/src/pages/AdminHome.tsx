@@ -1,13 +1,28 @@
-import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { createEmptyOverview, getAdminOverview, type AdminOverview } from '../api/overview'
-import { COHORT_STAGES, roundLabel, reviewRouteForStage } from '../types'
-import { useCycle } from '../context/CycleContext'
 import { useQuery } from '@tanstack/react-query'
-import RoundTimeline from '../components/RoundTimeline'
+import { createEmptyOverview, getAdminOverview, type AdminOverview } from '../api/overview'
+import { reviewRouteForStage, ROUND_PHASE_LABELS, roundLabel, type RoundPhase } from '../types'
+import { useCycle } from '../context/CycleContext'
 import RoundSignups from '../components/RoundSignups'
-import { Button, Card, EmptyState, Spinner, Dialog } from '../components/ui'
-import { ArrowRightIcon, CheckIcon } from '../components/icons'
+import Steps, { PhaseStrip, seasonSteps } from '../components/Steps'
+import {
+  buttonClass,
+  Card,
+  EmptyState,
+  formatDate,
+  linkClass,
+  LoadError,
+  Meter,
+  SectionHeading,
+  Spinner,
+} from '../components/ui'
+
+const PHASE_MEANS: Record<RoundPhase, string> = {
+  setup: 'Reviewers can’t grade yet.',
+  grading: 'Reviewers can submit and change grades.',
+  deliberation: 'Grading is locked while the club decides.',
+  closed: 'The round is over.',
+}
 
 /**
  * The admin landing screen: recruitment funnel status, grading progress,
@@ -17,7 +32,6 @@ import { ArrowRightIcon, CheckIcon } from '../components/icons'
  */
 export default function AdminHome() {
   const { cycle, loading: cycleLoading } = useCycle()
-  const [showAttentionModal, setShowAttentionModal] = useState(false)
 
   /**
    * The cycle overview, cached. Every admin lands here, and the useAsync it
@@ -31,17 +45,13 @@ export default function AdminHome() {
   const {
     data,
     isLoading: loading,
-    error: overviewError,
+    error,
     refetch,
   } = useQuery({
     queryKey: ['admin-overview', cycle?.id],
     queryFn: (): Promise<AdminOverview> => getAdminOverview(cycle!.id),
     enabled: !!cycle,
   })
-  // The error card renders this as text; useQuery hands back an Error.
-  const error = overviewError
-    ? overviewError instanceof Error ? overviewError.message : 'Something went wrong.'
-    : null
 
   if (cycleLoading || (loading && !data)) {
     return (
@@ -59,12 +69,8 @@ export default function AdminHome() {
           hint="Pick a cycle to see its overview."
         />
         <div className="mt-4 flex justify-center">
-          <Link
-            to="/cycles"
-            className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-on-primary hover:bg-primary-hover"
-          >
+          <Link to="/cycles" className={buttonClass()}>
             Go to cycles
-            <ArrowRightIcon />
           </Link>
         </div>
       </Card>
@@ -74,365 +80,174 @@ export default function AdminHome() {
   if (error) {
     return (
       <Card className="mx-auto w-full max-w-4xl p-8">
-        <div className="text-center">
-          <div className="inline-flex h-10 w-10 items-center justify-center rounded-full bg-danger-bg text-danger mb-3">
-            <span className="text-xl font-semibold">!</span>
-          </div>
-          <h3 className="text-base font-semibold text-slate-900">Failed to load overview</h3>
-          <p className="mt-1 text-sm text-slate-500">{error}</p>
-          <div className="mt-4">
-            <Button variant="secondary" size="sm" onClick={() => refetch()}>
-              Retry
-            </Button>
-          </div>
-        </div>
+        <LoadError title="Couldn't load the overview" onRetry={() => void refetch()} />
       </Card>
     )
   }
 
   const overview = data ?? createEmptyOverview()
-  const currentStage = cycle.current_stage
-  const reviewedPercent =
-    overview.in_round > 0 ? Math.round((overview.reviewed / overview.in_round) * 100) : 0
-
-  const displayedAttention = overview.attention.slice(0, 3)
-  const decisions = overview.decisions || { advanced: 0, hold: 0, rejected: 0, pending: 0 }
-  const totalDecisions =
-    decisions.advanced + decisions.hold + decisions.rejected + decisions.pending || 1
-
-  // One list drives both the segmented bar and its legend, so the two cannot
-  // disagree. The bar carries the proportion; the legend carries the counts.
-  const decisionRows = (
-    currentStage === 'decision'
-      ? [
-          { label: 'Accepted', value: decisions.advanced, className: 'bg-success' },
-          { label: 'Undecided', value: decisions.hold + decisions.pending, className: 'bg-warning' },
-          { label: 'Not selected', value: decisions.rejected, className: 'bg-danger' },
-        ]
-      : [
-          { label: 'Advanced', value: decisions.advanced, className: 'bg-success' },
-          { label: 'Hold', value: decisions.hold, className: 'bg-warning' },
-          { label: 'Rejected', value: decisions.rejected, className: 'bg-danger' },
-          { label: 'Pending', value: decisions.pending, className: 'bg-slate-400' },
-        ]
-  ).map((row) => ({ ...row, pct: Math.round((row.value / totalDecisions) * 100) }))
-
-  const reviewers = overview.reviewer_breakdown || []
-  const reviewRoute = reviewRouteForStage(currentStage, 'admin')
+  const stage = cycle.current_stage
+  const round = roundLabel(stage)
+  // The Decision round has nothing to grade or deliberate, so no phase.
+  const phase = stage === 'decision' ? null : cycle.current_phase
+  const { advanced, pending, rejected } = overview.decisions
+  const decisions = [
+    { label: stage === 'decision' ? 'Accepted' : 'Advanced', value: advanced, color: 'bg-selected' },
+    { label: 'Undecided', value: pending, color: 'bg-gold-500' },
+    { label: 'Not selected', value: rejected, color: 'bg-slate-400' },
+  ]
 
   return (
-    // Same content width as the member home, so neither page's boxes run the
-    // full width of a wide monitor.
-    <div className="mx-auto w-full max-w-4xl space-y-7">
-      <h1 className="text-2xl font-semibold tracking-tight text-slate-900">
-        {cycle.name} Dashboard
-      </h1>
+    <div className="mx-auto w-full max-w-6xl space-y-6">
+      <SectionHeading
+        title={cycle.name}
+        subtitle={[round, phase && ROUND_PHASE_LABELS[phase], cycle.round_ends_at && `ends ${formatDate(cycle.round_ends_at)}`]
+          .filter(Boolean)
+          .join(' · ')}
+        action={
+          <Link to={reviewRouteForStage(stage, 'admin')} className={buttonClass('secondary')}>
+            Review now
+          </Link>
+        }
+      />
 
-      {/* The one place blockers are listed, with the round's primary action
-          alongside them. Review progress lives in the Pipeline card below. */}
-      <section>
-        <div className="mb-2.5 flex flex-wrap items-center justify-between gap-3">
-          <SectionLabel className="mb-0">Needs attention</SectionLabel>
-          <div className="flex items-center gap-4">
-            {overview.attention.length > displayedAttention.length && (
-              <button
-                type="button"
-                onClick={() => setShowAttentionModal(true)}
-                className="inline-flex items-center gap-1 text-xs font-semibold text-bruin-800 hover:text-bruin-900 transition hover:underline cursor-pointer"
-              >
-                View all {overview.attention.length}
-                <ArrowRightIcon />
-              </button>
-            )}
-            <Link
-              to={reviewRoute}
-              className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-primary px-3.5 py-2 text-xs font-semibold text-on-primary shadow-sm transition hover:bg-primary-hover"
-            >
-              Review now
-              <ArrowRightIcon />
-            </Link>
-          </div>
+      <Card className="space-y-5 px-7 py-6">
+        <div className="flex items-center justify-between gap-3">
+          <h2 className="text-xl font-semibold text-slate-900">Where the season is</h2>
+          <Link to="/cycles" className={`text-sm ${linkClass}`}>
+            Manage cycle
+          </Link>
         </div>
-
-        {overview.attention.length === 0 ? (
-          <Card className="flex items-center gap-3 border-success/30 bg-success-bg px-5 py-4">
-            <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-success/15 text-success-fg">
-              <CheckIcon className="h-4 w-4" />
-            </span>
-            <p className="text-sm font-semibold text-success-fg">Nothing needs attention</p>
-          </Card>
-        ) : (
-          <div className="divide-y divide-slate-100 rounded-2xl border border-slate-200/80 bg-card shadow-sm overflow-hidden">
-            {displayedAttention.map((item) => (
-              <AttentionRow key={item.id || item.key} item={item} />
-            ))}
+        {/* Everyone who got to a round, including anyone cut there or later, so
+            the counts hold up once decisions are made. */}
+        <Steps
+          steps={seasonSteps(stage, (s, state) => {
+            const n = overview.reached_counts[s] || 0
+            if (state === 'upcoming' && n === 0) return {}
+            return {
+              note: (
+                <Link to={`/applicants?reached=${s}`} className={linkClass}>
+                  {n} {n === 1 ? 'person' : 'people'}
+                  {state === 'complete' ? ' reached it' : state === 'upcoming' ? ' so far' : ''}
+                </Link>
+              ),
+            }
+          })}
+        />
+        {phase && (
+          <div className="space-y-3 border-t border-slate-100 pt-5">
+            <p className="text-sm text-slate-700">
+              <span className="font-semibold text-slate-900">
+                {round} is in {ROUND_PHASE_LABELS[phase]}.
+              </span>{' '}
+              {PHASE_MEANS[phase]}
+            </p>
+            <PhaseStrip phase={phase} />
           </div>
         )}
-      </section>
+      </Card>
 
-      {/* Cycle progression & round phase */}
-      <section>
-        <SectionLabel>Cycle progress</SectionLabel>
-        <RoundTimeline
-          cycle={cycle}
-          showPhase
-          action={
-            <Link
-              to="/cycles"
-              className="inline-flex items-center gap-1 text-xs font-semibold text-bruin-800 hover:text-bruin-900 transition hover:underline"
-            >
-              Manage cycle
-              <ArrowRightIcon />
-            </Link>
-          }
-        />
-      </section>
-
-      {currentStage !== 'decision' && (
-        <section>
-          <SectionLabel>Who's taking part</SectionLabel>
-          <RoundSignups cycle={cycle} candidateCount={overview.stage_counts.application} />
-        </section>
-      )}
-
-      {/* Pipeline & graders */}
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-        {/* Pipeline Card */}
-        <div className="flex flex-col justify-between rounded-2xl border border-slate-200/80 bg-card p-6 shadow-sm">
-          <div>
-            <SectionLabel className="mb-2">Pipeline</SectionLabel>
-            <div className="flex items-center justify-between">
-              <span className="text-sm font-semibold text-slate-900">Review progress</span>
-              <span className="text-sm font-semibold text-bruin-800 tabular">
-                {overview.reviewed} / {overview.in_round}
-              </span>
-            </div>
-            <div className="mt-2.5 h-3 w-full overflow-hidden rounded-full bg-slate-100">
-              <div
-                className="h-full rounded-full bg-bruin-500 transition-all duration-500"
-                style={{ width: `${Math.min(100, reviewedPercent)}%` }}
-              />
-            </div>
-
-            <div className="mt-6 mb-2 text-xs font-semibold text-slate-400">
-              Decisions
-            </div>
-            <div className="flex h-3 w-full gap-0.5 overflow-hidden rounded-full bg-slate-100">
-              {decisionRows
-                .filter((row) => row.pct > 0)
-                .map((row) => (
-                  <div
-                    key={row.label}
-                    style={{ width: `${row.pct}%` }}
-                    className={`${row.className} first:rounded-l-full last:rounded-r-full`}
-                    title={`${row.label}: ${row.value}`}
-                  />
-                ))}
-            </div>
-          </div>
-
-          <div className={`mt-6 grid gap-3 border-t border-slate-100 pt-3 ${decisionRows.length === 3 ? 'grid-cols-3' : 'grid-cols-2 sm:grid-cols-4'}`}>
-            {decisionRows.map((row) => (
-              <div key={row.label}>
-                <div className="flex items-center gap-1.5 text-xs font-medium text-slate-500">
-                  <span className={`h-2 w-2 rounded-full ${row.className}`} />
-                  {row.label}
-                </div>
-                <div className="mt-0.5 text-base font-semibold text-slate-900 tabular">{row.value}</div>
-              </div>
-            ))}
-          </div>
-        </div>
-
-        {/* Team Health Card */}
-        <div className="flex flex-col justify-between rounded-2xl border border-slate-200/80 bg-card p-6 shadow-sm">
-          <div>
-            <SectionLabel className="mb-2">Graders</SectionLabel>
-            {/* Per-grader rows are resume-round only: later rounds are claimed a
-                group at a time, so there is no per-grader workload to show. */}
-            {currentStage === 'application' ? (
-              <>
-                {/* One cohort-level line: the rows below only cover the first few, so
-                    this says what they cannot. Per-grader state is read off the rows. */}
-                <div className="flex items-center justify-between">
-                  <span className="text-sm font-semibold text-slate-900">
-                    {overview.graders_active} of {overview.graders_total} started
-                  </span>
-                  {overview.graders_not_started > 0 && (
-                    <span className="text-xs font-semibold text-warning-fg">
-                      {overview.graders_not_started} not started
-                    </span>
-                  )}
-                </div>
-
-                {reviewers.length > 0 ? (
-                  <div className="mt-5 space-y-3.5">
-                    {reviewers.slice(0, 4).map((r) => {
-                      const pct = r.assigned > 0 ? Math.round((r.completed / r.assigned) * 100) : 100
-                      return (
-                        <div key={r.id} className="space-y-1">
-                          <div className="flex items-center justify-between text-xs">
-                            <span className="font-medium text-slate-800 truncate pr-2">{r.name}</span>
-                            <span className="tabular text-slate-600 shrink-0">
-                              {r.completed} / {r.assigned}
-                            </span>
-                          </div>
-                          <div className="h-2 w-full overflow-hidden rounded-full bg-slate-100">
-                            <div
-                              className="h-full rounded-full bg-bruin-500 transition-all duration-300"
-                              style={{ width: `${Math.min(100, pct)}%` }}
-                            />
-                          </div>
-                        </div>
-                      )
-                    })}
+      <div className="grid items-start gap-6 lg:grid-cols-2">
+        <Card className="px-7 py-6">
+          <h2 className="text-xl font-semibold text-slate-900">Needs you</h2>
+          {overview.attention.length === 0 ? (
+            <p className="mt-2 text-sm text-slate-700">Nothing right now.</p>
+          ) : (
+            <ul className="mt-1.5 divide-y divide-slate-100">
+              {overview.attention.map((item, i) => (
+                <li key={item.id} className="flex items-center justify-between gap-3 py-3.5 last:pb-0">
+                  <div className="min-w-0">
+                    <p className="text-sm font-semibold text-slate-900">{item.title}</p>
+                    <p className="text-xs text-slate-600">{item.description}</p>
                   </div>
-                ) : (
-                  <div className="flex flex-col items-center justify-center py-6 text-center text-xs text-slate-400">
-                    <p className="font-medium text-slate-600">No assignments in this round yet.</p>
-                  </div>
-                )}
-              </>
-            ) : (
-              <div className="mt-1 space-y-2">
-                {currentStage !== 'decision' && (
-                  <p className="text-sm font-semibold text-slate-900">
-                    <span className="tabular">{overview.total_reviews}</span> review
-                    {overview.total_reviews === 1 ? '' : 's'} submitted this round
-                  </p>
-                )}
-                <p className="text-xs leading-relaxed text-slate-500">
-                  Per-grader progress is tracked for the resume round only 😭. But you
-                  can still see the total number of reviewers who have submitted something 😊.
-                </p>
-              </div>
-            )}
-          </div>
-
-          {/* Grader Progress only exists for the resume round (see Scoreboard). */}
-          {currentStage === 'application' && (
-            <div className="mt-4 pt-3 border-t border-slate-100 flex justify-end">
-              <Link
-                to="/scoreboard"
-                className="inline-flex items-center gap-1 text-xs font-semibold text-bruin-800 hover:text-bruin-900 transition hover:underline"
-              >
-                Open graders
-                <ArrowRightIcon />
-              </Link>
-            </div>
+                  <Link to={item.to} className={`shrink-0 ${buttonClass(i === 0 ? 'primary' : 'secondary')}`}>
+                    {item.action_label}
+                  </Link>
+                </li>
+              ))}
+            </ul>
           )}
-        </div>
-      </div>
+        </Card>
 
-      {/* How many candidates reached each stage, including those cut there or
-          later, so the counts hold up once decisions are made. Where
-          the cycle currently sits is the Cycle progress box's job, so these
-          read uniformly. */}
-      <section>
-        <SectionLabel>Reached each stage</SectionLabel>
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-          {COHORT_STAGES.map((stage) => (
-            <Link
-              key={stage}
-              to={`/applicants?reached=${stage}`}
-              className="flex flex-col justify-between rounded-xl border border-slate-200 bg-card p-3 text-slate-900 transition-all hover:border-slate-300 hover:shadow-md"
-            >
-              <span className="text-xs font-semibold text-slate-500">
-                {roundLabel(stage)}
-              </span>
-              <div className="mt-1.5">
-                <span className="text-xl font-semibold text-slate-900">
-                  {overview.reached_counts[stage] || 0}
-                </span>
-                <span className="ml-1.5 text-xs text-slate-500">candidates</span>
+        <Card className="px-7 py-6">
+          <h2 className="text-xl font-semibold text-slate-900">Decisions this round</h2>
+          <div
+            role="img"
+            aria-label={decisions.map((d) => `${d.value} ${d.label.toLowerCase()}`).join(', ')}
+            className="mt-4 flex h-3 gap-[3px] overflow-hidden rounded-full bg-slate-200"
+          >
+            {decisions.map((d) => d.value > 0 && <span key={d.label} className={d.color} style={{ flex: d.value }} />)}
+          </div>
+          <dl className="mt-4 flex flex-wrap gap-x-9 gap-y-3">
+            {decisions.map((d) => (
+              <div key={d.label}>
+                <dt className="flex items-center gap-2 text-sm text-slate-700">
+                  <span aria-hidden className={`h-2.5 w-2.5 rounded-[3px] ${d.color}`} />
+                  {d.label}
+                </dt>
+                <dd className="tabular text-xl font-semibold text-slate-900">{d.value}</dd>
               </div>
-            </Link>
-          ))}
-        </div>
-      </section>
-
-      {/* All Attention Items Modal */}
-      {showAttentionModal && (
-        <Dialog label="All attention items" onClose={() => setShowAttentionModal(false)} closeOnBackdrop className="max-w-2xl p-6">
-          <div className="flex items-center justify-between pb-4 border-b border-slate-100">
-            <h3 className="text-xl font-semibold text-slate-900">
-              All attention items
-            </h3>
-            <button
-              type="button"
-              onClick={() => setShowAttentionModal(false)}
-              className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-600 transition cursor-pointer"
-              aria-label="Close"
-            >
-              <span className="text-xl font-semibold leading-none">&times;</span>
-            </button>
-          </div>
-
-          <div className="mt-4 max-h-[60vh] overflow-y-auto divide-y divide-slate-100 rounded-xl border border-slate-200">
-            {overview.attention.map((item) => (
-              <AttentionRow
-                key={item.id || item.key}
-                item={item}
-                onNavigate={() => setShowAttentionModal(false)}
-              />
             ))}
-          </div>
-        </Dialog>
-      )}
-    </div>
-  )
-}
+          </dl>
+          {stage !== 'decision' && overview.in_round > 0 && (
+            <p className="mt-4 text-sm text-slate-700">
+              {overview.reviewed} of the {overview.in_round} undecided {overview.in_round === 1 ? 'has' : 'have'}{' '}
+              {stage === 'group_showcase' ? 'both reviews' : 'a review'}.{' '}
+              <Link to="/applicants?show=undecided" className={linkClass}>
+                See who
+              </Link>
+            </p>
+          )}
+        </Card>
 
-/** One blocker row. Shared by the dashboard list and the "view all" modal. */
-function AttentionRow({
-  item,
-  onNavigate,
-}: {
-  item: AdminOverview['attention'][number]
-  onNavigate?: () => void
-}) {
-  const isWarn =
-    item.tone === 'warn' || item.severity === 'warning' || item.severity === 'error'
-
-  return (
-    <Link
-      to={item.to || item.action_url || '/scoreboard'}
-      onClick={onNavigate}
-      className="flex items-center justify-between p-4 transition-colors hover:bg-slate-50/80"
-    >
-      <div className="flex items-center gap-3.5 min-w-0 pr-4">
-        <span
-          className={`h-2.5 w-2.5 shrink-0 rounded-full ${isWarn ? 'bg-warning' : 'bg-success'}`}
-          aria-hidden
-        />
-        <div className="min-w-0">
-          <p className="truncate text-sm font-semibold text-slate-900">{item.title}</p>
-          <p className="truncate text-xs text-slate-500">{item.description || item.detail}</p>
-        </div>
+        {stage !== 'decision' && (
+          <>
+            <Card className="px-7 py-6">
+              <div className="flex items-center justify-between gap-3">
+                <h2 className="text-xl font-semibold text-slate-900">Graders</h2>
+                {/* Grader Progress only exists for the resume round: later
+                    rounds are claimed a group at a time. */}
+                {stage === 'application' && (
+                  <Link to="/scoreboard" className={`text-sm ${linkClass}`}>
+                    See all
+                  </Link>
+                )}
+              </div>
+              {stage !== 'application' ? (
+                <p className="mt-2 text-sm text-slate-700">
+                  <span className="font-semibold text-slate-900">
+                    {overview.total_reviews} review{overview.total_reviews === 1 ? '' : 's'} submitted
+                  </span>{' '}
+                  this round. Progress for each grader is only kept in the resume round.
+                </p>
+              ) : overview.reviewer_breakdown.length === 0 ? (
+                <p className="mt-2 text-sm text-slate-700">No comparisons handed out yet.</p>
+              ) : (
+                <>
+                  <p className="mt-0.5 text-sm text-slate-700">
+                    {overview.graders_active} of {overview.graders_total} started
+                    {overview.graders_behind > 0 && ` · ${overview.graders_behind} still ${overview.graders_behind === 1 ? 'has' : 'have'} some left`}
+                  </p>
+                  <ul className="mt-1.5 divide-y divide-slate-100">
+                    {overview.reviewer_breakdown.slice(0, 5).map((r) => (
+                      <li key={r.id} className="flex items-center gap-4 py-3.5 text-sm last:pb-0">
+                        <span className="w-28 truncate font-semibold text-slate-900">{r.name}</span>
+                        <div className="flex-1">
+                          <Meter value={r.completed} total={r.assigned} label={`${r.name}: ${r.completed} of ${r.assigned} done`} />
+                        </div>
+                        <span className="tabular w-16 text-right text-slate-700">
+                          {r.completed} of {r.assigned}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              )}
+            </Card>
+            <RoundSignups cycle={cycle} candidateCount={overview.stage_counts.application} />
+          </>
+        )}
       </div>
-      <span
-        className={`inline-flex h-6 min-w-6 shrink-0 items-center justify-center rounded-full px-2.5 text-xs font-semibold ${
-          isWarn
-            ? 'border border-warning/30 bg-warning-bg text-warning-fg'
-            : 'border border-success/30 bg-success-bg text-success-fg'
-        }`}
-      >
-        {item.count}
-      </span>
-    </Link>
-  )
-}
-
-function SectionLabel({
-  children,
-  className = 'mb-3',
-}: {
-  children: React.ReactNode
-  className?: string
-}) {
-  return (
-    <h2 className={`text-xs font-semibold text-slate-500 ${className}`}>
-      {children}
-    </h2>
+    </div>
   )
 }

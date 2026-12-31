@@ -42,8 +42,8 @@ function VoteCounts({
     <div className="grid grid-cols-3 gap-3">
       {cells.map(({ label, value, color }) => (
         <div key={label}>
-          <div className={`tabular text-2xl font-semibold ${hasVotes ? color : 'text-slate-400'}`}>{value ?? '–'}</div>
-          <div className={`text-xs font-semibold ${hasVotes ? 'text-slate-500' : 'text-slate-400'}`}>
+          <div className={`tabular text-2xl font-semibold ${hasVotes ? color : 'text-slate-500'}`}>{value ?? '–'}</div>
+          <div className={`text-xs font-semibold ${hasVotes ? 'text-slate-500' : 'text-slate-500'}`}>
             {label}
           </div>
         </div>
@@ -144,14 +144,14 @@ export function DeliberationDossier({
                       .filter(Boolean)
                       .join(' · ')}
                   </p>
-                  <p className="text-xs text-slate-400">{activeCandidate.application.email}</p>
+                  <p className="text-xs text-slate-500">{activeCandidate.application.email}</p>
                 </div>
               </div>
 
               {/* Decision Controls */}
               <div className="flex flex-wrap items-center gap-2 whitespace-nowrap">
                 <Button
-                  variant="gold"
+                  variant="primary"
                   size="sm"
                   onClick={() => onAdvanceSingle(activeCandidate.application.id)}
                   disabled={busy}
@@ -199,7 +199,7 @@ export function DeliberationDossier({
           <div className="space-y-5 p-5">
             {/* 1. Evaluation & Consensus Summary */}
             <section>
-              <h3 className="text-xs font-semibold text-slate-400">
+              <h3 className="text-xs font-semibold text-slate-500">
                 Review feedback
               </h3>
 
@@ -240,20 +240,20 @@ export function DeliberationDossier({
                     ) : (
                       <div className="grid grid-cols-3 gap-3">
                         <div>
-                          <div className="tabular text-2xl font-semibold text-slate-400">N/A</div>
-                          <div className="text-xs font-semibold text-slate-400">
+                          <div className="tabular text-2xl font-semibold text-slate-500">N/A</div>
+                          <div className="text-xs font-semibold text-slate-500">
                             BT Strength
                           </div>
                         </div>
                         <div>
-                          <div className="tabular text-2xl font-semibold text-slate-400">N/A</div>
-                          <div className="text-xs font-semibold text-slate-400">
+                          <div className="tabular text-2xl font-semibold text-slate-500">N/A</div>
+                          <div className="text-xs font-semibold text-slate-500">
                             Win - Loss Record
                           </div>
                         </div>
                         <div>
-                          <div className="tabular text-2xl font-semibold text-slate-400">N/A</div>
-                          <div className="text-xs font-semibold text-slate-400">
+                          <div className="tabular text-2xl font-semibold text-slate-500">N/A</div>
+                          <div className="text-xs font-semibold text-slate-500">
                             Comparisons
                           </div>
                         </div>
@@ -296,37 +296,37 @@ export function DeliberationDossier({
                           <div className="flex items-center gap-2">
                             <span
                               className={`tabular text-2xl font-semibold ${
-                                hasRoundMean ? 'text-success' : 'text-slate-400'
+                                hasRoundMean ? 'text-success' : 'text-slate-500'
                               }`}
                             >
                               {hasRoundMean ? roundMean.toFixed(2) : 'N/A'}
                             </span>
                           </div>
-                          <div className={`text-xs font-semibold ${hasRoundMean ? 'text-slate-500' : 'text-slate-400'}`}>
+                          <div className={`text-xs font-semibold ${hasRoundMean ? 'text-slate-500' : 'text-slate-500'}`}>
                             Consensus mean
                           </div>
                         </div>
                         <div>
                           <div
                             className={`tabular text-2xl font-semibold ${
-                              hasRoundAdj ? 'text-bruin-800' : 'text-slate-400'
+                              hasRoundAdj ? 'text-bruin-800' : 'text-slate-500'
                             }`}
                           >
                             {hasRoundAdj ? roundAdj.adjusted_mean!.toFixed(2) : 'N/A'}
                           </div>
-                          <div className={`text-xs font-semibold ${hasRoundAdj ? 'text-slate-500' : 'text-slate-400'}`}>
+                          <div className={`text-xs font-semibold ${hasRoundAdj ? 'text-slate-500' : 'text-slate-500'}`}>
                             Bias-Adjusted
                           </div>
                         </div>
                         <div>
                           <div
                             className={`tabular text-xl font-semibold ${
-                              hasRoundCount ? 'text-slate-800' : 'text-slate-400'
+                              hasRoundCount ? 'text-slate-800' : 'text-slate-500'
                             }`}
                           >
                             {hasRoundCount ? `${roundCount} completed` : 'N/A'}
                           </div>
-                          <div className={`text-xs font-semibold ${hasRoundCount ? 'text-slate-500' : 'text-slate-400'}`}>
+                          <div className={`text-xs font-semibold ${hasRoundCount ? 'text-slate-500' : 'text-slate-500'}`}>
                             Reviews submitted
                           </div>
                         </div>
@@ -343,37 +343,37 @@ export function DeliberationDossier({
                             <div className="flex items-center gap-2">
                               <span
                                 className={`tabular text-2xl font-semibold ${
-                                  hasFinalRoundMean ? 'text-success' : 'text-slate-400'
+                                  hasFinalRoundMean ? 'text-success' : 'text-slate-500'
                                 }`}
                               >
                                 {hasFinalRoundMean ? finalRoundMean.toFixed(2) : 'N/A'}
                               </span>
                             </div>
-                            <div className={`text-xs font-semibold ${hasFinalRoundMean ? 'text-slate-500' : 'text-slate-400'}`}>
+                            <div className={`text-xs font-semibold ${hasFinalRoundMean ? 'text-slate-500' : 'text-slate-500'}`}>
                               Consensus mean
                             </div>
                           </div>
                           <div>
                             <div
                               className={`tabular text-2xl font-semibold ${
-                                hasFinalRoundAdj ? 'text-bruin-800' : 'text-slate-400'
+                                hasFinalRoundAdj ? 'text-bruin-800' : 'text-slate-500'
                               }`}
                             >
                               {hasFinalRoundAdj ? finalRoundAdj.adjusted_mean!.toFixed(2) : 'N/A'}
                             </div>
-                            <div className={`text-xs font-semibold ${hasFinalRoundAdj ? 'text-slate-500' : 'text-slate-400'}`}>
+                            <div className={`text-xs font-semibold ${hasFinalRoundAdj ? 'text-slate-500' : 'text-slate-500'}`}>
                               Bias-Adjusted
                             </div>
                           </div>
                           <div>
                             <div
                               className={`tabular text-xl font-semibold ${
-                                hasFinalRoundCount ? 'text-slate-800' : 'text-slate-400'
+                                hasFinalRoundCount ? 'text-slate-800' : 'text-slate-500'
                               }`}
                             >
                               {hasFinalRoundCount ? `${finalRoundCount} completed` : 'N/A'}
                             </div>
-                            <div className={`text-xs font-semibold ${hasFinalRoundCount ? 'text-slate-500' : 'text-slate-400'}`}>
+                            <div className={`text-xs font-semibold ${hasFinalRoundCount ? 'text-slate-500' : 'text-slate-500'}`}>
                               Reviews submitted
                             </div>
                           </div>
@@ -412,7 +412,7 @@ export function DeliberationDossier({
                           </span>
                         </div>
                         {rev.submitted_at ? (
-                          <span className="text-xs text-slate-400">
+                          <span className="text-xs text-slate-500">
                             Submitted {formatDate(rev.submitted_at)}
                           </span>
                         ) : (
@@ -467,7 +467,7 @@ export function DeliberationDossier({
               <section className="border-t border-slate-200 pt-5">
                 {showsResume(currentStage, activeDetail?.resumeUrl) && (
                   <div className="mb-5">
-                    <h3 className="text-xs font-semibold text-slate-400">
+                    <h3 className="text-xs font-semibold text-slate-500">
                       Application materials
                     </h3>
                     <DeliberationResumePanel
@@ -477,11 +477,11 @@ export function DeliberationDossier({
                   </div>
                 )}
 
-                <h3 className="text-xs font-semibold text-slate-400">
+                <h3 className="text-xs font-semibold text-slate-500">
                   Essay responses
                 </h3>
                 {!activeDetail && detailLoading ? (
-                  <div className="mt-3 flex items-center gap-2 text-xs text-slate-400">
+                  <div className="mt-3 flex items-center gap-2 text-xs text-slate-500">
                     <Spinner label="Loading responses" />
                   </div>
                 ) : activeDetail && activeDetail.responses.length > 0 ? (
@@ -492,7 +492,7 @@ export function DeliberationDossier({
                           {resp.prompt}
                         </h4>
                         <p className="mt-2 text-xs text-slate-800 leading-relaxed whitespace-pre-wrap">
-                          {resp.answer || <span className="italic text-slate-400">No response provided</span>}
+                          {resp.answer || <span className="italic text-slate-500">No response provided</span>}
                         </p>
                       </div>
                     ))}
@@ -521,7 +521,7 @@ export function DeliberationDossier({
                   const renderNotesSection = (title: string, shown: DeliberationNote[], all: DeliberationNote[]) => (
                     <div className="space-y-3">
                       <div className="flex flex-wrap items-center justify-between gap-2">
-                        <h3 className="text-xs font-semibold text-slate-400">
+                        <h3 className="text-xs font-semibold text-slate-500">
                           {title}
                         </h3>
                         {all.length > 0 && (
@@ -552,7 +552,7 @@ export function DeliberationDossier({
                         </div>
                       ) : (
                         <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50/50 p-6 text-center">
-                          <p className="text-xs text-slate-400 italic">
+                          <p className="text-xs text-slate-500 italic">
                             {selectedTerm
                               ? `No member notes containing "${selectedTerm.word}" found.`
                               : `No member notes submitted yet for this round.`}

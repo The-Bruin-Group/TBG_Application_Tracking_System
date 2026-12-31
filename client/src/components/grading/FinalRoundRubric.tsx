@@ -1,5 +1,4 @@
 import { GroupHeading, GuidanceDrawer } from '../GuidancePanel'
-import { bandSelected } from './ScoreScale'
 
 /**
  * What a 5, 4, 3, 2 and 1 mean in each section of the final round, from the
@@ -163,29 +162,17 @@ const SECTIONS: RubricSection[] = [
   },
 ]
 
-/**
- * One band.
- *
- * The score chip carries the same fill the grading surfaces give a chosen score
- * (`bandSelected`), so the 5 a grader reads here is the colour they will see
- * once they pick it.
- */
+/** One band: its number, what it is called, and what earns it. */
 function Band({ score, title, points }: { score: number; title: string; points: string[] }) {
   return (
-    <li className="flex gap-3 px-6 py-3">
-      <span
-        className={`tabular mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-xs font-semibold ${bandSelected(
-          score,
-        )}`}
-      >
-        {score}
-      </span>
+    <li className="flex gap-3 px-7 py-3.5">
+      <span className="tabular w-4 shrink-0 text-base font-semibold text-slate-900">{score}</span>
       <span className="min-w-0">
         <span className="block text-sm font-semibold text-slate-900">{title}</span>
         <ul className="mt-1 space-y-1">
           {points.map((point) => (
-            <li key={point} className="flex gap-2 text-xs leading-relaxed text-slate-600">
-              <span aria-hidden className="mt-1.5 h-1 w-1 shrink-0 rounded-full bg-slate-300" />
+            <li key={point} className="flex gap-2.5 text-sm text-slate-700">
+              <span aria-hidden className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-slate-400" />
               <span>{point}</span>
             </li>
           ))}

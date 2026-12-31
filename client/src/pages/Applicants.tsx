@@ -28,8 +28,9 @@ import ReferralCell from '../components/ReferralCell'
 import { ErrorBoundary } from '../components/ErrorBoundary'
 import { MOBILE_QUERY, useMediaQuery } from '../lib/useMediaQuery'
 import { matchesPerson } from '../lib/personSearch'
-import { SearchIcon } from '../components/icons'
-import { Avatar, EmptyState, Skeleton, statusLabel } from '../components/ui'
+import Outcome from '../components/Outcome'
+import { Avatar, Chip, EmptyState, SearchBox, Skeleton } from '../components/ui'
+import { people } from '../lib/people'
 
 const TABS: RosterTab[] = ['all', ...COHORT_STAGES]
 
@@ -147,17 +148,7 @@ export default function Applicants() {
     <div className={ROSTER_PAGE}>
       <header className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
         <h2 className="text-2xl font-semibold leading-tight tracking-tight text-slate-900">Applicants</h2>
-        <label className="flex h-11 w-full items-center gap-2.5 rounded-full bg-card px-4 text-slate-500 shadow-sm focus-within:ring-2 focus-within:ring-bruin-500 md:max-w-[30rem] md:flex-1">
-          <SearchIcon />
-          <input
-            type="search"
-            aria-label="Search applicants"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search name, email or major"
-            className="min-w-0 flex-1 bg-transparent text-base text-slate-900 outline-none focus-visible:shadow-none md:text-sm"
-          />
-        </label>
+        <SearchBox label="Search applicants" value={query} onChange={setQuery} placeholder="Search name, email or major" className="md:flex-1" />
       </header>
 
       {cycleLoading ? (
@@ -507,7 +498,6 @@ function Roster({
     }
   }
 
-  const people = (n: number) => `${n} ${n === 1 ? 'person' : 'people'}`
   const narrowed = query.trim() !== '' || activeChips.length > 0
   const empty = (
     <EmptyState
@@ -759,41 +749,6 @@ function HeaderCell({ column, sort, onSort }: { column: Column; sort: RosterSort
         label
       )}
     </th>
-  )
-}
-
-function Chip({ on, onClick, title, children }: { on: boolean; onClick: () => void; title?: string; children: ReactNode }) {
-  return (
-    <button
-      type="button"
-      aria-pressed={on}
-      onClick={onClick}
-      title={title}
-      className={`h-11 shrink-0 cursor-pointer rounded-lg border px-3.5 font-medium whitespace-nowrap md:h-[34px] ${
-        on ? 'border-bruin-100 bg-bruin-100 text-bruin-800' : 'border-slate-400 text-slate-700 hover:bg-card'
-      }`}
-    >
-      {on && <span aria-hidden>✓ </span>}
-      {children}
-    </button>
-  )
-}
-
-const OUTCOME_STYLES = {
-  advanced: 'bg-success-bg text-success-fg',
-  accepted: 'bg-success-bg text-success-fg',
-  rejected: 'bg-danger-bg text-danger-fg',
-  withdrawn: 'bg-slate-100 text-slate-600',
-}
-
-/** What was decided about someone in the round on screen. Admins only. */
-function Outcome({ app, tab }: { app: Application; tab: RosterTab }) {
-  const outcome = outcomeIn(app, tab)
-  if (!outcome) return null
-  return (
-    <span className={`inline-block rounded-lg px-2.5 py-0.5 text-xs font-medium ${OUTCOME_STYLES[outcome]}`}>
-      {outcome === 'advanced' ? 'Advanced' : statusLabel(outcome)}
-    </span>
   )
 }
 
