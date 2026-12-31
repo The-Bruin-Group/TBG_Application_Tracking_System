@@ -181,18 +181,14 @@ export default function Privacy() {
             </List>
             <p>
               Some copies can remain after you delete your account: backups, lists an admin already downloaded, emails
-              already sent, and notes written about a whole group. You can email us to ask about these.
-            </p>
-            <p>
-              You can ask for a copy of your information, a correction or a deletion wherever you live. We may first check
-              that the request really comes from you.
+              already sent, and notes written about a whole group.
             </p>
           </Section>
 
           <Section title="Security">
             <p>
-              Access is restricted by role, passwords are stored hashed, and uploaded documents are held in
-              access-controlled storage. No system is perfectly secure, and we do not claim otherwise.
+              Access is restricted by role, and uploaded documents are held in access-controlled storage. No system is
+              perfectly secure, and we do not claim otherwise.
             </p>
           </Section>
 
