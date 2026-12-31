@@ -225,7 +225,6 @@ test('two members score the same group', async ({ browser }) => {
 })
 
 test('one member grades on two devices', async ({ browser }) => {
-  test.fail() // Known gap: a save replaces the whole review, whatever has been saved since the page loaded.
   const season = await freshSeason()
   const people = ['02', '07'].map(season.person)
   const [groupId] = await startRound(season, 'coffee_chat', people)
@@ -300,7 +299,6 @@ test('two admins run the round', async ({ browser }) => {
 })
 
 test('a page from the last round cannot set the phase of this one', async ({ browser }) => {
-  test.fail() // Known gap: the phase is set on whatever round the cycle is in by then.
   const season = await freshSeason()
   setPhase('application', 'closed')
   const cycle = () => sql(`select current_stage || ' ' || current_phase from cycles where id = '${season.cycleId}'`)
@@ -397,7 +395,6 @@ test('two admins change the application form', async ({ browser }) => {
 })
 
 test('two admins edit the same email', async ({ browser }) => {
-  test.fail() // Known gap: the second save replaces the first, and nobody is told.
   const season = await freshSeason()
   await both(browser, season.admin, season.otherAdmin, '/templates', async (a, b) => {
     const subject = (page: Page) => page.getByPlaceholder('e.g. Invitation to TBG Coffee Chats')
