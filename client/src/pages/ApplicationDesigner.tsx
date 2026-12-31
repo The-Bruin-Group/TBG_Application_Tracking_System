@@ -7,6 +7,7 @@ import { FormPreview } from '../components/application/FormPreview'
 import { PersonIcon, PlusCircleIcon, StepsIcon } from '../components/icons'
 import { Button, EmptyState, LoadError, SectionHeading, Spinner } from '../components/ui'
 import { useAsync } from '../components/useAsync'
+import { isStale } from '../lib/api'
 import { useCycle } from '../context/CycleContext'
 import { blankApplication } from '../lib/applicationForm'
 import {
@@ -80,6 +81,8 @@ function FormBuilder({ cycle, initial }: { cycle: Cycle; initial: SavedForm }) {
   const [previewing, setPreviewing] = useState(false)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  // Someone else saved since this page loaded. It holds their form once that has loaded.
+  const [clash, setClash] = useState<{ message: string; theirs: SavedForm } | null>(null)
   const [undo, setUndo] = useState<{ message: string; form: EditorForm; selected: string | null } | null>(null)
 
   const answered = useMemo(
@@ -112,17 +115,38 @@ function FormBuilder({ cycle, initial }: { cycle: Cycle; initial: SavedForm }) {
     setUndo({ message, form, selected })
   }
 
+  /** Start again from a form as the server has it. */
+  function show(next: SavedForm) {
+    setServer(next)
+    setForm(openForm(next))
+    // The applicant form reads its layout from the cycle.
+    void refetchCycle()
+  }
+
+  function settle(keep: 'theirs' | 'mine') {
+    if (!clash) return
+    // Keeping mine only accepts that theirs exists: the next save replaces it.
+    if (keep === 'mine') setServer(clash.theirs)
+    else {
+      show(clash.theirs)
+      setSelected(null)
+    }
+    setClash(null)
+  }
+
   async function save() {
     setSaving(true)
     setError(null)
     setUndo(null)
     try {
-      const result = await saveApplicationForm(cycle.id, formPayload(form))
-      setServer(result)
-      setForm(openForm(result))
-      // The applicant form reads its layout from the cycle.
-      void refetchCycle()
+      show(await saveApplicationForm(cycle.id, { ...formPayload(form), seen_version: server.version }))
     } catch (e) {
+      if (isStale(e)) {
+        const theirs = await getApplicationForm(cycle.id).catch(() => null)
+        // Already saved: an earlier try got through, and only its answer was lost.
+        if (theirs && JSON.stringify(formPayload(openForm(theirs))) === JSON.stringify(formPayload(form))) return show(theirs)
+        if (theirs) return setClash({ message: (e as Error).message, theirs })
+      }
       setError(e instanceof Error && e.message ? e.message : 'Could not save the form. Try again.')
     } finally {
       setSaving(false)
@@ -135,7 +159,7 @@ function FormBuilder({ cycle, initial }: { cycle: Cycle; initial: SavedForm }) {
     document.querySelector('main')?.scrollTo({ top: 0 })
   }
 
-  const bad = error ?? problem
+  const bad = clash?.message ?? error ?? problem
   return (
     <div>
       <header className="z-30 -mx-1 mb-2 flex flex-wrap items-center justify-between gap-3 bg-bruin-50 px-1 pb-3 md:sticky md:-top-6 md:-mt-6 md:pt-6">
@@ -144,13 +168,20 @@ function FormBuilder({ cycle, initial }: { cycle: Cycle; initial: SavedForm }) {
           <span role="status" className={`mr-1 text-xs ${bad ? 'font-medium text-danger' : 'text-slate-600'}`}>
             {bad ?? (saving ? 'Saving…' : dirty ? 'Unsaved changes' : 'All changes saved')}
           </span>
-          <Button variant="secondary" disabled={!dirty || saving} onClick={() => editWithUndo(saved, 'Discarded your changes')}>
-            Discard
-          </Button>
+          {clash ? (
+            <>
+              <Button variant="secondary" onClick={() => settle('theirs')}>Use their version</Button>
+              <Button variant="secondary" onClick={() => settle('mine')}>Keep mine</Button>
+            </>
+          ) : (
+            <Button variant="secondary" disabled={!dirty || saving} onClick={() => editWithUndo(saved, 'Discarded your changes')}>
+              Discard
+            </Button>
+          )}
           <Button variant="secondary" onClick={togglePreview}>
             {previewing ? 'Back to editing' : 'Preview'}
           </Button>
-          <Button disabled={!dirty || !!problem || saving} onClick={save}>
+          <Button disabled={!dirty || !!problem || saving || !!clash} onClick={save}>
             Save form
           </Button>
         </div>

@@ -89,7 +89,7 @@ begin
   where n.nspname = 'public' and p.prokind = 'f'
     and not exists (select 1 from pg_depend d where d.objid = p.oid and d.deptype = 'e')
     and not has_function_privilege('service_role', p.oid, 'execute');
-  if v_got = 'apply_candidate_transition, claim_pnm_group_core, '
+  if v_got = 'application_form_version, apply_candidate_transition, claim_pnm_group_core, '
              'clear_not_checked_in_pnm_members_core, fit_candidate_scores, hear_about_as_question, move_pnm_group_member_core, '
              'question_is_answered, reconcile_pnm_group_assignments, remove_pnm_group_member_core, '
              'swap_pnm_group_members_core' then

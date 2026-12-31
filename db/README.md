@@ -177,10 +177,11 @@ confirmation is what proves they own that inbox.
 ## Designing the application
 
 Applications are collected only through the in-app form. An admin edits it on the Application
-Form screen, which calls `save_application_form(p_cycle, p_layout, p_field_config, p_questions)`
+Form screen, which calls `save_application_form(p_cycle, p_layout, p_field_config, p_questions, p_seen)`
 through the Worker. In one transaction it stores the step layout (`cycles.form_layout`), which
 standard fields are asked for (`cycles.field_config`) and the ordered questions, matched by `key`.
-A null `form_layout` means the standard three steps.
+A null `form_layout` means the standard three steps. `p_seen` is the version the page loaded
+(`application_form_version`); a save from an older one is refused.
 
 An answered question keeps its type and its existing options, and taking it off the form sets
 `questions.archived_at` instead of deleting it, so the answers survive. Only a question nobody

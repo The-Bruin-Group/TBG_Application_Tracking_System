@@ -234,6 +234,8 @@ export const FormSaveSchema = z.object({
     blind_visible: z.boolean(),
     word_limit: z.number().int().min(1).max(5000).nullable(),
   })).max(100),
+  /** The `version` the page loaded. Left out by a tab from before this check, which saves as it did. */
+  seen_version: z.string().max(100).optional(),
 })
 export type FormSavePayload = z.infer<typeof FormSaveSchema>
 

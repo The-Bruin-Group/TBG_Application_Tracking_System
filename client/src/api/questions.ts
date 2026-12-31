@@ -15,6 +15,8 @@ export interface SavedQuestion extends Question {
 
 /** The application form as the builder edits it. */
 export interface SavedForm {
+  /** Sent back with a save, which is refused if the form has changed since. */
+  version: string
   layout: FormLayout | null
   field_config: Cycle['field_config']
   /** How many people have applied. */
@@ -25,5 +27,5 @@ export interface SavedForm {
 export const getApplicationForm = (cycleId: string) => apiGet<SavedForm>(`/api/cycles/${cycleId}/form`)
 
 /** Save the whole form at once. Answers with the form as saved. */
-export const saveApplicationForm = (cycleId: string, form: FormPayload) =>
+export const saveApplicationForm = (cycleId: string, form: FormPayload & { seen_version: string }) =>
   apiPut<SavedForm>(`/api/cycles/${cycleId}/form`, form)

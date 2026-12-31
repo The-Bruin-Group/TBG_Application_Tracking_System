@@ -136,6 +136,22 @@ describe('stage 2e reads and admin functions', () => {
     assert.equal(read.name, 'read_application_form')
   })
 
+  it('a form changed since the page loaded is a 409 marked as out of date', async () => {
+    const serve = globalThis.fetch
+    globalThis.fetch = (async (input: any, init?: RequestInit) =>
+      String(input.url ?? input).endsWith('/rpc/save_application_form')
+        ? Response.json(JSON.parse(init!.body as string).p_seen === 'old' ? { code: 'PT412', message: 'Changed by someone else.' } : null, {
+            status: JSON.parse(init!.body as string).p_seen === 'old' ? 412 : 200,
+          })
+        : serve(input, init)) as typeof fetch
+    const save = (seen_version?: string) => call('PUT', `/api/cycles/${CYCLE_ID}/form`, ADMIN.id, { ...FORM, seen_version })
+    const refused = await save('old')
+    assert.equal(refused.status, 409)
+    assert.deepEqual(await refused.json(), { detail: 'Changed by someone else.', code: 'stale' })
+    assert.equal((await save('current')).status, 200)
+    assert.equal((await save()).status, 200)
+  })
+
   it('refuses a form that does not hang together, and saves nothing', async () => {
     const [step] = FORM.steps
     const fields = (f: string[]) => ({ ...FORM, steps: [{ ...step, fields: f }] })
