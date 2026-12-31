@@ -274,7 +274,7 @@ export default function ApplicationDrawer({
                 title="View headshot"
                 aria-label={`View ${app.full_name}'s headshot`}
               >
-                <Avatar name={app.full_name} headshotUrl={app.headshot_url} />
+                <Avatar name={app.full_name} headshotUrl={app.headshot_thumb_url} />
               </button>
               <div className="min-w-0 wrap-anywhere">
                 <h2 className="font-display text-xl font-semibold text-bruin-900">{app.full_name}</h2>

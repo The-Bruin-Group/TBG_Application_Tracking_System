@@ -249,9 +249,9 @@ export interface Application {
   name_blocked_resume_filename?: string
   name_blocked_resume_url?: string
   headshot_filename?: string
-  /** Raw headshot URL. The Avatar derives a small thumbnail from it — the full
-   *  image is never streamed. */
+  /** The photo itself, for showing one at a time. Lists use the thumbnail (lib/headshots.ts). */
   headshot_url?: string
+  headshot_thumb_url?: string
   /**
    * Whether each document's file is in the bucket. Only an old spreadsheet
    * import can be anything but 'ready': its file was never copied across, which

@@ -76,7 +76,7 @@ function CandidateScoreCard({
   return (
     <Card className="flex min-w-0 flex-col">
       <div className="flex items-center gap-3 border-b border-slate-100 px-4 py-3">
-        <Avatar name={app.full_name} headshotUrl={app.headshot_url} />
+        <Avatar name={app.full_name} headshotUrl={app.headshot_thumb_url} />
         <div className="min-w-0 flex-1">
           <h3 className="truncate text-sm font-semibold text-slate-900">{app.full_name}</h3>
           {meta && <p className="truncate text-xs text-slate-500">{meta}</p>}

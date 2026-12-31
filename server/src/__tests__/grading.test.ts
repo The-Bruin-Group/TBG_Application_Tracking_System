@@ -174,7 +174,8 @@ describe('GET /api/reviews/queue', () => {
     assert.equal(row.names_visible, false)
     assert.match(row.resume_url, new RegExp(`${A1}/name_blocked_resume\\.pdf`))
     assert.equal(row.resume_is_name_blocked, true)
-    assert.match(row.headshot_url, new RegExp(`${A1}/headshot\\.jpg`))
+    assert.match(row.headshot_thumb_url, new RegExp(`${A1}/headshot-thumb\\.jpg`))
+    assert.equal(row.headshot_url, undefined, 'the sheet only shows small photos')
     assert.ok(!signed.some((p) => p.endsWith('/resume.pdf')), 'the named resume is never signed for a blind round')
   })
 

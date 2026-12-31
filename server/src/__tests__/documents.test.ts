@@ -28,6 +28,7 @@ let uploadsSigned: string[]
 let readsSigned: string[]
 let headers: Headers[]
 let mints: number
+let removed: string[]
 
 const realFetch = globalThis.fetch
 
@@ -36,6 +37,7 @@ function installStub() {
   readsSigned = []
   headers = []
   mints = 0
+  removed = []
   globalThis.fetch = (async (input: any, init?: RequestInit): Promise<Response> => {
     const url = typeof input === 'string' ? input : input.url
     const method = (init?.method || 'GET').toUpperCase()
@@ -56,6 +58,10 @@ function installStub() {
       return Response.json(
         paths.map((path) => ({ path, signedURL: `/object/sign/documents/${path}?token=r${++mints}`, error: null })),
       )
+    }
+    if (url.endsWith('/storage/v1/object/documents') && method === 'DELETE') {
+      removed.push(...JSON.parse(init!.body as string).prefixes)
+      return Response.json([])
     }
     if (url.includes('/rest/v1/users')) return answerUsers(url, init, USERS)
     if (url.includes('/rest/v1/applications')) {
@@ -114,7 +120,18 @@ describe('POST /api/documents/upload-url', () => {
     const body = (await res.json()) as { path: string; token: string; signed_url: string }
     assert.equal(body.path, `${APPLICANT.id}/draft-headshot.png`)
     assert.equal(body.token, `tok-${APPLICANT.id}/draft-headshot.png`)
-    assert.deepEqual(uploadsSigned, [`${APPLICANT.id}/draft-headshot.png`])
+    assert.deepEqual(uploadsSigned, [`${APPLICANT.id}/draft-headshot.png`, `${APPLICANT.id}/draft-headshot-thumb.jpg`])
+  })
+
+  it('a headshot also gets a thumbnail upload, and the old thumbnail goes first', async () => {
+    const res = await uploadUrl(APPLICANT.id, { kind: 'headshot', ext: 'jpg', application_id: APP_ID })
+    const path = `${APP_ID}/headshot-thumb.jpg`
+    assert.deepEqual(((await res.json()) as { thumb: unknown }).thumb, { path, token: `tok-${path}` })
+    assert.deepEqual(removed, [path])
+
+    const resume = await uploadUrl(APPLICANT.id, { kind: 'resume', ext: 'pdf', application_id: APP_ID })
+    assert.equal(((await resume.json()) as { thumb?: unknown }).thumb, undefined)
+    assert.deepEqual(removed, [path])
   })
 
   it('the path is chosen by the Worker, never by the request', async () => {

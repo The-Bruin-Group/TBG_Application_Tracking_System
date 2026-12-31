@@ -224,9 +224,9 @@ adds `line-through`.
 
 ### Avatar (`Avatar`)
 Round, `bg-bruin-100 text-bruin-700` initials by default; `h-7` (`sm`) or `h-9` (`md`).
-When a `headshotUrl` is passed it loads the **full uploaded image** and falls back to
-initials on failure, so list screens keep photos off until someone turns them on
-(`ShowPhotosToggle`). Who may see a photo is decided by the Worker.
+When a `headshotUrl` is passed it loads that photo and falls back to initials on failure. For
+a candidate, pass `headshot_thumb_url` (a few KB), never `headshot_url`, the full photo; an
+architecture test checks. Who may see a photo is decided by the Worker.
 
 ### Dialogs (`Dialog`, `Modal`, `Drawer`)
 Build every overlay on these. They trap focus, close on Escape, give focus back, and let

@@ -5,13 +5,11 @@ import { useCycle } from '../context/CycleContext'
 import { useSession } from '../context/SessionContext'
 import type { Application, Stage } from '../types'
 import { roundLabel, stageRevealsIdentity } from '../types'
-import { usePersistedToggle } from '../components/usePersistedToggle'
 import { isSessionStage, sessionAtDoor } from '../api/sessions'
 import { interviewShortTime } from '../lib/interviews'
 import { applicationsQuery, attendanceQuery, groupsQuery, sessionScheduleQuery } from '../lib/queries'
 import { presentNow, withCheckIn } from '../lib/attendance'
 import { failedLoads } from '../lib/failedLoads'
-import { ROSTER_HEADSHOTS_KEY } from '../lib/headshots'
 import { pageTitle } from '../lib/pageTitles'
 import { matchesPerson } from '../lib/personSearch'
 import {
@@ -23,7 +21,6 @@ import {
   LoadWarning,
   SectionHeading,
   formatDateTime,
-  ShowPhotosToggle,
   Spinner,
   StageBadge,
 } from '../components/ui'
@@ -151,17 +148,6 @@ export default function CheckIn() {
 
   const revealName = stage ? stageRevealsIdentity(stage) : false
 
-  /**
-   * Photos on the door list, off by default and sharing the roster's key.
-   *
-   * This table is the whole round's cohort and is not virtualized, so one
-   * headshot per row is one full-size upload per candidate (see
-   * lib/headshots.ts) — on every staff device at the door at once. The identity
-   * gate above decides whether a face may be shown at all; this decides whether
-   * it is worth the bytes, and the two compose.
-   */
-  const [showPhotos, toggleShowPhotos] = usePersistedToggle(ROSTER_HEADSHOTS_KEY, () => false)
-
   async function toggle(app: Application) {
     if (!cycle || !stage) return
     const checkedInAt = present.has(app.id) ? null : new Date().toISOString()
@@ -276,16 +262,6 @@ export default function CheckIn() {
             )}
           </div>
           <div className="flex items-center gap-3">
-            {/* Only where identity is revealed: anywhere else the gate below
-                hides photos regardless, and a control that changes nothing is
-                worse than no control. */}
-            {revealName && (
-              <ShowPhotosToggle
-                checked={showPhotos}
-                onToggle={toggleShowPhotos}
-                count={visible.filter((app) => app.headshot_url).length}
-              />
-            )}
             {!loading && (
               <span className="text-xs font-medium text-slate-500 tabular">
                 {checkedInCount} of {roster.length} checked in
@@ -366,7 +342,7 @@ export default function CheckIn() {
                           <Avatar
                             name={app.full_name}
                             size="sm"
-                            headshotUrl={revealName && showPhotos ? app.headshot_url : undefined}
+                            headshotUrl={revealName ? app.headshot_thumb_url : undefined}
                           />
                           <div>
                             <div className="text-xs font-semibold text-slate-900">{app.full_name}</div>

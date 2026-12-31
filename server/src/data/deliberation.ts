@@ -15,6 +15,7 @@ import { serviceClient } from './client'
 import { signObjects } from './documents'
 import { refusal } from './refusal'
 import { chunks } from './shape'
+import { thumbPath, withThumbs } from './thumbnails'
 
 /**
  * Advance candidates to a stage (admin only). The actor is recorded against
@@ -224,7 +225,7 @@ export async function stageDeliberation(env: Bindings, actor: Actor, cycleId: st
   const { data, error } = await db.rpc('get_stage_deliberation_data', { p_cycle: cycleId, p_stage: cohortStage(stage) })
   if (error) throw new Error(`stage deliberation read failed: ${error.message}`)
   const roster = data as {
-    candidates?: { application: { id: string; stage: string; status: string; headshot_url?: string }; flagged?: boolean }[]
+    candidates?: { application: { id: string; stage: string; status: string; headshot_url?: string; headshot_thumb_url?: string }; flagged?: boolean }[]
   } | null
   const candidates = roster?.candidates ?? []
   if (candidates.length === 0) return roster
@@ -259,9 +260,13 @@ export async function stageDeliberation(env: Bindings, actor: Actor, cycleId: st
     rows.push(...((docs ?? []) as any[]))
   }
   const usable = rows.filter((d) => d.application && storagePathBelongsTo(d.storage_path, 'headshot', d.application))
-  const signed = await signObjects(env, usable.map((d) => d.storage_path))
-  const byApp = new Map(usable.map((d) => [d.application_id, signed[d.storage_path]]))
-  for (const c of candidates) c.application.headshot_url = byApp.get(c.application.id)
+  const signed = await signObjects(env, withThumbs(usable.map((d) => d.storage_path)))
+  const byApp = new Map(usable.map((d) => [d.application_id, d.storage_path]))
+  for (const { application } of candidates) {
+    const headshot = byApp.get(application.id)
+    application.headshot_url = headshot && signed[headshot]
+    application.headshot_thumb_url = headshot && signed[thumbPath(headshot)]
+  }
   return roster
 }
 

@@ -23,7 +23,7 @@ import { answerProblem } from '../lib/answers'
 import { numericOrNull, pick } from './shape'
 import { applicantFacingStage, applicantFacingStatus, autoRejectByCohort } from './autoReject'
 import { serviceClient } from './client'
-import { copyUploads, draftsIn, isOwnUpload, removeFiles, type FileCopy } from './draftFiles'
+import { copiesOf, copyUploads, draftsIn, isOwnUpload, removeFiles, type FileCopy } from './draftFiles'
 
 /**
  * An application plus the cycle facts every policy needs about it.
@@ -352,7 +352,7 @@ export async function submitApplication(env: Bindings, actor: Actor, payload: Ap
   const docs = documentRows(payload, { id: appId, applicant_id: actor.id }, (path, kind) => isOwnUpload(path, kind, actor.id))
     .map((doc) => {
       const to = `${appId}/${doc.kind}.${doc.storage_path.split('.').pop()}`
-      if (doc.storage_path !== to) copies.push({ kind: doc.kind, from: doc.storage_path, to })
+      if (doc.storage_path !== to) copies.push(...copiesOf(doc.kind, doc.storage_path, to))
       return { ...doc, storage_path: to }
     })
 

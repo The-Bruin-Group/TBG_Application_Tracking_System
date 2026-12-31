@@ -43,7 +43,7 @@ export function QueueRowButton({
         title={done ? 'Evaluated' : 'Pending evaluation'}
         aria-hidden
       />
-      <Avatar name={app.full_name} size="sm" headshotUrl={app.headshot_url} />
+      <Avatar name={app.full_name} size="sm" headshotUrl={app.headshot_thumb_url} />
       <span className="min-w-0 flex-1">
         <span className="flex items-center justify-between gap-1">
           <span className="truncate text-sm font-medium text-slate-900">{app.full_name}</span>
