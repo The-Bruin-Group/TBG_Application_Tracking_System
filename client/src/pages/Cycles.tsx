@@ -267,7 +267,7 @@ export default function Cycles() {
               {nextStage ? (
                 pending === 'advance' ? (
                   <div className="flex items-center gap-2">
-                    <Button variant="gold" onClick={() => run(advance)} disabled={busy}>
+                    <Button variant="primary" onClick={() => run(advance)} disabled={busy}>
                       {busy ? 'Working…' : `Move to ${roundLabel(nextStage)}`}
                     </Button>
                     <Button variant="secondary" onClick={() => setPending(null)}>
@@ -275,7 +275,7 @@ export default function Cycles() {
                     </Button>
                   </div>
                 ) : (
-                  <Button variant="gold" onClick={() => setPending('advance')}>
+                  <Button variant="primary" onClick={() => setPending('advance')}>
                     Advance round
                   </Button>
                 )
@@ -576,7 +576,7 @@ function NewCycleForm({ onDone }: { onDone: () => void }) {
 
         <label className="flex flex-col gap-1.5">
           <span className="text-xs font-medium text-slate-600">
-            Decisions released <span className="text-slate-400">(optional)</span>
+            Decisions released <span className="text-slate-500">(optional)</span>
           </span>
           <input
             type="datetime-local"

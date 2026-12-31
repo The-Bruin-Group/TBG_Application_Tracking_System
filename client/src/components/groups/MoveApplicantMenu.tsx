@@ -24,7 +24,7 @@ function Chevron({ open }: { open: boolean }) {
       stroke="currentColor"
       strokeWidth={2.5}
       aria-hidden="true"
-      className={`h-3 w-3 shrink-0 text-slate-400 transition-transform ${open ? 'rotate-90' : ''}`}
+      className={`h-3 w-3 shrink-0 text-slate-500 transition-transform ${open ? 'rotate-90' : ''}`}
     >
       <path strokeLinecap="round" strokeLinejoin="round" d="M9 5l7 7-7 7" />
     </svg>
@@ -166,7 +166,7 @@ export function MoveApplicantMenu({
         className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-card px-2 py-1 text-xs font-semibold text-slate-600 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-45 cursor-pointer"
       >
         {busy ? 'Moving…' : label}
-        <ArrowRightIcon className="h-3 w-3 text-slate-400" />
+        <ArrowRightIcon className="h-3 w-3 text-slate-500" />
       </button>
 
       {open && pos && createPortal(
@@ -237,7 +237,7 @@ export function MoveApplicantMenu({
                       </span>
                       <span
                         className={`tabular shrink-0 text-xs font-semibold ${
-                          target.full ? 'text-slate-400' : 'text-slate-600'
+                          target.full ? 'text-slate-500' : 'text-slate-600'
                         }`}
                       >
                         {target.full ? 'Full' : target.memberCount}

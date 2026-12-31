@@ -236,7 +236,7 @@ function ProgressCell({
         </span>
       </div>
       <ProgressBar total={total} segments={segments} />
-      <div className="text-xs text-slate-400">{pct}%</div>
+      <div className="text-xs text-slate-500">{pct}%</div>
     </div>
   )
 }

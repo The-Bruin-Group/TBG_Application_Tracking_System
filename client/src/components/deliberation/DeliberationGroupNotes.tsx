@@ -13,7 +13,7 @@ export function DeliberationGroupNotes({ applicationId }: { applicationId: strin
 
   return (
     <div className="space-y-3">
-      <h3 className="text-xs font-semibold text-slate-400">
+      <h3 className="text-xs font-semibold text-slate-500">
         Group notes{data?.group_label ? ` · ${data.group_label}` : ''}
       </h3>
       {!data ? (

@@ -70,7 +70,7 @@ const toQuestion = (q: EditorQuestion): Question => ({
 })
 
 const ignore = () => {}
-const linkClass = 'cursor-pointer text-xs font-semibold text-bruin-700 hover:underline'
+const addLinkClass = 'cursor-pointer text-xs font-semibold text-bruin-700 hover:underline'
 
 function FormBuilder({ cycle, initial }: { cycle: Cycle; initial: SavedForm }) {
   const { refetch: refetchCycle } = useCycle()
@@ -336,7 +336,7 @@ function Canvas({
             <section
               key={step.id}
               aria-label={step.title || 'Untitled step'}
-              className="@container rounded-2xl border border-slate-200/80 bg-card px-4 pt-4 pb-3 shadow-sm sm:px-6"
+              className="@container rounded-2xl bg-card px-4 pt-4 pb-3 sm:px-6"
               onDragOver={(e) => {
                 if (!drag.current) return
                 e.preventDefault()
@@ -432,7 +432,7 @@ function Canvas({
               </div>
 
               <div className="mt-2 flex justify-between">
-                <button type="button" className={`${linkClass} py-1`} onClick={() => insertQuestion(step.id)}>
+                <button type="button" className={`${addLinkClass} py-1`} onClick={() => insertQuestion(step.id)}>
                   + Add question
                 </button>
                 {step.fields.length === 0 && form.steps.length > 1 && (
@@ -451,13 +451,13 @@ function Canvas({
           )
         })}
 
-        <section className="rounded-2xl border border-slate-200/80 bg-card px-4 py-4 shadow-sm sm:px-6">
+        <section className="rounded-2xl bg-card px-4 py-4 sm:px-6">
           <p className="text-xs text-slate-600">Step {total} of {total}</p>
           <p className="mt-1 text-xl font-semibold text-slate-900">Review & Submit</p>
           <p className="text-sm text-slate-600">Always last. Applicants check their answers here before submitting.</p>
         </section>
 
-        <button type="button" className={linkClass} onClick={() => insertStep()}>+ Add step</button>
+        <button type="button" className={addLinkClass} onClick={() => insertStep()}>+ Add step</button>
 
         {hidden.length > 0 && (
           <section className="space-y-1">
@@ -469,7 +469,7 @@ function Canvas({
                   <span className="min-w-0 truncate">{q.prompt}</span>
                   <button
                     type="button"
-                    className={`${linkClass} shrink-0`}
+                    className={`${addLinkClass} shrink-0`}
                     onClick={() => putBack(questionRef(q.key), form.steps[form.steps.length - 1].id)}
                   >
                     Put back

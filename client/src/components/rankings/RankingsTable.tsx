@@ -88,7 +88,7 @@ export function ApplicationRankingsTable({
                     <div className="tabular text-sm font-semibold text-slate-900">
                       {(ranking.score * 100).toFixed(1)}
                     </div>
-                    <div className="text-xs text-slate-400">BT strength</div>
+                    <div className="text-xs text-slate-500">BT strength</div>
                   </td>
                   <td className="px-4 py-3 text-right tabular text-slate-600">
                     {ranking.wins}-{ranking.losses}
@@ -212,7 +212,7 @@ export function CoffeeChatRankingsTable({
                         {adjusted.toFixed(2)}
                       </span>
                     ) : (
-                      <span className="text-xs text-slate-400">—</span>
+                      <span className="text-xs text-slate-500">—</span>
                     )}
                   </td>
                   <td className="px-4 py-3 text-right">
@@ -223,7 +223,7 @@ export function CoffeeChatRankingsTable({
                         </div>
                       </div>
                     ) : (
-                      <span className="text-xs text-slate-400">Not scored</span>
+                      <span className="text-xs text-slate-500">Not scored</span>
                     )}
                   </td>
                   <td className="px-4 py-3 text-right tabular text-slate-600">
@@ -328,7 +328,7 @@ export function FinalRoundRankingsTable({
                           </div>
                         </div>
                       ) : (
-                        <span className="text-xs text-slate-400">Not scored</span>
+                        <span className="text-xs text-slate-500">Not scored</span>
                       )}
                     </td>
                     <td className="px-4 py-3 text-right tabular text-slate-600">

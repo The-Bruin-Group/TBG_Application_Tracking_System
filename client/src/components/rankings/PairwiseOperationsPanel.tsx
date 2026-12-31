@@ -86,7 +86,7 @@ function MaintenanceMenu({
           role="menu"
           className="absolute right-0 z-20 mt-1.5 w-72 overflow-hidden rounded-xl border border-slate-200 bg-card shadow-lg"
         >
-          <p className="border-b border-slate-100 px-3 py-2 text-xs font-semibold text-slate-400">
+          <p className="border-b border-slate-100 px-3 py-2 text-xs font-semibold text-slate-500">
             Maintenance
           </p>
           {items.map((item) => (
@@ -223,7 +223,7 @@ export function PairwiseOperationsPanel({
 
       {/* 2. The parameters both actions read. */}
       <div className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-3 rounded-xl border border-slate-200 bg-slate-50/70 px-4 py-3">
-        <span className="text-xs font-semibold text-slate-400">
+        <span className="text-xs font-semibold text-slate-500">
           Settings
         </span>
 
@@ -344,7 +344,7 @@ export function PairwiseOperationsPanel({
  */
 function CoverageReadout({ plan }: { plan: CoveragePlan | null }) {
   if (!plan) {
-    return <span className="text-sm text-slate-400">Comparisons per candidate: …</span>
+    return <span className="text-sm text-slate-500">Comparisons per candidate: …</span>
   }
   const working =
     `${plan.reviewers} reviewer${plan.reviewers === 1 ? '' : 's'} × up to ${REVIEWER_COMPARISON_CAP} each · ` +
@@ -359,7 +359,7 @@ function CoverageReadout({ plan }: { plan: CoveragePlan | null }) {
       >
         {plan.coverage ?? '—'}
       </span>
-      <span className="text-xs text-slate-400">
+      <span className="text-xs text-slate-500">
         {plan.coverage === COVERAGE_MAX ? 'max' : `max ${COVERAGE_MAX}`}
       </span>
       <span className="sr-only">{working}</span>

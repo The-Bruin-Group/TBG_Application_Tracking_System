@@ -45,7 +45,7 @@ export function ExportDecisionsMenu({
       >
         <Download className="h-4 w-4" />
         Export CSV
-        <ChevronDown className="h-3.5 w-3.5 text-slate-400" />
+        <ChevronDown className="h-3.5 w-3.5 text-slate-500" />
       </button>
 
       {open && (

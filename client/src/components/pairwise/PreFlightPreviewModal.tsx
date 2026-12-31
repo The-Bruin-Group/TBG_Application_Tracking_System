@@ -46,7 +46,7 @@ export function PreFlightPreviewModal({
           type="button"
           onClick={onClose}
           aria-label="Close"
-          className="text-slate-400 hover:text-slate-600 cursor-pointer p-1"
+          className="text-slate-500 hover:text-slate-600 cursor-pointer p-1"
         >
           <XIcon />
         </button>
@@ -134,7 +134,7 @@ export function PreFlightPreviewModal({
           </h4>
           <div className="max-h-48 overflow-y-auto divide-y divide-slate-100 rounded-lg border border-slate-200 bg-card">
             {previewResult.reviewerLoad.length === 0 ? (
-              <div className="p-4 text-center text-xs text-slate-400">No reviewers assigned</div>
+              <div className="p-4 text-center text-xs text-slate-500">No reviewers assigned</div>
             ) : (
               previewResult.reviewerLoad.map((r) => {
                 const member = (teamMembers ?? []).find((m) => m.user.id === r.reviewerId)

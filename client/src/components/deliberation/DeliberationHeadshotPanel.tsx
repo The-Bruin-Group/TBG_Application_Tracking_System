@@ -39,7 +39,7 @@ export function DeliberationHeadshotPanel({
         {onClose && (
           <button
             onClick={onClose}
-            className="rounded-md p-1 text-slate-400 hover:bg-slate-200/60 hover:text-slate-700 cursor-pointer transition -mr-1"
+            className="rounded-md p-1 text-slate-500 hover:bg-slate-200/60 hover:text-slate-700 cursor-pointer transition -mr-1"
             title="Close headshot panel"
             aria-label="Close headshot panel"
           >

@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { Drawer } from './ui'
+import { Button, Drawer } from './ui'
 
 /**
  * The pieces shared by every guidance slide-over: the application rubric on the
@@ -17,25 +17,19 @@ import { Drawer } from './ui'
  * have no For/Against axis, so it stays with the screen that has one.
  */
 
-/**
- * A group heading: one tier above the section headings beneath it.
- *
- * Tinted and bordered rather than just larger, because the sections it covers
- * already use the only two weights available at this size. `first:border-t-0`
- * keeps it from doubling the drawer header's own bottom border.
- */
+/** A group heading: one tier above the section headings beneath it. */
 export function GroupHeading({ label }: { label: string }) {
   return (
-    <h3 className="border-y border-slate-200 bg-slate-50 px-6 py-2 text-xs font-semibold text-slate-500 first:border-t-0">
+    <h3 className="px-7 pt-6 text-base font-semibold text-slate-900 first:pt-2">
       {label}
     </h3>
   )
 }
 
 const DOT: Record<'for' | 'against' | 'bar', string> = {
-  for: 'bg-emerald-500',
-  against: 'bg-rose-500',
-  bar: 'bg-slate-300',
+  for: 'bg-success',
+  against: 'bg-danger',
+  bar: 'bg-slate-400',
 }
 
 /** One list of guidance points. */
@@ -51,8 +45,8 @@ export function GuidanceList({
   return (
     <ul className={`${className} space-y-1.5`}>
       {points.map((point) => (
-        <li key={point} className="flex gap-2 text-xs leading-relaxed text-slate-700">
-          <span aria-hidden className={`mt-1.5 h-1 w-1 shrink-0 rounded-full ${DOT[tone]}`} />
+        <li key={point} className="flex gap-2.5 text-sm text-slate-700">
+          <span aria-hidden className={`mt-2 h-1.5 w-1.5 shrink-0 rounded-full ${DOT[tone]}`} />
           <span>{point}</span>
         </li>
       ))}
@@ -86,20 +80,16 @@ export function GuidanceDrawer({
 }) {
   return (
     <Drawer side={side} label={label ?? title} onClose={onClose} className={className}>
-      <div className="shrink-0 border-b border-slate-200 px-6 py-4">
-        <div className="flex items-start justify-between gap-4">
+      <div className="shrink-0 px-7 pt-6 pb-3">
+        <div className="flex items-center justify-between gap-4">
           <h2 className="text-xl font-semibold text-slate-900">{title}</h2>
-          <button
-            type="button"
-            onClick={onClose}
-            className="shrink-0 rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-500 hover:bg-slate-50 hover:text-slate-900"
-          >
+          <Button variant="ghost" size="sm" className="-mr-3 shrink-0" onClick={onClose}>
             Close
-          </button>
+          </Button>
         </div>
       </div>
 
-      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">{children}</div>
+      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain pb-6">{children}</div>
     </Drawer>
   )
 }

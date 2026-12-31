@@ -83,7 +83,7 @@ function FaqItem({ faq }: { faq: any }) {
             {faq.question}
           </span>
           <span className="transition-transform duration-200 group-open:rotate-180">
-            <svg className="h-5 w-5 text-slate-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+            <svg className="h-5 w-5 text-slate-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
             </svg>
           </span>

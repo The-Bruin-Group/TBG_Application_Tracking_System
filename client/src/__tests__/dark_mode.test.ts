@@ -77,9 +77,8 @@ for (const [mode, palette] of [['light', light], ['dark', dark]] as const) {
 }
 
 test('no screen uses a color that ignores dark mode', () => {
-  // Pages of paper and email previews are white in both modes, and so is the
-  // dot on the active step. The 1 to 5 score colors are the same in both.
-  const WHITE_ALLOWED = ['components/PdfViewer.tsx', 'pages/EmailTemplates.tsx', 'components/StepRow.tsx']
+  // Pages of paper and email previews are white in both modes.
+  const WHITE_ALLOWED = ['components/PdfViewer.tsx', 'pages/EmailTemplates.tsx']
   const files = readdirSync(src, { recursive: true, encoding: 'utf8' })
     .map((file) => file.replaceAll('\\', '/'))
     .filter((file) => /\.tsx?$/.test(file) && !file.startsWith('__tests__/'))
@@ -97,4 +96,11 @@ test('no screen uses a color that ignores dark mode', () => {
     return found.map((what) => `${file}: ${what}`)
   })
   assert.deepEqual(problems, [])
+})
+
+test('no text is the faint gray that is hard to read on white', () => {
+  const faint = readdirSync(src, { recursive: true, encoding: 'utf8' })
+    .filter((file) => file.endsWith('.tsx') || (file.endsWith('.ts') && !file.startsWith('__tests__')))
+    .filter((file) => /(?<!disabled:)\btext-slate-400\b/.test(readFileSync(join(src, file), 'utf8')))
+  assert.deepEqual(faint, [])
 })

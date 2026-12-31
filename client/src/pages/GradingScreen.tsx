@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { createPortal } from 'react-dom'
 import { Link, useSearchParams } from 'react-router-dom'
 import { claimPnmGroupReviews } from '../api/groups'
 import { checkInTimes } from '../lib/makeups'
@@ -27,7 +28,7 @@ import {
   rubricBandsQuery,
 } from '../lib/queries'
 import { interviewShortTime, ownInterviewsFirst } from '../lib/interviews'
-import { Button, Card, EmptyState, LoadError, Spinner } from '../components/ui'
+import { Button, Card, EmptyState, LoadError, SectionHeading, Spinner } from '../components/ui'
 import { ArrowRightIcon } from '../components/icons'
 import {
   GradingPane,
@@ -52,28 +53,41 @@ const PARTS: { stage: Stage; label: string; param: string | null }[] = [
 export default function GradingScreen() {
   const { cycle } = useCycle()
   const [searchParams] = useSearchParams()
-  if (cycle?.current_stage !== 'group_showcase') return <RoundGrading stage={cycle?.current_stage ?? null} />
+  // Elements rather than props: what goes in the heading depends on what the
+  // round below has loaded, which the heading itself does not wait for.
+  const [progressSlot, setProgressSlot] = useState<HTMLElement | null>(null)
+  const [actionsSlot, setActionsSlot] = useState<HTMLElement | null>(null)
 
+  const inParts = cycle?.current_stage === 'group_showcase'
   const part = PARTS.find((p) => p.param === searchParams.get('part')) ?? PARTS[0]
+  const stage = inParts ? part.stage : (cycle?.current_stage ?? null)
+
   return (
-    <>
-      <nav aria-label="Part of the round" className="mb-4 inline-flex rounded-lg border border-slate-200 bg-card p-1 shadow-sm">
-        {PARTS.map((p) => (
-          <Link
-            key={p.stage}
-            to={p.param ? `/grade?part=${p.param}` : '/grade'}
-            aria-current={p === part ? 'page' : undefined}
-            className={`inline-flex min-h-9 items-center rounded-md px-4 text-sm font-semibold transition ${
-              p === part ? 'bg-selected text-white' : 'text-slate-600 hover:bg-slate-50'
-            }`}
-          >
-            {p.label}
-          </Link>
-        ))}
-      </nav>
+    <div className="mx-auto w-full max-w-6xl space-y-6">
+      <SectionHeading
+        title={stage ? `${stage === 'group_showcase' ? 'Showcase' : STAGE_LABELS[stage]} Grading` : 'Grading'}
+        subtitle={<span ref={setProgressSlot} />}
+        action={<div ref={setActionsSlot} />}
+      />
+      {inParts && (
+        <nav aria-label="Part of the round" className="flex gap-1 border-b border-slate-300">
+          {PARTS.map((p) => (
+            <Link
+              key={p.stage}
+              to={p.param ? `/grade?part=${p.param}` : '/grade'}
+              aria-current={p === part ? 'page' : undefined}
+              className={`inline-flex h-11 items-center border-b-[3px] px-3.5 text-sm font-medium ${
+                p === part ? 'border-selected text-slate-900' : 'border-transparent text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              {p.label}
+            </Link>
+          ))}
+        </nav>
+      )}
       {/* Keyed, so nothing chosen in one part carries into the other. */}
-      <RoundGrading key={part.stage} stage={part.stage} />
-    </>
+      <RoundGrading key={stage} stage={stage} progressSlot={progressSlot} actionsSlot={actionsSlot} />
+    </div>
   )
 }
 
@@ -84,7 +98,16 @@ export default function GradingScreen() {
  * Group Showcase are graded one group at a time: the group lives in `?group=`,
  * is switched from the top-bar picker, and choosing one claims it.
  */
-function RoundGrading({ stage }: { stage: Stage | null }) {
+function RoundGrading({
+  stage,
+  progressSlot,
+  actionsSlot,
+}: {
+  stage: Stage | null
+  /** The heading's second line, and its buttons. */
+  progressSlot: HTMLElement | null
+  actionsSlot: HTMLElement | null
+}) {
   const { user, role } = useAuthedSession()
   const { cycle } = useCycle()
   const queryClient = useQueryClient()
@@ -455,9 +478,9 @@ function RoundGrading({ stage }: { stage: Stage | null }) {
     return (
       <Card className="mx-auto max-w-xl overflow-hidden">
         <div className="border-b border-slate-200 px-5 py-4">
-          <h1 className="text-xl font-semibold tracking-tight text-slate-900">
+          <h2 className="text-xl font-semibold text-slate-900">
             Choose your {STAGE_LABELS[stage]} group
-          </h1>
+          </h2>
           <p className="mt-1 text-sm text-slate-500">
             {selectedGroupId
               ? 'That group has no candidates to grade — it may have been redrawn. Pick another.'
@@ -608,6 +631,11 @@ function RoundGrading({ stage }: { stage: Stage | null }) {
 
   return (
     <>
+      {progressSlot &&
+        createPortal(
+          `${queue.filter((q) => q.done).length} of ${queue.length} interviews submitted · saves as you go`,
+          progressSlot,
+        )}
       {banners}
 
       <div ref={paneTopRef}>
@@ -631,6 +659,7 @@ function RoundGrading({ stage }: { stage: Stage | null }) {
           onSaved={patchReview}
           onNext={() => goNext(selected.app.id)}
           disabled={cycle?.current_phase !== 'grading'}
+          actionsSlot={actionsSlot}
         />
       </div>
 

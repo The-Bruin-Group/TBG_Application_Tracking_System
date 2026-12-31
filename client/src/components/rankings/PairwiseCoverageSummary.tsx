@@ -145,7 +145,7 @@ export function PairwiseCoverageSummary({
             total={total}
             segments={[{ value: covered, className: 'bg-bruin-500', label: 'Covered' }]}
           />
-          <div className="mt-1 text-xs text-slate-400">
+          <div className="mt-1 text-xs text-slate-500">
             Goal: every candidate at {target}+ comparisons
           </div>
         </div>
@@ -167,7 +167,7 @@ export function PairwiseCoverageSummary({
               },
             ]}
           />
-          <div className="mt-1 text-xs text-slate-400">
+          <div className="mt-1 text-xs text-slate-500">
             Freshmen and older students are ranked separately
           </div>
         </div>
@@ -182,7 +182,7 @@ export function PairwiseCoverageSummary({
           </span>
         </div>
         {summary.reviewer_load.length === 0 ? (
-          <p className="rounded-lg border border-slate-200 px-3 py-4 text-center text-sm text-slate-400">
+          <p className="rounded-lg border border-slate-200 px-3 py-4 text-center text-sm text-slate-500">
             No active reviewers found.
           </p>
         ) : (

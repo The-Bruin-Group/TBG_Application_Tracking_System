@@ -1,7 +1,7 @@
 import type { Bindings, Stage } from '../types'
 import type { Actor } from '../authz/actor'
 import { requireAdmin } from '../authz/policies'
-import { cohortStage, roundLabel } from '../lib/stages'
+import { COHORT_STAGES, cohortStage, roundLabel } from '../lib/stages'
 import { serviceClient } from './client'
 import { chunks } from './shape'
 
@@ -63,7 +63,6 @@ export interface ReviewerProgressSummary {
 
 export interface DecisionBreakdown {
   advanced: number
-  hold: number
   rejected: number
   pending: number
 }
@@ -326,115 +325,68 @@ export async function computeAdminOverview(cycleId: string, db: Db): Promise<Adm
   // renders for admins, so resolve the round's entry point once for them.
   const reviewRoute = ADMIN_REVIEW_ROUTE[currentStage]
 
-  if (unassignedCount > 0) {
-    attention.push({
-      id: 'unassigned-applicants',
-      key: 'unassigned',
-      type: 'unassigned',
-      title: 'Unassigned Candidates',
-      description: `${unassignedCount} candidate${unassignedCount === 1 ? '' : 's'} in ${roundLabel(currentStage)} lack reviewer assignments.`,
-      detail: 'Assign team members to review these candidates.',
-      count: unassignedCount,
-      severity: 'warning',
-      tone: 'warn',
-      action_label: currentStage === 'application' ? 'Pairwise Queue' : 'Assign Reviewers',
-      action_url: currentStage === 'application' ? '/compare' : '/applicants?show=unassigned',
-      to: currentStage === 'application' ? '/compare' : '/applicants?show=unassigned',
-    })
+  const people = (n: number) => `${n} ${n === 1 ? 'person' : 'people'}`
+  const add = (count: number, item: Omit<OverviewAttentionItem, 'count' | 'severity' | 'tone' | 'action_url' | 'detail'>) => {
+    if (count > 0) attention.push({ ...item, detail: '', count, severity: 'warning', tone: 'warn', action_url: item.to })
   }
 
-  if (awaiting_review > 0) {
-    attention.push({
-      id: 'awaiting-review',
-      key: 'awaiting_first_review',
-      type: 'stale_review',
-      title: 'Awaiting Reviews',
-      description: `${awaiting_review} candidate${awaiting_review === 1 ? '' : 's'} in ${roundLabel(currentStage)} need review completion.`,
-      detail: 'Pending evaluation before decisions can be finalized.',
-      count: awaiting_review,
-      severity: awaiting_review > 0 ? 'warning' : 'info',
-      tone: awaiting_review > 0 ? 'warn' : 'ok',
-      action_label: currentStage === 'application' ? 'Pairwise Queue' : 'Grading',
-      action_url: reviewRoute,
-      to: reviewRoute,
-    })
-  }
-
-  // Resume round only, like the Grader Progress page it links to: in the rounds
-  // after it, drafts are simply grading in progress (the grading screen saves
-  // as graders type), and there is no scoreboard to send anyone to.
-  if (currentStage === 'application' && drafts > 0) {
-    attention.push({
+  add(in_round, {
+    id: 'undecided-applicants',
+    key: 'undecided',
+    type: 'undecided_stage',
+    title: `${people(in_round)} undecided`,
+    description: `In ${roundLabel(currentStage)}`,
+    action_label: 'Decide',
+    to: '/deliberation',
+  })
+  add(unassignedCount, {
+    id: 'unassigned-applicants',
+    key: 'unassigned',
+    type: 'unassigned',
+    title: `${people(unassignedCount)} without a reviewer`,
+    description: currentStage === 'application' ? 'No comparison includes them yet' : 'Nobody is set to grade them',
+    action_label: currentStage === 'application' ? 'Generate' : 'See who',
+    to: currentStage === 'application' ? '/rankings' : '/applicants?show=unassigned',
+  })
+  add(awaiting_review, {
+    id: 'awaiting-review',
+    key: 'awaiting_first_review',
+    type: 'stale_review',
+    title: `${people(awaiting_review)} without a review`,
+    description: 'Nobody has submitted one yet',
+    action_label: 'Review',
+    to: reviewRoute,
+  })
+  // Resume round only, like the Grader Progress page it links to: later on,
+  // drafts are simply grading in progress.
+  if (currentStage === 'application') {
+    add(drafts, {
       id: 'draft-reviews',
       key: 'drafts',
       type: 'stale_review',
-      title: 'Reviews Left in Draft',
-      description: `${drafts} review draft${drafts === 1 ? '' : 's'} saved but not yet submitted.`,
-      detail: 'Drafts are not counted in rankings until submitted.',
-      count: drafts,
-      severity: 'warning',
-      tone: 'warn',
-      action_label: 'View Scoreboard',
-      action_url: '/scoreboard',
+      title: `${drafts} comparison${drafts === 1 ? '' : 's'} left`,
+      description: 'Handed out and not submitted yet',
+      action_label: 'See graders',
       to: '/scoreboard',
     })
   }
-
-  if (graders_not_started > 0) {
-    attention.push({
-      id: 'graders-not-started',
-      key: 'not_started',
-      type: 'delinquent_grader',
-      title: 'Graders Not Started',
-      description: `${graders_not_started} reviewer${graders_not_started === 1 ? '' : 's'} have submitted zero reviews.`,
-      detail: 'Team members with assigned queues who have not begun evaluation.',
-      count: graders_not_started,
-      severity: 'warning',
-      tone: 'warn',
-      action_label: 'View Scoreboard',
-      action_url: '/scoreboard',
-      to: '/scoreboard',
-    })
-  }
-
-  if (graders_behind > 0) {
-    attention.push({
-      id: 'graders-behind',
-      key: 'behind',
-      type: 'delinquent_grader',
-      title: 'Graders Behind Schedule',
-      description: `${graders_behind} reviewer${graders_behind === 1 ? '' : 's'} have incomplete assignments.`,
-      detail: 'Assigned reviews or comparisons remain open in queue.',
-      count: graders_behind,
-      severity: 'warning',
-      tone: 'warn',
-      action_label: 'View Scoreboard',
-      action_url: '/scoreboard',
-      to: '/scoreboard',
-    })
-  }
-
-  if (undecided > 0) {
-    attention.push({
-      id: 'undecided-applicants',
-      key: 'undecided',
-      type: 'undecided_stage',
-      title: 'Undecided Candidates',
-      description: `${undecided} active candidate${undecided === 1 ? '' : 's'} progressing through the recruitment funnel.`,
-      detail: 'Awaiting round advancement or final decision release.',
-      count: undecided,
-      severity: 'info',
-      tone: 'ok',
-      action_label: 'View Applicants',
-      action_url: '/applicants?show=undecided',
-      to: '/applicants?show=undecided',
-    })
-  }
+  add(graders_not_started, {
+    id: 'graders-not-started',
+    key: 'not_started',
+    type: 'delinquent_grader',
+    title: `${graders_not_started} grader${graders_not_started === 1 ? ' hasn’t' : 's haven’t'} started`,
+    description: 'They have comparisons waiting',
+    action_label: 'See who',
+    to: '/scoreboard',
+  })
 
   const decisions: DecisionBreakdown = {
-    advanced: activeApps.filter((a) => a.status === 'accepted').length,
-    hold: activeApps.filter((a) => a.status === 'in_progress' && a.stage !== currentCohort).length,
-    rejected: activeApps.filter((a) => a.status === 'rejected').length,
+    // Accepted, or already moved to a later round.
+    advanced: activeApps.filter(
+      (a) => a.status === 'accepted' || COHORT_STAGES.indexOf(a.stage) > COHORT_STAGES.indexOf(currentCohort),
+    ).length,
+    // Only this round's: someone cut earlier was never in it.
+    rejected: activeApps.filter((a) => a.status === 'rejected' && a.stage === currentCohort).length,
     pending: activeApps.filter((a) => a.status === 'in_progress' && a.stage === currentCohort).length,
   }
 
@@ -499,7 +451,6 @@ function createEmptyOverview(): AdminOverview {
     attention: [],
     decisions: {
       advanced: 0,
-      hold: 0,
       rejected: 0,
       pending: 0,
     },

@@ -166,7 +166,7 @@ export default function PdfViewer({
   if (!resolvedUrl) {
     return (
       <div
-        className={`flex items-center justify-center rounded-lg border border-dashed border-slate-200 bg-slate-50 p-8 text-center text-sm text-slate-400 ${minHeight} ${className}`}
+        className={`flex items-center justify-center rounded-lg border border-dashed border-slate-200 bg-slate-50 p-8 text-center text-sm text-slate-500 ${minHeight} ${className}`}
         aria-label={`${title} not uploaded`}
       >
         No resume uploaded for this applicant.
@@ -256,7 +256,7 @@ export default function PdfViewer({
       )}
 
       {loading && (
-        <div className="flex h-96 w-full items-center justify-center text-sm text-slate-400">
+        <div className="flex h-96 w-full items-center justify-center text-sm text-slate-500">
           <div className="flex flex-col items-center gap-2">
             <div className="h-6 w-6 animate-spin rounded-full border-2 border-bruin-600 border-t-transparent" />
             <span>Loading PDF…</span>
@@ -267,7 +267,7 @@ export default function PdfViewer({
       {loadError && (
         <div className="flex flex-1 flex-col items-center justify-center p-6 text-center text-sm text-slate-500">
           <p className="font-semibold text-slate-700">Unable to preview document</p>
-          <p className="mt-1 text-xs text-slate-400">{loadError}</p>
+          <p className="mt-1 text-xs text-slate-500">{loadError}</p>
           <a
             href={resolvedUrl}
             target="_blank"

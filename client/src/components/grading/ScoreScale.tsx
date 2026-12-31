@@ -1,16 +1,6 @@
 import { useId, useRef, type KeyboardEvent } from 'react'
 import type { RubricBand } from '../../types'
 
-/** The fill a chosen score takes, shared by every grading surface. */
-export const BAND_SELECTED: Record<number, string> = {
-  5: 'bg-emerald-600 text-white',
-  4: 'bg-lime-600 text-white',
-  3: 'bg-amber-500 text-white',
-  2: 'bg-orange-500 text-white',
-  1: 'bg-rose-600 text-white',
-}
-export const bandSelected = (score: number) => BAND_SELECTED[score] ?? 'bg-selected text-white'
-
 /**
  * A compact 1–5 picker for grading several candidates on one screen, where the
  * full rubric can only be shown once. The chosen level's title is read out
@@ -54,7 +44,7 @@ export function ScoreScale({
   return (
     <div>
       <div className="flex items-baseline gap-2">
-        <span id={labelId} className="text-xs font-semibold text-slate-500">
+        <span id={labelId} className="text-sm font-medium text-slate-800">
           {label}
         </span>
         <span className="min-w-0 flex-1 truncate text-right text-xs font-medium text-slate-700">
@@ -64,7 +54,7 @@ export function ScoreScale({
           <button
             type="button"
             onClick={onClear}
-            className="shrink-0 text-xs font-medium text-slate-400 hover:text-danger"
+            className="shrink-0 text-xs font-medium text-slate-500 hover:text-danger"
           >
             Clear
           </button>
@@ -95,10 +85,10 @@ export function ScoreScale({
               disabled={disabled}
               onClick={() => onChange(band.score)}
               onKeyDown={(e) => onKeyDown(e, index)}
-              className={`tabular h-11 rounded-lg border text-sm font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${
+              className={`tabular h-12 rounded-lg border text-base font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${
                 checked
-                  ? `border-transparent ${bandSelected(band.score)}`
-                  : 'border-slate-200 bg-card text-slate-600 hover:bg-slate-50'
+                  ? 'border-selected bg-selected text-white'
+                  : 'border-slate-400 bg-card text-slate-900 hover:bg-bruin-50'
               }`}
             >
               {band.score}
@@ -119,11 +109,7 @@ export function RubricReference({ title, bands }: { title: string; bands: Rubric
       <ol className="divide-y divide-slate-100">
         {scale.map((band) => (
           <li key={band.score} className="flex gap-3 px-4 py-3">
-            <span
-              className={`tabular mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-xs font-semibold ${bandSelected(band.score)}`}
-            >
-              {band.score}
-            </span>
+            <span className="tabular w-4 shrink-0 text-base font-semibold text-slate-900">{band.score}</span>
             <span className="min-w-0">
               <span className="block text-sm font-semibold text-slate-900">{band.title}</span>
               {band.detail && (

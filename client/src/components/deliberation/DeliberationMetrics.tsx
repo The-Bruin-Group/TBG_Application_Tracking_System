@@ -30,7 +30,7 @@ export function MetricCard({
       <div className={`mt-0.5 tabular text-xl font-semibold ${toneClasses[tone]}`}>
         {value}
       </div>
-      {subtext && <div className="mt-0.5 text-xs text-slate-400 truncate">{subtext}</div>}
+      {subtext && <div className="mt-0.5 text-xs text-slate-500 truncate">{subtext}</div>}
     </div>
   )
 }
@@ -72,7 +72,7 @@ export function DeliberationStatsPanel({
           {onClose && (
             <button
               onClick={onClose}
-              className="rounded-md p-1 text-slate-400 hover:bg-slate-200/60 hover:text-slate-700 cursor-pointer transition -mr-1"
+              className="rounded-md p-1 text-slate-500 hover:bg-slate-200/60 hover:text-slate-700 cursor-pointer transition -mr-1"
               title="Close numbers panel"
               aria-label="Close numbers panel"
             >
@@ -152,7 +152,7 @@ function GradeBreakdown({
     <div className="rounded-xl border border-slate-200/80 bg-card p-2.5 shadow-2xs">
       <div className="flex items-baseline justify-between gap-2">
         <div className="text-xs font-semibold text-slate-500">By grade</div>
-        <div className="text-xs text-slate-400 tabular">
+        <div className="text-xs text-slate-500 tabular">
           {counts.total} {filtersActive ? 'matching' : 'total'}
         </div>
       </div>

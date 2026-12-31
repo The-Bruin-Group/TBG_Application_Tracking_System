@@ -537,7 +537,7 @@ export default function EmailManagement() {
                 </div>
 
                 <div className="pt-3 border-t border-slate-100 flex items-center justify-between">
-                  <p className="text-xs text-slate-400">
+                  <p className="text-xs text-slate-500">
                     {isUnsaved(selectedType)
                       ? 'Unsaved changes. They are included if you send now.'
                       : 'Official TBG signature is automatically appended.'}
@@ -649,7 +649,7 @@ export default function EmailManagement() {
               {/* Search & Filter Bar */}
               <div className="space-y-2">
                 <div className="relative">
-                  <Search className="absolute left-2.5 top-2 h-3.5 w-3.5 text-slate-400" />
+                  <Search className="absolute left-2.5 top-2 h-3.5 w-3.5 text-slate-500" />
                   <input
                     type="search"
                     placeholder="Search candidate name, email, or major…"
@@ -699,7 +699,7 @@ export default function EmailManagement() {
                 ) : candidatesError ? (
                   <LoadError title="Couldn't load the candidates" onRetry={loadCandidates} />
                 ) : displayedCandidates.length === 0 ? (
-                  <div className="py-12 text-center text-xs text-slate-400">
+                  <div className="py-12 text-center text-xs text-slate-500">
                     No candidates found for this view.
                   </div>
                 ) : (
@@ -744,7 +744,7 @@ export default function EmailManagement() {
                           <div className="text-xs text-slate-500 truncate">
                             {c.application.email}
                           </div>
-                          <div className="text-xs text-slate-400 mt-0.5 truncate">
+                          <div className="text-xs text-slate-500 mt-0.5 truncate">
                             {c.application.major || 'Undeclared'} • {c.application.standing}
                           </div>
                         </div>
@@ -760,7 +760,7 @@ export default function EmailManagement() {
                   Selected for send:{' '}
                   <strong className="text-slate-900">{totalToSend}</strong> candidates
                 </span>
-                <span className="text-xs text-slate-400">
+                <span className="text-xs text-slate-500">
                   Advancing: {advancingToSend.length} | Rejected: {rejectedToSend.length}
                 </span>
               </div>
@@ -791,7 +791,7 @@ export default function EmailManagement() {
               onClick={() => setShowConfirmModal(false)}
               disabled={sending}
               aria-label="Close"
-              className="text-slate-400 hover:text-slate-600 text-xl leading-none cursor-pointer"
+              className="text-slate-500 hover:text-slate-600 text-xl leading-none cursor-pointer"
             >
               ✕
             </button>

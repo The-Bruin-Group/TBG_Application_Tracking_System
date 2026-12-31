@@ -6,7 +6,7 @@ import {
   type InputHTMLAttributes,
   type ReactNode,
 } from 'react'
-import type { ApplicationStatus, Stage, VoteChoice } from '../types'
+import type { ApplicationStatus, Stage } from '../types'
 import { roundLabel } from '../types'
 import { useCycle } from '../context/CycleContext'
 import { useBodyScrollLock } from '../lib/useBodyScrollLock'
@@ -23,29 +23,28 @@ export function Card({
 }) {
   return (
     <div
-      className={`rounded-2xl border border-slate-200/80 bg-card shadow-sm ${className}`}
+      className={`rounded-2xl bg-card ${className}`}
     >
       {children}
     </div>
   )
 }
 
+/** The page's name, one line about it, and what you can do here. One per page. */
 export function SectionHeading({
   title,
   subtitle,
   action,
 }: {
   title: string
-  subtitle?: string
+  subtitle?: ReactNode
   action?: ReactNode
 }) {
   return (
-    <div className="flex flex-wrap items-start justify-between gap-4">
+    <header className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
       <div>
-        <h2 className="text-2xl font-semibold tracking-tight text-slate-900">
-          {title}
-        </h2>
-        {subtitle && <p className="mt-1 text-xs text-slate-500">{subtitle}</p>}
+        <h1 className="text-2xl font-semibold tracking-tight text-slate-900">{title}</h1>
+        {subtitle && <p className="mt-1 text-sm text-slate-600">{subtitle}</p>}
       </div>
       {/* Below `sm` the action may be a cluster of controls wider than the
           viewport (the compare screen's queue toggle and counter). It wraps to
@@ -53,31 +52,38 @@ export function SectionHeading({
           and push it off the edge — so it may shrink on a phone and holds its
           size only once there is room beside the title. */}
       {action && <div className="sm:shrink-0">{action}</div>}
-    </div>
+    </header>
   )
 }
 
-/**
- * Button — §6. One primary per view. Gold is the single advancement action
- * (e.g. "Advance to the next round"); never a default button.
- */
-type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'gold' | 'danger'
+/** Button — §6. One primary per view; the rest are secondary or ghost. */
+type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger' | 'dangerOutline'
 type ButtonSize = 'sm' | 'md' | 'lg'
 
+/** Off: grey but still readable, since the label says what is waiting. */
+const FILLED_OFF = 'disabled:bg-slate-200 disabled:text-slate-600'
+const PLAIN_OFF = 'disabled:border-slate-300 disabled:bg-transparent disabled:text-slate-500'
+
 const BUTTON_VARIANTS: Record<ButtonVariant, string> = {
-  primary: 'bg-primary text-on-primary hover:bg-primary-hover shadow-sm',
-  secondary:
-    'bg-card text-slate-700 border border-slate-300 hover:bg-slate-50 hover:border-slate-400 shadow-sm',
-  ghost: 'text-bruin-800 hover:bg-bruin-100/60',
-  gold: 'bg-gold-500 text-on-gold font-semibold hover:bg-gold-600 shadow-sm',
-  danger: 'bg-danger-solid text-white hover:bg-danger-solid-hover shadow-sm',
+  primary: `bg-primary text-on-primary hover:bg-primary-hover ${FILLED_OFF}`,
+  secondary: `bg-card text-bruin-800 border border-slate-400 hover:bg-bruin-50 ${PLAIN_OFF}`,
+  ghost: `text-bruin-800 hover:bg-bruin-100/60 ${PLAIN_OFF}`,
+  danger: `bg-danger-solid text-white hover:bg-danger-solid-hover ${FILLED_OFF}`,
+  dangerOutline: `bg-card text-danger-fg border border-slate-400 hover:bg-danger-bg ${PLAIN_OFF}`,
 }
 
 const BUTTON_SIZES: Record<ButtonSize, string> = {
-  sm: 'px-3 py-1.5 text-xs rounded-lg',
-  md: 'px-4 py-2 text-sm font-semibold rounded-lg',
-  lg: 'px-5 py-2.5 text-sm font-semibold rounded-xl',
+  sm: 'min-h-9 px-4 py-1.5 text-sm',
+  md: 'min-h-10 px-5 py-2 text-sm',
+  lg: 'min-h-12 px-6 py-2.5 text-base',
 }
+
+/** A button's look, for a link that acts like one. */
+export const buttonClass = (variant: ButtonVariant = 'primary', size: ButtonSize = 'md') =>
+  `inline-flex cursor-pointer items-center justify-center gap-2 rounded-full font-semibold transition-colors duration-150 disabled:cursor-not-allowed pointer-coarse:min-h-11 ${BUTTON_VARIANTS[variant]} ${BUTTON_SIZES[size]}`
+
+/** A link in the text or in a card's corner. */
+export const linkClass = 'font-medium text-bruin-800 underline underline-offset-2 hover:text-bruin-900'
 
 export function Button({
   variant = 'primary',
@@ -91,7 +97,7 @@ export function Button({
 } & ButtonHTMLAttributes<HTMLButtonElement>) {
   return (
     <button
-      className={`inline-flex items-center justify-center gap-2 font-semibold transition-all duration-150 disabled:cursor-not-allowed disabled:opacity-45 cursor-pointer ${BUTTON_VARIANTS[variant]} ${BUTTON_SIZES[size]} ${className}`}
+      className={`${buttonClass(variant, size)} ${className}`}
       {...rest}
     >
       {children}
@@ -104,26 +110,15 @@ export function Button({
  * gold marks *only* the stage the cycle is currently on, so gold appears in
  * exactly one place at a time. Every other stage reads in blue or neutral.
  */
-const STAGE_STYLES: Record<Stage, string> = {
-  application: 'bg-slate-100 text-slate-600 border-slate-200',
-  coffee_chat: 'bg-bruin-50 text-bruin-700 border-bruin-200',
-  group_showcase: 'bg-bruin-50 text-bruin-700 border-bruin-200',
-  final_round: 'bg-bruin-50 text-bruin-700 border-bruin-200',
-  decision: 'bg-bruin-50 text-bruin-700 border-bruin-200',
-}
-
-const STAGE_ACTIVE = 'bg-gold-100 text-gold-700 border-gold-300'
+const TAG = 'inline-flex items-center rounded-lg px-2.5 py-0.5 text-xs font-medium whitespace-nowrap'
 
 export function StageBadge({ stage }: { stage: Stage }) {
   const { cycle } = useCycle()
   const isActive = cycle?.current_stage === stage
   return (
     <span
-      className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-semibold ${
-        isActive ? STAGE_ACTIVE : STAGE_STYLES[stage]
-      }`}
+      className={`${TAG} ${isActive ? 'bg-gold-200 text-on-gold' : 'bg-bruin-100 text-bruin-800'}`}
     >
-      <span className="h-1.5 w-1.5 rounded-full bg-current" aria-hidden />
       {roundLabel(stage)}
     </span>
   )
@@ -133,12 +128,12 @@ const STATUS_STYLES: Record<
   ApplicationStatus,
   { label: string; className: string; strike?: boolean }
 > = {
-  in_progress: { label: 'In progress', className: 'bg-slate-100 text-slate-600 border-slate-200' },
-  accepted: { label: 'Accepted', className: 'bg-success-bg text-success-fg border-success/30' },
-  rejected: { label: 'Not selected', className: 'bg-danger-bg text-danger-fg border-danger/30' },
+  in_progress: { label: 'In progress', className: 'bg-slate-100 text-slate-600' },
+  accepted: { label: 'Accepted', className: 'bg-success-bg text-success-fg' },
+  rejected: { label: 'Not selected', className: 'bg-danger-bg text-danger-fg' },
   withdrawn: {
     label: 'Withdrawn',
-    className: 'bg-slate-100 text-slate-500 border-slate-200',
+    className: 'bg-slate-100 text-slate-600',
     strike: true,
   },
 }
@@ -150,11 +145,8 @@ export function StatusBadge({ status }: { status: ApplicationStatus }) {
   const { label, className, strike } = STATUS_STYLES[status]
   return (
     <span
-      className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-semibold ${className} ${
-        strike ? 'line-through' : ''
-      }`}
+      className={`${TAG} ${className} ${strike ? 'line-through' : ''}`}
     >
-      <span className="h-1.5 w-1.5 rounded-full bg-current" aria-hidden />
       {label}
     </span>
   )
@@ -172,7 +164,7 @@ export function Avatar({
   headshotUrl,
 }: {
   name: string
-  size?: 'sm' | 'md'
+  size?: 'sm' | 'md' | 'lg'
   headshotUrl?: string | null
 }) {
   // The URL that failed, not just that one did: signed URLs expire, and the next one deserves a try.
@@ -185,8 +177,8 @@ export function Avatar({
     .join('')
     .toUpperCase()
 
-  const dims = size === 'sm' ? 'h-7 w-7 text-xs' : 'h-9 w-9 text-xs'
-  const px = size === 'sm' ? 28 : 36
+  const dims = { sm: 'h-7 w-7 text-xs', md: 'h-9 w-9 text-sm', lg: 'h-16 w-16 text-xl' }[size]
+  const px = { sm: 28, md: 36, lg: 64 }[size]
   const src = avatarSrc(headshotUrl)
 
   return (
@@ -211,6 +203,29 @@ export function Avatar({
         initials
       )}
     </span>
+  )
+}
+
+/** A small label: what state something is in. */
+export function Tag({ tone = 'neutral', children }: { tone?: 'neutral' | 'good' | 'warn' | 'bad' | 'now' | 'info'; children: ReactNode }) {
+  const tones = {
+    neutral: 'bg-slate-100 text-slate-600',
+    good: 'bg-success-bg text-success-fg',
+    warn: 'bg-warning-bg text-warning-fg',
+    bad: 'bg-danger-bg text-danger-fg',
+    now: 'bg-gold-200 text-on-gold',
+    info: 'bg-bruin-100 text-bruin-800',
+  }
+  return <span className={`${TAG} ${tones[tone]}`}>{children}</span>
+}
+
+/** How much of something is done. The number is always written beside it too. */
+export function Meter({ value, total, label }: { value: number; total: number; label: string }) {
+  const pct = total > 0 ? Math.min(100, Math.round((value / total) * 100)) : 0
+  return (
+    <div role="img" aria-label={label} className="h-2 w-full overflow-hidden rounded-full bg-slate-200">
+      <div className="h-full rounded-full bg-bruin-500 transition-[width] duration-300" style={{ width: `${pct}%` }} />
+    </div>
   )
 }
 
@@ -254,7 +269,7 @@ export function EmptyState({
 }) {
   return (
     <div className="flex flex-col items-center justify-center gap-2 px-6 py-16 text-center">
-      {icon && <div className="text-slate-400 mb-2">{icon}</div>}
+      {icon && <div className="text-slate-500 mb-2">{icon}</div>}
       <p className="text-sm font-medium text-slate-700">{title}</p>
       {hint && <p className="text-sm text-slate-500 max-w-md">{hint}</p>}
       {cta && <div className="mt-4">{cta}</div>}
@@ -678,11 +693,9 @@ export function formatDeadline(iso: string) {
   })
 }
 
-export function getVoteButtonClasses(choice: VoteChoice, isSelected: boolean) {
+export function getVoteButtonClasses(isSelected: boolean) {
   if (!isSelected) {
     return 'border-slate-300 bg-card text-slate-600 hover:border-slate-400 hover:bg-slate-50'
   }
-  return choice === 'yes'
-    ? 'border-emerald-600 bg-emerald-600 text-white shadow-sm ring-2 ring-emerald-600/20'
-    : 'border-rose-600 bg-rose-600 text-white shadow-sm ring-2 ring-rose-600/20'
+  return 'border-selected bg-selected text-white'
 }

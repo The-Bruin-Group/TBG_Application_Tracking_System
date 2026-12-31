@@ -253,7 +253,7 @@ export default function Team() {
                       <option value="applicant">Remove club access</option>
                     </select>
                     {locked && (
-                      <span className="text-xs text-slate-400">
+                      <span className="text-xs text-slate-500">
                         {isMe ? 'Ask another admin' : 'Last admin'}
                       </span>
                     )}

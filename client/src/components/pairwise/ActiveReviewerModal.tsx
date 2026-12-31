@@ -91,7 +91,7 @@ export function ActiveReviewerModal({
           type="button"
           onClick={handleCancel}
           aria-label="Close"
-          className="text-slate-400 hover:text-slate-600 cursor-pointer p-1"
+          className="text-slate-500 hover:text-slate-600 cursor-pointer p-1"
         >
           <XIcon />
         </button>
@@ -137,7 +137,7 @@ export function ActiveReviewerModal({
                 />
                 <div>
                   <div className="font-semibold text-slate-800">{member.user.full_name}</div>
-                  <div className="text-xs text-slate-400">{member.user.email}</div>
+                  <div className="text-xs text-slate-500">{member.user.email}</div>
                 </div>
               </div>
             </label>

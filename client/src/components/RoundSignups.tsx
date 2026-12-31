@@ -15,7 +15,7 @@ import {
 import { COVERAGE_MIN } from '../lib/pairwiseMatching'
 import { useAuthedSession } from '../context/SessionContext'
 import { ActiveReviewerModal } from './pairwise/ActiveReviewerModal'
-import { Button, Spinner } from './ui'
+import { Button, Card, Spinner, Tag } from './ui'
 
 /**
  * Who is taking part in each round, on both home screens (#183). Everyone marks
@@ -72,21 +72,21 @@ export default function RoundSignups({
   if (isLoading) return <Spinner label="Loading sign-ups" />
   if (!signups) {
     return (
-      <div className="rounded-2xl border border-slate-200/80 bg-card p-6 text-sm text-slate-600 shadow-sm">
+      <Card className="px-7 py-6 text-sm text-slate-700">
         <p>Couldn't load round sign-ups{loadError instanceof Error ? `: ${loadError.message}` : '.'}</p>
         <Button variant="secondary" size="sm" className="mt-3" onClick={() => refetch()}>
           Retry
         </Button>
-      </div>
+      </Card>
     )
   }
 
   const editingIds = editing ? byStage.get(editing)!.map((s) => s.user_id) : []
 
   return (
-    <div className="rounded-2xl border border-slate-200/80 bg-card p-6 shadow-sm">
-      <h2 className="text-sm font-semibold text-slate-900">Round sign-ups</h2>
-      <p className="mt-0.5 text-xs text-slate-500">
+    <Card className="px-7 py-6">
+      <h2 className="text-xl font-semibold text-slate-900">Round sign-ups</h2>
+      <p className="mt-0.5 text-sm text-slate-700">
         Mark the rounds you'll take part in.{' '}
         {isAdmin
           ? 'Members can change theirs until the round starts; you can edit anyone at any time.'
@@ -94,7 +94,7 @@ export default function RoundSignups({
       </p>
 
       {error && (
-        <p role="alert" className="mt-3 text-xs font-medium text-danger">
+        <p role="alert" className="mt-3 text-sm font-medium text-danger-fg">
           {error}
         </p>
       )}
@@ -108,7 +108,7 @@ export default function RoundSignups({
         </p>
       )}
 
-      <ul className="mt-4 divide-y divide-slate-100">
+      <ul className="mt-2 divide-y divide-slate-100">
         {SIGNUP_STAGES.map((stage) => {
           const people = byStage.get(stage)!
           const mine = people.some((p) => p.user_id === user.id)
@@ -116,16 +116,14 @@ export default function RoundSignups({
           const canChange = isAdmin || (open && cycle.is_active)
           const label = stage === 'application' ? 'Resume Review' : STAGE_LABELS[stage]
           return (
-            <li key={stage} className="flex flex-wrap items-start justify-between gap-3 py-3">
+            <li key={stage} className="flex flex-wrap items-start justify-between gap-3 py-3.5 last:pb-0">
               <div className="min-w-0 flex-1">
-                <p className="text-sm font-medium text-slate-800">
-                  {label}{' '}
-                  <span className="tabular text-xs font-normal text-slate-500">
-                    {people.length} signed up{open ? '' : ' · locked'}
-                  </span>
+                <p className="text-sm font-semibold text-slate-900">{label}</p>
+                <p className="tabular text-xs text-slate-600">
+                  {people.length} signed up{open ? '' : ' · started'}
                 </p>
                 {people.length > 0 && (
-                  <p className="mt-0.5 text-xs leading-relaxed text-slate-500">
+                  <p className="mt-0.5 text-xs leading-relaxed text-slate-600">
                     {people.map((p) => p.full_name).join(', ')}
                   </p>
                 )}
@@ -138,7 +136,7 @@ export default function RoundSignups({
               <div className="flex shrink-0 items-center gap-2">
                 {isAdmin && (
                   <Button
-                    variant="secondary"
+                    variant="ghost"
                     size="sm"
                     disabled={!team || saving !== null}
                     aria-label={`Edit who is signed up for ${label}`}
@@ -149,7 +147,7 @@ export default function RoundSignups({
                 )}
                 {canChange ? (
                   <Button
-                    variant={mine ? 'secondary' : 'primary'}
+                    variant="secondary"
                     size="sm"
                     aria-pressed={mine}
                     aria-label={`${label}: ${mine ? 'signed up, press to withdraw' : 'sign up'}`}
@@ -159,7 +157,11 @@ export default function RoundSignups({
                     {saving === stage ? 'Saving…' : mine ? '✓ Signed up' : 'Sign up'}
                   </Button>
                 ) : (
-                  <span className="text-xs text-slate-500">{mine ? '✓ Signed up' : 'Not signed up'}</span>
+                  mine ? (
+                    <Tag tone="good">You’re signed up</Tag>
+                  ) : (
+                    <span className="text-xs text-slate-600">Not signed up</span>
+                  )
                 )}
               </div>
             </li>
@@ -186,7 +188,7 @@ export default function RoundSignups({
           }}
         />
       )}
-    </div>
+    </Card>
   )
 }
 

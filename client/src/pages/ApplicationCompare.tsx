@@ -649,7 +649,7 @@ function ComparisonPane({
           </div>
           <div className="flex items-center gap-2">
             <span className="text-xs font-semibold text-slate-700">
-              Pair {currentIndex + 1} <span className="font-normal text-slate-400">/ {totalCount}</span>
+              Pair {currentIndex + 1} <span className="font-normal text-slate-500">/ {totalCount}</span>
             </span>
             <span className="inline-flex items-center rounded bg-bruin-100 px-2 py-0.5 text-xs font-semibold text-bruin-800">
               {poolLabel}
@@ -978,7 +978,7 @@ function ComparisonQueueDrawer({
             <button
               type="button"
               onClick={onClose}
-              className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
+              className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-600"
               aria-label="Close"
             >
               <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -1074,7 +1074,7 @@ function ComparisonQueueDrawer({
         {/* Pairwise Queue List */}
         <div className="flex-1 overflow-y-auto divide-y divide-slate-100">
           {filteredQueue.length === 0 ? (
-            <div className="p-8 text-center text-xs text-slate-400">
+            <div className="p-8 text-center text-xs text-slate-500">
               No comparison pairs matching your filter criteria.
             </div>
           ) : (

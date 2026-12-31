@@ -2,7 +2,7 @@ import { useState } from 'react'
 import type { Application, DocumentSyncStatus } from '../../types'
 import { resolveDocumentUrl } from '../../lib/documents'
 import PdfViewer from '../PdfViewer'
-import { Card, Dialog } from '../ui'
+import { Button, Card, Dialog } from '../ui'
 import { ChevronIcon } from './GradingNav'
 
 export function PdfFrame({
@@ -44,13 +44,9 @@ export function PdfPreview({
 
   return (
     <>
-      <button
-        type="button"
-        onClick={() => setOpen(true)}
-        className="rounded-lg bg-primary px-3.5 py-2 text-sm font-medium text-on-primary hover:bg-primary-hover"
-      >
+      <Button variant="secondary" onClick={() => setOpen(true)}>
         Preview resume
-      </button>
+      </Button>
 
       {open && (
         <Dialog label={label} onClose={() => setOpen(false)} closeOnBackdrop className="max-w-6xl overflow-hidden">
@@ -105,58 +101,53 @@ export function ResumeDocument({ app, isMember }: { app: Application; isMember: 
   )
 }
 
-export function InterviewContext({ app }: { app: Application }) {
-  // The Worker already chose the one resume this grader may see.
-  const { resume_url: previewUrl, resume_sync_status: syncStatus } = app
-  const [showResponses, setShowResponses] = useState(false)
-
+/** The applicant's resume, chosen by the Worker as the one this grader may see. */
+export function ResumeButton({ app }: { app: Application }) {
   return (
-    <Card>
-      <div className="flex items-center justify-between border-b border-slate-200 px-6 py-3">
-        <div>
-          <h3 className="text-sm font-semibold text-slate-900">
-            Candidate Background · Reference
-          </h3>
-          <p className="text-xs text-slate-500">Open resume and written responses during evaluation.</p>
-        </div>
-        <PdfPreview
-          previewUrl={previewUrl}
-          label={app.resume_is_name_blocked ? 'Name-blocked resume' : 'Applicant resume'}
-          syncStatus={syncStatus}
-        />
-      </div>
+    <PdfPreview
+      previewUrl={app.resume_url}
+      label={app.resume_is_name_blocked ? 'Name-blocked resume' : 'Applicant resume'}
+      syncStatus={app.resume_sync_status}
+    />
+  )
+}
 
-      <div className="space-y-4 px-6 py-5">
-        <div>
-          <button
-            type="button"
-            onClick={() => setShowResponses((open) => !open)}
-            aria-expanded={showResponses}
-            className="flex w-full items-center justify-between rounded-lg border border-slate-300 px-4 py-2.5 text-left text-sm font-medium text-slate-700 hover:bg-slate-50"
-          >
-            <span>
-              Written application answers
-              <span className="ml-1.5 text-slate-400">({app.responses.length})</span>
-            </span>
-            <span className={`transition-transform ${showResponses ? 'rotate-90' : ''}`}>
-              <ChevronIcon dir="right" />
-            </span>
-          </button>
-
-          {showResponses && (
-            <ul className="mt-4 space-y-3">
-              {app.responses.map((response) => (
-                <li key={response.prompt_id} className="rounded-lg bg-slate-50 p-3">
-                  <p className="text-xs font-semibold text-slate-700">{response.prompt}</p>
-                  <p className="mt-1 text-sm leading-relaxed text-slate-600 whitespace-pre-wrap">
-                    {response.answer}
-                  </p>
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
-      </div>
+/** What they wrote on their application, closed until a grader wants it. */
+export function WrittenAnswers({ app }: { app: Application }) {
+  const [open, setOpen] = useState(false)
+  return (
+    <Card className="px-7 py-2">
+      <button
+        type="button"
+        onClick={() => setOpen((was) => !was)}
+        aria-expanded={open}
+        className="flex min-h-12 w-full cursor-pointer items-center gap-2 text-left text-base font-medium text-slate-900"
+      >
+        <span className={`transition-transform ${open ? 'rotate-90' : ''}`}>
+          <ChevronIcon dir="right" />
+        </span>
+        Written answers ({app.responses.length})
+      </button>
+      {open && (
+        <ul className="divide-y divide-slate-100 pb-3">
+          {app.responses.map((response) => (
+            <li key={response.prompt_id} className="py-3.5">
+              <p className="text-base font-semibold text-slate-900">{response.prompt}</p>
+              <p className="mt-1 text-base whitespace-pre-wrap text-slate-700">{response.answer}</p>
+            </li>
+          ))}
+        </ul>
+      )}
     </Card>
+  )
+}
+
+/** Resume and written answers together, for the group sheet's Background panel. */
+export function InterviewContext({ app }: { app: Application }) {
+  return (
+    <div className="space-y-4">
+      <ResumeButton app={app} />
+      <WrittenAnswers app={app} />
+    </div>
   )
 }

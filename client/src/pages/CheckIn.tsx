@@ -242,7 +242,7 @@ export default function CheckIn() {
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Search name, email, or major..."
-              className="w-72 max-w-full rounded-xl border border-slate-300 bg-field px-3.5 py-2 text-xs outline-none placeholder:text-slate-400 focus:border-bruin-800 focus:ring-1 focus:ring-bruin-800 transition"
+              className="w-72 max-w-full rounded-xl border border-slate-300 bg-field px-3.5 py-2 text-xs outline-none placeholder:text-slate-500 focus:border-bruin-800 focus:ring-1 focus:ring-bruin-800 transition"
             />
             <StageBadge stage={stage} />
             {sessions.length > 0 && (
@@ -317,13 +317,13 @@ export default function CheckIn() {
                             </div>
                           )}
                           {group.hosts.length > 0 && (
-                            <div className="mt-1 text-xs text-slate-400">
+                            <div className="mt-1 text-xs text-slate-500">
                               with {group.hosts.join(', ')}
                             </div>
                           )}
                         </div>
                       ) : (
-                        <span className="text-xs text-slate-400">
+                        <span className="text-xs text-slate-500">
                           {groups ? 'Unassigned' : groupsLoad.isError ? 'Group not loaded' : 'Loading group…'}
                         </span>
                       )}
@@ -346,7 +346,7 @@ export default function CheckIn() {
                           />
                           <div>
                             <div className="text-xs font-semibold text-slate-900">{app.full_name}</div>
-                            <div className="break-all text-xs text-slate-400">{app.email}</div>
+                            <div className="break-all text-xs text-slate-500">{app.email}</div>
                             <div className="mt-1.5 sm:hidden">{place}</div>
                           </div>
                         </div>
@@ -402,7 +402,7 @@ export default function CheckIn() {
       </Card>
 
       {roster.length > 0 && (
-        <div className="flex items-center gap-2 text-xs text-slate-400">
+        <div className="flex items-center gap-2 text-xs text-slate-500">
           <ClipboardIcon className="h-4 w-4" />
           Tap Check in as each candidate arrives — arrivals are saved for every admin to see.
         </div>
