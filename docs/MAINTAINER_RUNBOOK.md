@@ -149,8 +149,8 @@ psql "$DATABASE_URL" -c "\copy (select * from applications where cycle_id = 'CYC
 
 ### Privacy Policy
 
-`/privacy` (`client/src/pages/Privacy.tsx`) tells applicants what the portal collects and which
-companies handle it. Update it, and its date, in the same PR as any change to those. Cloudflare Web Analytics
+`/privacy` (`client/src/pages/Privacy.tsx`) tells applicants what the portal collects and how it
+is used. Update it, and its date, in the same PR as any change to those. Cloudflare Web Analytics
 and its bot check are switched on in the Cloudflare dashboard, so check the policy when changing them there too.
 
 ---

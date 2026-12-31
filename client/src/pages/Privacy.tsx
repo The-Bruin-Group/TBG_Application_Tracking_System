@@ -7,8 +7,8 @@ import { Card, linkClass } from '../components/ui'
  * The privacy policy, open to everyone, signed in or not.
  *
  * It describes what the app does, so it changes with the app: a new form field
- * or a new outside service belongs here too, with a new date. Cloudflare's analytics and bot check are switched on in its
- * dashboard, not in this repository.
+ * belongs here too, with a new date. Cloudflare's analytics and bot check are
+ * switched on in its dashboard, not in this repository.
  */
 const LAST_UPDATED = 'December 31, 2026'
 const CONTACT = 'thebruingroup@gmail.com'
@@ -99,30 +99,6 @@ export default function Privacy() {
             <p>We don’t sell your information, and we don’t use it or share it for advertising.</p>
           </Section>
 
-          <Section title="Services we rely on">
-            <p>These companies handle some information so the portal can work:</p>
-            <List>
-              <li>
-                <B>Supabase</B> stores accounts, applications and files, and handles signing in.
-              </li>
-              <li>
-                <B>Cloudflare</B> runs the site, protects it from bots and attacks, keeps request logs, and measures visits
-                and page speed.
-              </li>
-              <li>
-                <B>Resend</B> delivers our emails, so it receives your email address and what the email says.
-              </li>
-              <li>
-                <B>Google</B> provides the site’s fonts, so it receives your IP address when a page loads. It also provides
-                our email inbox.
-              </li>
-            </List>
-            <p>
-              Our database is in the United States. If you use the portal from another country, your information will be
-              sent there. Each company handles information under its own privacy policy.
-            </p>
-          </Section>
-
           <Section title="Cookies and browser storage">
             <p>
               We don’t use advertising cookies. We save a few things in your browser: your sign-in, your light or dark
@@ -130,8 +106,8 @@ export default function Privacy() {
               when you submit or sign out. On a shared computer, sign out when you’re done.
             </p>
             <p>
-              Cloudflare may set a cookie to tell people from bots. Its visit measurements don’t use cookies. We don’t track
-              you across other websites. We do not respond to Do Not Track signals.
+              Cloudflare, the company that runs our site, may set a cookie to tell people from bots. Its visit measurements
+              don’t use cookies. We don’t track you across other websites. We do not respond to Do Not Track signals.
             </p>
           </Section>
 
