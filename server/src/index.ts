@@ -53,7 +53,7 @@ app.onError((err, c) => {
   // Authorization refusals from authz/ carry their own status and a detail that
   // is safe to show; everything else stays a generic 500.
   if (err instanceof HttpError) {
-    return c.json({ detail: err.detail }, err.status)
+    return c.json(err.code ? { detail: err.detail, code: err.code } : { detail: err.detail }, err.status)
   }
   console.error('Unhandled server error:', err)
   return c.json({ detail: 'Internal Server Error' }, 500)

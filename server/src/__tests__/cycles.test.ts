@@ -205,6 +205,23 @@ describe('/api/cycles', () => {
     assert.deepEqual(captured.writes[0].body, { current_stage: 'coffee_chat' })
   })
 
+  it('refuses to move a cycle that is no longer where the page showed it', async () => {
+    const move = () => call('PATCH', `/api/cycles/${CYCLE_ID}`, ADMIN.id, {
+      current_phase: 'grading',
+      seen: { current_stage: 'application', current_phase: 'closed' },
+    })
+    assert.equal((await move()).status, 204)
+    const url = captured.writes[0].url
+    assert.equal(eqFilter(url, 'current_stage'), 'application')
+    assert.equal(eqFilter(url, 'current_phase'), 'closed')
+    assert.deepEqual(captured.writes[0].body, { current_phase: 'grading' })
+
+    updatedRows = []
+    const res = await move()
+    assert.equal(res.status, 409)
+    assert.equal(((await res.json()) as { code: string }).code, 'stale')
+  })
+
   it('a stale tab moving to Final Round lands on the round it is part of', async () => {
     await call('PATCH', `/api/cycles/${CYCLE_ID}`, ADMIN.id, { current_stage: 'final_round' })
     assert.deepEqual(captured.writes[0].body, { current_stage: 'group_showcase' })

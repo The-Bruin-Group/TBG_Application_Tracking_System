@@ -6,7 +6,7 @@ import { Avatar, Card, Drawer } from '../ui'
 import { CheckIcon } from '../icons'
 import { MOBILE_QUERY, useMediaQuery } from '../../lib/useMediaQuery'
 import { InterviewContext } from './GradingDocuments'
-import { NoteCounter, saveStatusText } from './GradingPane'
+import { NoteCounter, SaveFix, saveStatusText } from './GradingPane'
 import type { QueueRow } from './QueuePanel'
 import { RubricReference, ScoreScale } from './ScoreScale'
 import { useReviewDrafts, type Draft } from './useReviewDrafts'
@@ -50,6 +50,7 @@ function CandidateScoreCard({
   groupReady,
   onSubmit,
   onRetry,
+  onSettle,
   onOpenBackground,
 }: {
   app: Application
@@ -67,6 +68,7 @@ function CandidateScoreCard({
   groupReady: boolean
   onSubmit: () => void
   onRetry: () => void
+  onSettle: (keep: 'theirs' | 'mine') => void
   onOpenBackground: () => void
 }) {
   const submitted = Boolean(draft.submittedAt) && draft.ready
@@ -153,11 +155,7 @@ function CandidateScoreCard({
           className={`min-w-0 flex-1 text-xs ${errored ? 'text-danger-fg' : 'text-slate-500'}`}
         >
           {saveStatusText(draft)}
-          {draft.status === 'error' && !draft.tooLong && (
-            <button type="button" onClick={onRetry} className="ml-1.5 font-semibold underline underline-offset-2">
-              Retry
-            </button>
-          )}
+          <SaveFix draft={draft} onRetry={onRetry} onSettle={onSettle} />
         </p>
         {!submitted && (
           <button
@@ -341,6 +339,7 @@ export function GroupScoresheet({
               groupReady={group.canSubmit && draft.ready}
               onSubmit={() => void drafts.submit(row.app.id)}
               onRetry={() => drafts.retry(row.app.id)}
+              onSettle={(keep) => drafts.settle(row.app.id, keep)}
               onOpenBackground={() => setBackground(row.app)}
             />
           ))}

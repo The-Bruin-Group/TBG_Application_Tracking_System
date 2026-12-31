@@ -304,7 +304,7 @@ export async function myReviews(env: Bindings, actor: Actor, stage?: Stage) {
   requireStaff(actor)
   let query = serviceClient(env)
     .from('reviews')
-    .select('id, application_id, reviewer_id, stage, scores, note_fields, submitted_at')
+    .select('id, application_id, reviewer_id, stage, scores, note_fields, submitted_at, updated_at')
     .eq('reviewer_id', actor.id)
   if (stage) query = query.eq('stage', stage)
   const { data, error } = await query

@@ -1,6 +1,6 @@
 import type { Bindings, CycleCreatePayload, CycleUpdatePayload } from '../types'
 import type { Actor } from '../authz/actor'
-import { conflict, notFound } from '../authz/errors'
+import { conflict, notFound, stale } from '../authz/errors'
 import { requireAdmin } from '../authz/policies'
 import { cohortStage } from '../lib/stages'
 import { serviceClient } from './client'
@@ -126,11 +126,20 @@ export async function updateCycleRound(
   if (input.current_stage !== undefined) fields.current_stage = cohortStage(input.current_stage)
   if (input.current_phase !== undefined) fields.current_phase = input.current_phase
 
-  const { data, error } = await serviceClient(env)
-    .from('cycles')
-    .update(fields)
-    .eq('id', cycleId)
-    .select('id')
+  const db = serviceClient(env)
+  let update = db.from('cycles').update(fields).eq('id', cycleId)
+  // In the write itself, so nobody can move the cycle between a check and it.
+  if (input.seen) {
+    update = update.eq('current_stage', input.seen.current_stage).eq('current_phase', input.seen.current_phase)
+  }
+  const { data, error } = await update.select('id')
   if (error) throw cycleRefusal('update cycle', error)
-  if (!data || data.length === 0) throw notFound('cycle not found')
+  if (data && data.length > 0) return
+
+  if (input.seen) {
+    const { data: cycle, error: readError } = await db.from('cycles').select('id').eq('id', cycleId).maybeSingle()
+    if (readError) throw new Error(`cycle read failed: ${readError.message}`)
+    if (cycle) throw stale('Someone else has moved this cycle since you opened the page. Check the round and phase, then try again.')
+  }
+  throw notFound('cycle not found')
 }

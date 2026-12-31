@@ -41,6 +41,31 @@ export function saveStatusText(draft: Draft): string {
   }
 }
 
+/** What the grader can do about a save that failed, beside the line that says why. */
+export function SaveFix({
+  draft,
+  onRetry,
+  onSettle,
+}: {
+  draft: Draft
+  onRetry: () => void
+  onSettle: (keep: 'theirs' | 'mine') => void
+}) {
+  if (draft.status !== 'error' || draft.tooLong) return null
+  const button = (label: string, onClick: () => void) => (
+    <button type="button" onClick={onClick} className="ml-1.5 font-semibold underline underline-offset-2">
+      {label}
+    </button>
+  )
+  if (!draft.stale) return button('Retry', onRetry)
+  return (
+    <>
+      {button('Use the other version', () => onSettle('theirs'))}
+      {button('Keep this one', () => onSettle('mine'))}
+    </>
+  )
+}
+
 export function NoteFieldsCard({
   fields,
   values,
@@ -402,15 +427,11 @@ export function GradingPane({
               {!draft.ready && draft.status !== 'error'
                 ? `Score all ${total} categories to submit. ${saveStatusText(draft)}`
                 : saveStatusText(draft)}
-              {draft.status === 'error' && !draft.tooLong && (
-                <button
-                  type="button"
-                  onClick={() => drafts.retry(app.id)}
-                  className="ml-1.5 font-semibold underline underline-offset-2"
-                >
-                  Retry
-                </button>
-              )}
+              <SaveFix
+                draft={draft}
+                onRetry={() => drafts.retry(app.id)}
+                onSettle={(keep) => drafts.settle(app.id, keep)}
+              />
             </p>
           </Card>
         </div>
