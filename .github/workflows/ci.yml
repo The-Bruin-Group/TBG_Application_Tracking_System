@@ -215,11 +215,11 @@ jobs:
             fi
           } >> "$GITHUB_STEP_SUMMARY"
 
-  # What applicants and members must never see, checked in a real browser on the
+  # What applicants and members must never see, and a whole season, in a real browser on the
   # test season (qa/). Report-only: leave it out of the branch ruleset until it
   # has gone ten pull requests without a false alarm.
-  hard-rules:
-    name: Hard Rules (browser)
+  browser-tests:
+    name: Browser Tests
     runs-on: ubuntu-latest
     timeout-minutes: 20
 
@@ -239,6 +239,10 @@ jobs:
 
       - name: Install the test browser
         run: npx playwright install --with-deps --only-shell chromium
+
+      # Linux may lend these out to any outgoing connection, such as the downloads below.
+      - name: Keep the test season's ports free
+        run: sudo sysctl -w net.ipv4.ip_local_reserved_ports=55320-55329
 
       - name: Build the test season
         run: npm run qa:setup

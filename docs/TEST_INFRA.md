@@ -43,12 +43,23 @@ with the generator in `synthetic/`. A new kind of question needs an answer in
 
 ### Browser tests
 
-`qa/browser/` checks the hard rules: until the Decision round nobody can tell that theirs
+`npm run test:browser` runs these on the test season.
+
+**The hard rules** (`applicants.spec.ts`, `members.spec.ts`): until the Decision round nobody can tell that theirs
 has been made, and members never learn decisions, withdrawals, phone numbers or how
 others graded. Each test captures everything one person can see, which is the answer to
 every GET route plus the HTML of their screens, then makes a decision and expects no
 difference. New routes are included by themselves. One that takes a new kind of id fails
 until `qa/browser/see.ts` knows what to put there.
+
+**A whole season** (`season.spec.ts`): someone applies, and goes through the resume round,
+coffee chats, showcase and interviews to a decision. Each step is clicked through once and
+asked of the Worker directly for everyone else. The five tests carry on from each other, so
+the first failure skips the rest. Draws and pairings are random: test the rules they keep,
+never who ended up where.
+
+They reset the test season as they go, and leave it wherever the last test ended.
+`npm run qa:reset` puts it back.
 
 The first run needs `npx playwright install --only-shell chromium`. A failure keeps a
 recording in `qa/results/browser`, opened with `npx playwright show-trace`.
