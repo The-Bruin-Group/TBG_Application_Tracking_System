@@ -5,6 +5,7 @@ import { requireAdmin } from '../authz/policies'
 import { cohortStage } from '../lib/stages'
 import { serviceClient } from './client'
 import { refusal } from './refusal'
+import { withThumbs } from './thumbnails'
 import { chunks } from './shape'
 
 /**
@@ -71,8 +72,8 @@ export async function closeCycle(env: Bindings, actor: Actor, cycleId: string) {
   if (error) throw error.code === '22000' ? notFound(error.message) : cycleRefusal('close cycle', error)
 }
 
-/** Storage removes by name in batches; 1,000 is the API's page size. */
-const REMOVE_CHUNK = 1000
+/** Storage removes by name, up to 1,000 at a time; half that leaves room for thumbnails. */
+const REMOVE_CHUNK = 500
 
 /**
  * Permanently delete a closed cycle and everything scoped to it (admin only).
@@ -97,7 +98,7 @@ export async function deleteCycle(
   const paths = ((data as { storage_paths?: string[] } | null)?.storage_paths ?? []).filter(Boolean)
   let unremoved = 0
   for (const chunk of chunks(paths, REMOVE_CHUNK)) {
-    const { error: rmError } = await db.storage.from('documents').remove(chunk)
+    const { error: rmError } = await db.storage.from('documents').remove(withThumbs(chunk))
     if (rmError) {
       console.error('delete cycle: could not remove document files', cycleId, rmError.message)
       unremoved += chunk.length

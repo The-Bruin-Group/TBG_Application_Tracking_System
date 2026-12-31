@@ -5,6 +5,7 @@ import { forbidden, notFound } from '../authz/errors'
 import { requireSignedIn } from '../authz/policies'
 import { serviceClient } from './client'
 import { ownUploadPaths } from './draftFiles'
+import { withThumbs } from './thumbnails'
 
 /**
  * Permanently delete the actor's own account. Applicants only: staff accounts
@@ -41,7 +42,7 @@ export async function deleteOwnAccount(env: Bindings, actor: Actor): Promise<voi
   const recorded = ((data as { storage_paths?: string[] } | null)?.storage_paths ?? []).filter(
     (p): p is string => typeof p === 'string' && p.trim() !== '',
   )
-  const paths = [...new Set([...recorded, ...ownUploadPaths(actor.id)])]
+  const paths = [...new Set([...withThumbs(recorded), ...ownUploadPaths(actor.id)])]
 
   try {
     const { error: rmError } = await db.storage.from('documents').remove(paths)

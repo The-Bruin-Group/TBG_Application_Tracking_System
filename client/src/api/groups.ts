@@ -9,8 +9,8 @@ export interface PnmGroupMember {
   standing?: Standing | null
   grad_year: number
   majors: string | null
-  /** Signed headshot URL from the Worker; absent while importing or not uploaded. */
-  headshot_url?: string
+  /** Signed URL of the headshot's thumbnail; absent if there isn't one. */
+  headshot_thumb_url?: string
   /** The signed-in user's own application, from before they joined. */
   is_you?: boolean
 }

@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
-import { IMAGE_ACCEPT, imageFormatError } from '../lib/imageUploads'
+import { IMAGE_ACCEPT, centreSquare, fitWithin, imageFormatError } from '../lib/imageUploads'
 
 /**
  * The bucket enforces its own mime list, but it does so at the PUT — after the
@@ -61,5 +61,22 @@ describe('imageFormatError', () => {
     for (const t of ['image/jpeg', 'image/png', 'image/webp']) {
       assert.ok(IMAGE_ACCEPT.includes(t), t)
     }
+  })
+})
+
+describe('resizing photos', () => {
+  it('caps the longer edge and keeps the shape', () => {
+    assert.deepEqual(fitWithin(4032, 3024, 1600), { width: 1600, height: 1200 })
+    assert.deepEqual(fitWithin(3024, 4032, 1600), { width: 1200, height: 1600 })
+  })
+
+  it('never enlarges, and never rounds an edge away', () => {
+    assert.deepEqual(fitWithin(800, 600, 1600), { width: 800, height: 600 })
+    assert.deepEqual(fitWithin(5000, 1, 1600), { width: 1600, height: 1 })
+  })
+
+  it('crops a thumbnail from the middle, as a round avatar shows it', () => {
+    assert.deepEqual(centreSquare(400, 300), { x: 50, y: 0, side: 300 })
+    assert.deepEqual(centreSquare(300, 400), { x: 0, y: 50, side: 300 })
   })
 })

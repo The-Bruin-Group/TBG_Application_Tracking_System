@@ -15,6 +15,7 @@ import { applicantFacingStage } from './autoReject'
 import { serviceClient } from './client'
 import { signObjects } from './documents'
 import { chunks, numericOrNull } from './shape'
+import { thumbPath } from './thumbnails'
 
 /**
  * The grading screen's reads: who is in the caller's queue for a round, what
@@ -254,7 +255,8 @@ export async function gradingQueue(env: Bindings, actor: Actor, q: QueueQuery) {
       : usable(byKind.name_blocked_resume)
     const headshot = usable(byKind.headshot)
     chosenDocs.set(app.id, { resume, headshot })
-    for (const d of [resume, headshot]) if (d) toSign.push(d.storage_path)
+    if (resume) toSign.push(resume.storage_path)
+    if (headshot) toSign.push(thumbPath(headshot.storage_path))
   }
   const signed = await signObjects(env, [...new Set(toSign)])
 
@@ -292,7 +294,7 @@ export async function gradingQueue(env: Bindings, actor: Actor, q: QueueQuery) {
       resume_url: resume ? signed[resume.storage_path] ?? '' : '',
       resume_sync_status: resume?.sync_status,
       resume_is_name_blocked: resume?.kind === 'name_blocked_resume',
-      headshot_url: headshot ? signed[headshot.storage_path] : undefined,
+      headshot_thumb_url: headshot ? signed[thumbPath(headshot.storage_path)] : undefined,
       responses: responsesOf(r.id),
       assigned_reviewer_ids: assignedByApp.get(r.id) ?? [],
     }

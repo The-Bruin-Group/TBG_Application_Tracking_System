@@ -1,12 +1,10 @@
-// One-time downscale of photos already in Storage.
+// Downscales photos already in Storage, and makes the thumbnails they lack.
 //
-// A headshot is stored at whatever resolution the applicant's phone produced —
-// commonly 4000px and several megabytes — and every screen that shows one
-// transfers all of it. That is what exhausted the Supabase egress quota on
-// 2026-10-03. The list screens no longer load photos by default, but the views
-// that still do (the applicant drawer, the lightbox, the deliberation panel,
-// the in-person grading sheets) pay full price per photo, and so does anyone
-// who turns the roster's "Show photos" back on.
+// The browser now does both on upload. A headshot from before that is stored at
+// whatever resolution the phone produced, commonly 4000px and several megabytes,
+// and the screens that show one photo at a time (the lightbox, the deliberation
+// panel) transfer all of it. That is what exhausted the Supabase egress quota on
+// 2026-10-03.
 //
 // This caps the long edge and re-encodes, in place:
 //
@@ -30,6 +28,11 @@
 //   - Never touches a resume. `resume` and `name_blocked_resume` are PDFs and
 //     are the documents reviewers read to make decisions; this only ever reads
 //     rows whose kind is `headshot`.
+//
+//   - Adds the missing thumbnails. Lists show `{folder}/headshot-thumb.jpg`, a
+//     small square that the browser makes on upload (client/src/lib/imageUploads.ts).
+//     Photos from before that, or from a browser that couldn't, have none and show
+//     as initials. One that exists is left alone: replacing a photo deletes it.
 //
 // Dry run unless --apply is passed. Serial by default: there is no deadline
 // here, and hammering Storage with concurrent writes against a live app is not
@@ -59,6 +62,9 @@ const BUCKET = flag('bucket', 'documents')
 const LIMIT = Number(flag('limit', '0')) || 0
 const MAX_EDGE = Number(flag('max-edge', BUCKET === 'avatars' ? '512' : '1600'))
 const QUALITY = Number(flag('quality', '82'))
+/** The same side and name as the browser's and the Worker's (server/src/data/thumbnails.ts). */
+const THUMB_EDGE = 160
+const thumbPath = (path) => path.replace(/headshot\.[a-z]+$/, 'headshot-thumb.jpg')
 
 const SUPABASE_URL = (process.env.SUPABASE_URL || '').replace(/\/+$/, '')
 const SERVICE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || ''
@@ -109,6 +115,25 @@ async function download(path) {
   const resp = await fetch(`${SUPABASE_URL}/storage/v1/object/${BUCKET}/${encodeURI(path)}`, { headers })
   if (!resp.ok) throw new Error(`download ${resp.status}`)
   return Buffer.from(await resp.arrayBuffer())
+}
+
+async function exists(path) {
+  const resp = await fetch(`${SUPABASE_URL}/storage/v1/object/${BUCKET}/${encodeURI(path)}`, { method: 'HEAD', headers })
+  if (resp.ok) return true
+  // Storage answers a missing object with either.
+  if (resp.status === 400 || resp.status === 404) return false
+  throw new Error(`thumbnail check ${resp.status}`)
+}
+
+/** The thumbnail this photo lacks, or null. The middle square, as a round avatar crops it. */
+async function missingThumb(path, original) {
+  if (BUCKET !== 'documents' || (await exists(thumbPath(path)))) return null
+  return sharp(original)
+    .rotate()
+    .resize({ width: THUMB_EDGE, height: THUMB_EDGE, fit: 'cover' })
+    .flatten({ background: '#fff' })
+    .jpeg({ quality: QUALITY })
+    .toBuffer()
 }
 
 async function upload(path, body, contentType) {
@@ -196,7 +221,7 @@ const queue = LIMIT ? targets.slice(0, LIMIT) : targets
 
 console.log(`[backfill] project ${SUPABASE_URL}`)
 console.log(`[backfill] bucket ${BUCKET} · ${queue.length} candidate object(s) · long edge ${MAX_EDGE}px`)
-console.log(`[backfill] mode ${APPLY ? 'APPLY — objects will be overwritten' : 'dry run — nothing is written'}`)
+console.log(`[backfill] mode ${APPLY ? 'APPLY — objects will be overwritten and thumbnails added' : 'dry run — nothing is written'}`)
 
 if (APPLY && !ASSUME_YES) {
   // The pause is the point: this rewrites live objects that reviewers may be
@@ -214,12 +239,21 @@ let before = 0
 let after = 0
 let changed = 0
 let skipped = 0
+let thumbs = 0
 const failures = []
 
 for (const [i, target] of queue.entries()) {
   const label = `${i + 1}/${queue.length} ${target.path}`
   try {
     const original = await download(target.path)
+
+    const thumb = await missingThumb(target.path, original)
+    if (thumb) {
+      if (APPLY) await upload(thumbPath(target.path), thumb, 'image/jpeg')
+      thumbs++
+      console.log(`[backfill] ${APPLY ? 'made ' : 'would make'} thumbnail ${label} — ${(thumb.length / 1024).toFixed(1)}KB`)
+    }
+
     const result = await shrink(original)
 
     if (result.skip) {
@@ -254,7 +288,8 @@ for (const [i, target] of queue.entries()) {
 console.log('')
 console.log(`[backfill] ${changed} ${APPLY ? 'rewritten' : 'would be rewritten'}, ${skipped} left alone, ${failures.length} failed`)
 console.log(`[backfill] ${mb(before)} -> ${mb(after)} (${before ? Math.round((1 - after / before) * 100) : 0}% smaller)`)
-if (!APPLY && changed) console.log('[backfill] re-run with --apply to write these.')
+if (BUCKET === 'documents') console.log(`[backfill] ${thumbs} thumbnail(s) ${APPLY ? 'made' : 'would be made'}`)
+if (!APPLY && (changed || thumbs)) console.log('[backfill] re-run with --apply to write these.')
 
 // A failure is worth a non-zero exit — but the run still processed everything
 // it could, so the report above is complete either way.

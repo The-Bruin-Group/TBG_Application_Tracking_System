@@ -54,6 +54,12 @@
     }
   },
 
+  // Run next to the database (Supabase, us-east-2) rather than next to the person
+  // asking. One request makes several database calls in turn, so it is better for
+  // one trip to be long than for each of them to be. Files are still served from
+  // the nearest location.
+  "placement": { "region": "aws:us-east-2" },
+
   "compatibility_date": "2026-08-30",
   "compatibility_flags": [
     "nodejs_compat"
