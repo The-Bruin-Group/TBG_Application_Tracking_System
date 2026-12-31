@@ -175,8 +175,7 @@ export default function Privacy() {
               </li>
               <li>
                 <B>Delete it:</B> choose “Delete account” on your status page. This permanently deletes your account,
-                applications and answers, your uploaded files, and the reviews linked to your application. Members and
-                admins can email us to ask for their account to be deleted.
+                applications and answers, your uploaded files, and the reviews linked to your application.
               </li>
             </List>
             <p>
