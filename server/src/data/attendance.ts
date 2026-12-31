@@ -1,7 +1,7 @@
-import type { AttendanceCheckInPayload, AttendanceUndoPayload, Bindings } from '../types'
+import type { AttendanceCheckInPayload, AttendanceUndoPayload, Bindings, Stage } from '../types'
 import type { Actor } from '../authz/actor'
 import { HttpError } from '../authz/errors'
-import { requireAdmin, requireStaff } from '../authz/policies'
+import { isAdmin, requireAdmin, requireStaff } from '../authz/policies'
 import { findApplicationContext } from './applications'
 import { serviceClient } from './client'
 import { pick } from './shape'
@@ -69,9 +69,12 @@ export async function listAttendance(env: Bindings, actor: Actor, cycleId: strin
   requireStaff(actor)
   const { data, error } = await serviceClient(env)
     .from('round_attendance')
-    .select('application_id, stage, checked_in_at')
+    .select('application_id, stage, checked_in_at, applications!inner(status)')
     .eq('cycle_id', cycleId)
     .eq('stage', stage)
   if (error) throw new Error(`attendance read failed: ${error.message}`)
-  return data ?? []
+  // Members aren't told who withdrew, and a check-in with nobody to match it says so.
+  return ((data ?? []) as unknown as { application_id: string; stage: Stage; checked_in_at: string; applications: { status: string } }[])
+    .filter((r) => isAdmin(actor) || r.applications.status !== 'withdrawn')
+    .map(({ application_id, stage, checked_in_at }) => ({ application_id, stage, checked_in_at }))
 }

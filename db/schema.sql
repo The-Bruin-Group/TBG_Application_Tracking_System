@@ -2542,8 +2542,9 @@ grant execute on function set_session_signup_for_actor(uuid, uuid, uuid, boolean
 
 -- Someone who withdraws, or is put back a round, gives up a session still to come
 -- and their place in its groups. One that has happened stays on record. Being
--- rejected gives up only the place in a group, which they never see: the session
--- is theirs until the Decision round, or its loss would tell them.
+-- rejected gives up neither before the Decision round: losing the session would
+-- tell them, and leaving the group would tell its members. Admins don't see
+-- rejected people in groups anyway (inRound in server/src/authz/policies.ts).
 create or replace function release_session_signup() returns trigger
 language plpgsql security definer set search_path = public as $$
 begin
@@ -2552,7 +2553,7 @@ begin
      join pnm_groups g on g.id = m.group_id
      join round_sessions s on s.id = g.session_id
     where m.application_id = new.id and s.starts_at > now()
-      and (new.status in ('withdrawn', 'rejected') or new.stage < m.stage);
+      and (new.status = 'withdrawn' or new.stage < m.stage);
   delete from session_signups g using round_sessions s
    where g.application_id = new.id and s.id = g.session_id and s.starts_at > now()
      and (new.status = 'withdrawn' or new.stage < g.stage);

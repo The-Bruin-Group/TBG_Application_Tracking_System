@@ -19,6 +19,7 @@
     "qa:setup": "bash qa/setup.sh",
     "qa:reset": "bash qa/reset.sh",
     "qa:start": "bash qa/start.sh",
+    "test:browser": "npm run build:worker && playwright test --config qa/playwright.config.ts",
     "test": "npm run test:all",
     "test:client": "npm run test --workspace=client",
     "test:worker": "tsx --test \"server/src/**/*.test.ts\"",
@@ -32,6 +33,7 @@
     "db:migrate:baseline": "bash db/migrate.sh baseline"
   },
   "devDependencies": {
+    "@playwright/test": "^1.66.1",
     "esbuild": "0.28.2",
     "sharp": "^0.35.5",
     "supabase": "^2.115.0",
