@@ -325,6 +325,8 @@ export const ApplicationUpdateSchema = z.object({
   headshot_filename: z.string().max(255).nullable().optional(),
   headshot_url: z.string().max(1024).nullable().optional(),
   headshot_byte_size: z.number().int().positive().nullable().optional(),
+  /** The `version` the page loaded. Left out by a tab from before this check, which saves as it did. */
+  seen_version: z.string().max(100).optional(),
 })
 export type ApplicationUpdatePayload = z.infer<typeof ApplicationUpdateSchema>
 

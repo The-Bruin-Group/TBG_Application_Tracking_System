@@ -40,9 +40,9 @@ jobs:
 
       # tsx strips types without checking them and the build only covers the
       # client, so this is the only typecheck the Worker gets.
-      - name: Typecheck Worker
+      - name: Typecheck Worker and QA scripts
         id: typecheck
-        run: npx tsc --noEmit -p server/tsconfig.json
+        run: npx tsc --noEmit -p server/tsconfig.json && npx tsc --noEmit -p qa/tsconfig.json
 
       - name: TypeScript & Vite Build
         id: build
@@ -214,3 +214,92 @@ jobs:
               echo "</details>"
             fi
           } >> "$GITHUB_STEP_SUMMARY"
+
+  # What applicants and members must never see, a whole season, and two people at
+  # once, in a real browser on the test season (qa/). In three jobs: whether this
+  # pull request needs them, the tests on two machines, and one result for both.
+  browser-tests-needed:
+    name: Browser tests needed?
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      needed: ${{ steps.changed.outputs.needed }}
+
+    steps:
+      # The pull request merged into its base, and the base: the two to compare.
+      - name: Checkout repository
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 2
+
+      - name: Look for a change that could matter
+        id: changed
+        run: .github/scripts/browser-tests-needed.sh >> "$GITHUB_OUTPUT"
+
+  browser-tests-run:
+    name: Browser Tests (${{ matrix.part }} of 2)
+    needs: browser-tests-needed
+    if: needs.browser-tests-needed.outputs.needed == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      # Each half says what it found, even if the other has failed.
+      fail-fast: false
+      matrix:
+        part: [1, 2]
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v5
+        with:
+          # The same as the deploy job: wrangler needs a newer one than 22.18.
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Install the test browser
+        run: npx playwright install --with-deps --only-shell chromium
+
+      # Linux may lend these out to any outgoing connection, such as the downloads below.
+      - name: Keep the test season's ports free
+        run: sudo sysctl -w net.ipv4.ip_local_reserved_ports=55320-55329
+
+      - name: Build the test season
+        run: npm run qa:setup
+
+      - name: Browser tests
+        run: npm run test:browser -- --shard=${{ matrix.part }}/2
+
+      # Invented people and a throwaway local database, so safe to keep.
+      - name: Keep the recordings of what failed
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: browser-test-report-${{ matrix.part }}
+          path: |
+            qa/results/browser-report
+            qa/results/browser
+          retention-days: 7
+
+  # The one to require, once ten pull requests have gone without a false alarm.
+  # Not the halves: skipped, they never report, and would hold up the merge.
+  browser-tests:
+    name: Browser Tests
+    needs: [browser-tests-needed, browser-tests-run]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Both halves passed, or neither was needed
+        env:
+          NEEDED: ${{ needs.browser-tests-needed.outputs.needed }}
+          RESULT: ${{ needs.browser-tests-run.result }}
+        run: |
+          echo "needed: $NEEDED, result: $RESULT"
+          [ "$RESULT" = success ] || { [ "$NEEDED" = false ] && [ "$RESULT" = skipped ]; }

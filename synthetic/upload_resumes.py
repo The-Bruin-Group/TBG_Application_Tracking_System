@@ -17,8 +17,8 @@ Credentials:
   Requires a SERVICE-ROLE key -- uploading into the bucket and writing
   `documents` rows both bypass row-level security.
 
-    export SUPABASE_URL="https://<ref>.supabase.co"        # or read from ../.env
-    export SUPABASE_SERVICE_ROLE_KEY="<service_role key>"   # Dashboard > Settings > API
+    export SUPABASE_URL="http://127.0.0.1:55321"            # local only; anything else is refused
+    export SUPABASE_SERVICE_ROLE_KEY="<service_role key>"   # from `npx supabase status`
 
 Usage:
     python3 upload_resumes.py --dry-run        # show what would happen, write nothing
@@ -98,6 +98,10 @@ def resolve_config() -> tuple[str, str]:
     )
     if not base:
         sys.exit("SUPABASE_URL is not set (looked in the shell env and ../.env).")
+    # Never a real project: this writes past every access rule, and .env can hold
+    # the live site's address.
+    if urllib.parse.urlsplit(base).hostname not in ("127.0.0.1", "localhost"):
+        sys.exit(f"Refusing to upload to {base}: only a local Supabase stack (http://127.0.0.1:...) is allowed.")
     if not key:
         sys.exit(
             "No service-role key found. Set SUPABASE_SERVICE_ROLE_KEY "

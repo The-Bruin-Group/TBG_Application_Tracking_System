@@ -2,6 +2,9 @@ import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 
+// The QA copy (qa/) runs beside the normal one, with its own Worker.
+const worker = `http://127.0.0.1:${process.env.WORKER_PORT ?? 8787}`
+
 // https://vite.dev/config/
 export default defineConfig({
   plugins: [react(), tailwindcss()],
@@ -12,8 +15,8 @@ export default defineConfig({
   // production where one Worker serves both.
   server: {
     proxy: {
-      '/api': 'http://127.0.0.1:8787',
-      '/health': 'http://127.0.0.1:8787',
+      '/api': worker,
+      '/health': worker,
     },
   },
   build: {
