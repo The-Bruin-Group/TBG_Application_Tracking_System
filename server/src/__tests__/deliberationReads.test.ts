@@ -246,6 +246,30 @@ describe('deliberation reads', () => {
     assert.deepEqual(signed, [])
   })
 
+  it('the roster reads all it can at once: two waits, then the signing', async () => {
+    const real = globalThis.fetch
+    let waiting: (() => void)[] = []
+    const together: number[] = []
+    // Hold each data request until everything that is going to be sent has been.
+    globalThis.fetch = (async (input: any, init?: RequestInit) => {
+      const url = String(typeof input === 'string' ? input : input.url)
+      if (/rpc\/get_stage|deliberation_flags|application_notifications|\/documents\?/.test(url)) {
+        await new Promise<void>((resolve) => {
+          waiting.push(resolve)
+          setTimeout(() => {
+            if (waiting.length === 0) return
+            together.push(waiting.length)
+            waiting.forEach((go) => go())
+            waiting = []
+          }, 20)
+        })
+      }
+      return real(input, init)
+    }) as typeof fetch
+    assert.equal((await call('GET', `/api/deliberation/roster?cycle_id=${CYCLE_ID}&stage=coffee_chat`, ADMIN.id)).status, 200)
+    assert.deepEqual(together, [2, 2])
+  })
+
   it('the roster says what someone was told when the decision has changed since', async () => {
     const told = async (application: Record<string, unknown>, decision: string | null) => {
       rpcResult.get_stage_deliberation_data = { candidates: [{ application: { id: APP_ID, ...application } }] }

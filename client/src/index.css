@@ -146,6 +146,26 @@ input[type='number']::-webkit-outer-spin-button {
 }
 
 /*
+ * Dropdown arrows.
+ *
+ * Browsers place the native arrow against the right border and ignore the
+ * control's own padding, so it is replaced with one we can position. Sizes are
+ * in em so the arrow and its gap follow each dropdown's text size, from the
+ * 11px roster filters to the 16px mobile floor below. Being unlayered, this
+ * padding wins over the `px-*` utilities, which still set the left side.
+ *
+ * The stroke is slate-500 written out: a data URI cannot read a CSS variable.
+ */
+select:not([multiple], [size]) {
+  appearance: none;
+  padding-right: 2.5em;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%235f6d80' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4 6 4 4 4-4'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 0.75em center;
+  background-size: 1.25em;
+}
+
+/*
  * Mobile form controls (§8 quality floor).
  *
  * Safari zooms the viewport when a control whose text is under 16px takes

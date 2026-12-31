@@ -3,6 +3,7 @@ import type { Session } from '@supabase/supabase-js'
 import { useQueryClient } from '@tanstack/react-query'
 import { isAuthRetryableFetchError, supabase } from '../lib/supabase'
 import { loadProfile } from '../lib/profile'
+import { cyclesRead } from '../lib/queries'
 import type { Role, User } from '../types'
 
 /**
@@ -76,6 +77,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       if (!session || !id) return showNobody('signed-out')
 
       wanted.current = id
+      // Every page needs the cycles too. A failure is left for CycleProvider,
+      // which asks again once the profile is in.
+      if (shown.current !== id) void queryClient.prefetchQuery(cyclesRead(id, session.access_token))
       const result = await loadProfile(session.access_token)
       if (load !== latest.current) return
       if (result === 'rejected') return showNobody('signed-out')
@@ -91,7 +95,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       setUnreachable(false)
       setLoading(false)
     },
-    [showNobody],
+    [showNobody, queryClient],
   )
 
   /** Read the stored session and follow it. */
