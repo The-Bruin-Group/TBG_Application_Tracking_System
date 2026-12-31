@@ -1,6 +1,5 @@
-import { useState, useEffect, type ReactNode } from 'react'
+import { useState, useEffect, useId, type InputHTMLAttributes, type ReactNode } from 'react'
 import { useSession } from '../context/SessionContext'
-import Logo from '../components/Logo'
 import { Button } from '../components/ui'
 
 /**
@@ -16,12 +15,11 @@ type Mode = 'signin' | 'signup' | 'forgot' | 'recovery'
 const LINK = 'min-h-11 cursor-pointer text-base font-semibold text-bruin-700 hover:underline hover:underline-offset-4'
 
 /** What each mode says, and the one other place it leads. */
-const SCREENS: Record<Mode, { title: string; text: string; submit: string; other: { before: string; label: string; mode: Mode } }> = {
+const SCREENS: Record<Mode, { title: string; text?: string; submit: string; other: { before: string; label: string; mode: Mode } }> = {
   signin: {
     title: 'Sign in',
-    text: 'Apply, or pick up where you left off.',
     submit: 'Sign in',
-    other: { before: 'New here?', label: 'Create an account', mode: 'signup' },
+    other: { before: 'Don’t have an account?', label: 'Create one', mode: 'signup' },
   },
   signup: {
     title: 'Create your account',
@@ -42,9 +40,6 @@ const SCREENS: Record<Mode, { title: string; text: string; submit: string; other
     other: { before: '', label: 'Back to sign in', mode: 'signin' },
   },
 }
-
-const FIELD =
-  'w-full rounded-lg border border-slate-400 bg-white px-4 py-3 text-base text-slate-900 outline-none transition-colors placeholder:text-slate-500 focus:border-bruin-600 focus:ring-1 focus:ring-bruin-600'
 
 export default function Login() {
   const { signIn, signUp, resetPassword, updatePassword, isPasswordRecovery } = useSession()
@@ -123,108 +118,125 @@ export default function Login() {
   const screen = SCREENS[mode]
 
   return (
-    <main className="flex min-h-screen items-center justify-center bg-bruin-50 p-4">
-      <div className="w-full max-w-lg rounded-3xl bg-white px-6 py-9 sm:px-12 sm:py-11">
-        <div className="flex flex-col items-center text-center">
-          <Logo className="w-44" />
-          <h1 className="mt-7 text-2xl font-semibold leading-9 tracking-tight text-slate-900">{screen.title}</h1>
-          <p className="mt-2 text-base text-slate-600">{screen.text}</p>
+    <main className="flex min-h-screen flex-col items-center justify-center bg-bruin-50 px-4 py-8">
+      <div className="flex items-center gap-4">
+        <img src="/favicon.svg" alt="" width="64" height="64" className="h-16 w-16 shrink-0" />
+        <p className="text-2xl font-semibold text-slate-900">The Bruin Group</p>
+      </div>
+      <p className="mt-3 text-xl font-medium text-slate-600">Application Tracking System</p>
+
+      <form onSubmit={handleSubmit} className="mt-8 flex w-full max-w-md flex-col gap-5 rounded-2xl bg-white px-6 py-8 sm:px-10 sm:py-9">
+        <div>
+          <h1 className="text-2xl font-semibold text-slate-900">{screen.title}</h1>
+          {screen.text && <p className="mt-1.5 text-base text-slate-600">{screen.text}</p>}
         </div>
 
-        <form onSubmit={handleSubmit} className="mt-8 flex flex-col gap-6">
-          {error && (
-            <p role="alert" className="rounded-lg bg-danger-bg px-4 py-3 text-base text-danger-fg">
-              {error}
-            </p>
-          )}
-          {notice && (
-            <p role="status" className="rounded-lg bg-info-bg px-4 py-3 text-base text-info-fg">
-              {notice}
-            </p>
-          )}
+        {error && (
+          <p role="alert" className="rounded-lg bg-danger-bg px-4 py-3 text-base text-danger-fg">
+            {error}
+          </p>
+        )}
+        {notice && (
+          <p role="status" className="rounded-lg bg-info-bg px-4 py-3 text-base text-info-fg">
+            {notice}
+          </p>
+        )}
 
-          {mode === 'signup' && (
-            <div className="grid gap-6 sm:grid-cols-2 sm:gap-4">
-              <Field label="First name">
-                <input required autoComplete="given-name" value={form.firstName} onChange={set('firstName')} className={FIELD} />
-              </Field>
-              <Field label="Last name">
-                <input required autoComplete="family-name" value={form.lastName} onChange={set('lastName')} className={FIELD} />
-              </Field>
-            </div>
-          )}
+        {mode === 'signup' && (
+          <>
+            <Field label="First name" required autoComplete="given-name" value={form.firstName} onChange={set('firstName')} />
+            <Field label="Last name" required autoComplete="family-name" value={form.lastName} onChange={set('lastName')} />
+          </>
+        )}
 
-          {mode !== 'recovery' && (
-            <Field label="Email">
-              <input
-                required
-                type="email"
-                autoComplete="email"
-                value={form.email}
-                onChange={set('email')}
-                placeholder="you@ucla.edu"
-                className={FIELD}
-              />
+        {mode !== 'recovery' && (
+          <Field label="Email" required type="email" autoComplete="email" value={form.email} onChange={set('email')} />
+        )}
+
+        {mode !== 'forgot' && (
+          <div>
+            <Field
+              label={mode === 'recovery' ? 'New password' : 'Password'}
+              required
+              type={showPassword ? 'text' : 'password'}
+              autoComplete={mode === 'signin' ? 'current-password' : 'new-password'}
+              aria-describedby={mode === 'signin' ? undefined : 'password-rule'}
+              value={form.password}
+              onChange={set('password')}
+            >
+              <button
+                type="button"
+                aria-label="Show password"
+                aria-pressed={showPassword}
+                onClick={() => setShowPassword((shown) => !shown)}
+                className="absolute right-1.5 top-1.5 flex h-11 w-11 cursor-pointer items-center justify-center rounded-lg text-slate-600 hover:bg-slate-100"
+              >
+                <EyeIcon off={showPassword} />
+              </button>
             </Field>
-          )}
+            {mode !== 'signin' && (
+              <p id="password-rule" className="mt-1.5 text-base text-slate-600">
+                At least 6 characters.
+              </p>
+            )}
+          </div>
+        )}
 
-          {mode !== 'forgot' && (
-            <div>
-              <Field label={mode === 'recovery' ? 'New password' : 'Password'}>
-                <input
-                  required
-                  type={showPassword ? 'text' : 'password'}
-                  autoComplete={mode === 'signin' ? 'current-password' : 'new-password'}
-                  aria-describedby={mode === 'signin' ? undefined : 'password-rule'}
-                  value={form.password}
-                  onChange={set('password')}
-                  className={FIELD}
-                />
-              </Field>
-              {mode !== 'signin' && (
-                <p id="password-rule" className="mt-1.5 text-base text-slate-600">
-                  At least 6 characters.
-                </p>
-              )}
-              <div className="mt-2 flex flex-wrap items-center justify-between gap-x-4">
-                <label className="flex min-h-11 cursor-pointer items-center gap-2.5 text-base text-slate-700">
-                  <input
-                    type="checkbox"
-                    checked={showPassword}
-                    onChange={(event) => setShowPassword(event.target.checked)}
-                    className="h-4 w-4 accent-bruin-700"
-                  />
-                  Show password
-                </label>
-                {mode === 'signin' && (
-                  <button type="button" onClick={() => goTo('forgot')} className={LINK}>
-                    Forgot password?
-                  </button>
-                )}
-              </div>
-            </div>
-          )}
+        <Button type="submit" size="lg" disabled={busy} className="mt-1 min-h-13 w-full text-base!">
+          {busy ? 'Working…' : screen.submit}
+        </Button>
 
-          <Button type="submit" size="lg" disabled={busy} className="min-h-13 w-full rounded-full! text-base!">
-            {busy ? 'Working…' : screen.submit}
-          </Button>
-          <p className="-mt-2 text-center text-base text-slate-600">
+        <div className="flex flex-col items-center text-center text-base text-slate-600">
+          {mode === 'signin' && (
+            <button type="button" onClick={() => goTo('forgot')} className={LINK}>
+              Forgot password?
+            </button>
+          )}
+          <p>
             {screen.other.before}{' '}
             <button type="button" onClick={() => goTo(screen.other.mode)} className={LINK}>
               {screen.other.label}
             </button>
           </p>
-        </form>
-      </div>
+        </div>
+      </form>
     </main>
   )
 }
 
-function Field({ label, children }: { label: string; children: ReactNode }) {
+/**
+ * A field whose label sits inside it while it is empty, and moves up onto the
+ * border once it is focused or filled, so it can always be read. The single-space
+ * placeholder is what lets CSS tell empty from filled. A browser filling in a
+ * saved password counts as filled before React hears about it.
+ */
+function Field({ label, children, ...input }: { label: string; children?: ReactNode } & InputHTMLAttributes<HTMLInputElement>) {
+  const id = useId()
   return (
-    <label className="flex flex-col gap-2">
-      <span className="text-base font-medium text-slate-800">{label}</span>
+    <div className="relative">
+      <input
+        {...input}
+        id={id}
+        placeholder=" "
+        className={`peer h-14 w-full rounded-lg border border-slate-400 bg-white pl-4 text-base text-slate-900 outline-none transition-colors focus:border-bruin-600 focus:ring-1 focus:ring-bruin-600 ${children ? 'pr-14' : 'pr-4'}`}
+      />
+      <label
+        htmlFor={id}
+        className="pointer-events-none absolute -top-2.5 left-3 bg-white px-1 text-xs font-medium text-slate-600 transition-all peer-focus:text-bruin-700 peer-[:placeholder-shown:not(:focus):not(:autofill)]:top-4 peer-[:placeholder-shown:not(:focus):not(:autofill)]:text-base peer-[:placeholder-shown:not(:focus):not(:autofill)]:font-normal"
+      >
+        {label}
+      </label>
       {children}
-    </label>
+    </div>
+  )
+}
+
+function EyeIcon({ off }: { off: boolean }) {
+  return (
+    <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round">
+      <path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z" />
+      <circle cx="12" cy="12" r="3" />
+      {off && <path d="M4 20L20 4" />}
+    </svg>
   )
 }
