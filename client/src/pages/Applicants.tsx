@@ -660,7 +660,7 @@ function Roster({
                       {columns.map((c) => (
                         <td
                           key={c.key}
-                          className={`h-12 truncate border-b border-slate-100 px-3 py-1 text-slate-700 first:pl-6 max-xl:px-2 max-xl:first:pl-4 ${c.numeric ? 'tabular text-right xl:pr-6' : ''}`}
+                          className={`h-12 tabular truncate border-b border-slate-100 px-3 py-1 text-slate-700 first:pl-6 max-xl:px-2 max-xl:first:pl-4 ${c.numeric ? 'text-right xl:pr-6' : ''}`}
                         >
                           {cell(c.key, app)}
                         </td>
