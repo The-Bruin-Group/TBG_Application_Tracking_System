@@ -230,7 +230,7 @@ function SidebarNav({ cycle }: { cycle: Cycle | null }) {
     <>
       <div className="flex shrink-0 items-center gap-3 px-5 pt-4">
         <LogoMark className="h-11 w-11" />
-        <span className="text-base font-semibold text-slate-900">Bruin Group ATS</span>
+        <span className="app-name text-base font-semibold text-slate-900">Bruin Group ATS</span>
       </div>
 
       <nav className="force-scrollbar flex-1 space-y-6 overflow-y-auto px-3 py-5">

@@ -192,7 +192,8 @@
   }
 }
 
-/* Titles, section headings and big numbers. Set here so no screen picks its own. */
+/* Titles, section headings, big numbers and the name in the menu. Set here so no screen picks its own. */
+.app-name,
 h1,
 h2,
 .text-xl,

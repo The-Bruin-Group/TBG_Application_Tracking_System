@@ -139,8 +139,9 @@ actually in use).
 ## 4. Typography
 
 Two typefaces, five sizes and three weights. **Fraunces**, a serif, is for page titles,
-section headings and big numbers; **IBM Plex Sans** is for everything else. `index.css`
-sets Fraunces on `h1`, `h2`, `text-xl` and `text-2xl`, so a screen never chooses. Every
+section headings, big numbers and the app's name in the menu; **IBM Plex Sans** is for
+everything else. `index.css` sets Fraunces on `h1`, `h2`, `text-xl`, `text-2xl` and
+`.app-name`, so a screen never chooses. Every
 screen uses these and nothing else; `client/src/__tests__/font_scheme.test.ts` fails on
 anything outside them.
 
