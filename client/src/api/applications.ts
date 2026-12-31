@@ -137,7 +137,7 @@ export async function createApplication(
  */
 export async function updateApplication(
   applicationId: string,
-  payload: Partial<ApplicationSubmissionPayload>,
+  payload: Partial<ApplicationSubmissionPayload> & { seen_version?: string },
 ): Promise<Application> {
   return apiPatch<Application>(`/api/applications/${applicationId}`, payload)
 }

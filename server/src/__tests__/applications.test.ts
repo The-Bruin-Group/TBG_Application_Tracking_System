@@ -439,6 +439,49 @@ describe('applications: edit', () => {
     globalThis.fetch = realFetch
   })
 
+  describe('from a page that is out of date', () => {
+    const loaded = async () => ((await (await call('GET', '/api/applications/mine', APPLICANT.id)).json()) as any).version as string
+    const save = (seen_version: string | undefined, more = {}) =>
+      call('PATCH', `/api/applications/${APP_ID}`, APPLICANT.id, { ...EDIT, phone: '3105550100', ...more, seen_version })
+    beforeEach(() => Object.assign(state.app!, { first_name: 'Jo', last_name: 'Bruin', phone: '3105550100' }))
+
+    it('is refused, says nothing about a decision, and writes nothing', async () => {
+      const seen = await loaded()
+      state.app!.phone = '3105550177'
+      const res = await save(seen)
+      const body = (await res.json()) as any
+      assert.deepEqual([res.status, body.code], [409, 'stale'])
+      assert.doesNotMatch(body.detail, /decision|reject|accept|review|round|status|stage|admin/i)
+      assert.deepEqual(writes, [])
+      assert.equal((await save(await loaded())).status, 200)
+    })
+
+    // Hard rule: a refusal here would tell them that something was decided.
+    it('a decision, a round change or anything else staff do is never a reason to refuse', async () => {
+      const seen = await loaded()
+      for (const change of [
+        { status: 'rejected' }, { status: 'accepted' }, { stage: 'coffee_chat', status: 'in_progress' }, { cohort: 'senior' },
+        { decision_notified_at: OPEN }, { updated_at: OPEN },
+      ]) {
+        Object.assign(state.app!, change)
+        assert.equal(await loaded(), seen, JSON.stringify(change))
+        assert.equal((await save(seen)).status, 200, JSON.stringify(change))
+      }
+    })
+
+    it('saving what is already there is not a clash, so a lost answer can be retried', async () => {
+      const seen = await loaded()
+      state.app!.first_name = 'Joanna'
+      state.app!.middle_name = null
+      assert.equal((await save(seen, { responses: [] })).status, 200)
+    })
+
+    it('a tab from before this check still saves', async () => {
+      state.app!.phone = '3105550177'
+      assert.equal((await save(undefined)).status, 200)
+    })
+  })
+
   it('another applicant gets 404 and nothing is written', async () => {
     const res = await call('PATCH', `/api/applications/${APP_ID}`, OTHER_APPLICANT.id, EDIT)
     assert.equal(res.status, 404)
