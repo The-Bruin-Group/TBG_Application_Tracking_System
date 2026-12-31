@@ -410,7 +410,6 @@ test('two admins edit the same email', async ({ browser }) => {
 })
 
 test('an applicant edits in two tabs', async ({ browser }) => {
-  test.fail() // Known gap: a save sends every answer, so an older tab undoes what the newer one saved.
   const season = await freshSeason()
   const theo = season.person('02')
   await both(browser, theo.userId, theo.userId, '/apply', async (a, b) => {
