@@ -230,7 +230,8 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v5
         with:
-          node-version: '22.18'
+          # The same as the deploy job: wrangler needs a newer one than 22.18.
+          node-version: '22'
           cache: 'npm'
 
       - name: Install dependencies
