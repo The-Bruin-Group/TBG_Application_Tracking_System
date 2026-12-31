@@ -26,6 +26,7 @@ import {
   formatDateTime,
   formatDeadline,
 } from '../components/ui'
+import { inputClass, labelClass } from '../components/formClasses'
 import { CheckIcon } from '../components/icons'
 
 /** Showcase and final round are one step to an applicant: nobody is cut between them. */
@@ -114,12 +115,12 @@ export default function ApplicantProgress() {
             : 'Applications are not open right now. Check back when the next recruitment cycle begins.'
     return (
       <div className="mx-auto max-w-5xl">
-        <h2 className={TITLE}>Application status</h2>
+        <h1 className={TITLE}>Application status</h1>
         <section className="mt-6 rounded-2xl bg-card p-6 sm:p-7">
-          <h3 className="text-xl font-semibold tracking-tight text-slate-900">No application on file</h3>
+          <h2 className="text-xl font-semibold tracking-tight text-slate-900">No application on file</h2>
           <p className="mt-1.5 max-w-prose text-sm leading-relaxed text-slate-600">{hint}</p>
           {status === 'open' && (
-            <Button size="lg" className="mt-5 rounded-full!" onClick={() => navigate('/apply')}>
+            <Button size="lg" className="mt-5" onClick={() => navigate('/apply')}>
               Start your application
             </Button>
           )}
@@ -185,7 +186,7 @@ export default function ApplicantProgress() {
             be undone.
           </p>
 
-          <div className="rounded-lg border border-danger/30 bg-danger-bg/50 p-3 text-sm text-danger-fg space-y-1">
+          <div className="rounded-xl bg-danger-bg p-4 text-sm text-danger-fg space-y-1">
             <p className="font-semibold text-danger-fg">What will be permanently erased:</p>
             <ul className="list-disc list-inside space-y-0.5 text-sm text-danger-fg">
               <li>Your user profile and login credentials</li>
@@ -195,38 +196,38 @@ export default function ApplicantProgress() {
             </ul>
           </div>
 
-          <label className="block space-y-1 text-sm font-medium text-slate-700 pt-1">
+          <label className={`block ${labelClass}`}>
             <span>
-              To confirm, please type <strong className="font-mono text-danger">DELETE</strong> below:
+              To confirm, please type <strong className="text-danger-fg">DELETE</strong> below:
             </span>
             <input
               type="text"
               value={deleteConfirmText}
               onChange={(e) => setDeleteConfirmText(e.target.value)}
               placeholder="DELETE"
-              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-mono outline-none focus:ring-1 focus:ring-danger"
+              className={inputClass}
             />
           </label>
 
-          {deleteError && <p role="alert" className="text-sm text-danger font-medium">{deleteError}</p>}
+          {deleteError && <p role="alert" className="text-sm font-medium text-danger-fg">{deleteError}</p>}
 
           <div className="flex items-center justify-end gap-3 pt-2">
             <Button
               type="button"
-              variant="secondary"
+              variant="ghost"
               onClick={() => setDeleteModalOpen(false)}
               disabled={deletingAccount}
             >
               Cancel
             </Button>
-            <button
+            <Button
+              variant="danger"
               type="button"
               onClick={handleDeleteAccount}
               disabled={deleteConfirmText.trim() !== 'DELETE' || deletingAccount}
-              className="rounded-lg bg-danger-solid px-4 py-2 text-sm font-semibold text-white shadow-xs hover:bg-danger-solid-hover disabled:cursor-not-allowed disabled:opacity-40 transition"
             >
               {deletingAccount ? 'Deleting…' : 'Permanently delete'}
-            </button>
+            </Button>
           </div>
       </Modal>
     )
@@ -240,9 +241,9 @@ export default function ApplicantProgress() {
 
   return (
     <div className="mx-auto max-w-5xl">
-      <h2 className={TITLE}>
+      <h1 className={TITLE}>
         {`Hi ${app.first_name || app.full_name.split(' ')[0]}`}
-      </h2>
+      </h1>
       {cycle && <p className="mt-1 text-sm text-slate-600">{cycle.name}</p>}
 
       <div className="mt-6 grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_19rem]">
@@ -287,14 +288,13 @@ export default function ApplicantProgress() {
             {!isDecided && (
               <div className="mt-5 flex flex-wrap gap-3">
                 {canEdit && (
-                  <Button size="lg" className="rounded-full!" onClick={() => navigate('/apply')}>
+                  <Button size="lg" onClick={() => navigate('/apply')}>
                     Edit application
                   </Button>
                 )}
                 <Button
                   size="lg"
                   variant="secondary"
-                  className="rounded-full! shadow-none!"
                   onClick={() => {
                     setContactEmail(app.email)
                     setContactPhone(app.phone || '')
@@ -322,7 +322,7 @@ export default function ApplicantProgress() {
 
         <div className="space-y-4">
           <section className="rounded-2xl bg-card p-6">
-            <h3 className="text-base font-semibold text-slate-900">Your progress</h3>
+            <h2 className="text-base font-semibold text-slate-900">Your progress</h2>
             <Timeline app={app} decisionsReleaseAt={cycle?.decisions_release_at} />
           </section>
 
@@ -356,23 +356,23 @@ export default function ApplicantProgress() {
               consideration for the cycle.
             </p>
 
-            <label className="block space-y-1 text-sm font-medium text-slate-700">
-              Reason <span className="font-normal text-slate-500">(optional, the team can read it)</span>
+            <label className={`block ${labelClass}`}>
+              Reason <span className="font-normal text-slate-600">(optional, the team can read it)</span>
               <textarea
                 value={withdrawReason}
                 onChange={(e) => setWithdrawReason(e.target.value)}
                 placeholder="e.g. Accepted another offer, scheduling conflict, etc."
                 rows={3}
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:ring-1 focus:ring-bruin-500"
+                className={inputClass}
               />
             </label>
 
-            {withdrawError && <p role="alert" className="text-sm text-danger font-medium">{withdrawError}</p>}
+            {withdrawError && <p role="alert" className="text-sm font-medium text-danger-fg">{withdrawError}</p>}
 
             <div className="flex items-center justify-end gap-3 pt-2">
               <Button
                 type="button"
-                variant="secondary"
+                variant="ghost"
                 onClick={() => setWithdrawModalOpen(false)}
                 disabled={withdrawing}
               >
@@ -380,9 +380,9 @@ export default function ApplicantProgress() {
               </Button>
               <Button
                 type="button"
+                variant="danger"
                 onClick={handleWithdraw}
                 disabled={withdrawing}
-                className="bg-danger-solid hover:bg-danger-solid-hover text-white"
               >
                 {withdrawing ? 'Withdrawing…' : 'Confirm withdrawal'}
               </Button>
@@ -397,36 +397,36 @@ export default function ApplicantProgress() {
             <p className="text-sm text-slate-600">Keep these current so we can reach you.</p>
 
             <div className="space-y-3">
-              <label className="block space-y-1 text-sm font-medium text-slate-700">
-                Email address *
+              <label className={`block ${labelClass}`}>
+                Email address
                 <input
                   required
                   type="email"
                   value={contactEmail}
                   onChange={(e) => setContactEmail(e.target.value)}
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:ring-1 focus:ring-bruin-500"
+                  className={inputClass}
                 />
               </label>
 
-              <label className="block space-y-1 text-sm font-medium text-slate-700">
-                Phone number{fieldEnabled(cycle?.field_config, 'phone') && ' *'}
+              <label className={`block ${labelClass}`}>
+                Phone number{!fieldEnabled(cycle?.field_config, 'phone') && ' (optional)'}
                 <input
                   required={fieldEnabled(cycle?.field_config, 'phone')}
                   type="tel"
                   value={contactPhone}
                   onChange={(e) => setContactPhone(e.target.value)}
                   placeholder="(310) 555-0100"
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:ring-1 focus:ring-bruin-500"
+                  className={inputClass}
                 />
               </label>
             </div>
 
-            {contactError && <p role="alert" className="text-sm text-danger font-medium">{contactError}</p>}
+            {contactError && <p role="alert" className="text-sm font-medium text-danger-fg">{contactError}</p>}
 
             <div className="flex items-center justify-end gap-3 pt-2">
               <Button
                 type="button"
-                variant="secondary"
+                variant="ghost"
                 onClick={() => setContactModalOpen(false)}
                 disabled={savingContact}
               >
@@ -500,7 +500,7 @@ function Timeline({
 function Message({ title, className = '', children }: { title: string; className?: string; children: ReactNode }) {
   return (
     <div className={`mt-4 max-w-prose ${className || 'text-slate-700'}`}>
-      <h3 className={`text-base font-semibold ${className ? '' : 'text-slate-900'}`}>{title}</h3>
+      <h2 className={`text-base font-semibold ${className ? '' : 'text-slate-900'}`}>{title}</h2>
       <p className="mt-1 text-sm leading-relaxed">{children}</p>
     </div>
   )

@@ -340,6 +340,14 @@ export function CopyIcon({ className }: IconProps) {
   )
 }
 
+export function PlusIcon(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <path d="M12 5v14M5 12h14" />
+    </Svg>
+  )
+}
+
 export function PlusCircleIcon({ className }: IconProps) {
   return (
     <Svg className={className}>

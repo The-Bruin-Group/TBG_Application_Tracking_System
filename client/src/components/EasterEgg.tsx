@@ -199,11 +199,11 @@ export function EarnedEasterEgg({
       role="dialog"
       aria-modal="true"
       aria-label={heading}
-      className="fixed inset-0 z-50 flex flex-col items-center justify-center gap-6 bg-black/40 backdrop-blur-xs p-4 animate-in fade-in duration-300"
+      className="fixed inset-0 z-50 flex flex-col items-center justify-center gap-6 bg-black/70 backdrop-blur-xs p-4 animate-in fade-in duration-300"
     >
       <div className="text-center">
         <h2 className="text-2xl font-semibold text-white drop-shadow-sm">{heading}</h2>
-        <p className="mt-1 text-sm font-medium text-white/80">{subheading}</p>
+        <p className="mt-1 text-sm font-medium text-white">{subheading}</p>
       </div>
 
       <button

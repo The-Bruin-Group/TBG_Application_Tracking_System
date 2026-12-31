@@ -8,6 +8,8 @@ export interface Step {
   state: 'complete' | 'active' | 'upcoming'
   /** A second line: a count, a date, or a link. */
   note?: ReactNode
+  /** Makes the label a button that opens the step. */
+  onOpen?: () => void
   /** More under the step, like the active round's phases. */
   children?: ReactNode
 }
@@ -23,7 +25,15 @@ export default function Steps({ steps, vertical = false }: { steps: Step[]; vert
       {steps.map((step, i) => {
         const text = (
           <>
-            <div className={step.state === 'active' ? 'font-semibold text-slate-900' : 'text-slate-700'}>{step.label}</div>
+            <div className={step.state === 'active' ? 'font-semibold text-slate-900' : 'text-slate-700'}>
+              {step.onOpen ? (
+                <button type="button" onClick={step.onOpen} className="-my-2 cursor-pointer py-2 text-left hover:underline hover:underline-offset-4">
+                  {step.label}
+                </button>
+              ) : (
+                step.label
+              )}
+            </div>
             {step.note && <div className="text-xs text-slate-600">{step.note}</div>}
             {step.children}
           </>

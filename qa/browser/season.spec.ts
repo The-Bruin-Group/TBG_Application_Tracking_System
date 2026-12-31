@@ -44,15 +44,14 @@ const cycleNow = async () => ok(await db.from('cycles').select('current_stage, c
 const row = async (p: Person) => ok(await db.from('applications').select('stage, status').eq('id', p.appId).single()) as { stage: string; status: string }
 
 const phase = (browser: Browser, name: 'Grading' | 'Deliberation' | 'Closed') => as(browser, season.admin, '/cycles', async (page) => {
-  const line = page.getByRole('listitem').filter({ has: page.getByRole('button', { name: 'Set phase' }) }).filter({ hasText: name })
-  await line.first().getByRole('button', { name: 'Set phase' }).click()
+  await page.getByRole('radio', { name: new RegExp(`^${name}`) }).check()
   await page.getByRole('button', { name: 'Confirm', exact: true }).click()
   if (name === 'Closed') await page.getByRole('button', { name: 'Stay on Cycles' }).click()
   await expect.poll(async () => (await cycleNow()).current_phase).toBe(name.toLowerCase())
 })
 const nextRound = (browser: Browser, name: string, stage: string) => as(browser, season.admin, '/cycles', async (page) => {
-  await page.getByRole('button', { name: 'Advance round' }).click()
   await page.getByRole('button', { name: `Move to ${name}` }).click()
+  await page.getByRole('button', { name: 'Confirm move' }).click()
   await expect.poll(cycleNow).toEqual({ current_stage: stage, current_phase: 'setup' })
 })
 
@@ -80,8 +79,8 @@ test('someone applies', async ({ browser }) => {
       await page.getByRole('button', { name: 'Start your application' }).click()
     })
     await test.step('the form refuses to go on without what it needs', async () => {
-      await page.getByRole('button', { name: 'Continue →' }).click()
-      await expect(page.getByRole('heading', { name: 'Step 1' })).toBeVisible()
+      await page.getByRole('button', { name: 'Continue' }).click()
+      await expect(page.getByRole('heading', { name: 'Background & Academics' })).toBeVisible()
       await expect(page.locator('[aria-invalid=true]').first()).toBeVisible()
     })
     await fillForm(page)

@@ -68,7 +68,7 @@ function CandidateScoreCard({
     <Card className="min-w-0 px-7 py-6">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
         <Avatar name={app.full_name} headshotUrl={app.headshot_thumb_url} />
-        <div className="min-w-0 flex-1 basis-40">
+        <div className="min-w-0 flex-1 basis-32">
           <h3 className="truncate text-sm font-semibold text-slate-900">{app.full_name}</h3>
           {meta && <p className="text-sm text-slate-600">{meta}</p>}
         </div>
@@ -251,10 +251,10 @@ export function GroupScoresheet({
   return (
     <div className="space-y-4">
       {headingSlots.progress &&
-        createPortal(`${groupLabel} · ${submittedCount} of ${rows.length} submitted · saves as you go`, headingSlots.progress)}
+        createPortal(`${groupLabel} · saves as you go`, headingSlots.progress)}
       {headingSlots.actions &&
         createPortal(
-          <div className="flex items-center gap-2">
+          <div className="flex max-w-[calc(100vw-2rem)] items-center gap-2">
             {groupPicker}
             {!rubricBeside && (
               <Button variant="secondary" onClick={() => setRubricOpen(true)} className="shrink-0">

@@ -3,8 +3,9 @@ import { answersProblem, combineProblems, filesProblem, profileProblem, selected
 import { isFieldName, questionKey, type FieldName } from '../../lib/formLayout'
 import { countWords } from '../../lib/wordCount'
 import { HEAR_ABOUT_LABELS, STANDING_LABELS, type FormStep } from '../../types'
-import { CheckIcon } from '../icons'
-import { Card } from '../ui'
+import { ChevronRightIcon } from '../icons'
+import Steps, { type Step } from '../Steps'
+import { Card, linkClass, Meter } from '../ui'
 import { FormField, fieldLabel, fieldSpan, type FormHandlers, type FormValues } from './FormField'
 
 /** What stops this step being finished, or null. */
@@ -50,74 +51,70 @@ export function ApplicantForm({
   footer: ReactNode
 } & FormHandlers) {
   const step = steps[current]
+  const total = steps.length + 1
+  const titles = [...steps.map((s) => s.title || 'Untitled step'), 'Review & Submit']
+  const track = titles.map((label, i): Step => ({
+    key: steps[i]?.id ?? 'review',
+    label,
+    state: i === current ? 'active' : i < steps.length && done(i) ? 'complete' : 'upcoming',
+    // Also when it can't open yet: `onStep` then says what is unfinished.
+    onOpen: () => onStep(i),
+  }))
   return (
     <div className="@container space-y-6">
-      <div className="grid grid-cols-[repeat(auto-fit,minmax(9.5rem,1fr))] gap-2">
-        {[...steps.map((s) => s.title), 'Review & Submit'].map((title, i) => {
-          const isCurrent = i === current
-          const isDone = i < steps.length && done(i)
-          return (
-            <button
-              key={i}
-              type="button"
-              aria-current={isCurrent ? 'step' : undefined}
-              onClick={() => onStep(i)}
-              className={`flex items-center gap-3 rounded-xl border p-3 text-left transition-all ${canOpen(i) ? '' : 'opacity-70'} ${
-                isCurrent
-                  ? 'border-bruin-600 bg-bruin-50/60 ring-2 ring-bruin-500/20'
-                  : isDone
-                    ? 'border-success/30 bg-success-bg/40 hover:bg-success-bg/80'
-                    : 'border-slate-200 bg-card'
-              }`}
-            >
-              <span
-                className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-xs font-semibold ${
-                  isCurrent ? 'bg-selected text-white' : isDone ? 'bg-success-solid text-white' : 'bg-slate-100 text-slate-600'
-                }`}
-              >
-                {isDone && !isCurrent ? <CheckIcon className="h-4 w-4" /> : i + 1}
-              </span>
-              <span className={`min-w-0 text-xs font-semibold ${isCurrent ? 'text-bruin-900' : 'text-slate-700'}`}>
-                {title || 'Untitled step'}
-              </span>
-            </button>
-          )
-        })}
-      </div>
+      <Card className="hidden px-7 py-6 @xl:block">
+        <Steps steps={track} />
+      </Card>
+      {/* No room for the row, so it folds into a list. */}
+      <Card className="px-5 @xl:hidden">
+        <details key={current} className="group">
+          <summary className="cursor-pointer list-none py-4 [&::-webkit-details-marker]:hidden">
+            <span className="flex items-center justify-between text-sm font-semibold text-slate-900">
+              Step {current + 1} of {total}
+              <ChevronRightIcon className="h-4 w-4 text-slate-600 transition-transform group-open:rotate-90" />
+            </span>
+            <span className="my-2 block">
+              <Meter value={current + 1} total={total} label={`Step ${current + 1} of ${total}`} />
+            </span>
+            {current < steps.length && <span className="text-sm text-slate-600">Next: {titles[current + 1]}</span>}
+          </summary>
+          <div className="pb-5">
+            <Steps vertical steps={track} />
+          </div>
+        </details>
+      </Card>
 
       {notice}
 
-      <Card className="space-y-6 px-4 py-6 @lg:px-6">
-        <div className="border-b border-slate-100 pb-3">
-          <h3 className="text-base font-semibold text-slate-900">
-            Step {current + 1}: {step ? step.title || 'Untitled step' : 'Review & Submit'}
-          </h3>
-          <p className="text-xs text-slate-500">{step ? step.description : 'Check everything below before you submit.'}</p>
+      <Card className="space-y-6 px-5 py-6 @xl:px-7">
+        <div>
+          <p className="hidden text-sm text-slate-600 @xl:block">
+            Step {current + 1} of {total}
+          </p>
+          <h2 className="text-xl font-semibold text-slate-900">{titles[current]}</h2>
+          <p className="mt-1 text-base text-slate-700">{step ? step.description : 'Check everything before you submit.'}</p>
         </div>
 
         {step ? (
-          <div className="grid grid-cols-6 gap-x-4 gap-y-5">
+          <div className="grid grid-cols-6 gap-x-5 gap-y-5">
             {step.fields.map((name) => (
               <div key={name} className={fieldSpan(name)}>
-                <FormField
-                  name={name}
-                  values={values}
-                  problem={problems?.[name]}
-                  {...on}
-                />
+                <FormField name={name} values={values} problem={problems?.[name]} {...on} />
               </div>
             ))}
           </div>
         ) : (
           <>
-            {steps.map((s, i) => (
-              <ReviewStep key={s.id} step={s} number={i + 1} values={values} onEdit={() => onStep(i)} />
-            ))}
+            <div className="divide-y divide-slate-200">
+              {steps.map((s, i) => (
+                <ReviewStep key={s.id} step={s} values={values} onEdit={() => onStep(i)} />
+              ))}
+            </div>
             {confirm}
           </>
         )}
-        {footer}
       </Card>
+      {footer}
     </div>
   )
 }
@@ -148,49 +145,34 @@ function fieldValue(name: FieldName, { form }: FormValues): string {
   }
 }
 
-function ReviewStep({
-  step,
-  number,
-  values,
-  onEdit,
-}: {
-  step: FormStep
-  number: number
-  values: FormValues
-  onEdit: () => void
-}) {
+function ReviewStep({ step, values, onEdit }: { step: FormStep; values: FormValues; onEdit: () => void }) {
+  const title = step.title || 'Untitled step'
   return (
-    <section className="space-y-3 rounded-xl border border-slate-200 bg-card p-4 @lg:p-5">
-      <div className="flex items-center justify-between gap-3 border-b border-slate-100 pb-2.5">
-        <h4 className="text-sm font-semibold text-slate-900">
-          {number}. {step.title || 'Untitled step'}
-        </h4>
-        <button
-          type="button"
-          onClick={onEdit}
-          className="shrink-0 text-xs font-semibold text-bruin-700 hover:text-bruin-900 hover:underline"
-        >
-          Edit step {number}
+    <section className="space-y-4 py-6 first:pt-0">
+      <div className="flex items-center justify-between gap-3">
+        <h3 className="text-base font-semibold text-slate-900">{title}</h3>
+        <button type="button" onClick={onEdit} aria-label={`Edit ${title}`} className={linkClass}>
+          Edit
         </button>
       </div>
-      <dl className="grid gap-x-4 gap-y-3 text-xs @lg:grid-cols-3">
+      <dl className="grid gap-x-5 gap-y-4 @xl:grid-cols-2">
         {step.fields.map((name) => {
           const q = values.questions.find((x) => x.key === questionKey(name))
           const answer = q ? (values.responses[q.id] ?? '') : isFieldName(name) ? fieldValue(name, values) : ''
           return (
-            <div key={name} className={`min-w-0 break-words ${q ? '@lg:col-span-3' : ''}`}>
-              <dt className="flex justify-between gap-3 text-slate-500">
+            <div key={name} className={`min-w-0 break-words ${q ? '@xl:col-span-2' : ''}`}>
+              <dt className="flex justify-between gap-3 text-sm text-slate-600">
                 {q ? q.prompt : isFieldName(name) && fieldLabel(name, values)}
                 {q?.type === 'text' && (
-                  <span className="shrink-0">
+                  <span className="tabular shrink-0">
                     {countWords(answer)}
                     {q.word_limit ? ` / ${q.word_limit}` : ''} words
                   </span>
                 )}
               </dt>
-              <dd className={`mt-0.5 whitespace-pre-wrap text-slate-800 ${q?.type === 'text' ? 'leading-relaxed' : 'font-semibold'}`}>
+              <dd className="mt-0.5 text-base whitespace-pre-wrap text-slate-900">
                 {(q?.type === 'checkbox' ? selectedOptions(answer).join(', ') : answer) || (
-                  <span className="font-normal italic text-slate-500">Not answered</span>
+                  <span className="text-slate-600">Not answered</span>
                 )}
               </dd>
             </div>

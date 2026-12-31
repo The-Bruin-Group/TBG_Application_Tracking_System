@@ -31,12 +31,12 @@ export function FormPreview({
   }
 
   return (
-    <div className="mx-auto max-w-4xl space-y-5">
+    <div className="mx-auto max-w-[800px] space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="text-xs text-slate-600">
+        <p className="text-sm text-slate-600">
           This is what applicants see. You can fill it in, and nothing is saved.
         </p>
-        <div className="flex rounded-lg bg-bruin-100 p-0.5 text-xs font-medium text-slate-700">
+        <div className="flex rounded-lg bg-bruin-100 p-0.5 text-sm font-medium text-slate-700">
           {[false, true].map((p) => (
             <button
               key={String(p)}
@@ -52,8 +52,8 @@ export function FormPreview({
       </div>
       <div className={`mx-auto space-y-6 ${phone ? 'max-w-[390px]' : ''}`}>
         <SectionHeading
-          title="Submit your application"
-          subtitle={`Complete the ${steps.length + 1} steps below by ${formatDeadline(cycle.applications_close_at)} to apply to The Bruin Group.`}
+          title="Your application"
+          subtitle={`Due ${formatDeadline(cycle.applications_close_at)}`}
         />
         <ApplicantForm
           steps={steps}
@@ -66,12 +66,12 @@ export function FormPreview({
           onAnswer={(id, answer) => setResponses((prev) => ({ ...prev, [id]: answer }))}
           onFile={(kind, file) => setForm((prev) => ({ ...prev, [`${kind}_filename`]: file.name }))}
           footer={
-            <div className="flex justify-between gap-3 border-t border-slate-100 pt-4">
+            <div className="flex justify-between gap-3">
               <div>
-                {current > 0 && <Button variant="secondary" onClick={() => go(current - 1)}>← Back</Button>}
+                {current > 0 && <Button variant="secondary" onClick={() => go(current - 1)}>Back</Button>}
               </div>
               {current < steps.length ? (
-                <Button onClick={() => go(current + 1)}>Continue →</Button>
+                <Button onClick={() => go(current + 1)}>Continue</Button>
               ) : (
                 <Button disabled>Submit Application</Button>
               )}

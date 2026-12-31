@@ -1,5 +1,6 @@
 import { useState } from 'react'
-import { Card } from '../components/ui'
+import { Card, SectionHeading } from '../components/ui'
+import { ChevronLeftIcon, ChevronRightIcon } from '../components/icons'
 
 import dogGif from '../assets/dog.gif'
 import satvikImg from '../assets/satvik.jpeg'
@@ -15,7 +16,13 @@ import lilhariImg from '../assets/lil-hari.jpg'
 import factsImg from '../assets/facts.jpg'
 import { EasterEgg } from '../components/EasterEgg'
 
-const FAQS = [
+interface Faq {
+  question: string
+  answer: string
+  images: string[]
+}
+
+const FAQS: Faq[] = [
   {
     question: "Hey something seems broken, what should I do and who should I report it to?",
     answer: "Say Wallahi 😿",
@@ -28,12 +35,12 @@ const FAQS = [
   {
     question: "This system sucks and is hella butt, why would we ever use it?",
     answer: "Say that again to this face 😡",
-    image: rishvikImg
+    images: [rishvikImg]
   },
   {
     question: "These guys in coffee chats are acting like bots, what should I do?",
     answer: "Should have pregamed it 🤷",
-    image: lilhariImg
+    images: [lilhariImg]
   },
   {
     question: "I'm having trouble deciding between candidates as everyone seems so qualified, what should I do?",
@@ -48,98 +55,51 @@ const FAQS = [
   {
     question: "I have been assigned nearly 100 comparisons and delibs start in an hour, what should I do?",
     answer: "You're cooked buddy",
-    image: nitaImg
+    images: [nitaImg]
   },
   {
     question: "Hey dev team I have this really cool feature idea that will really improve the experience of the ATS, can I slack it to you?",
     answer: "",
-    image: factsImg
+    images: [factsImg]
   }
 ];
 
-function FaqItem({ faq }: { faq: any }) {
-  const [currentImageIndex, setCurrentImageIndex] = useState(0)
-  
-  // Normalize images: accept either 'images' array or 'image' string
-  const imageList = faq.images ? faq.images : (faq.image ? [faq.image] : [])
-  const hasImages = imageList.length > 0
-  
-  const handlePrev = (e: React.MouseEvent) => {
-    e.preventDefault()
-    setCurrentImageIndex(prev => prev > 0 ? prev - 1 : imageList.length - 1)
-  }
-  
-  const handleNext = (e: React.MouseEvent) => {
-    e.preventDefault()
-    setCurrentImageIndex(prev => prev < imageList.length - 1 ? prev + 1 : 0)
-  }
+function FaqItem({ faq }: { faq: Faq }) {
+  const [at, setAt] = useState(0)
+  const many = faq.images.length > 1
+  const turn = (by: number) => setAt((at + by + faq.images.length) % faq.images.length)
+  const arrow = 'shrink-0 cursor-pointer rounded-full p-3 text-slate-700 hover:bg-slate-100'
 
   return (
-    <Card className="p-0 shadow-sm border border-slate-200 overflow-hidden">
-      <details className="group">
-        <summary className="flex cursor-pointer list-none items-center justify-between p-5 font-medium text-slate-900 [&::-webkit-details-marker]:hidden">
-          <span className="flex items-start gap-2">
-            <span className="text-bruin-800 font-semibold">Q.</span>
-            {faq.question}
-          </span>
-          <span className="transition-transform duration-200 group-open:rotate-180">
-            <svg className="h-5 w-5 text-slate-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
-            </svg>
-          </span>
-        </summary>
-        <div className="px-5 pb-5 text-sm text-slate-600 border-t border-slate-100">
-          <div className="ml-6 pt-2 whitespace-pre-wrap">
-            {faq.answer}
+    <details className="group">
+      <summary className="flex cursor-pointer list-none items-center justify-between gap-4 py-4 text-base font-medium text-slate-900 [&::-webkit-details-marker]:hidden">
+        {faq.question}
+        <ChevronRightIcon className="h-4 w-4 shrink-0 text-slate-600 transition-transform group-open:rotate-90" />
+      </summary>
+      <div className="pb-5">
+        {faq.answer && <p className="text-base text-slate-700">{faq.answer}</p>}
+        <div className="mt-3 flex items-center gap-2">
+          {many && (
+            <button type="button" onClick={() => turn(-1)} className={arrow} aria-label="Previous image">
+              <ChevronLeftIcon />
+            </button>
+          )}
+          <div className="flex min-w-0 flex-1 flex-col items-center gap-2">
+            <img src={faq.images[at]} alt="" className="max-h-[500px] max-w-full rounded-lg object-contain" />
+            {many && (
+              <p className="text-sm text-slate-600">
+                {at + 1} of {faq.images.length}
+              </p>
+            )}
           </div>
-          {hasImages && (
-            <div className="ml-6 mt-4 flex items-center gap-3">
-              {imageList.length > 1 && (
-                <button 
-                  onClick={handlePrev} 
-                  className="shrink-0 flex items-center justify-center h-8 w-8 bg-card hover:bg-slate-50 text-slate-800 rounded-full shadow-sm border border-slate-200 transition-colors cursor-pointer"
-                  aria-label="Previous image"
-                >
-                  <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7"/>
-                  </svg>
-                </button>
-              )}
-              
-              <div className="relative flex-1 flex justify-center bg-slate-50/50 rounded-lg border border-slate-200/50 overflow-hidden">
-                <img 
-                  src={imageList[currentImageIndex]} 
-                  alt="FAQ visual"
-                  className="max-w-full h-auto max-h-[500px] object-contain rounded-lg"
-                />
-                {imageList.length > 1 && (
-                  <div className="absolute bottom-3 inset-x-0 flex justify-center gap-1.5">
-                    {imageList.map((_: any, i: number) => (
-                      <span 
-                        key={i} 
-                        className={`block h-1.5 w-1.5 rounded-full transition-colors shadow-sm ${i === currentImageIndex ? 'bg-bruin-500' : 'bg-slate-300'}`} 
-                      />
-                    ))}
-                  </div>
-                )}
-              </div>
-
-              {imageList.length > 1 && (
-                <button 
-                  onClick={handleNext} 
-                  className="shrink-0 flex items-center justify-center h-8 w-8 bg-card hover:bg-slate-50 text-slate-800 rounded-full shadow-sm border border-slate-200 transition-colors cursor-pointer"
-                  aria-label="Next image"
-                >
-                  <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7"/>
-                  </svg>
-                </button>
-              )}
-            </div>
+          {many && (
+            <button type="button" onClick={() => turn(1)} className={arrow} aria-label="Next image">
+              <ChevronRightIcon />
+            </button>
           )}
         </div>
-      </details>
-    </Card>
+      </div>
+    </details>
   )
 }
 
@@ -147,79 +107,42 @@ function FaqItem({ faq }: { faq: any }) {
 const ADMIN_VIDEO_ID = '4DdRS9r098Y'
 const MEMBER_VIDEO_ID = 'bUIuCsX1z_Y'
 
-function isRealVideoId(id: string) {
-  return Boolean(id && !id.includes('YOUTUBE_VIDEO_ID'))
-}
-
-function VideoEmbedCard({ videoId, title }: { videoId: string; title: string }) {
-  if (isRealVideoId(videoId)) {
-    return (
-      <Card className="overflow-hidden p-0 shadow-sm border border-slate-200">
-        <div className="aspect-video w-full bg-slate-50 flex items-center justify-center relative">
-          <iframe
-            src={`https://www.youtube.com/embed/${videoId}?rel=0`}
-            title={title}
-            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-            allowFullScreen
-            className="absolute inset-0 w-full h-full border-0 [color-scheme:light]"
-          />
-        </div>
-      </Card>
-    )
-  }
-
+function VideoCard({ videoId, title }: { videoId: string; title: string }) {
   return (
-    <Card className="overflow-hidden p-0 shadow-sm border border-slate-200">
-      <div className="aspect-video w-full bg-slate-50/80 flex flex-col items-center justify-center p-6 text-center">
-        <div className="flex h-12 w-12 items-center justify-center rounded-full bg-slate-200/70 text-slate-500 mb-3">
-          <svg className="h-6 w-6 ml-0.5" viewBox="0 0 24 24" fill="currentColor">
-            <path d="M8 5v14l11-7z" />
-          </svg>
-        </div>
-        <p className="text-sm font-semibold text-slate-800">{title}</p>
-        <p className="mt-1 text-xs text-slate-500">Walkthrough video coming soon</p>
-      </div>
+    <Card className="overflow-hidden">
+      <iframe
+        src={`https://www.youtube.com/embed/${videoId}?rel=0`}
+        title={title}
+        allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+        allowFullScreen
+        className="block aspect-video w-full border-0 bg-slate-100 [color-scheme:light]"
+      />
+      <h2 className="px-6 py-4 text-base font-semibold text-slate-900">{title}</h2>
     </Card>
   )
 }
 
 export default function Help() {
-
   return (
-    <div className="space-y-7 relative pb-8">
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-slate-900">
-            Help (Me) Center
-          </h1>
-          <p className="mt-1 text-sm text-slate-500">
-            Learn how to navigate this super-duper awesome Applicant Tracking System!
-          </p>
-        </div>
-      </div>
-      
-      {/* Video Placeholders */}
-      <section className="space-y-3">
-        <h2 className="text-xs font-semibold text-slate-500">
-          Walkthroughs
-        </h2>
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <VideoEmbedCard videoId={ADMIN_VIDEO_ID} title="Admin Walkthrough" />
-          <VideoEmbedCard videoId={MEMBER_VIDEO_ID} title="Member Walkthrough" />
-        </div>
-      </section>
+    <div className="space-y-6 pb-8">
+      <SectionHeading
+        title="Help (Me) Center"
+        subtitle="Learn how to navigate this super-duper awesome Applicant Tracking System!"
+      />
 
-      {/* FAQs */}
-      <section className="space-y-3">
-        <h2 className="text-xs font-semibold text-slate-500">
-          FAQ
-        </h2>
-        <div className="space-y-3">
-          {FAQS.map((faq, index) => (
-            <FaqItem key={index} faq={faq} />
+      <div className="grid gap-6 md:grid-cols-2">
+        <VideoCard videoId={MEMBER_VIDEO_ID} title="Member walkthrough" />
+        <VideoCard videoId={ADMIN_VIDEO_ID} title="Admin walkthrough" />
+      </div>
+
+      <Card className="px-7 pt-6 pb-2">
+        <h2 className="text-xl font-semibold text-slate-900">Questions</h2>
+        <div className="mt-2 divide-y divide-slate-100">
+          {FAQS.map((faq) => (
+            <FaqItem key={faq.question} faq={faq} />
           ))}
         </div>
-      </section>
+      </Card>
 
       <EasterEgg
         image={surpriseImg}

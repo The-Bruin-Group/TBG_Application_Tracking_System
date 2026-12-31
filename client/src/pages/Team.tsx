@@ -10,12 +10,16 @@ import {
   setUserRole,
   type PromotableUser,
 } from '../api/team'
-import { Avatar, Button, Card, SectionHeading, Spinner } from '../components/ui'
+import { ActionMessage } from '../components/ActionMessage'
+import { DataTable, PersonCell, type TableColumn } from '../components/DataTable'
+import { inputClass, labelClass } from '../components/formClasses'
+import { PlusIcon, XIcon } from '../components/icons'
+import { Avatar, Button, Dialog, LoadError, LoadWarning, Modal, SearchBox, SectionHeading, Spinner, Tag } from '../components/ui'
 import { getSignedAvatarUrls } from '../lib/avatars'
 
-const ASSIGNABLE: { value: Role; label: string; blurb: string }[] = [
-  { value: 'admin', label: 'Admin', blurb: 'Runs the cycle and grades anyone' },
-  { value: 'member', label: 'Club member', blurb: 'Grades only their assigned applicants' },
+const ASSIGNABLE: { value: Role; label: string }[] = [
+  { value: 'admin', label: 'Admin' },
+  { value: 'member', label: 'Club member' },
 ]
 
 /**
@@ -44,6 +48,8 @@ export default function Team() {
   // The banner renders this as text; useQuery hands back an Error.
   const error = teamError instanceof Error ? teamError.message : null
 
+  const [search, setSearch] = useState('')
+  const [adding, setAdding] = useState(false)
   const [saving, setSaving] = useState<string | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
   /** Whose club access is about to be taken away. */
@@ -93,196 +99,198 @@ export default function Team() {
     refetch()
   }
 
+  const memberCount = rows.length - adminCount
+  const term = search.trim().toLowerCase()
+  const shown = rows.filter(({ user }) => `${user.full_name} ${user.email}`.toLowerCase().includes(term))
+  const removingRow = rows.find((r) => r.user.id === removing)
+  const editingRow = rows.find((r) => r.user.id === editing)
+
+  const columns: TableColumn<(typeof rows)[number]>[] = [
+    {
+      key: 'name',
+      label: 'Name',
+      cell: ({ user }) => (
+        <PersonCell
+          name={user.full_name}
+          detail={user.id === me.id ? `${user.email} · you` : user.email}
+          photo={user.avatar_path ? avatarUrls.get(user.avatar_path) : null}
+        />
+      ),
+    },
+    {
+      key: 'role',
+      label: 'Role',
+      cell: ({ user }) => {
+        const isMe = user.id === me.id
+        const locked = isMe || (user.role === 'admin' && adminCount <= 1)
+        return (
+          <>
+            <select
+              value={user.role}
+              disabled={locked || saving === user.id}
+              onChange={(e) => {
+                const role = e.target.value as Role
+                if (role === 'applicant') setRemoving(user.id)
+                else void changeRole(user.id, role)
+              }}
+              aria-label={`Role for ${user.full_name}`}
+              className={`${inputClass} mt-0! w-48! text-sm!`}
+            >
+              {ASSIGNABLE.map((r) => (
+                <option key={r.value} value={r.value}>
+                  {r.label}
+                </option>
+              ))}
+              <option value="applicant">Remove club access</option>
+            </select>
+            {locked && (
+              <p className="mt-1 text-xs text-slate-600">
+                {isMe ? 'Another admin can change your role' : 'The only admin'}
+              </p>
+            )}
+          </>
+        )
+      },
+    },
+    {
+      key: 'rename',
+      label: '',
+      numeric: true,
+      cell: ({ user }) => (
+        <Button
+          variant="ghost"
+          size="sm"
+          aria-label={`Rename ${user.full_name}`}
+          onClick={() => {
+            setActionError(null)
+            setEditing(user.id)
+            setEditName({ first: user.first_name ?? '', last: user.last_name ?? '' })
+          }}
+        >
+          Rename
+        </Button>
+      ),
+    },
+  ]
+  // Only the resume round hands out work to count.
+  if (cycle?.current_stage === 'application') {
+    columns.splice(1, 0, {
+      key: 'done',
+      label: 'Reviews done',
+      numeric: true,
+      cell: ({ assigned, complete }) => (assigned ? `${complete} of ${assigned}` : '–'),
+    })
+  }
+
   return (
     <div className="space-y-6">
       <SectionHeading
         title="Team & Access"
-        subtitle="Roles and access"
+        subtitle={
+          team &&
+          `${adminCount} ${adminCount === 1 ? 'admin' : 'admins'} and ${memberCount} club ${memberCount === 1 ? 'member' : 'members'}`
+        }
+        action={
+          <Button onClick={() => setAdding(true)}>
+            <PlusIcon /> Add someone
+          </Button>
+        }
       />
 
-      {(error || actionError) && (
-        <Card className="border-danger/30 bg-danger-bg">
-          <p className="text-sm text-danger-fg">{actionError ?? error}</p>
-        </Card>
+      {actionError && !editing && <ActionMessage text={actionError} failed />}
+
+      {error && !team ? (
+        <LoadError title="Couldn’t load the team" hint={error} onRetry={() => void refetch()} />
+      ) : loading ? (
+        <Spinner label="Loading team" />
+      ) : (
+        <>
+          {error && <LoadWarning onRetry={() => void refetch()}>Couldn’t check for changes to the team.</LoadWarning>}
+          <SearchBox label="Search the team" value={search} onChange={setSearch} placeholder="Search the team" />
+          {shown.length > 0 ? (
+            <DataTable label="Team" columns={columns} rows={shown} rowKey={(r) => r.user.id} />
+          ) : (
+            <p className="text-sm text-slate-600">{term ? 'Nobody on the team matches that.' : 'Nobody has a club role yet.'}</p>
+          )}
+          <p className="text-sm text-slate-600">
+            Admins run the cycle and can grade anyone. Club members grade only who they’re given. To add someone, they
+            first need to create an account.
+          </p>
+        </>
       )}
 
-      <div className="grid gap-4 sm:grid-cols-2">
-        {ASSIGNABLE.map((role) => (
-          <Card key={role.value} className="px-5 py-4">
-            <div className="flex items-baseline justify-between">
-              <span className="text-sm font-semibold text-slate-900">{role.label}</span>
-              <span className="tabular text-2xl font-semibold text-slate-900">
-                {rows.filter((r) => r.user.role === role.value).length}
-              </span>
+      {adding && (
+        <Dialog label="Add someone" onClose={() => setAdding(false)} className="flex max-h-full max-w-xl flex-col p-7">
+          <PromoteExistingForm onPromoted={refetch} onClose={() => setAdding(false)} />
+        </Dialog>
+      )}
+
+      {editingRow && (
+        <Modal title={`Rename ${editingRow.user.full_name}`} onClose={() => setEditing(null)}>
+          <form
+            className="space-y-4"
+            onSubmit={(e) => {
+              e.preventDefault()
+              void saveName(editingRow.user.id)
+            }}
+          >
+            <label className={`${labelClass} block`}>
+              First name
+              <input
+                autoFocus
+                value={editName.first}
+                onChange={(e) => setEditName({ ...editName, first: e.target.value })}
+                className={inputClass}
+              />
+            </label>
+            <label className={`${labelClass} block`}>
+              Last name (optional)
+              <input
+                value={editName.last}
+                onChange={(e) => setEditName({ ...editName, last: e.target.value })}
+                className={inputClass}
+              />
+            </label>
+            {actionError && (
+              <p role="alert" className="text-sm text-danger-fg">
+                {actionError}
+              </p>
+            )}
+            <div className="flex justify-end gap-2">
+              <Button type="button" variant="ghost" onClick={() => setEditing(null)}>
+                Cancel
+              </Button>
+              <Button type="submit" disabled={!editName.first.trim() || saving === editingRow.user.id}>
+                {saving === editingRow.user.id ? 'Saving…' : 'Save'}
+              </Button>
             </div>
-            <p className="mt-0.5 text-xs text-slate-500">{role.blurb}</p>
-          </Card>
-        ))}
-      </div>
+          </form>
+        </Modal>
+      )}
 
-      {/* ---- promote an existing account --------------------------------- */}
-      <Card className="px-0 py-0">
-        <div className="border-b border-slate-200 px-5 py-4">
-          <h3 className="text-base font-semibold text-slate-900">Add an existing member</h3>
-          <p className="text-sm text-slate-500">
-            Find an account below and give them a club role.
-          </p>
-        </div>
-
-        <PromoteExistingForm onPromoted={refetch} />
-      </Card>
-
-      {/* ---- the roster -------------------------------------------------- */}
-      <Card className="px-0 py-0">
-        <div className="border-b border-slate-200 px-5 py-4">
-          <h3 className="text-base font-semibold text-slate-900">Roster</h3>
-          <p className="text-sm text-slate-500">
-            People with an account and a club role
-            {cycle ? `, and their workload in ${cycle.name}` : ''}.
-          </p>
-        </div>
-
-        {loading ? (
-          <div className="px-5 py-6">
-            <Spinner label="Loading team" />
+      {removingRow && (
+        <Modal title={`Remove ${removingRow.user.full_name}’s club access?`} onClose={() => setRemoving(null)}>
+          <p className="text-sm text-slate-700">Their grading is kept, and you can add them back later.</p>
+          {cycle?.current_stage === 'application' && removingRow.assigned > removingRow.complete && (
+            <p className="text-sm text-slate-700">
+              They have {removingRow.assigned - removingRow.complete} unfinished comparisons. Use Offload backlog in
+              Pairwise Generator to hand those on.
+            </p>
+          )}
+          <div className="flex justify-end gap-2">
+            <Button variant="ghost" onClick={() => setRemoving(null)} disabled={saving === removingRow.user.id}>
+              Cancel
+            </Button>
+            <Button
+              variant="danger"
+              onClick={() => changeRole(removingRow.user.id, 'applicant')}
+              disabled={saving === removingRow.user.id}
+            >
+              {saving === removingRow.user.id ? 'Removing…' : 'Remove access'}
+            </Button>
           </div>
-        ) : rows.length === 0 ? (
-          <p className="px-5 py-6 text-sm text-slate-600">
-            Nobody holds a club role yet. Invite someone below.
-          </p>
-        ) : (
-          <ul className="divide-y divide-slate-100">
-            {rows.map((row) => {
-              const isMe = row.user.id === me.id
-              const lastAdmin = row.user.role === 'admin' && adminCount <= 1
-              const locked = isMe || lastAdmin
-
-              return (
-                <li key={row.user.id} className="flex flex-wrap items-center gap-4 px-5 py-4">
-                  <Avatar
-                    name={row.user.full_name}
-                    headshotUrl={
-                      row.user.avatar_path ? avatarUrls.get(row.user.avatar_path) : null
-                    }
-                  />
-                  <div className="min-w-0 flex-1">
-                    {editing === row.user.id ? (
-                      <div className="flex flex-wrap items-center gap-2">
-                        <input
-                          aria-label="First name"
-                          value={editName.first}
-                          onChange={(e) => setEditName({ ...editName, first: e.target.value })}
-                          className="w-32 rounded-md border border-slate-300 px-2 py-1 text-sm"
-                        />
-                        <input
-                          aria-label="Last name"
-                          value={editName.last}
-                          onChange={(e) => setEditName({ ...editName, last: e.target.value })}
-                          className="w-32 rounded-md border border-slate-300 px-2 py-1 text-sm"
-                        />
-                        <Button
-                          onClick={() => saveName(row.user.id)}
-                          disabled={!editName.first.trim() || saving === row.user.id}
-                        >
-                          {saving === row.user.id ? 'Saving…' : 'Save'}
-                        </Button>
-                        <button
-                          type="button"
-                          onClick={() => setEditing(null)}
-                          className="text-sm text-slate-500 hover:text-slate-800"
-                        >
-                          Cancel
-                        </button>
-                      </div>
-                    ) : (
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="font-semibold text-slate-800">{row.user.full_name}</span>
-                        {isMe && (
-                          <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-600">
-                            You
-                          </span>
-                        )}
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setEditing(row.user.id)
-                            setEditName({
-                              first: row.user.first_name ?? '',
-                              last: row.user.last_name ?? '',
-                            })
-                          }}
-                          className="text-xs font-medium text-bruin-700 hover:underline"
-                        >
-                          Rename
-                        </button>
-                      </div>
-                    )}
-                    <p className="truncate text-sm text-slate-500">{row.user.email}</p>
-                  </div>
-
-                  {/* Only the resume round hands out work to count. */}
-                  {cycle?.current_stage === 'application' && (
-                    <div className="text-right text-sm text-slate-600">
-                      <div className="tabular text-slate-800">
-                        {row.complete}/{row.assigned}
-                      </div>
-                      <div className="text-xs text-slate-500">reviews done</div>
-                    </div>
-                  )}
-
-                  <div className="flex flex-col items-end gap-1">
-                    <select
-                      value={row.user.role}
-                      disabled={locked || saving === row.user.id}
-                      onChange={(e) => {
-                        const role = e.target.value as Role
-                        if (role === 'applicant') setRemoving(row.user.id)
-                        else {
-                          setRemoving(null)
-                          changeRole(row.user.id, role)
-                        }
-                      }}
-                      aria-label={`Role for ${row.user.full_name}`}
-                      className="rounded-md border border-slate-300 px-2.5 py-1.5 text-sm text-slate-700 disabled:bg-slate-50 disabled:text-slate-400"
-                    >
-                      {ASSIGNABLE.map((r) => (
-                        <option key={r.value} value={r.value}>
-                          {r.label}
-                        </option>
-                      ))}
-                      <option value="applicant">Remove club access</option>
-                    </select>
-                    {locked && (
-                      <span className="text-xs text-slate-500">
-                        {isMe ? 'Ask another admin' : 'Last admin'}
-                      </span>
-                    )}
-                  </div>
-                  {removing === row.user.id && (
-                    <div
-                      role="alert"
-                      className="flex w-full flex-wrap items-center gap-3 rounded-lg border border-warning/30 bg-warning-bg px-3 py-2 text-sm text-warning-fg"
-                    >
-                      <span className="min-w-0 flex-1">
-                        Remove {row.user.full_name}’s club access? Their grading is kept, and you can add them back
-                        above.
-                        {cycle?.current_stage === 'application' && row.assigned > row.complete &&
-                          ` They have ${row.assigned - row.complete} unfinished comparisons: use Offload backlog in Pairwise Generator to hand those on.`}
-                      </span>
-                      <Button size="sm" variant="danger" onClick={() => changeRole(row.user.id, 'applicant')} disabled={saving === row.user.id}>
-                        {saving === row.user.id ? 'Removing…' : 'Remove access'}
-                      </Button>
-                      <Button size="sm" variant="secondary" onClick={() => setRemoving(null)} disabled={saving === row.user.id}>
-                        Cancel
-                      </Button>
-                    </div>
-                  )}
-                </li>
-              )
-            })}
-          </ul>
-        )}
-      </Card>
+        </Modal>
+      )}
     </div>
   )
 }
@@ -293,7 +301,7 @@ export default function Team() {
  * must already have signed up. Matching by name and email (not a single address)
  * is what stops the old "invited the wrong email" mistake.
  */
-function PromoteExistingForm({ onPromoted }: { onPromoted: () => void }) {
+function PromoteExistingForm({ onPromoted, onClose }: { onPromoted: () => void; onClose: () => void }) {
   const [q, setQ] = useState('')
   const [results, setResults] = useState<PromotableUser[]>([])
   const [loading, setLoading] = useState(false)
@@ -302,6 +310,7 @@ function PromoteExistingForm({ onPromoted }: { onPromoted: () => void }) {
   const [roles, setRoles] = useState<Record<string, Role>>({})
   const [confirming, setConfirming] = useState<string | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
+  const [added, setAdded] = useState<string | null>(null)
 
   // Debounced search; a term under two characters clears the list rather than
   // asking the server to match everything.
@@ -332,6 +341,7 @@ function PromoteExistingForm({ onPromoted }: { onPromoted: () => void }) {
   async function promote(u: PromotableUser) {
     setBusy(u.id)
     setError(null)
+    setAdded(null)
     const { error } = await setUserRole(u.id, roles[u.id] ?? 'member')
     setBusy(null)
     setConfirming(null)
@@ -339,85 +349,67 @@ function PromoteExistingForm({ onPromoted }: { onPromoted: () => void }) {
       setError(error)
       return
     }
-    // Drop the promoted person from the list; they now live on the roster below.
+    setAdded(`${u.full_name || u.email} is now on the team.`)
+    // Drop the promoted person from the list; they now live on the roster.
     setResults((rs) => rs.filter((r) => r.id !== u.id))
     onPromoted()
   }
 
-  const field =
-    'w-full rounded-md border border-slate-300 px-3 py-2 text-sm outline-none focus:border-bruin-500'
-
   return (
     <>
-      <div className="border-b border-slate-200 bg-slate-50/60 px-5 py-4">
-        <label className="flex flex-col gap-1.5">
-          <span className="text-xs font-medium text-slate-600">
-            Search applicants by name or email
-          </span>
-          <input
-            value={q}
-            onChange={(e) => setQ(e.target.value)}
-            placeholder="e.g. John, or johndoe@g.ucla.edu"
-            className={field}
-          />
-        </label>
-        {error && <p className="mt-2 text-sm text-danger-fg">{error}</p>}
-      </div>
-
-      {loading ? (
-        <div className="px-5 py-6">
-          <Spinner label="Searching" />
+      <div className="flex items-start justify-between gap-4">
+        <div>
+          <h2 className="text-xl font-semibold text-slate-900">Add someone</h2>
+          <p className="mt-1 text-sm text-slate-600">They need an account first. Find it and give it a club role.</p>
         </div>
-      ) : searched && results.length === 0 ? (
-        <p className="px-5 py-6 text-sm text-slate-600">
-          No applicant accounts match that. They have to sign up before they can be made staff.
+        <button type="button" onClick={onClose} aria-label="Close" className="-mt-2 -mr-3 rounded-full p-3 text-slate-600 hover:bg-slate-100">
+          <XIcon className="h-4 w-4" />
+        </button>
+      </div>
+      <SearchBox
+        label="Search accounts by name or email"
+        value={q}
+        onChange={setQ}
+        placeholder="Name or email"
+        outlined
+        className="mt-5 shrink-0"
+      />
+      {error && (
+        <p role="alert" className="mt-3 text-sm text-danger-fg">
+          {error}
         </p>
-      ) : results.length === 0 ? (
-        <p className="px-5 py-6 text-sm text-slate-600">
-          Type a name or email to find someone to promote.
+      )}
+      {added && (
+        <p role="status" className="mt-3 text-sm text-success-fg">
+          {added}
         </p>
-      ) : (
-        <ul className="divide-y divide-slate-100">
-          {results.map((row) => (
-            <li key={row.id} className="flex flex-wrap items-center gap-3 px-5 py-3">
-              <Avatar name={row.full_name || row.email} />
-              <div className="min-w-0 flex-1">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="font-semibold text-slate-800">{row.full_name || row.email}</span>
-                  {row.active_application && (
-                    <span className="rounded-full bg-warning-bg px-2 py-0.5 text-xs font-semibold text-warning-fg">
-                      Applying this cycle
-                    </span>
-                  )}
-                </div>
-                <p className="truncate text-sm text-slate-500">
-                  {row.email}
-                </p>
-              </div>
+      )}
 
-              {confirming === row.id ? (
-                <div className="flex items-center gap-2">
-                  <span className="text-xs text-warning-fg">
-                    Has an application this cycle — promote anyway?
-                  </span>
-                  <Button size="sm" onClick={() => promote(row)} disabled={busy === row.id}>
-                    {busy === row.id ? 'Promoting…' : 'Yes, promote'}
-                  </Button>
-                  <button
-                    type="button"
-                    onClick={() => setConfirming(null)}
-                    className="text-sm text-slate-500 hover:text-slate-800"
-                  >
-                    Cancel
-                  </button>
-                </div>
-              ) : (
-                <div className="flex items-center gap-2">
+      <div className="mt-3 min-h-40 overflow-y-auto">
+        {loading ? (
+          <Spinner label="Searching" />
+        ) : results.length === 0 ? (
+          searched && (
+            <p className="py-2 text-sm text-slate-600">
+              No account matches that. They have to sign up before you can add them.
+            </p>
+          )
+        ) : (
+          <ul className="divide-y divide-slate-100">
+            {results.map((row) => (
+              <li key={row.id} className="py-3.5">
+                <div className="flex flex-wrap items-center gap-3">
+                  <Avatar name={row.full_name || row.email} />
+                  <div className="min-w-40 flex-1 text-sm wrap-anywhere">
+                    <p className="font-semibold text-slate-900">{row.full_name || row.email}</p>
+                    <p className="text-slate-600">{row.email}</p>
+                    {row.active_application && <Tag tone="warn">Applying this cycle</Tag>}
+                  </div>
                   <select
-                    aria-label="Role"
+                    aria-label={`Role for ${row.full_name || row.email}`}
                     value={roles[row.id] ?? 'member'}
                     onChange={(e) => setRoles({ ...roles, [row.id]: e.target.value as Role })}
-                    className="rounded-md border border-slate-300 px-2.5 py-1.5 text-sm text-slate-700"
+                    className={`${inputClass} mt-0! w-36! text-sm!`}
                   >
                     {ASSIGNABLE.map((r) => (
                       <option key={r.value} value={r.value}>
@@ -426,18 +418,31 @@ function PromoteExistingForm({ onPromoted }: { onPromoted: () => void }) {
                     ))}
                   </select>
                   <Button
-                    size="sm"
+                    variant="secondary"
                     onClick={() => (row.active_application ? setConfirming(row.id) : promote(row))}
-                    disabled={busy === row.id}
+                    disabled={busy === row.id || confirming === row.id}
                   >
-                    {busy === row.id ? 'Promoting…' : 'Promote'}
+                    {busy === row.id ? 'Adding…' : 'Add'}
                   </Button>
                 </div>
-              )}
-            </li>
-          ))}
-        </ul>
-      )}
+                {confirming === row.id && (
+                  <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-warning-bg px-4 py-3">
+                    <p className="text-sm text-warning-fg">They have an application this cycle. Add them anyway?</p>
+                    <div className="flex gap-2">
+                      <Button variant="ghost" size="sm" onClick={() => setConfirming(null)}>
+                        Cancel
+                      </Button>
+                      <Button size="sm" onClick={() => promote(row)} disabled={busy === row.id}>
+                        Yes, add them
+                      </Button>
+                    </div>
+                  </div>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
     </>
   )
 }

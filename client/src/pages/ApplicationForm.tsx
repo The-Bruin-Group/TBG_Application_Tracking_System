@@ -470,60 +470,60 @@ export default function ApplicationForm() {
   // Submitted & Past Deadline -> Read-Only Summary
   if (existingApp && isPastDeadline) {
     return (
-      <div className="space-y-6">
+      <div className="mx-auto max-w-[800px] space-y-6">
         <SectionHeading
           title="Your application"
           subtitle={
             status === 'upcoming' && cycle
               ? `Applications open ${formatDeadline(cycle.applications_open_at)}. You can edit yours then.`
-              : 'The deadline has passed — your submission is now read-only.'
+              : 'The deadline has passed, so it can’t be changed.'
           }
         />
 
-        <Card className="space-y-6 px-6 py-6">
+        <Card className="space-y-6 px-7 py-6">
           <p className="text-sm text-slate-600">
-            Thanks for submitting your application. We will notify you when your status changes.
+            Thanks for applying. We’ll let you know when your status changes.
           </p>
 
           <div className="grid gap-4 sm:grid-cols-2">
             <div>
-              <p className="text-xs font-semibold text-slate-500">Name</p>
-              <p className="mt-1 text-sm text-slate-700">{existingApp.full_name}</p>
+              <p className="text-sm text-slate-600">Name</p>
+              <p className="mt-0.5 text-base text-slate-900">{existingApp.full_name}</p>
             </div>
             <div>
-              <p className="text-xs font-semibold text-slate-500">Email</p>
-              <p className="mt-1 text-sm text-slate-700">{existingApp.email}</p>
+              <p className="text-sm text-slate-600">Email</p>
+              <p className="mt-0.5 text-base text-slate-900">{existingApp.email}</p>
             </div>
             <div>
-              <p className="text-xs font-semibold text-slate-500">Years at UCLA (Standing)</p>
-              <p className="mt-1 text-sm text-slate-700">
-                {existingApp.standing ? STANDING_LABELS[existingApp.standing] : '—'}
+              <p className="text-sm text-slate-600">Years at UCLA</p>
+              <p className="mt-0.5 text-base text-slate-900">
+                {existingApp.standing ? STANDING_LABELS[existingApp.standing] : '–'}
               </p>
             </div>
             <div>
-              <p className="text-xs font-semibold text-slate-500">Graduation year</p>
-              <p className="mt-1 text-sm text-slate-700">{existingApp.grad_year}</p>
+              <p className="text-sm text-slate-600">Graduation year</p>
+              <p className="mt-0.5 text-base text-slate-900">{existingApp.grad_year}</p>
             </div>
             <div>
-              <p className="text-xs font-semibold text-slate-500">Major(s)</p>
-              <p className="mt-1 text-sm text-slate-700">{existingApp.majors ?? existingApp.major}</p>
+              <p className="text-sm text-slate-600">Major(s)</p>
+              <p className="mt-0.5 text-base text-slate-900">{existingApp.majors ?? existingApp.major}</p>
             </div>
             <div>
-              <p className="text-xs font-semibold text-slate-500">Minor(s)</p>
-              <p className="mt-1 text-sm text-slate-700">{existingApp.minor || 'None'}</p>
+              <p className="text-sm text-slate-600">Minor(s)</p>
+              <p className="mt-0.5 text-base text-slate-900">{existingApp.minor || 'None'}</p>
             </div>
           </div>
 
           <div className="grid gap-4 sm:grid-cols-2">
             <div>
-              <p className="text-xs font-semibold text-slate-500">Resume</p>
-              <p className="mt-1 text-sm text-slate-700">
+              <p className="text-sm text-slate-600">Resume</p>
+              <p className="mt-0.5 text-base text-slate-900">
                 {documentStatusLabel(existingApp.resume_sync_status, existingApp.resume_filename, existingApp.resume_url)}
               </p>
             </div>
             <div>
-              <p className="text-xs font-semibold text-slate-500">Name-blocked resume</p>
-              <p className="mt-1 text-sm text-slate-700">
+              <p className="text-sm text-slate-600">Name-blocked resume</p>
+              <p className="mt-0.5 text-base text-slate-900">
                 {documentStatusLabel(
                   existingApp.name_blocked_resume_sync_status,
                   existingApp.name_blocked_resume_filename,
@@ -532,22 +532,22 @@ export default function ApplicationForm() {
               </p>
             </div>
             <div>
-              <p className="text-xs font-semibold text-slate-500">Headshot</p>
-              <p className="mt-1 text-sm text-slate-700">{documentStatusLabel(undefined, existingApp.headshot_filename, existingApp.headshot_url)}</p>
+              <p className="text-sm text-slate-600">Headshot</p>
+              <p className="mt-0.5 text-base text-slate-900">{documentStatusLabel(undefined, existingApp.headshot_filename, existingApp.headshot_url)}</p>
             </div>
             <div>
-              <p className="text-xs font-semibold text-slate-500">Phone</p>
-              <p className="mt-1 text-sm text-slate-700">{existingApp.phone || 'Not provided'}</p>
+              <p className="text-sm text-slate-600">Phone</p>
+              <p className="mt-0.5 text-base text-slate-900">{existingApp.phone || 'Not provided'}</p>
             </div>
           </div>
 
           <div className="space-y-4">
             {existingApp.responses.map((resp, i) => (
               <div key={resp.prompt_id || i}>
-                <p className="text-xs font-semibold text-slate-500">
+                <p className="text-sm text-slate-600">
                   {resp.prompt || `Written Response ${i + 1}`}
                 </p>
-                <p className="mt-1 text-sm text-slate-700 whitespace-pre-wrap">
+                <p className="mt-0.5 text-base text-slate-900 whitespace-pre-wrap">
                   {resp.answer || 'Not provided'}
                 </p>
               </div>
@@ -559,40 +559,26 @@ export default function ApplicationForm() {
   }
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <SectionHeading
-          title={editing ? 'Edit your application' : 'Submit your application'}
-          subtitle={
-            editing
-              ? `Update any field and save your changes by ${deadline}.`
-              : `Complete the ${steps.length + 1} steps below by ${deadline} to apply to The Bruin Group.`
-          }
-        />
-        {lastSaved && (
-          <span className="text-xs font-medium text-slate-600 bg-slate-100 px-3 py-1.5 rounded-full">
-            {editing
-              ? 'Changes not submitted yet'
-              : `Draft saved in this browser ${lastSaved.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`}
+    <div className="mx-auto max-w-[800px] space-y-6">
+      <SectionHeading
+        title="Your application"
+        subtitle={
+          <span role="status">
+            {editing ? `You can change it until ${deadline}.` : `Due ${deadline}.`}
+            {lastSaved &&
+              (editing
+                ? ' Your changes are not submitted yet.'
+                : ` Draft saved in this browser at ${lastSaved.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}.`)}
           </span>
-        )}
-      </div>
+        }
+      />
 
       {restoredDraft && (
-        <div className="flex items-center justify-between gap-4 rounded-xl bg-bruin-50 border border-bruin-200 px-4 py-3 text-xs text-bruin-900">
-          <span>
-            {editing
-              ? 'We kept the changes you made earlier. They are not submitted until you save them in the last step.'
-              : 'We restored your previous draft so you can pick up where you left off.'}
-          </span>
-          <button
-            type="button"
-            onClick={discardDraft}
-            className="font-semibold text-bruin-700 hover:underline"
-          >
-            {editing ? 'Discard changes' : 'Start Fresh'}
-          </button>
-        </div>
+        <p className="rounded-xl bg-bruin-100 px-5 py-3 text-sm text-bruin-800">
+          {editing
+            ? 'We kept the changes you made earlier. They are not submitted until you save them in the last step.'
+            : 'We brought back your draft, so you can pick up where you left off.'}
+        </p>
       )}
 
       <form
@@ -622,7 +608,7 @@ export default function ApplicationForm() {
             sentBack && problem && (
               <p
                 role="alert"
-                className="rounded-xl border border-warning/30 bg-warning-bg px-4 py-3 text-sm font-medium text-warning-fg"
+                className="rounded-xl bg-warning-bg px-5 py-3 text-sm font-medium text-warning-fg"
               >
                 Finish step {currentStep} before moving on. {problem.message}
               </p>
@@ -638,21 +624,20 @@ export default function ApplicationForm() {
               {asks('name_blocked_resume') && sameResumeTwice(form) && <SameResumeWarning />}
               {/* It may have failed after they left the step it is on. */}
               {(Object.keys(fileErrors) as DocumentKind[]).filter((kind) => fileErrors[kind]).map((kind) => (
-                <p key={kind} role="alert" className="text-sm font-medium text-danger">
+                <p key={kind} role="alert" className="text-sm font-medium text-danger-fg">
                   The last {fieldSpec(kind).label.toLowerCase()} you chose was not saved. {fileErrors[kind]}
                 </p>
               ))}
-              <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-bruin-200 bg-bruin-50/70 p-4 select-none">
+              <label className="flex cursor-pointer items-start gap-3 rounded-xl bg-bruin-50 p-4 select-none">
                 <input
                   type="checkbox"
                   checked={reviewConfirmed}
                   onChange={(e) => setReviewConfirmed(e.target.checked)}
-                  className="mt-0.5 h-4 w-4 rounded border-slate-300 text-bruin-600 focus:ring-bruin-500"
+                  className="mt-0.5 h-[18px] w-[18px] shrink-0 accent-selected"
                 />
-                <span className="text-xs leading-relaxed text-slate-800">
+                <span className="text-sm text-slate-700">
                   <span className="block font-semibold text-slate-900">I confirm that I have reviewed my application</span>
-                  All information and responses provided above are accurate and my own work. I am ready to submit my
-                  application for this recruitment cycle.
+                  Everything above is accurate and my own work, and I’m ready to submit it.
                 </span>
               </label>
             </>
@@ -662,18 +647,18 @@ export default function ApplicationForm() {
               {/* A restored draft can open on the review with an earlier step
                   unfinished, where the submit button is disabled and would not say why. */}
               {(error || (refused && !sentBack && problem) || (onReview && firstBadStep !== -1)) && (
-                <div className="space-y-1 text-sm font-medium text-danger" role="alert">
+                <div className="space-y-1 text-sm font-medium text-danger-fg" role="alert">
                   {error && <p>{error}</p>}
                   {refused && !sentBack && problem && <p>{problem.message}</p>}
                   {onReview && firstBadStep !== -1 && (
                     <p>
-                      Step {firstBadStep + 1}: {problems[firstBadStep]?.message}
+                      {steps[firstBadStep].title || `Step ${firstBadStep + 1}`}: {problems[firstBadStep]?.message}
                     </p>
                   )}
                 </div>
               )}
               {clash === 'choose' && (
-                <div role="alert" className="space-y-2 rounded-xl border border-warning/30 bg-warning-bg px-4 py-3 text-sm font-medium text-warning-fg">
+                <div role="alert" className="space-y-2 rounded-xl bg-warning-bg px-5 py-4 text-sm font-medium text-warning-fg">
                   <p>
                     Your application was changed after you opened this page, perhaps in another tab. Nothing was saved
                     just now, and what you typed is still here.
@@ -693,31 +678,38 @@ export default function ApplicationForm() {
                   Kept what’s on this page. Save your changes to replace the other version.
                 </p>
               )}
-              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-4">
-                <div>
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-1">
                   {currentStep > 1 && (
                     <Button type="button" variant="secondary" onClick={() => goToStep(currentStep - 1)}>
-                      ← Back
+                      Back
+                    </Button>
+                  )}
+                  {(lastSaved || restoredDraft) && (
+                    <Button type="button" variant="ghost" onClick={discardDraft}>
+                      {editing ? 'Discard changes' : 'Discard draft'}
                     </Button>
                   )}
                 </div>
-                <div className="flex items-center gap-3">
-                  <Button type="button" variant="secondary" onClick={() => navigate('/progress')}>
-                    Cancel
+                <div className="ml-auto flex items-center gap-1">
+                  {/* Leaves; what they typed is kept in this browser. */}
+                  <Button type="button" variant="ghost" onClick={() => navigate('/progress')}>
+                    Finish later
                   </Button>
                   {onReview ? (
-                    <button
+                    <Button
                       key="submit"
                       type="submit"
+                      size="lg"
                       disabled={submitting || uploading.length > 0 || firstBadStep !== -1 || !reviewConfirmed}
-                      className="rounded-lg bg-success-solid px-6 py-2.5 text-xs font-semibold text-white shadow-xs transition hover:bg-success-solid-hover disabled:cursor-not-allowed disabled:opacity-40"
                     >
-                      {uploading.length > 0 ? 'Uploading files…' : submitting ? 'Submitting Application…' : editing ? 'Save Changes' : 'Submit Application'}
-                    </button>
+                      {uploading.length > 0 ? 'Uploading files…' : submitting ? 'Submitting…' : editing ? 'Save Changes' : 'Submit Application'}
+                    </Button>
                   ) : (
                     <Button
                       key="continue"
                       type="button"
+                      size="lg"
                       onClick={() => {
                         if (problem) {
                           setRefused(true)
@@ -728,7 +720,7 @@ export default function ApplicationForm() {
                         goToStep(currentStep + 1)
                       }}
                     >
-                      Continue →
+                      Continue
                     </Button>
                   )}
                 </div>
