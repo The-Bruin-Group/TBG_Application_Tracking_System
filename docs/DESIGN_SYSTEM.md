@@ -7,7 +7,7 @@ implementation is the source of truth:
   v4 `@theme` block. That file is canonical; when this doc and the code disagree, the
   code wins.
 - **Primitives** live in [`client/src/components/ui.tsx`](../client/src/components/ui.tsx)
-  (`Button`, `Card`, `StageBadge`, `StatusBadge`, `Avatar`, `ProgressBar`, `NumberField`,
+  (`Button`, `Card`, `Tag`, `Chip`, `SearchBox`, `StatusBadge`, `Avatar`, `Meter`, `NumberField`,
   `EmptyState`, `LoadError`, `Spinner`, `Skeleton`, `Dialog`, `Modal`, `Drawer`). Reuse these before building a new variant.
 
 The navy and blues are the ones on the club's website. Fonts are open-source
@@ -23,8 +23,8 @@ The navy and blues are the ones on the club's website. Fonts are open-source
 2. **Reach for the `ui.tsx` primitives first.** They encode the specs in §6. A new
    one-off should look like them, not diverge.
 3. **The stage/status model in §7 is domain-critical** — apply it identically everywhere
-   an applicant's position is shown (badges, tables, filters, timeline). Use `StageBadge`
-   and `StatusBadge` rather than re-deriving colors.
+   an applicant's position is shown (tables, filters, steps). Use `StatusBadge` and `Steps`
+   rather than re-deriving colors.
 4. **Honor the quality floor in §8** on every component (focus rings, contrast, reduced
    motion, min target size).
 5. **Stay inside the token set.** Don't introduce a color, font, or one-off value that
@@ -126,7 +126,7 @@ actually in use).
 | Success / Warning / Danger / Info | semantic tokens | pair `-bg` + `-fg` for tinted blocks |
 
 **Gold rules (strict):**
-- ✅ The cycle's **current stage** — its `StageBadge` and the active step in the timeline.
+- ✅ The cycle's **current round**: the active step.
 - ✅ The current phase, and "undecided" in a chart.
 - ✅ Small accents: a highlighted search term (`bg-gold-200`).
 - ❌ Never a button. ❌ Never large background fills. ❌ Never gold text
@@ -165,11 +165,11 @@ These use **Tailwind's default scales** (no custom tokens), so utilities carry t
 
 - **Spacing:** 4px base — Tailwind's `p-*`, `gap-*`, `m-*`. Prefer scale steps over
   arbitrary values.
-- **Radius (as used):** `rounded-lg` (8px) for buttons and most controls, `rounded-xl`
-  (12px) for large buttons, `rounded-2xl` (16px) for cards/panels, `rounded-full` for
-  badges, avatars, pills, and progress tracks.
-- **Elevation (as used):** `shadow-xs` and `shadow-sm` for resting cards and controls;
-  heavier shadows (`shadow-md`/`shadow-xl`) only for overlays. Shadows stay subtle and
+- **Radius (as used):** `rounded-lg` (8px) for fields, tags and chips, `rounded-xl`
+  (12px) for tinted lines and messages, `rounded-2xl` (16px) for cards/panels, `rounded-full` for
+  buttons, avatars, search boxes and progress tracks.
+- **Elevation (as used):** none on cards; `shadow-sm` on a search box; `shadow-md` and up
+  only for what floats over the page. Shadows stay subtle and
   cool-tinted — professional, not playful.
 - **Focus:** `index.css` applies `--tbg-ring` globally to
   `:where(a,button,input,select,textarea,[tabindex]):focus-visible`. Don't remove it.
@@ -206,10 +206,27 @@ The page's one `h1`, a line under it, and its buttons on the right.
 They slide over the page, which stays where it is, dimmed and blurred. Nothing on the
 page moves or shrinks to make room.
 
+### Lists (`DataTable`, `PersonCell`)
+A table in a card, for people or anything else with columns. The first column names the
+row. On a phone it slides sideways inside its card; the page never does.
+
+### Tabs, filters and search (`Tabs`, `Chip`, `SearchBox`)
+`Tabs` switch what is below them in place. A `Chip` is a filter you turn on and off.
+A search box is a pill, `outlined` when it sits on a card.
+
+### Fields (`formClasses.ts`)
+`inputClass` and `labelClass` for every labelled field, `noteBoxClass` for notes. Only
+optional fields are marked, with "(optional)" after the label.
+
+### Asking first (`Modal`, or a line in place)
+Something that can't be undone asks in a dialog. Something that can, like moving a round,
+asks in a tinted line where it was pressed.
+
 ### Steps (`Steps`, `PhaseStrip`, `PhaseList`)
 Where something is in a fixed order. Across a wide card, or `vertical` in a column.
+Gold marks the current step. A step can open something (`onOpen`), as on the application form.
 
-### Tags and meters (`Tag`, `StageBadge`, `StatusBadge`, `Meter`)
+### Tags and meters (`Tag`, `StatusBadge`, `Meter`)
 A tag is a small `rounded-lg` label with no dot or border. A meter always has its
 number written beside it.
 
@@ -224,24 +241,15 @@ written beside the label: color alone never says how good a score is.
 The domain has **two axes**, both defined in `client/src/types/index.ts`. Don't invent a
 third vocabulary.
 
-### Stage — the cycle's phase (`Stage`, `roundLabel`)
+### Stage: the cycle's round (`Stage`, `roundLabel`)
 
 `application → coffee_chat → group_showcase → decision`; `group_showcase` stands for Showcase &
-Final Round, and `final_round` only marks interview reviews. Rendered by
-`StageBadge`. The rule the club chose: **gold marks *only* the stage the cycle is
-currently on** (`cycle.current_stage`), so gold is in exactly one place at a time.
+Final Round, and `final_round` only marks interview reviews.
 
-| Stage | Label | Active (== current_stage) | Otherwise |
-|---|---|---|---|
-| `application` | Application | gold `bg-gold-100 text-gold-700 border-gold-300` | neutral `bg-slate-100 text-slate-600 border-slate-200` |
-| `coffee_chat` | Coffee Chat | gold (as above) | blue `bg-bruin-50 text-bruin-700 border-bruin-200` |
-| `group_showcase` | Showcase & Final Round | gold | blue |
-| `final_round` | Showcase & Final Round | never | blue |
-| `decision` | Decision | gold | blue |
-
-The `application` stage reads neutral (not blue) when not active, because it's the
-name-blind intake round. `stageState(stage, current)` returns `complete | active | draft`
-for timeline rendering.
+**Gold marks only what is happening now**: the current step in `Steps`, the current phase,
+and the "Now" tag. A person's round is written as plain text (`roundLabel`), not as a colored
+badge. The one badge left (`StageBadge`) is in the duplicate warnings, where two applications
+are compared side by side.
 
 ### Status — where an applicant stands within their stage (`ApplicationStatus`)
 
@@ -271,7 +279,7 @@ in a dense table, and it's the one place gold isn't decorative.
   `prefers-reduced-motion: reduce`.
 - **Density:** minimum interactive target ~32px; table rows comfortable including padding.
 - **Responsive:** layouts hold down to mobile; the sidebar collapses.
-- **Color is never alone:** badges pair color with a label and a dot; charts pair color
+- **Color is never alone:** tags pair color with a word; charts pair color
   with a legend and a table.
 
 ---

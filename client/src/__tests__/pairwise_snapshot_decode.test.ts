@@ -1,6 +1,6 @@
 import { describe, it, afterEach } from 'node:test'
 import assert from 'node:assert/strict'
-import { getAssignedComparisonCounts, getPoolComparisonCount } from '../api/pairwise'
+import { getAssignedComparisonCounts } from '../api/pairwise'
 
 // The admin pairwise snapshot arrives as {columns, rows} per table. The client
 // must rebuild objects by the column NAMES it was sent, so a reordered or added
@@ -39,9 +39,9 @@ describe('pairwise snapshot decoding', () => {
 
     const counts = await getAssignedComparisonCounts('cycle-decode-1', 'freshman')
     assert.deepEqual(Object.fromEntries(counts), { a: 2, b: 1, c: 1 })
-    assert.equal(await getPoolComparisonCount('cycle-decode-1', 'all'), 3)
-    assert.equal(await getPoolComparisonCount('cycle-decode-1', 'sophomore_plus'), 1)
-    // Three questions of one snapshot within its 5 s window: one download.
+    const older = await getAssignedComparisonCounts('cycle-decode-1', 'sophomore_plus')
+    assert.deepEqual(Object.fromEntries(older), { y: 1, z: 1 })
+    // Two questions of one snapshot within its 5 s window: one download.
     assert.equal(requests, 1)
   })
 })
