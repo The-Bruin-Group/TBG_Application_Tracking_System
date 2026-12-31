@@ -71,7 +71,7 @@ export function ApplicantForm({
               }`}
             >
               <span
-                className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-xs font-bold ${
+                className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-xs font-semibold ${
                   isCurrent ? 'bg-bruin-600 text-white' : isDone ? 'bg-success text-white' : 'bg-slate-100 text-slate-600'
                 }`}
               >

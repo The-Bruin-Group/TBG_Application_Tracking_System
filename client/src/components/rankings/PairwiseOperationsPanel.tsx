@@ -86,7 +86,7 @@ function MaintenanceMenu({
           role="menu"
           className="absolute right-0 z-20 mt-1.5 w-72 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-lg"
         >
-          <p className="border-b border-slate-100 px-3 py-2 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+          <p className="border-b border-slate-100 px-3 py-2 text-xs font-semibold text-slate-400">
             Maintenance
           </p>
           {items.map((item) => (
@@ -101,7 +101,7 @@ function MaintenanceMenu({
               className="block w-full px-3 py-2.5 text-left transition hover:bg-slate-50 cursor-pointer"
             >
               <span className="block text-xs font-semibold text-slate-800">{item.label}</span>
-              <span className="mt-0.5 block text-[11px] leading-snug text-slate-500">
+              <span className="mt-0.5 block text-xs leading-snug text-slate-500">
                 {item.hint}
               </span>
             </button>
@@ -200,7 +200,7 @@ export function PairwiseOperationsPanel({
           </p>
         </div>
 
-        <div className="flex shrink-0 items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <Button
             variant="secondary"
             onClick={onPreview}
@@ -223,7 +223,7 @@ export function PairwiseOperationsPanel({
 
       {/* 2. The parameters both actions read. */}
       <div className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-3 rounded-xl border border-slate-200 bg-slate-50/70 px-4 py-3">
-        <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+        <span className="text-xs font-semibold text-slate-400">
           Settings
         </span>
 

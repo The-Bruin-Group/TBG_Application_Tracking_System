@@ -428,7 +428,7 @@ export default function ApplicationCompare() {
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 6h16M4 12h16M4 18h16" />
               </svg>
               <span>View queue</span>
-              <span className="rounded-full bg-bruin-50 px-2 py-0.5 text-xs font-bold text-bruin-800 border border-bruin-200">
+              <span className="rounded-full bg-bruin-50 px-2 py-0.5 text-xs font-semibold text-bruin-800 border border-bruin-200">
                 {completed}/{queue.length}
               </span>
             </button>
@@ -692,7 +692,7 @@ function ComparisonPane({
             role="tab"
             aria-selected={activeTab === 'a'}
             aria-controls="candidate-pane-a"
-            className={`flex-1 py-3 text-sm font-bold text-center border-b-2 ${activeTab === 'a' ? 'border-bruin-600 text-bruin-800' : 'border-transparent text-slate-500'}`}
+            className={`flex-1 py-3 text-sm font-semibold text-center border-b-2 ${activeTab === 'a' ? 'border-bruin-600 text-bruin-800' : 'border-transparent text-slate-500'}`}
             onClick={() => selectTab('a')}
           >
             Candidate 1
@@ -701,7 +701,7 @@ function ComparisonPane({
             role="tab"
             aria-selected={activeTab === 'b'}
             aria-controls="candidate-pane-b"
-            className={`flex-1 py-3 text-sm font-bold text-center border-b-2 ${activeTab === 'b' ? 'border-bruin-600 text-bruin-800' : 'border-transparent text-slate-500'}`}
+            className={`flex-1 py-3 text-sm font-semibold text-center border-b-2 ${activeTab === 'b' ? 'border-bruin-600 text-bruin-800' : 'border-transparent text-slate-500'}`}
             onClick={() => selectTab('b')}
           >
             Candidate 2
@@ -816,11 +816,11 @@ function CandidateCard({
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <div className="flex items-center gap-2">
-              <h2 className="font-display text-xl font-bold text-slate-900">
+              <h2 className="text-xl font-semibold text-slate-900">
                 {label}
               </h2>
               {selected && (
-                <span className="inline-flex items-center rounded-full bg-bruin-600 px-2 py-0.5 text-[10px] font-bold text-white uppercase tracking-wider">
+                <span className="inline-flex items-center rounded-full bg-bruin-600 px-2 py-0.5 text-xs font-semibold text-white">
                   Selected
                 </span>
               )}
@@ -836,7 +836,7 @@ function CandidateCard({
         {/* Name-blind resume via PdfViewer */}
         <div>
           <div className="mb-2 flex items-center justify-between">
-            <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+            <span className="text-xs font-semibold text-slate-500">
               Candidate resume ({cohortLabel})
             </span>
             {previewUrl && (
@@ -862,7 +862,7 @@ function CandidateCard({
 
           {candidate.responses && candidate.responses.length > 0 && (
             <div className="mt-6 flex flex-col gap-4 border-t border-slate-200 pt-5">
-              <h3 className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+              <h3 className="text-xs font-semibold text-slate-500">
                 Free responses
               </h3>
               {candidate.responses.map((resp, i) => (
@@ -970,7 +970,7 @@ function ComparisonQueueDrawer({
         <div className="border-b border-slate-200 px-6 py-4">
           <div className="flex items-center justify-between">
             <div>
-              <h2 className="font-display text-lg font-bold text-slate-900">Queue</h2>
+              <h2 className="text-xl font-semibold text-slate-900">Queue</h2>
               <p className="text-xs text-slate-500">
                 {completed} of {queue.length} submitted ({percent}%)
               </p>
@@ -1036,7 +1036,7 @@ function ComparisonQueueDrawer({
             {/* Filter Dropdowns */}
             <div className="grid grid-cols-2 gap-2 pt-1">
               <div>
-                <label className="block text-[10px] font-semibold text-slate-500 uppercase tracking-wider mb-1">
+                <label className="block text-xs font-semibold text-slate-500 mb-1">
                   Grade cohort
                 </label>
                 <select
@@ -1054,7 +1054,7 @@ function ComparisonQueueDrawer({
               </div>
 
               <div>
-                <label className="block text-[10px] font-semibold text-slate-500 uppercase tracking-wider mb-1">
+                <label className="block text-xs font-semibold text-slate-500 mb-1">
                   Review status
                 </label>
                 <select
@@ -1101,13 +1101,13 @@ function ComparisonQueueDrawer({
                         · Candidate 1 vs Candidate 2
                       </span>
                       {active && (
-                        <span className="rounded bg-bruin-600 px-1.5 py-0.2 text-[9px] font-bold text-white uppercase">
+                        <span className="rounded bg-bruin-600 px-1.5 py-0.2 text-xs font-semibold text-white">
                           Current
                         </span>
                       )}
                     </div>
-                    <div className="mt-1 flex items-center gap-2 text-[11px] text-slate-500">
-                      <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium text-slate-700">
+                    <div className="mt-1 flex items-center gap-2 text-xs text-slate-500">
+                      <span className="rounded bg-slate-100 px-1.5 py-0.5 text-xs font-medium text-slate-700">
                         {pairLabel}
                       </span>
                       {role === 'admin' && (
@@ -1119,7 +1119,7 @@ function ComparisonQueueDrawer({
                   </div>
 
                   <span
-                    className={`shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
+                    className={`shrink-0 rounded-full px-2.5 py-0.5 text-xs font-semibold ${
                       done ? 'bg-success-bg text-success-fg' : 'bg-warning-bg text-warning-fg'
                     }`}
                   >
@@ -1227,7 +1227,7 @@ function ToneHeading({ tone }: { tone: 'for' | 'against' }) {
   return (
     <div className="flex items-baseline gap-2">
       <span
-        className={`flex h-5 w-5 shrink-0 items-center justify-center self-center rounded-md text-xs font-bold text-white ${
+        className={`flex h-5 w-5 shrink-0 items-center justify-center self-center rounded-md text-xs font-semibold text-white ${
           isFor ? 'bg-emerald-600' : 'bg-rose-600'
         }`}
       >

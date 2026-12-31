@@ -19,14 +19,14 @@ import { useReviewDrafts, type Draft } from './useReviewDrafts'
 function StatusPill({ draft, absent }: { draft: Draft; absent: boolean }) {
   if (draft.submittedAt && draft.ready) {
     return (
-      <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-success-bg px-2 py-0.5 text-[11px] font-semibold text-success-fg">
+      <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-success-bg px-2 py-0.5 text-xs font-semibold text-success-fg">
         <CheckIcon className="h-3 w-3" /> Submitted
       </span>
     )
   }
   if (absent) {
     return (
-      <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-danger-bg px-2 py-0.5 text-[11px] font-semibold text-danger-fg ring-1 ring-inset ring-danger/40">
+      <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-danger-bg px-2 py-0.5 text-xs font-semibold text-danger-fg ring-1 ring-inset ring-danger/40">
         <span className="h-1.5 w-1.5 rounded-full bg-danger" />
         Not Present
       </span>
@@ -81,7 +81,7 @@ function CandidateScoreCard({
         <Avatar name={app.full_name} headshotUrl={app.headshot_thumb_url} />
         <div className="min-w-0 flex-1">
           <h3 className="truncate text-sm font-semibold text-slate-900">{app.full_name}</h3>
-          {meta && <p className="truncate text-xs text-slate-500">{meta}</p>}
+          {meta && <p className="text-xs text-slate-500">{meta}</p>}
         </div>
         <StatusPill draft={draft} absent={absent} />
       </div>
@@ -113,7 +113,7 @@ function CandidateScoreCard({
           return (
             <div key={field.id}>
               <div className="flex items-baseline justify-between gap-2">
-                <label htmlFor={id} className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+                <label htmlFor={id} className="text-xs font-semibold text-slate-500">
                   {field.label}
                 </label>
                 <NoteCounter length={text.length} id={`${id}-count`} />
@@ -287,7 +287,7 @@ export function GroupScoresheet({
           className={
             phone && renderGroupPicker
               ? 'sr-only'
-              : 'font-display text-lg font-semibold tracking-tight text-slate-900'
+              : 'text-xl font-semibold tracking-tight text-slate-900'
           }
         >
           {groupLabel}

@@ -174,7 +174,7 @@ function Band({ score, title, points }: { score: number; title: string; points: 
   return (
     <li className="flex gap-3 px-6 py-3">
       <span
-        className={`tabular mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-xs font-bold ${bandSelected(
+        className={`tabular mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-xs font-semibold ${bandSelected(
           score,
         )}`}
       >

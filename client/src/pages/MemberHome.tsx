@@ -104,7 +104,7 @@ export default function MemberHome() {
     return (
       <Centered name={name}>
         <WelcomeBox>
-          <p className="text-lg font-semibold text-slate-900">No active cycle</p>
+          <p className="text-xl font-semibold text-slate-900">No active cycle</p>
           <p className="mt-1 text-sm text-slate-500">Nothing is open for review right now.</p>
         </WelcomeBox>
       </Centered>
@@ -115,7 +115,7 @@ export default function MemberHome() {
     return (
       <Centered name={name}>
         <WelcomeBox>
-          <p className="text-lg font-semibold text-slate-900">Couldn't load your queue</p>
+          <p className="text-xl font-semibold text-slate-900">Couldn't load your queue</p>
           <p className="mt-1 text-sm text-slate-500">Check your connection and try again.</p>
           <div className="mt-5">
             <Button variant="secondary" onClick={() => failed.forEach((load) => void load.refetch())}>
@@ -132,11 +132,11 @@ export default function MemberHome() {
   return (
     <Centered name={name}>
       <WelcomeBox>
-        <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+        <p className="text-xs font-semibold text-slate-400">
           {cycle.name}
         </p>
 
-        <h1 className="mt-2 font-display text-2xl font-bold tracking-tight text-slate-900">
+        <h1 className="mt-2 text-2xl font-semibold tracking-tight text-slate-900">
           {headline}
         </h1>
 
@@ -166,7 +166,7 @@ export default function MemberHome() {
 function Centered({ name, children }: { name: string; children: ReactNode }) {
   return (
     <div className="flex min-h-full flex-col justify-center gap-6">
-      <p className="text-center font-display text-lg font-bold tracking-tight text-slate-900">
+      <p className="text-center text-xl font-semibold tracking-tight text-slate-900">
         <span aria-hidden>Hi </span> {name} 👋 
       </p>
       {children}

@@ -198,7 +198,7 @@ export default function Team() {
                       <div className="flex flex-wrap items-center gap-2">
                         <span className="font-semibold text-slate-800">{row.user.full_name}</span>
                         {isMe && (
-                          <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600">
+                          <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-600">
                             You
                           </span>
                         )}
@@ -253,7 +253,7 @@ export default function Team() {
                       <option value="applicant">Remove club access</option>
                     </select>
                     {locked && (
-                      <span className="text-[11px] text-slate-400">
+                      <span className="text-xs text-slate-400">
                         {isMe ? 'Ask another admin' : 'Last admin'}
                       </span>
                     )}
@@ -385,7 +385,7 @@ function PromoteExistingForm({ onPromoted }: { onPromoted: () => void }) {
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="font-semibold text-slate-800">{row.full_name || row.email}</span>
                   {row.active_application && (
-                    <span className="rounded-full bg-warning-bg px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-warning-fg">
+                    <span className="rounded-full bg-warning-bg px-2 py-0.5 text-xs font-semibold text-warning-fg">
                       Applying this cycle
                     </span>
                   )}

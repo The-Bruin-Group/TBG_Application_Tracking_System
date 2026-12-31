@@ -78,13 +78,13 @@ export function GroupList({
                       {group.label}
                     </span>
                     {group.hosting && (
-                      <span className="shrink-0 rounded bg-bruin-600 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide text-white">
+                      <span className="shrink-0 rounded bg-bruin-600 px-1.5 py-0.5 text-xs font-semibold text-white">
                         Hosting
                       </span>
                     )}
                   </span>
                   {group.starts_at && (
-                    <span className="mt-0.5 block text-[11px] text-slate-500">{interviewShortTime(group.starts_at)}</span>
+                    <span className="mt-0.5 block text-xs text-slate-500">{interviewShortTime(group.starts_at)}</span>
                   )}
                   <span className="mt-1.5 block h-1 overflow-hidden rounded-full bg-slate-100" aria-hidden>
                     <span
@@ -179,7 +179,7 @@ export function GroupPicker({
         <UsersIcon className="h-4 w-4 shrink-0 text-slate-500" />
         <span className={`truncate ${stretch ? 'flex-1 text-left' : ''}`}>{current?.label ?? 'Choose group'}</span>
         {current && (
-          <span className="tabular shrink-0 rounded bg-slate-100 px-1.5 py-0.5 text-[11px] text-slate-600">
+          <span className="tabular shrink-0 rounded bg-slate-100 px-1.5 py-0.5 text-xs text-slate-600">
             {current.done}/{current.total}
           </span>
         )}
@@ -191,7 +191,7 @@ export function GroupPicker({
       {open &&
         (wide ? (
           <div className="absolute right-0 top-full z-30 mt-1.5 w-80 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-lg">
-            <p className="border-b border-slate-100 px-4 py-2.5 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+            <p className="border-b border-slate-100 px-4 py-2.5 text-xs font-semibold text-slate-500">
               {heading}
             </p>
             <div className="max-h-[min(24rem,60vh)] overflow-y-auto">{body}</div>

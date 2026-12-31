@@ -279,7 +279,7 @@ export default function ApplicationDrawer({
                 <Avatar name={app.full_name} headshotUrl={app.headshot_thumb_url} />
               </button>
               <div className="min-w-0 wrap-anywhere">
-                <h2 className="font-display text-xl font-semibold text-bruin-900">{app.full_name}</h2>
+                <h2 className="text-xl font-semibold text-bruin-900">{app.full_name}</h2>
                 <p className="text-sm text-slate-500">
                   {[app.major, `Class of ${app.grad_year}`].filter(Boolean).join(' · ')}
                   {' · '}
@@ -339,7 +339,7 @@ export default function ApplicationDrawer({
             <section className="rounded-2xl border border-bruin-200 bg-bruin-50/60 p-4 shadow-xs">
               <div className="flex items-center justify-between gap-2">
                 <div>
-                  <h3 className="text-xs font-bold uppercase tracking-wider text-bruin-900">
+                  <h3 className="text-xs font-semibold text-bruin-900">
                     Deliberation vote
                   </h3>
                   <p className="text-xs text-slate-500">{roundLabel(voteStage)}</p>
@@ -363,7 +363,7 @@ export default function ApplicationDrawer({
                     disabled={savingVote || !myVotes}
                     aria-pressed={existingVote === choice}
                     onClick={() => handleVote(choice)}
-                    className={`cursor-pointer disabled:cursor-default disabled:opacity-50 rounded-xl border p-3 text-center text-base font-bold transition-all ${getVoteButtonClasses(choice, existingVote === choice)}`}
+                    className={`cursor-pointer disabled:cursor-default disabled:opacity-50 rounded-xl border p-3 text-center text-base font-semibold transition-all ${getVoteButtonClasses(choice, existingVote === choice)}`}
                   >
                     {VOTE_LABELS[choice]}
                   </button>
@@ -381,7 +381,7 @@ export default function ApplicationDrawer({
               rounds this used to render a heading with nothing beneath it. */}
           {isAdmin && app.assigned_reviewer_ids.length > 0 && (
             <section>
-              <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+              <h3 className="text-xs font-semibold text-slate-500">
                 Assigned reviewers
               </h3>
               <div className="mt-2 flex flex-wrap gap-2">
@@ -408,7 +408,7 @@ export default function ApplicationDrawer({
             <>
               <section>
                 <div className="flex items-center justify-between gap-3">
-                  <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+                  <h3 className="text-xs font-semibold text-slate-500">
                     Referrals
                   </h3>
                   {cycle && user && referrals && (
@@ -444,7 +444,7 @@ export default function ApplicationDrawer({
           {isAdmin && isReviewRound && (
             <>
               {scorecardStage === 'group_showcase' && (
-                <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500 mb-2">
+                <h3 className="text-xs font-semibold text-slate-500 mb-2">
                   Group Showcase Grading
                 </h3>
               )}
@@ -467,7 +467,7 @@ export default function ApplicationDrawer({
 
               {scorecardStage === 'group_showcase' && (
                 <>
-                  <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500 mt-6 mb-2">
+                  <h3 className="text-xs font-semibold text-slate-500 mt-6 mb-2">
                     Final Round Grading
                   </h3>
                   <section className="grid grid-cols-2 gap-3">
@@ -504,14 +504,14 @@ export default function ApplicationDrawer({
           {/* Every round's, so they stay readable once the candidate moves on. */}
           {(isReviewRound || myReviews.length > 0 || myGroupNote) && (
             <section>
-              <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+              <h3 className="text-xs font-semibold text-slate-500">
                 Your notes
               </h3>
               {myReviews.length > 0 || myGroupNote ? (
                 <div className="mt-2 space-y-4">
                   {myReviews.map((review) => (
                     <div key={review.id}>
-                      <div className="mb-2 text-xs font-bold text-bruin-900">
+                      <div className="mb-2 text-xs font-semibold text-bruin-900">
                         {STAGE_LABELS[review.stage]}
                       </div>
                       <div className="flex flex-wrap gap-1.5">
@@ -530,7 +530,7 @@ export default function ApplicationDrawer({
                         return (
                           <div key={field.id} className="mt-1.5">
                             {labelled && (
-                              <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">
+                              <div className="text-xs font-semibold text-slate-400">
                                 {field.label}
                               </div>
                             )}
@@ -544,7 +544,7 @@ export default function ApplicationDrawer({
                   ))}
                   {myGroupNote && (
                     <div>
-                      <div className="mb-2 text-xs font-bold text-bruin-900">
+                      <div className="mb-2 text-xs font-semibold text-bruin-900">
                         The whole group · {groupNotes?.group_label}
                       </div>
                       <p className="whitespace-pre-wrap text-sm leading-relaxed text-slate-600">{myGroupNote}</p>
@@ -562,7 +562,7 @@ export default function ApplicationDrawer({
           {isAdmin && (
             <section>
               <div className="flex items-center justify-between">
-                <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+                <h3 className="text-xs font-semibold text-slate-500">
                   Application materials
                 </h3>
                 <button
@@ -653,13 +653,13 @@ function ScoreTile({
 }) {
   return (
     <div className="rounded-xl border border-slate-200 bg-slate-50/60 px-4 py-3">
-      <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">{label}</div>
+      <div className="text-xs font-semibold text-slate-500">{label}</div>
       {value === null ? (
         <div className="mt-1 text-sm text-slate-400">N/A</div>
       ) : (
         <div className="mt-1 text-sm font-semibold tabular text-slate-700">{value.toFixed(1)}</div>
       )}
-      <div className="mt-1 text-[11px] text-slate-400">{hint}</div>
+      <div className="mt-1 text-xs text-slate-400">{hint}</div>
     </div>
   )
 }
@@ -668,7 +668,7 @@ function ScoreTile({
 function ScoreChip({ label, value }: { label: string; value: number | null }) {
   return (
     <span
-      className={`rounded px-1.5 py-0.5 text-[11px] font-medium capitalize ${
+      className={`rounded px-1.5 py-0.5 text-xs font-medium capitalize ${
         value === null ? 'bg-slate-100 text-slate-400' : 'bg-bruin-50 text-bruin-700'
       }`}
     >

@@ -82,7 +82,7 @@ export function ActiveReviewerModal({
     <Dialog label={title} onClose={onClose} className="flex max-h-[85vh] max-w-md flex-col overflow-hidden p-6">
       <div className="flex items-start justify-between border-b border-slate-100 pb-3">
         <div>
-          <h3 className="text-base font-bold text-slate-900">{title}</h3>
+          <h3 className="text-base font-semibold text-slate-900">{title}</h3>
           <p className="mt-0.5 text-xs text-slate-500">
             {description}
           </p>
@@ -137,7 +137,7 @@ export function ActiveReviewerModal({
                 />
                 <div>
                   <div className="font-semibold text-slate-800">{member.user.full_name}</div>
-                  <div className="text-[11px] text-slate-400">{member.user.email}</div>
+                  <div className="text-xs text-slate-400">{member.user.email}</div>
                 </div>
               </div>
             </label>

@@ -17,7 +17,7 @@ export function NoteCounter({ length, id }: { length: number; id?: string }) {
     : length > NOTE_MAX_LENGTH - NOTE_WARN_REMAINING ? 'text-warning-fg'
     : 'text-slate-400'
   return (
-    <span id={id} className={`tabular text-[11px] ${tone}`}>
+    <span id={id} className={`tabular text-xs ${tone}`}>
       {length.toLocaleString()} / {NOTE_MAX_LENGTH.toLocaleString()}
     </span>
   )
@@ -269,10 +269,10 @@ export function GradingPane({
           )}
 
           <div className="ml-auto flex flex-wrap items-center gap-2">
-            <span className="rounded-full bg-white/15 px-3 py-1.5 text-xs font-semibold uppercase tracking-wide">
+            <span className="rounded-full bg-white/15 px-3 py-1.5 text-xs font-semibold">
               {roundLabel(app.stage)}
             </span>
-            <span className="rounded-full bg-gold-500 px-3 py-1.5 text-xs font-semibold uppercase tracking-wide text-bruin-900">
+            <span className="rounded-full bg-gold-500 px-3 py-1.5 text-xs font-semibold text-bruin-900">
               Applied {formatDate(app.submitted_at)}
             </span>
           </div>
@@ -282,10 +282,10 @@ export function GradingPane({
           <CandidateIdentity app={app} size="lg" />
 
           <div className="flex flex-wrap items-center gap-2">
-            <span className="rounded-full bg-white/15 px-3 py-1.5 text-xs font-semibold uppercase tracking-wide">
+            <span className="rounded-full bg-white/15 px-3 py-1.5 text-xs font-semibold">
               {roundLabel(app.stage)}
             </span>
-            <span className="rounded-full bg-gold-500 px-3 py-1.5 text-xs font-semibold uppercase tracking-wide text-bruin-900">
+            <span className="rounded-full bg-gold-500 px-3 py-1.5 text-xs font-semibold text-bruin-900">
               Applied {formatDate(app.submitted_at)}
             </span>
             {/* Lived in the app's top bar until the grading screens stopped
@@ -376,7 +376,7 @@ export function GradingPane({
                         className={`flex w-full text-left items-start gap-4 px-5 py-5 transition-all cursor-pointer disabled:cursor-not-allowed ${rowColor}`}
                       >
                         <span
-                          className={`mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-xs font-bold transition-colors ${
+                          className={`mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-xs font-semibold transition-colors ${
                             isSelected
                               ? 'bg-white/25 text-white'
                               : 'bg-slate-100 text-slate-500'
@@ -386,7 +386,7 @@ export function GradingPane({
                         </span>
                         <span className="min-w-0 flex-1">
                           <span
-                            className={`block text-sm font-bold ${
+                            className={`block text-sm font-semibold ${
                               isSelected ? 'text-white' : 'text-slate-900'
                             } ${!band.detail && 'pt-0.5'}`}
                           >

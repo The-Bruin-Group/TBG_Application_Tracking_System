@@ -402,7 +402,7 @@ export default function EmailManagement() {
         >
           <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />
           <div className="leading-relaxed">
-            <span className="font-bold">Resend Daily Quota Notice:</span> Resend is capped at{' '}
+            <span className="font-semibold">Resend Daily Quota Notice:</span> Resend is capped at{' '}
             <strong>100 emails/day</strong> on the free tier. Only use this email dispatch feature
             for <strong>Coffee Chats and beyond</strong>, where candidate cohorts fit within the
             quota.
@@ -537,7 +537,7 @@ export default function EmailManagement() {
                 </div>
 
                 <div className="pt-3 border-t border-slate-100 flex items-center justify-between">
-                  <p className="text-[11px] text-slate-400">
+                  <p className="text-xs text-slate-400">
                     {isUnsaved(selectedType)
                       ? 'Unsaved changes. They are included if you send now.'
                       : 'Official TBG signature is automatically appended.'}
@@ -557,10 +557,10 @@ export default function EmailManagement() {
 
             {/* Variables Cheat Sheet (Underneath Template Editor) */}
             <Card className="p-4 shadow-sm bg-slate-50/70 border-slate-200">
-              <h3 className="text-xs font-bold text-slate-900 mb-1 flex items-center gap-1.5">
+              <h3 className="text-xs font-semibold text-slate-900 mb-1 flex items-center gap-1.5">
                 <span>Variables</span>
               </h3>
-              <p className="text-[11px] text-slate-500 mb-3">
+              <p className="text-xs text-slate-500 mb-3">
                 Use these anywhere in the subject or body. Each is replaced with the candidate's
                 own details when the email is sent.
               </p>
@@ -571,10 +571,10 @@ export default function EmailManagement() {
                     key={v.tag}
                     className="flex items-center gap-2 rounded-md bg-white border border-slate-200/80 px-2.5 py-1.5 text-xs shadow-2xs"
                   >
-                    <span className="font-mono text-[11px] font-bold text-bruin-800 bg-bruin-50 px-1.5 py-0.5 rounded border border-bruin-200/60">
+                    <span className="font-mono text-xs font-semibold text-bruin-800 bg-bruin-50 px-1.5 py-0.5 rounded border border-bruin-200/60">
                       {v.tag}
                     </span>
-                    <span className="text-slate-600 text-[11px] truncate">{v.desc}</span>
+                    <span className="min-w-0 text-slate-600 text-xs">{v.desc}</span>
                   </div>
                 ))}
               </div>
@@ -586,10 +586,10 @@ export default function EmailManagement() {
             <Card className="p-4 shadow-sm space-y-3 flex flex-col h-[750px]">
               <div>
                 <div className="flex items-center justify-between">
-                  <h3 className="text-sm font-bold text-slate-900">
+                  <h3 className="text-sm font-semibold text-slate-900">
                     Candidate Decisions ({candidates.length})
                   </h3>
-                  <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-slate-600">
+                  <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-600">
                     Round: {roundLabel(currentStage)}
                   </span>
                 </div>
@@ -608,7 +608,7 @@ export default function EmailManagement() {
                   }}
                   className={`py-1.5 rounded-md text-center transition cursor-pointer ${
                     candidateFilter === 'advancing'
-                      ? 'bg-white text-success-fg shadow-xs font-bold'
+                      ? 'bg-white text-success-fg shadow-xs font-semibold'
                       : 'text-slate-600 hover:text-slate-900'
                   }`}
                 >
@@ -622,7 +622,7 @@ export default function EmailManagement() {
                   }}
                   className={`py-1.5 rounded-md text-center transition cursor-pointer ${
                     candidateFilter === 'rejected'
-                      ? 'bg-white text-danger-fg shadow-xs font-bold'
+                      ? 'bg-white text-danger-fg shadow-xs font-semibold'
                       : 'text-slate-600 hover:text-slate-900'
                   }`}
                 >
@@ -632,14 +632,14 @@ export default function EmailManagement() {
 
               {/* Undecided Warning if any */}
               {undecidedCandidates.length > 0 && (
-                <div className="rounded-md bg-warning-bg border border-warning/30 p-2 text-[11px] text-warning-fg flex items-center justify-between">
+                <div className="rounded-md bg-warning-bg border border-warning/30 p-2 text-xs text-warning-fg flex items-center justify-between">
                   <span>
                     {undecidedCandidates.length} candidate(s) still undecided in this round.
                   </span>
                   <button
                     type="button"
                     onClick={() => setCandidateFilter('undecided')}
-                    className="font-bold underline cursor-pointer text-warning-fg"
+                    className="font-semibold underline cursor-pointer text-warning-fg"
                   >
                     View
                   </button>
@@ -667,10 +667,10 @@ export default function EmailManagement() {
                       onChange={(e) => setExcludeAlreadyNotified(e.target.checked)}
                       className="rounded border-slate-300 text-bruin-600 focus:ring-bruin-500 h-3.5 w-3.5"
                     />
-                    <span className="text-[11px]">Exclude already notified</span>
+                    <span className="text-xs">Exclude already notified</span>
                   </label>
 
-                  <div className="flex items-center gap-2 text-[11px]">
+                  <div className="flex items-center gap-2 text-xs">
                     <button
                       type="button"
                       onClick={handleSelectAllInView}
@@ -728,23 +728,23 @@ export default function EmailManagement() {
                               {c.application.full_name}
                             </span>
                             {isNotified ? (
-                              <span className="shrink-0 inline-flex items-center gap-1 rounded-full bg-info-bg px-2 py-0.2 text-[10px] font-semibold text-info-fg">
+                              <span className="shrink-0 inline-flex items-center gap-1 rounded-full bg-info-bg px-2 py-0.2 text-xs font-semibold text-info-fg">
                                 Notified
                               </span>
                             ) : c.told_decision ? (
-                              <span className="shrink-0 inline-flex items-center rounded-full bg-warning-bg px-2 py-0.2 text-[10px] font-semibold text-warning-fg">
+                              <span className="shrink-0 inline-flex items-center rounded-full bg-warning-bg px-2 py-0.2 text-xs font-semibold text-warning-fg">
                                 {toldLabel(c.told_decision, currentStage)}
                               </span>
                             ) : (
-                              <span className="shrink-0 inline-flex items-center rounded-full bg-slate-100 px-1.5 py-0.2 text-[10px] font-medium text-slate-600">
+                              <span className="shrink-0 inline-flex items-center rounded-full bg-slate-100 px-1.5 py-0.2 text-xs font-medium text-slate-600">
                                 Ready
                               </span>
                             )}
                           </div>
-                          <div className="text-[11px] text-slate-500 truncate">
+                          <div className="text-xs text-slate-500 truncate">
                             {c.application.email}
                           </div>
-                          <div className="text-[10px] text-slate-400 mt-0.5 truncate">
+                          <div className="text-xs text-slate-400 mt-0.5 truncate">
                             {c.application.major || 'Undeclared'} • {c.application.standing}
                           </div>
                         </div>
@@ -755,12 +755,12 @@ export default function EmailManagement() {
               </div>
 
               {/* Roster Bottom Status Bar */}
-              <div className="text-[11px] text-slate-500 pt-1 flex items-center justify-between border-t border-slate-100">
+              <div className="text-xs text-slate-500 pt-1 flex items-center justify-between border-t border-slate-100">
                 <span>
                   Selected for send:{' '}
                   <strong className="text-slate-900">{totalToSend}</strong> candidates
                 </span>
-                <span className="text-[10px] text-slate-400">
+                <span className="text-xs text-slate-400">
                   Advancing: {advancingToSend.length} | Rejected: {rejectedToSend.length}
                 </span>
               </div>
@@ -779,7 +779,7 @@ export default function EmailManagement() {
         >
           <div className="flex items-start justify-between border-b border-slate-100 pb-3">
             <div>
-              <h3 className="font-display text-lg font-bold text-slate-900">
+              <h3 className="text-xl font-semibold text-slate-900">
                 Send decision emails
               </h3>
               <p className="text-xs text-slate-500">
@@ -791,7 +791,7 @@ export default function EmailManagement() {
               onClick={() => setShowConfirmModal(false)}
               disabled={sending}
               aria-label="Close"
-              className="text-slate-400 hover:text-slate-600 text-lg leading-none cursor-pointer"
+              className="text-slate-400 hover:text-slate-600 text-xl leading-none cursor-pointer"
             >
               ✕
             </button>
@@ -809,7 +809,7 @@ export default function EmailManagement() {
               >
                 <ul className="space-y-1">
                   {sendSummary(sendResult).map((line, i) => (
-                    <li key={line} className={i === 0 ? 'font-bold' : 'text-xs'}>
+                    <li key={line} className={i === 0 ? 'font-semibold' : 'text-xs'}>
                       {line}
                     </li>
                   ))}
@@ -845,7 +845,7 @@ export default function EmailManagement() {
 
                 {/* Section 1: the first email of each kind, rendered by the server that sends it */}
                 <div className="rounded-xl border border-slate-200 p-3.5 space-y-3 bg-slate-50/50">
-                  <h4 className="font-bold text-slate-800 text-xs uppercase tracking-wider">
+                  <h4 className="font-semibold text-slate-800 text-xs">
                     1. Emails, as the first recipient will see them
                   </h4>
                   {preview ? (
@@ -860,7 +860,7 @@ export default function EmailManagement() {
                           email && (
                             <div key={label} className="overflow-hidden rounded-lg border border-slate-200 bg-white">
                               <div className="space-y-0.5 border-b border-slate-100 p-2.5">
-                                <div className="text-[11px] font-semibold text-slate-500">
+                                <div className="text-xs font-semibold text-slate-500">
                                   {label} · to {email.to}
                                   {unsaved && ' · includes unsaved changes'}
                                 </div>
@@ -886,20 +886,20 @@ export default function EmailManagement() {
 
                 {/* Section 2: Recipient Breakdown */}
                 <div className="rounded-xl border border-slate-200 p-3.5 space-y-3 bg-slate-50/50">
-                  <h4 className="font-bold text-slate-800 text-xs uppercase tracking-wider">
+                  <h4 className="font-semibold text-slate-800 text-xs">
                     2. Applicant List & Recipient Breakdown ({totalToSend} total)
                   </h4>
 
                   {/* Advancing list */}
                   {advancingToSend.length > 0 && (
                     <div>
-                      <div className="text-[11px] font-bold text-success-fg mb-1 flex items-center justify-between">
+                      <div className="text-xs font-semibold text-success-fg mb-1 flex items-center justify-between">
                         <span>Advancing / Accepted ({advancingToSend.length}):</span>
-                        <span className="text-[10px] text-slate-500 font-normal">
+                        <span className="text-xs text-slate-500 font-normal">
                           Will receive {advancingTemplateLabel}
                         </span>
                       </div>
-                      <div className="max-h-28 overflow-y-auto rounded-md border border-slate-200 bg-white divide-y divide-slate-100 text-[11px]">
+                      <div className="max-h-28 overflow-y-auto rounded-md border border-slate-200 bg-white divide-y divide-slate-100 text-xs">
                         {advancingToSend.map((c) => (
                           <div key={c.application.id} className="p-1.5 flex justify-between">
                             <span className="font-medium text-slate-800">{c.application.full_name}</span>
@@ -913,13 +913,13 @@ export default function EmailManagement() {
                   {/* Rejected list */}
                   {rejectedToSend.length > 0 && (
                     <div>
-                      <div className="text-[11px] font-bold text-danger-fg mb-1 flex items-center justify-between">
+                      <div className="text-xs font-semibold text-danger-fg mb-1 flex items-center justify-between">
                         <span>Rejected / Not Selected ({rejectedToSend.length}):</span>
-                        <span className="text-[10px] text-slate-500 font-normal">
+                        <span className="text-xs text-slate-500 font-normal">
                           Will receive Rejection template
                         </span>
                       </div>
-                      <div className="max-h-28 overflow-y-auto rounded-md border border-slate-200 bg-white divide-y divide-slate-100 text-[11px]">
+                      <div className="max-h-28 overflow-y-auto rounded-md border border-slate-200 bg-white divide-y divide-slate-100 text-xs">
                         {rejectedToSend.map((c) => (
                           <div key={c.application.id} className="p-1.5 flex justify-between">
                             <span className="font-medium text-slate-800">{c.application.full_name}</span>

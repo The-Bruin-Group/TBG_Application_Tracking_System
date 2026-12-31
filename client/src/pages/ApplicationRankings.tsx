@@ -568,7 +568,7 @@ export default function ApplicationRankings() {
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <div className="flex flex-wrap items-center gap-2.5">
-            <h1 className="font-display text-2xl font-bold tracking-tight text-bruin-900">
+            <h1 className="text-2xl font-semibold tracking-tight text-bruin-900">
               {pageTitle('/rankings', currentStage)}
             </h1>
           </div>
@@ -587,7 +587,7 @@ export default function ApplicationRankings() {
           {/* Primary Deliberation Mode Entry Button */}
           <Link
             to="/deliberation"
-            className="inline-flex items-center gap-2 rounded-lg bg-gold-400 px-4 py-2 text-sm font-bold text-bruin-900 shadow-sm transition hover:bg-gold-500"
+            className="inline-flex items-center gap-2 rounded-lg bg-gold-400 px-4 py-2 text-sm font-semibold text-bruin-900 shadow-sm transition hover:bg-gold-500"
           >
             Begin Deliberation Here
           </Link>

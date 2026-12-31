@@ -136,12 +136,12 @@ export default function Cycles() {
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="font-semibold text-slate-800">{c.name}</span>
                       {c.is_active && (
-                        <span className="rounded-full bg-success-bg px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-success-fg">
+                        <span className="rounded-full bg-success-bg px-2 py-0.5 text-xs font-semibold text-success-fg">
                           Live
                         </span>
                       )}
                       {selected && !c.is_active && (
-                        <span className="rounded-full bg-bruin-100 px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-bruin-700">
+                        <span className="rounded-full bg-bruin-100 px-2 py-0.5 text-xs font-semibold text-bruin-700">
                           Viewing
                         </span>
                       )}
@@ -251,7 +251,7 @@ export default function Cycles() {
           <Card className="px-5 py-5">
             <div className="flex flex-wrap items-end justify-between gap-4">
               <div>
-                <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                <div className="text-xs font-semibold text-slate-500">
                   {viewingLive ? 'Current round' : 'Round (not the live cycle)'}
                 </div>
                 <div className="mt-1 text-2xl font-semibold text-slate-900">
@@ -299,7 +299,7 @@ export default function Cycles() {
                   </Button>
                 )
               ) : (
-                <span className="rounded-full bg-slate-100 px-3 py-1.5 text-xs font-semibold uppercase tracking-wide text-slate-600">
+                <span className="rounded-full bg-slate-100 px-3 py-1.5 text-xs font-semibold text-slate-600">
                   Cycle closed
                 </span>
               )}

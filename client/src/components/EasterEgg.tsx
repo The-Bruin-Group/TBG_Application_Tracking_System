@@ -46,7 +46,7 @@ function Reveal({
           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
         </svg>
       </button>
-      <h3 className="text-xl font-display font-bold text-slate-900 mb-2">{title}</h3>
+      <h3 className="text-xl font-semibold text-slate-900 mb-2">{title}</h3>
       <p className="text-sm text-slate-600 mb-4">{message}</p>
       <img
         src={image}
@@ -202,7 +202,7 @@ export function EarnedEasterEgg({
       className="fixed inset-0 z-50 flex flex-col items-center justify-center gap-6 bg-slate-900/40 backdrop-blur-xs p-4 animate-in fade-in duration-300"
     >
       <div className="text-center">
-        <h2 className="font-display text-2xl font-bold text-white drop-shadow-sm">{heading}</h2>
+        <h2 className="text-2xl font-semibold text-white drop-shadow-sm">{heading}</h2>
         <p className="mt-1 text-sm font-medium text-white/80">{subheading}</p>
       </div>
 

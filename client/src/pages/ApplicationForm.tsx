@@ -487,42 +487,42 @@ export default function ApplicationForm() {
 
           <div className="grid gap-4 sm:grid-cols-2">
             <div>
-              <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Name</p>
+              <p className="text-xs font-semibold text-slate-500">Name</p>
               <p className="mt-1 text-sm text-slate-700">{existingApp.full_name}</p>
             </div>
             <div>
-              <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Email</p>
+              <p className="text-xs font-semibold text-slate-500">Email</p>
               <p className="mt-1 text-sm text-slate-700">{existingApp.email}</p>
             </div>
             <div>
-              <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Years at UCLA (Standing)</p>
+              <p className="text-xs font-semibold text-slate-500">Years at UCLA (Standing)</p>
               <p className="mt-1 text-sm text-slate-700">
                 {existingApp.standing ? STANDING_LABELS[existingApp.standing] : '—'}
               </p>
             </div>
             <div>
-              <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Graduation year</p>
+              <p className="text-xs font-semibold text-slate-500">Graduation year</p>
               <p className="mt-1 text-sm text-slate-700">{existingApp.grad_year}</p>
             </div>
             <div>
-              <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Major(s)</p>
+              <p className="text-xs font-semibold text-slate-500">Major(s)</p>
               <p className="mt-1 text-sm text-slate-700">{existingApp.majors ?? existingApp.major}</p>
             </div>
             <div>
-              <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Minor(s)</p>
+              <p className="text-xs font-semibold text-slate-500">Minor(s)</p>
               <p className="mt-1 text-sm text-slate-700">{existingApp.minor || 'None'}</p>
             </div>
           </div>
 
           <div className="grid gap-4 sm:grid-cols-2">
             <div>
-              <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Resume</p>
+              <p className="text-xs font-semibold text-slate-500">Resume</p>
               <p className="mt-1 text-sm text-slate-700">
                 {documentStatusLabel(existingApp.resume_sync_status, existingApp.resume_filename, existingApp.resume_url)}
               </p>
             </div>
             <div>
-              <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Name-blocked resume</p>
+              <p className="text-xs font-semibold text-slate-500">Name-blocked resume</p>
               <p className="mt-1 text-sm text-slate-700">
                 {documentStatusLabel(
                   existingApp.name_blocked_resume_sync_status,
@@ -532,11 +532,11 @@ export default function ApplicationForm() {
               </p>
             </div>
             <div>
-              <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Headshot</p>
+              <p className="text-xs font-semibold text-slate-500">Headshot</p>
               <p className="mt-1 text-sm text-slate-700">{documentStatusLabel(undefined, existingApp.headshot_filename, existingApp.headshot_url)}</p>
             </div>
             <div>
-              <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Phone</p>
+              <p className="text-xs font-semibold text-slate-500">Phone</p>
               <p className="mt-1 text-sm text-slate-700">{existingApp.phone || 'Not provided'}</p>
             </div>
           </div>
@@ -544,7 +544,7 @@ export default function ApplicationForm() {
           <div className="space-y-4">
             {existingApp.responses.map((resp, i) => (
               <div key={resp.prompt_id || i}>
-                <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+                <p className="text-xs font-semibold text-slate-500">
                   {resp.prompt || `Written Response ${i + 1}`}
                 </p>
                 <p className="mt-1 text-sm text-slate-700 whitespace-pre-wrap">
@@ -650,7 +650,7 @@ export default function ApplicationForm() {
                   className="mt-0.5 h-4 w-4 rounded border-slate-300 text-bruin-600 focus:ring-bruin-500"
                 />
                 <span className="text-xs leading-relaxed text-slate-800">
-                  <span className="block font-bold text-bruin-950">I confirm that I have reviewed my application</span>
+                  <span className="block font-semibold text-bruin-950">I confirm that I have reviewed my application</span>
                   All information and responses provided above are accurate and my own work. I am ready to submit my
                   application for this recruitment cycle.
                 </span>
@@ -710,7 +710,7 @@ export default function ApplicationForm() {
                       key="submit"
                       type="submit"
                       disabled={submitting || uploading.length > 0 || firstBadStep !== -1 || !reviewConfirmed}
-                      className="rounded-lg bg-success px-6 py-2.5 text-xs font-bold text-white shadow-xs transition hover:bg-success-fg disabled:cursor-not-allowed disabled:opacity-40"
+                      className="rounded-lg bg-success px-6 py-2.5 text-xs font-semibold text-white shadow-xs transition hover:bg-success-fg disabled:cursor-not-allowed disabled:opacity-40"
                     >
                       {uploading.length > 0 ? 'Uploading files…' : submitting ? 'Submitting Application…' : editing ? 'Save Changes' : 'Submit Application'}
                     </button>

@@ -61,7 +61,7 @@ export function ApplicantPicker({
                 className="h-3.5 w-3.5 rounded border-slate-300 text-bruin-600 focus:ring-bruin-500"
               />
               <span className="min-w-0 flex-1 truncate">{a.full_name}</span>
-              <span className="shrink-0 text-[11px] text-slate-500">{GRADE_COHORT_LABELS[a.cohort]}</span>
+              <span className="shrink-0 text-xs text-slate-500">{GRADE_COHORT_LABELS[a.cohort]}</span>
             </label>
           )
         })}

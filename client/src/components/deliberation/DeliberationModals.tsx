@@ -38,7 +38,7 @@ export function BatchDecisionModal({
 
   return (
     <Dialog label={`${verb} ${people}?`} onClose={() => !busy && onClose()} className="max-w-md space-y-4 p-6">
-      <h3 className="font-display text-lg font-bold text-bruin-900">
+      <h3 className="text-xl font-semibold text-bruin-900">
         {verb} {people}?
       </h3>
       <ul className="space-y-0.5 text-sm text-slate-700">

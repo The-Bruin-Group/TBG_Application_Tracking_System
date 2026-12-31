@@ -42,7 +42,7 @@ export function ApplicationRankingsTable({
       ) : (
         <div className="overflow-x-auto">
           <table className="w-full text-left text-sm">
-            <thead className="border-b border-slate-200 bg-slate-50 text-[11px] font-semibold uppercase tracking-[0.05em] text-slate-500">
+            <thead className="border-b border-slate-200 bg-slate-50 text-xs font-semibold text-slate-500">
               <tr>
                 <th className="px-4 py-2.5">Rank</th>
                 <th className="px-4 py-2.5">Applicant</th>
@@ -88,7 +88,7 @@ export function ApplicationRankingsTable({
                     <div className="tabular text-sm font-semibold text-slate-900">
                       {(ranking.score * 100).toFixed(1)}
                     </div>
-                    <div className="text-[11px] text-slate-400">BT strength</div>
+                    <div className="text-xs text-slate-400">BT strength</div>
                   </td>
                   <td className="px-4 py-3 text-right tabular text-slate-600">
                     {ranking.wins}-{ranking.losses}
@@ -162,7 +162,7 @@ export function CoffeeChatRankingsTable({
       ) : (
         <div className="overflow-x-auto">
           <table className="w-full text-left text-sm">
-            <thead className="border-b border-slate-200 bg-slate-50 text-[11px] font-semibold uppercase tracking-[0.05em] text-slate-500">
+            <thead className="border-b border-slate-200 bg-slate-50 text-xs font-semibold text-slate-500">
               <tr>
                 <th className="px-4 py-2.5">Rank</th>
                 <th className="px-4 py-2.5">Applicant</th>
@@ -208,7 +208,7 @@ export function CoffeeChatRankingsTable({
                   </td>
                   <td className="px-4 py-3 text-right">
                     {adjusted !== null ? (
-                      <span className="tabular text-sm font-bold text-slate-900">
+                      <span className="tabular text-sm font-semibold text-slate-900">
                         {adjusted.toFixed(2)}
                       </span>
                     ) : (
@@ -218,7 +218,7 @@ export function CoffeeChatRankingsTable({
                   <td className="px-4 py-3 text-right">
                     {mean !== null ? (
                       <div>
-                        <div className="tabular text-sm font-bold text-success">
+                        <div className="tabular text-sm font-semibold text-success">
                           {mean.toFixed(2)}
                         </div>
                       </div>
@@ -278,7 +278,7 @@ export function FinalRoundRankingsTable({
       ) : (
         <div className="overflow-x-auto">
           <table className="w-full text-left text-sm">
-            <thead className="border-b border-slate-200 bg-slate-50 text-[11px] font-semibold uppercase tracking-[0.05em] text-slate-500">
+            <thead className="border-b border-slate-200 bg-slate-50 text-xs font-semibold text-slate-500">
               <tr>
                 <th className="px-4 py-2.5">Rank</th>
                 <th className="px-4 py-2.5">Applicant</th>
@@ -323,7 +323,7 @@ export function FinalRoundRankingsTable({
                     <td className="px-4 py-3 text-right">
                       {mean !== null ? (
                         <div>
-                          <div className="tabular text-sm font-bold text-success">
+                          <div className="tabular text-sm font-semibold text-success">
                             {mean.toFixed(2)}
                           </div>
                         </div>

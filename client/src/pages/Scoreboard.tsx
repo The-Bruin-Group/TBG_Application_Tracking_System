@@ -101,7 +101,7 @@ function PairwiseBoard({
       <Card className="p-6">
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
-            <div className="font-display text-3xl font-extrabold tabular text-bruin-800">
+            <div className="text-2xl font-semibold tabular text-bruin-800">
               {pctSubmitted}%
             </div>
             <div className="text-xs text-slate-500 mt-0.5">
@@ -197,7 +197,7 @@ function ReviewerCell({
         <div className="truncate text-sm font-semibold text-slate-800">
           {row.reviewer.full_name}
           {row.reviewer.role === 'admin' && (
-            <span className="ml-2 rounded bg-bruin-100 px-1.5 py-0.5 text-[11px] font-medium text-bruin-700">
+            <span className="ml-2 rounded bg-bruin-100 px-1.5 py-0.5 text-xs font-medium text-bruin-700">
               Admin
             </span>
           )}
@@ -236,7 +236,7 @@ function ProgressCell({
         </span>
       </div>
       <ProgressBar total={total} segments={segments} />
-      <div className="text-[11px] text-slate-400">{pct}%</div>
+      <div className="text-xs text-slate-400">{pct}%</div>
     </div>
   )
 }

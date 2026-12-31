@@ -76,7 +76,7 @@ export default function AdminHome() {
       <Card className="mx-auto w-full max-w-4xl p-8">
         <div className="text-center">
           <div className="inline-flex h-10 w-10 items-center justify-center rounded-full bg-danger-bg text-danger mb-3">
-            <span className="text-lg font-bold">!</span>
+            <span className="text-xl font-semibold">!</span>
           </div>
           <h3 className="text-base font-semibold text-slate-900">Failed to load overview</h3>
           <p className="mt-1 text-sm text-slate-500">{error}</p>
@@ -124,7 +124,7 @@ export default function AdminHome() {
     // Same content width as the member home, so neither page's boxes run the
     // full width of a wide monitor.
     <div className="mx-auto w-full max-w-4xl space-y-7">
-      <h1 className="font-display text-2xl font-bold tracking-tight text-slate-900">
+      <h1 className="text-2xl font-semibold tracking-tight text-slate-900">
         {cycle.name} Dashboard
       </h1>
 
@@ -203,7 +203,7 @@ export default function AdminHome() {
             <SectionLabel className="mb-2">Pipeline</SectionLabel>
             <div className="flex items-center justify-between">
               <span className="text-sm font-semibold text-slate-900">Review progress</span>
-              <span className="text-sm font-bold text-bruin-800 tabular">
+              <span className="text-sm font-semibold text-bruin-800 tabular">
                 {overview.reviewed} / {overview.in_round}
               </span>
             </div>
@@ -214,7 +214,7 @@ export default function AdminHome() {
               />
             </div>
 
-            <div className="mt-6 mb-2 text-[11px] font-bold uppercase tracking-wider text-slate-400">
+            <div className="mt-6 mb-2 text-xs font-semibold text-slate-400">
               Decisions
             </div>
             <div className="flex h-3 w-full gap-0.5 overflow-hidden rounded-full bg-slate-100">
@@ -234,11 +234,11 @@ export default function AdminHome() {
           <div className={`mt-6 grid gap-3 border-t border-slate-100 pt-3 ${decisionRows.length === 3 ? 'grid-cols-3' : 'grid-cols-2 sm:grid-cols-4'}`}>
             {decisionRows.map((row) => (
               <div key={row.label}>
-                <div className="flex items-center gap-1.5 text-[11px] font-medium text-slate-500">
+                <div className="flex items-center gap-1.5 text-xs font-medium text-slate-500">
                   <span className={`h-2 w-2 rounded-full ${row.className}`} />
                   {row.label}
                 </div>
-                <div className="mt-0.5 text-base font-bold text-slate-900 tabular">{row.value}</div>
+                <div className="mt-0.5 text-base font-semibold text-slate-900 tabular">{row.value}</div>
               </div>
             ))}
           </div>
@@ -259,7 +259,7 @@ export default function AdminHome() {
                     {overview.graders_active} of {overview.graders_total} started
                   </span>
                   {overview.graders_not_started > 0 && (
-                    <span className="text-xs font-bold text-warning-fg">
+                    <span className="text-xs font-semibold text-warning-fg">
                       {overview.graders_not_started} not started
                     </span>
                   )}
@@ -337,14 +337,14 @@ export default function AdminHome() {
               to={`/applicants?reached=${stage}`}
               className="flex flex-col justify-between rounded-xl border border-slate-200 bg-white p-3 text-slate-900 transition-all hover:border-slate-300 hover:shadow-md"
             >
-              <span className="text-[11px] font-semibold text-slate-500">
+              <span className="text-xs font-semibold text-slate-500">
                 {roundLabel(stage)}
               </span>
               <div className="mt-1.5">
-                <span className="text-lg font-bold text-slate-900">
+                <span className="text-xl font-semibold text-slate-900">
                   {overview.reached_counts[stage] || 0}
                 </span>
-                <span className="ml-1.5 text-[11px] text-slate-500">candidates</span>
+                <span className="ml-1.5 text-xs text-slate-500">candidates</span>
               </div>
             </Link>
           ))}
@@ -355,7 +355,7 @@ export default function AdminHome() {
       {showAttentionModal && (
         <Dialog label="All attention items" onClose={() => setShowAttentionModal(false)} closeOnBackdrop className="max-w-2xl p-6">
           <div className="flex items-center justify-between pb-4 border-b border-slate-100">
-            <h3 className="font-display text-xl font-bold text-slate-900">
+            <h3 className="text-xl font-semibold text-slate-900">
               All attention items
             </h3>
             <button
@@ -364,7 +364,7 @@ export default function AdminHome() {
               className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-600 transition cursor-pointer"
               aria-label="Close"
             >
-              <span className="text-xl font-bold leading-none">&times;</span>
+              <span className="text-xl font-semibold leading-none">&times;</span>
             </button>
           </div>
 
@@ -411,7 +411,7 @@ function AttentionRow({
         </div>
       </div>
       <span
-        className={`inline-flex h-6 min-w-6 shrink-0 items-center justify-center rounded-full px-2.5 text-xs font-bold ${
+        className={`inline-flex h-6 min-w-6 shrink-0 items-center justify-center rounded-full px-2.5 text-xs font-semibold ${
           isWarn
             ? 'border border-warning/30 bg-warning-bg text-warning-fg'
             : 'border border-success/30 bg-success-bg text-success-fg'
@@ -431,7 +431,7 @@ function SectionLabel({
   className?: string
 }) {
   return (
-    <h2 className={`text-[11px] font-bold uppercase tracking-wider text-slate-500 ${className}`}>
+    <h2 className={`text-xs font-semibold text-slate-500 ${className}`}>
       {children}
     </h2>
   )

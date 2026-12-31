@@ -34,7 +34,7 @@ export function SessionRow({
           <p className="text-sm font-medium text-slate-800 tabular">
             {time}
             {session.is_makeup && (
-              <span className="ml-2 rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-600">Make-up</span>
+              <span className="ml-2 rounded-full bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-600">Make-up</span>
             )}
           </p>
           <p className="text-xs text-slate-500">

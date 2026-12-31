@@ -410,7 +410,7 @@ export default function Groups() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <h1 className="font-display text-2xl font-bold tracking-tight text-slate-900">
+          <h1 className="text-2xl font-semibold tracking-tight text-slate-900">
             {pageTitle('/groups', stage)}
           </h1>
           <p className="mt-1 text-sm text-slate-500">
@@ -714,11 +714,11 @@ function GroupCard({
         <div>
           <div className="flex items-center gap-2">
             <h2 className="text-base font-semibold text-slate-900">{group.label}</h2>
-            <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-600">
+            <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-600">
               {GROUP_POOL_LABELS[group.pool]}
             </span>
             {group.is_makeup && (
-              <span className="rounded-full bg-gold-100 px-2 py-0.5 text-[11px] font-semibold text-gold-700">
+              <span className="rounded-full bg-gold-100 px-2 py-0.5 text-xs font-semibold text-gold-700">
                 Make-up
               </span>
             )}
@@ -768,7 +768,7 @@ function GroupCard({
           const details = (
             <>
               <p className="truncate text-sm font-medium text-slate-900">{member.full_name}</p>
-              <p className="truncate text-xs text-slate-500">
+              <p className="text-xs text-slate-500">
                 {member.majors ?? 'Undeclared'} · Class of {member.grad_year}
               </p>
             </>
@@ -806,7 +806,7 @@ function GroupCard({
                   part of the same person. It only rides alongside the name once
                   there is room for it. */}
               <div className="flex w-full shrink-0 flex-wrap items-center gap-2 pl-11 sm:w-auto sm:pl-0">
-                <span className="rounded-full bg-bruin-50 px-2 py-0.5 text-[11px] font-semibold text-bruin-700">
+                <span className="rounded-full bg-bruin-50 px-2 py-0.5 text-xs font-semibold text-bruin-700">
                   {GRADE_COHORT_LABELS[member.cohort as GradeCohort]}
                 </span>
                 {checkedInAppIds && (
@@ -866,7 +866,7 @@ function GroupCard({
 
       {group.hosts.length > 0 && (
         <div className="border-t border-slate-200 bg-slate-50 px-5 py-3">
-          <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+          <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-500">
             <span className="h-1.5 w-1.5 rounded-full bg-success animate-pulse" />
             <span>Actively grading</span>
           </div>
@@ -941,12 +941,12 @@ function UnassignedCard({
             />
             <div className="min-w-0 flex-1">
               <p className="truncate text-sm font-medium text-slate-900">{applicant.full_name}</p>
-              <p className="truncate text-xs text-slate-500">
+              <p className="text-xs text-slate-500">
                 {applicant.majors ?? 'Undeclared'} · Class of {applicant.grad_year}
               </p>
             </div>
             <div className="flex w-full shrink-0 flex-wrap items-center gap-2 pl-11 sm:w-auto sm:pl-0">
-              <span className="rounded-full bg-bruin-50 px-2 py-0.5 text-[11px] font-semibold text-bruin-700">
+              <span className="rounded-full bg-bruin-50 px-2 py-0.5 text-xs font-semibold text-bruin-700">
                 {GRADE_COHORT_LABELS[applicant.cohort as GradeCohort]}
               </span>
               <MoveApplicantMenu
@@ -975,7 +975,7 @@ function UnassignedCard({
 function AttendanceBadge({ checkedIn, decided }: { checkedIn: boolean; decided: boolean }) {
   if (checkedIn) {
     return (
-      <span className="inline-flex items-center gap-1 rounded-full bg-success-bg px-2 py-0.5 text-[11px] font-semibold text-success-fg ring-1 ring-inset ring-success">
+      <span className="inline-flex items-center gap-1 rounded-full bg-success-bg px-2 py-0.5 text-xs font-semibold text-success-fg ring-1 ring-inset ring-success">
         <CheckIcon className="h-3 w-3" />
         {decided ? 'Present' : 'Checked in'}
       </span>
@@ -983,14 +983,14 @@ function AttendanceBadge({ checkedIn, decided }: { checkedIn: boolean; decided: 
   }
   if (decided) {
     return (
-      <span className="inline-flex items-center gap-1 rounded-full bg-danger-bg px-2 py-0.5 text-[11px] font-semibold text-danger-fg ring-1 ring-inset ring-danger/40">
+      <span className="inline-flex items-center gap-1 rounded-full bg-danger-bg px-2 py-0.5 text-xs font-semibold text-danger-fg ring-1 ring-inset ring-danger/40">
         <span className="h-1.5 w-1.5 rounded-full bg-danger" />
         Not Present
       </span>
     )
   }
   return (
-    <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-500">
+    <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-500">
       <span className="h-1.5 w-1.5 rounded-full bg-slate-400" />
       Not checked in
     </span>

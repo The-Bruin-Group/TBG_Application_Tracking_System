@@ -146,7 +146,7 @@ export default function Applicants() {
   return (
     <div className={ROSTER_PAGE}>
       <header className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
-        <h2 className="text-[26px] font-semibold leading-tight tracking-tight text-slate-900">Applicants</h2>
+        <h2 className="text-2xl font-semibold leading-tight tracking-tight text-slate-900">Applicants</h2>
         <label className="flex h-11 w-full items-center gap-2.5 rounded-full bg-white px-4 text-slate-500 shadow-sm focus-within:ring-2 focus-within:ring-bruin-500 md:max-w-[30rem] md:flex-1">
           <SearchIcon />
           <input
@@ -467,7 +467,7 @@ function Roster({
                 {app.full_name}
               </button>
               {sharedNames.has(app.full_name) && (
-                <div className="truncate text-[13px] text-slate-500" title={app.email}>
+                <div className="truncate text-xs text-slate-500" title={app.email}>
                   {app.email}
                 </div>
               )}
@@ -567,7 +567,7 @@ function Roster({
           </div>
         </>
       ) : (
-        <p role="status" className="text-[15px] text-slate-700">
+        <p role="status" className="text-base text-slate-700">
           {people(ordered.length)} {narrowed ? 'found' : ''} in the {roundLabel(cycle.current_stage)} round
         </p>
       )}
@@ -617,9 +617,9 @@ function Roster({
                         &rsquo;{String(app.grad_year).slice(2)} · {app.major}
                       </span>
                       {sharedNames.has(app.full_name) && (
-                        <span className="block truncate text-[13px] text-slate-500">{app.email}</span>
+                        <span className="block truncate text-xs text-slate-500">{app.email}</span>
                       )}
-                      {tab === 'all' && <span className="block text-[13px] text-slate-600">{roundLabel(app.stage)}</span>}
+                      {tab === 'all' && <span className="block text-xs text-slate-600">{roundLabel(app.stage)}</span>}
                     </span>
                     <span className="flex shrink-0 flex-col items-end gap-0.5">
                       {columns.some((c) => c.key === 'score') && (
@@ -791,7 +791,7 @@ function Outcome({ app, tab }: { app: Application; tab: RosterTab }) {
   const outcome = outcomeIn(app, tab)
   if (!outcome) return null
   return (
-    <span className={`inline-block rounded-lg px-2.5 py-0.5 text-[13px] font-medium ${OUTCOME_STYLES[outcome]}`}>
+    <span className={`inline-block rounded-lg px-2.5 py-0.5 text-xs font-medium ${OUTCOME_STYLES[outcome]}`}>
       {outcome === 'advanced' ? 'Advanced' : statusLabel(outcome)}
     </span>
   )

@@ -180,7 +180,7 @@ export default function CheckIn() {
   if (role !== 'admin') {
     return (
       <Card className="p-8 text-center">
-        <p className="font-display text-lg font-semibold text-slate-800">Admins only</p>
+        <p className="text-xl font-semibold text-slate-800">Admins only</p>
         <p className="mt-2 text-sm text-slate-500">Check-in is restricted to club administrators.</p>
       </Card>
     )
@@ -286,7 +286,7 @@ export default function CheckIn() {
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left text-sm">
-              <thead className="border-b border-slate-100 bg-slate-50/80 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+              <thead className="border-b border-slate-100 bg-slate-50/80 text-xs font-semibold text-slate-500">
                 <tr>
                   <th className="px-4 py-3.5 sm:px-5">Candidate</th>
                   <th className="hidden px-5 py-3.5 sm:table-cell">Year / Major</th>
@@ -308,16 +308,16 @@ export default function CheckIn() {
                     <>
                       {group ? (
                         <div>
-                          <span className="inline-flex items-center rounded-full bg-bruin-50 px-2.5 py-1 text-[11px] font-semibold text-bruin-700 ring-1 ring-inset ring-bruin-100">
+                          <span className="inline-flex items-center rounded-full bg-bruin-50 px-2.5 py-1 text-xs font-semibold text-bruin-700 ring-1 ring-inset ring-bruin-100">
                             {group.label}
                           </span>
                           {group.makeup && (
-                            <div className="mt-1 text-[11px] font-medium text-gold-700">
+                            <div className="mt-1 text-xs font-medium text-gold-700">
                               {group.makeup}
                             </div>
                           )}
                           {group.hosts.length > 0 && (
-                            <div className="mt-1 text-[11px] text-slate-400">
+                            <div className="mt-1 text-xs text-slate-400">
                               with {group.hosts.join(', ')}
                             </div>
                           )}
@@ -328,7 +328,7 @@ export default function CheckIn() {
                         </span>
                       )}
                       {sessions.length > 0 && sessionId === 'all' && (
-                        <div className="mt-1 text-[11px] text-slate-500">
+                        <div className="mt-1 text-xs text-slate-500">
                           {session ? interviewShortTime(session.starts_at) : 'No session picked'}
                         </div>
                       )}
@@ -346,7 +346,7 @@ export default function CheckIn() {
                           />
                           <div>
                             <div className="text-xs font-semibold text-slate-900">{app.full_name}</div>
-                            <div className="break-all text-[11px] text-slate-400">{app.email}</div>
+                            <div className="break-all text-xs text-slate-400">{app.email}</div>
                             <div className="mt-1.5 sm:hidden">{place}</div>
                           </div>
                         </div>
@@ -361,7 +361,7 @@ export default function CheckIn() {
                         <div className="flex flex-col items-end gap-1 whitespace-nowrap sm:flex-row sm:items-center sm:justify-end sm:gap-2">
                           {isPresent ? (
                             <>
-                              <span className="inline-flex items-center gap-1.5 rounded-full bg-success-bg px-2.5 py-1 text-[11px] font-semibold text-success-fg ring-1 ring-inset ring-success">
+                              <span className="inline-flex items-center gap-1.5 rounded-full bg-success-bg px-2.5 py-1 text-xs font-semibold text-success-fg ring-1 ring-inset ring-success">
                                 <CheckIcon className="h-3.5 w-3.5" />
                                 Checked in
                               </span>
@@ -387,7 +387,7 @@ export default function CheckIn() {
                           )}
                         </div>
                         {failure && (
-                          <p role="alert" className="mt-1 text-right text-[11px] font-medium text-danger-fg">
+                          <p role="alert" className="mt-1 text-right text-xs font-medium text-danger-fg">
                             Not saved. {failure}
                           </p>
                         )}

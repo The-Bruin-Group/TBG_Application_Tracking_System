@@ -24,13 +24,13 @@ export function MetricCard({
 
   return (
     <div className="rounded-xl border border-slate-200/80 bg-white p-2.5 shadow-2xs">
-      <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500 truncate">
+      <div className="text-xs font-semibold text-slate-500 truncate">
         {label}
       </div>
-      <div className={`mt-0.5 tabular text-xl font-bold ${toneClasses[tone]}`}>
+      <div className={`mt-0.5 tabular text-xl font-semibold ${toneClasses[tone]}`}>
         {value}
       </div>
-      {subtext && <div className="mt-0.5 text-[10px] text-slate-400 truncate">{subtext}</div>}
+      {subtext && <div className="mt-0.5 text-xs text-slate-400 truncate">{subtext}</div>}
     </div>
   )
 }
@@ -66,7 +66,7 @@ export function DeliberationStatsPanel({
       {/* Panel Header */}
       <div className="border-b border-slate-200 bg-slate-50/70 p-3.5">
         <div className="flex items-center justify-between">
-          <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+          <div className="text-xs font-semibold text-slate-500">
             Deliberation Numbers
           </div>
           {onClose && (
@@ -85,7 +85,7 @@ export function DeliberationStatsPanel({
             {roundLabel(currentStage)}
           </span>
           {nextCohortStage && !isFinalStage && (
-            <span className="rounded-full bg-slate-200/70 px-1.5 py-0.5 text-[9px] font-medium text-slate-600 shrink-0">
+            <span className="rounded-full bg-slate-200/70 px-1.5 py-0.5 text-xs font-medium text-slate-600 shrink-0">
               Next: {roundLabel(nextCohortStage)}
             </span>
           )}
@@ -117,10 +117,10 @@ export function DeliberationStatsPanel({
         <GradeBreakdown counts={cohortCounts} filtersActive={filtersActive} />
 
         {/* Meeting Navigation Tips */}
-        <div className="rounded-xl border border-bruin-100 bg-bruin-50/60 p-2.5 text-[11px] text-bruin-800 leading-relaxed">
-          <div className="font-semibold text-bruin-900 text-[11px]">Shortcuts</div>
-          <p className="mt-1 text-bruin-700 text-[10px]">
-            Use <kbd className="rounded border border-slate-300 bg-white px-1 py-0.5 font-mono text-[9px] text-slate-800 shadow-2xs">↓</kbd> / <kbd className="rounded border border-slate-300 bg-white px-1 py-0.5 font-mono text-[9px] text-slate-800 shadow-2xs">↑</kbd> or <kbd className="rounded border border-slate-300 bg-white px-1 py-0.5 font-mono text-[9px] text-slate-800 shadow-2xs">j</kbd> / <kbd className="rounded border border-slate-300 bg-white px-1 py-0.5 font-mono text-[9px] text-slate-800 shadow-2xs">k</kbd> to cycle candidates.
+        <div className="rounded-xl border border-bruin-100 bg-bruin-50/60 p-2.5 text-xs text-bruin-800 leading-relaxed">
+          <div className="font-semibold text-bruin-900 text-xs">Shortcuts</div>
+          <p className="mt-1 text-bruin-700 text-xs">
+            Use <kbd className="rounded border border-slate-300 bg-white px-1 py-0.5 font-mono text-xs text-slate-800 shadow-2xs">↓</kbd> / <kbd className="rounded border border-slate-300 bg-white px-1 py-0.5 font-mono text-xs text-slate-800 shadow-2xs">↑</kbd> or <kbd className="rounded border border-slate-300 bg-white px-1 py-0.5 font-mono text-xs text-slate-800 shadow-2xs">j</kbd> / <kbd className="rounded border border-slate-300 bg-white px-1 py-0.5 font-mono text-xs text-slate-800 shadow-2xs">k</kbd> to cycle candidates.
           </p>
         </div>
       </div>
@@ -151,8 +151,8 @@ function GradeBreakdown({
   return (
     <div className="rounded-xl border border-slate-200/80 bg-white p-2.5 shadow-2xs">
       <div className="flex items-baseline justify-between gap-2">
-        <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">By grade</div>
-        <div className="text-[10px] text-slate-400 tabular">
+        <div className="text-xs font-semibold text-slate-500">By grade</div>
+        <div className="text-xs text-slate-400 tabular">
           {counts.total} {filtersActive ? 'matching' : 'total'}
         </div>
       </div>
@@ -162,7 +162,7 @@ function GradeBreakdown({
           const pct = counts.total > 0 ? (n / counts.total) * 100 : 0
           return (
             <li key={cohort} className={n === 0 ? 'opacity-50' : undefined}>
-              <div className="flex items-baseline justify-between gap-2 text-[11px]">
+              <div className="flex items-baseline justify-between gap-2 text-xs">
                 <span className="truncate text-slate-700">{GRADE_COHORT_LABELS[cohort]}</span>
                 <span className="tabular font-semibold text-slate-900">{n}</span>
               </div>

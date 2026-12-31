@@ -11,7 +11,7 @@ implementation is the source of truth:
   `EmptyState`, `LoadError`, `Spinner`, `Skeleton`, `Dialog`, `Modal`, `Drawer`). Reuse these before building a new variant.
 
 Palette is anchored on the official **UCLA brand colors**. Fonts are open-source
-(Fraunces, IBM Plex Sans, IBM Plex Mono via Google Fonts).
+(Google Sans via Google Fonts).
 
 ---
 
@@ -45,7 +45,7 @@ Palette is anchored on the official **UCLA brand colors**. Fonts are open-source
    used identically across badges, tables, and filters.
 3. **Neutrals do the heavy lifting.** ~90% of the surface is tables and forms. Use the
    blue-tinted `slate-*` ramp for structure; reserve saturated color for meaning.
-4. **Data reads as data.** UIDs, scores, timestamps, and counts use IBM Plex Sans with
+4. **Data reads as data.** UIDs, scores, timestamps, and counts use Google Sans with
    tabular figures (the `.tabular` class → `font-variant-numeric:tabular-nums`) so columns
    align. Mono is **not** for numbers — it's reserved for genuine code and identifiers
    (the Apps Script block, display codes). Names and prose use the body face.
@@ -90,9 +90,10 @@ rename.
   --color-info:#216395;    --color-info-bg:#eff6fc;    --color-info-fg:#1a4f78;
 
   /* Type */
-  --font-sans:'IBM Plex Sans', system-ui, sans-serif;
-  --font-display:'Fraunces', Georgia, 'Times New Roman', serif;
-  --font-mono:'IBM Plex Mono', ui-monospace, monospace;
+  --font-sans:'Google Sans', system-ui, sans-serif;
+  --font-mono:ui-monospace, monospace;
+  /* Five sizes only; see §4 */
+  --text-*:initial; --text-xs:13px; --text-sm:14px; --text-base:16px; --text-xl:20px; --text-2xl:28px;
 
   /* Focus ring */
   --tbg-ring:0 0 0 3px rgba(39,116,174,.35);
@@ -107,7 +108,7 @@ actually in use).
 ```html
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400..800&family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Google+Sans:wght@400;500;600&display=swap" rel="stylesheet">
 ```
 
 **Global base** (`index.css`): body is `bg-bruin-50 text-slate-800 antialiased`, `14px`,
@@ -145,26 +146,23 @@ actually in use).
 
 ## 4. Typography
 
-Three faces, one job each. Personality lives in the display serif; the sans stays quiet
-and legible at data sizes.
+One typeface, Google Sans, in five sizes and three weights. Every screen uses these
+and nothing else; `client/src/__tests__/font_scheme.test.ts` fails on anything outside
+them.
 
-| Role | Font | Size / line-height | Weight | Use |
+| Name | Class | Size / line | Weight | Use |
 |---|---|---|---|---|
-| Display / hero | Fraunces | ~40 / 1.05 | 700 | page hero, hero metrics |
-| H1 | Fraunces | ~30 / 1.1 | 600–700 | page title |
-| Section heading | Fraunces | ~24 (`text-2xl`) / tight | 700 | `SectionHeading` |
-| H3 | IBM Plex Sans | 16 / 1.4 | 600 | card / subsection |
-| Body | IBM Plex Sans | 14 / 1.5 | 400 | default UI text |
-| Body-sm | IBM Plex Sans | 13 / 1.45 | 400 | dense secondary text |
-| Caption | IBM Plex Sans | 12 / 1.4 | 500 | timestamps-as-prose, helper |
-| Overline | IBM Plex Sans | 11 / 1.45 | 600 | UPPERCASE labels, eyebrows |
-| Data | IBM Plex Sans + `.tabular` | 12–13 | 500 | UIDs, scores, counts, aligned dates |
-| Code | IBM Plex Mono | 13 | 400–500 | genuine code / display codes only |
+| Title | `text-2xl` | 28 / 36 | 600 | the page's name, once per page |
+| Heading | `text-xl` | 20 / 28 | 600 | a section's name, big numbers |
+| Large | `text-base` | 16 / 24 | 600 or 400 | small headings (600); form fields, answers, anything read at length (400) |
+| Body | `text-sm` | 14 / 20 | 400, 500, 600 | tables, menus, labels, buttons |
+| Small | `text-xs` | 13 / 18 | 400, 500 | second lines, hints, times, tags; nothing is smaller |
 
-Use `font-display` (Fraunces) for titles and hero numbers — its editorial authority is
-what keeps the app from reading as a default SaaS template. Use `.tabular` on any numeric
-that sits in a column. Reserve `font-mono` for actual code and identifiers, not for
-"technical-looking" numbers.
+- **Weights:** 400 for text, 500 for labels and tabs, 600 for titles, names and buttons.
+  No 700.
+- **Labels are sentence case.** No all-caps, no letter-spacing.
+- **`.tabular`** on any number that sits in a column.
+- **`font-mono`** only for real code, such as `{{first_name}}` in the email editor.
 
 ---
 
@@ -193,7 +191,7 @@ Specs below follow `client/src/components/ui.tsx`. Build with those primitives.
 Base: inline-flex, `gap-2`, `font-semibold`, 150ms transitions, `disabled:opacity-45
 disabled:cursor-not-allowed`. Focus ring is global (§5). **One primary per view.**
 
-Sizes: `sm` `px-3 py-1.5 text-xs rounded-lg` · `md` (default) `px-4 py-2 text-xs
+Sizes: `sm` `px-3 py-1.5 text-xs rounded-lg` · `md` (default) `px-4 py-2 text-sm
 font-semibold rounded-lg` · `lg` `px-5 py-2.5 text-sm font-semibold rounded-xl`.
 
 | Variant | Classes | Use |
@@ -201,7 +199,7 @@ font-semibold rounded-lg` · `lg` `px-5 py-2.5 text-sm font-semibold rounded-xl`
 | `primary` | `bg-bruin-800 text-white hover:bg-bruin-900 active:bg-bruin-950 shadow-sm` | main action |
 | `secondary` | `bg-white text-slate-700 border border-slate-300 hover:bg-slate-50 hover:border-slate-400 shadow-sm` | cancel / secondary |
 | `ghost` | `text-bruin-800 hover:bg-bruin-100/60` | low-emphasis / inline |
-| `gold` | `bg-gold-500 text-bruin-950 font-bold hover:bg-gold-600 shadow-sm` | **the** advancement action only |
+| `gold` | `bg-gold-500 text-bruin-950 font-semibold hover:bg-gold-600 shadow-sm` | **the** advancement action only |
 | `danger` | `bg-danger text-white hover:bg-danger-fg shadow-sm` | reject / destructive |
 
 ### Card (`Card`)
@@ -209,7 +207,7 @@ font-semibold rounded-lg` · `lg` `px-5 py-2.5 text-sm font-semibold rounded-xl`
 grouped content.
 
 ### Section heading (`SectionHeading`)
-Fraunces `text-2xl font-bold tracking-tight text-slate-900`, optional `text-xs
+`text-2xl font-semibold tracking-tight text-slate-900`, optional `text-xs
 text-slate-500` subtitle and a right-aligned action slot.
 
 ### Stage badge (`StageBadge`)
@@ -254,7 +252,7 @@ invite action / explain what's loading — see §9. A failed load is never an em
 
 ### Data table
 The screen reviewers live in.
-- Header: ~11px, weight 600, uppercase, `text-slate-500`, `bg-slate-50`, bottom border
+- Header: `text-xs`, weight 500, sentence case, `text-slate-500`, `bg-slate-50`, bottom border
   `slate-200`, left-aligned.
 - Cell: border-bottom `slate-200`, `text-slate-700`, vertically centered.
 - Row hover: `bg-slate-50`.

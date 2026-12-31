@@ -42,7 +42,7 @@ export function SectionHeading({
   return (
     <div className="flex flex-wrap items-start justify-between gap-4">
       <div>
-        <h2 className="font-display text-2xl font-bold tracking-tight text-slate-900">
+        <h2 className="text-2xl font-semibold tracking-tight text-slate-900">
           {title}
         </h2>
         {subtitle && <p className="mt-1 text-xs text-slate-500">{subtitle}</p>}
@@ -69,13 +69,13 @@ const BUTTON_VARIANTS: Record<ButtonVariant, string> = {
   secondary:
     'bg-white text-slate-700 border border-slate-300 hover:bg-slate-50 hover:border-slate-400 shadow-sm',
   ghost: 'text-bruin-800 hover:bg-bruin-100/60',
-  gold: 'bg-gold-500 text-bruin-950 font-bold hover:bg-gold-600 shadow-sm',
+  gold: 'bg-gold-500 text-bruin-950 font-semibold hover:bg-gold-600 shadow-sm',
   danger: 'bg-danger text-white hover:bg-danger-fg shadow-sm',
 }
 
 const BUTTON_SIZES: Record<ButtonSize, string> = {
   sm: 'px-3 py-1.5 text-xs rounded-lg',
-  md: 'px-4 py-2 text-xs font-semibold rounded-lg',
+  md: 'px-4 py-2 text-sm font-semibold rounded-lg',
   lg: 'px-5 py-2.5 text-sm font-semibold rounded-xl',
 }
 
@@ -185,7 +185,7 @@ export function Avatar({
     .join('')
     .toUpperCase()
 
-  const dims = size === 'sm' ? 'h-7 w-7 text-[11px]' : 'h-9 w-9 text-xs'
+  const dims = size === 'sm' ? 'h-7 w-7 text-xs' : 'h-9 w-9 text-xs'
   const px = size === 'sm' ? 28 : 36
   const src = avatarSrc(headshotUrl)
 
@@ -643,7 +643,7 @@ export function Modal({
       onClose={onClose}
       className={`max-h-full max-w-md space-y-4 overflow-y-auto border p-6 ${danger ? 'border-danger/30' : 'border-slate-200'}`}
     >
-      <h3 className={`text-base font-bold ${danger ? 'text-danger-fg' : 'text-slate-900'}`}>{title}</h3>
+      <h3 className={`text-base font-semibold ${danger ? 'text-danger-fg' : 'text-slate-900'}`}>{title}</h3>
       {children}
     </Dialog>
   )

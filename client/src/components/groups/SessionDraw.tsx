@@ -110,7 +110,7 @@ function SessionDrawRow({
           <p className="text-sm font-medium text-slate-800">
             {when}
             {session.is_makeup && (
-              <span className="ml-2 rounded-full bg-gold-100 px-2 py-0.5 text-[11px] font-semibold text-gold-700">Make-up</span>
+              <span className="ml-2 rounded-full bg-gold-100 px-2 py-0.5 text-xs font-semibold text-gold-700">Make-up</span>
             )}
           </p>
           <p className="text-xs text-slate-500">

@@ -83,7 +83,7 @@ export function DeliberationRoster({
           <select
             value={cohortFilter}
             onChange={(e) => onCohortFilterChange(e.target.value as CohortFilter)}
-            className="w-full truncate rounded-md border border-slate-300 bg-white px-1.5 py-1 text-[11px] outline-none focus:border-bruin-500 shadow-2xs"
+            className="w-full truncate rounded-md border border-slate-300 bg-white px-1.5 py-1 text-xs outline-none focus:border-bruin-500 shadow-2xs"
           >
             <option value="all">All cohorts ({cohortCounts.total})</option>
             {COHORT_ORDER.map((cohort) => (
@@ -95,7 +95,7 @@ export function DeliberationRoster({
           <select
             value={statusFilter}
             onChange={(e) => onStatusFilterChange(e.target.value as StatusFilter)}
-            className="w-full truncate rounded-md border border-slate-300 bg-white px-1.5 py-1 text-[11px] outline-none focus:border-bruin-500 shadow-2xs"
+            className="w-full truncate rounded-md border border-slate-300 bg-white px-1.5 py-1 text-xs outline-none focus:border-bruin-500 shadow-2xs"
           >
             <option value="all">All decisions</option>
             <option value="undecided">Undecided</option>
@@ -109,12 +109,12 @@ export function DeliberationRoster({
         {selectedAppIds.size > 0 && (
           <div className="rounded-lg bg-bruin-50 p-2 text-xs space-y-1.5">
             <div className="flex items-center justify-between">
-              <span className="font-semibold text-bruin-800 text-[11px]">
+              <span className="font-semibold text-bruin-800 text-xs">
                 {selectedAppIds.size} selected
               </span>
               <button
                 onClick={onClearSelection}
-                className="text-slate-500 hover:text-slate-800 text-[11px] cursor-pointer underline"
+                className="text-slate-500 hover:text-slate-800 text-xs cursor-pointer underline"
               >
                 Clear
               </button>
@@ -123,7 +123,7 @@ export function DeliberationRoster({
               <Button
                 variant="gold"
                 size="sm"
-                className="py-0.5 px-1.5 text-[11px] justify-center"
+                className="py-0.5 px-1.5 text-xs justify-center"
                 onClick={onBatchAdvance}
                 disabled={busy}
               >
@@ -132,7 +132,7 @@ export function DeliberationRoster({
               <Button
                 variant="danger"
                 size="sm"
-                className="py-0.5 px-1.5 text-[11px] justify-center"
+                className="py-0.5 px-1.5 text-xs justify-center"
                 onClick={onBatchReject}
                 disabled={busy}
               >
@@ -142,7 +142,7 @@ export function DeliberationRoster({
             <Button
               variant="secondary"
               size="sm"
-              className="w-full py-0.5 px-1.5 text-[11px] justify-center"
+              className="w-full py-0.5 px-1.5 text-xs justify-center"
               onClick={onBatchNotify}
               disabled={busy}
             >
@@ -154,7 +154,7 @@ export function DeliberationRoster({
 
       {/* Select all: the rows in view, never the ones the filters hide. */}
       {!loading && filteredCandidates.length > 0 && (
-        <label className="flex cursor-pointer items-center gap-2.5 border-b border-slate-200 px-3 py-1.5 text-[11px] text-slate-600 hover:bg-slate-50">
+        <label className="flex cursor-pointer items-center gap-2.5 border-b border-slate-200 px-3 py-1.5 text-xs text-slate-600 hover:bg-slate-50">
           <SelectAllBox state={selectAllState} onToggle={onToggleSelectAll} />
           <span>
             {selectAllState !== 'all'
@@ -210,7 +210,7 @@ export function DeliberationRoster({
                     {/* Fixed width so names line up down the list whether the
                         rank is #1 or #142; unscored candidates get a dash. */}
                     <span
-                      className="w-8 shrink-0 tabular text-[11px] font-semibold text-slate-400"
+                      className="w-8 shrink-0 tabular text-xs font-semibold text-slate-400"
                       title={rank === null ? 'Not scored yet' : `Rank ${rank} in the round`}
                     >
                       {rank === null ? '—' : `#${rank}`}
@@ -236,30 +236,30 @@ export function DeliberationRoster({
                   {/* Status / Decision tag */}
                   <div className="mt-2 flex items-center gap-2">
                     {isAdvancing ? (
-                      <span className="inline-flex items-center gap-1 rounded-full bg-success-bg px-2 py-0.5 text-[11px] font-semibold text-success-fg">
+                      <span className="inline-flex items-center gap-1 rounded-full bg-success-bg px-2 py-0.5 text-xs font-semibold text-success-fg">
                         <CheckIcon /> {isFinalStage ? 'Accepted' : 'Advancing'}
                       </span>
                     ) : isRejected ? (
-                      <span className="inline-flex items-center gap-1 rounded-full bg-danger-bg px-2 py-0.5 text-[11px] font-semibold text-danger-fg">
+                      <span className="inline-flex items-center gap-1 rounded-full bg-danger-bg px-2 py-0.5 text-xs font-semibold text-danger-fg">
                         <XIcon /> Not Selected
                       </span>
                     ) : (
-                      <span className="inline-flex items-center rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600">
+                      <span className="inline-flex items-center rounded-full bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-600">
                         Undecided
                       </span>
                     )}
                     {makeupAppIds.has(c.application.id) && (
-                      <span className="inline-flex items-center rounded-full bg-gold-100 px-2 py-0.5 text-[11px] font-semibold text-gold-700">
+                      <span className="inline-flex items-center rounded-full bg-gold-100 px-2 py-0.5 text-xs font-semibold text-gold-700">
                         Make-up
                       </span>
                     )}
                     {c.notified_at && (
-                      <span className="inline-flex items-center gap-1 rounded-full bg-blue-50 px-2 py-0.5 text-[11px] font-medium text-blue-700">
+                      <span className="inline-flex items-center gap-1 rounded-full bg-blue-50 px-2 py-0.5 text-xs font-medium text-blue-700">
                         Notified
                       </span>
                     )}
                     {c.told_decision && (
-                      <span className="inline-flex items-center rounded-full bg-warning-bg px-2 py-0.5 text-[11px] font-semibold text-warning-fg">
+                      <span className="inline-flex items-center rounded-full bg-warning-bg px-2 py-0.5 text-xs font-semibold text-warning-fg">
                         {toldLabel(c.told_decision, currentStage)}
                       </span>
                     )}
