@@ -42,7 +42,7 @@ const DEFAULT_EMAIL_TEMPLATES: Record<string, Pick<EmailTemplate, 'subject' | 'h
 type EffectiveTemplate = Pick<EmailTemplate, 'cycle_id' | 'template_type' | 'subject' | 'html_body' | 'text_body'> &
   Partial<EmailTemplate>
 
-const CHANGED = 'Someone else changed this email since you opened it. Your version is still here.'
+const CHANGED = 'This email was changed by someone else since you opened it. Your version is still here.'
 
 /**
  * The template in use for every type: the cycle's own where it has one, then
