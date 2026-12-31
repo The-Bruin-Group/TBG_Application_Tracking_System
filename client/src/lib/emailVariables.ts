@@ -1,11 +1,11 @@
 /** What a decision email can fill in, as the Emails page lists it. The server has the same names. */
 export const EMAIL_VARIABLES = [
-  { tag: '{{first_name}}', desc: "Applicant's first name" },
-  { tag: '{{last_name}}', desc: "Applicant's last name" },
-  { tag: '{{full_name}}', desc: "Applicant's full name" },
-  { tag: '{{stage}}', desc: 'Current Stage (e.g. "Coffee Chat")' },
-  { tag: '{{status}}', desc: 'Decision Status (e.g. "Accepted")' },
-  { tag: '{{cycle_name}}', desc: 'Current Recruitment Cycle' },
+  { tag: '{{first_name}}', label: 'First name', desc: "Applicant's first name" },
+  { tag: '{{last_name}}', label: 'Last name', desc: "Applicant's last name" },
+  { tag: '{{full_name}}', label: 'Full name', desc: "Applicant's full name" },
+  { tag: '{{stage}}', label: 'Round', desc: 'The round they are in (like "Coffee Chat")' },
+  { tag: '{{status}}', label: 'Decision', desc: 'The decision (like "Accepted")' },
+  { tag: '{{cycle_name}}', label: 'Cycle', desc: 'The recruitment cycle' },
 ]
 
 /**

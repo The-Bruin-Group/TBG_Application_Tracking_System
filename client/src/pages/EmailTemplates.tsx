@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react'
-import { Button, Card, LoadError, SectionHeading, Spinner, Dialog } from '../components/ui'
-import { RichTextEditor } from '../components/RichTextEditor'
+import { Button, Card, Chip, Dialog, LoadError, SearchBox, SectionHeading, Spinner, Tag, linkClass } from '../components/ui'
+import { inputClass, labelClass } from '../components/formClasses'
+import { MailIcon } from '../components/icons'
+import { RichTextEditor, type TextInserter } from '../components/RichTextEditor'
 import { getEmailTemplates, updateEmailTemplate, type EmailTemplate } from '../api/templates'
 import {
   getStageDeliberationData,
@@ -28,15 +30,34 @@ import {
   toldLabel,
 } from '../lib/emailRecipients'
 import { EMAIL_VARIABLES, unknownVariables } from '../lib/emailVariables'
-import { ROUND_PHASE_LABELS, roundLabel } from '../types'
-import { Send, AlertTriangle, Search } from 'lucide-react'
+import { roundLabel } from '../types'
 
 const TEMPLATE_TYPES = [
-  { id: 'coffee_chat', label: 'Coffee Chat Invite' },
-  { id: 'group_showcase', label: 'Group Showcase + Final Round Invite' },
+  { id: 'coffee_chat', label: 'Coffee Chat invite' },
+  { id: 'group_showcase', label: 'Showcase invite' },
   { id: 'accepted', label: 'Acceptance' },
   { id: 'rejected', label: 'Rejection' },
 ]
+
+function Recipients({ title, email, people }: { title: string; email: string; people: DeliberationCandidate[] }) {
+  if (people.length === 0) return null
+  return (
+    <section>
+      <h4 className="text-base font-semibold text-slate-900">
+        {title} ({people.length})
+      </h4>
+      <p className="text-slate-600">They get the {email}.</p>
+      <ul className="mt-1 max-h-36 divide-y divide-slate-100 overflow-y-auto">
+        {people.map((c) => (
+          <li key={c.application.id} className="flex flex-wrap justify-between gap-x-3 py-2">
+            <span className="font-medium text-slate-900">{c.application.full_name}</span>
+            <span className="text-slate-600">{c.application.email}</span>
+          </li>
+        ))}
+      </ul>
+    </section>
+  )
+}
 
 /**
  * Unsaved template edits, by cycle and type. Outside the component so that
@@ -120,6 +141,23 @@ export default function EmailManagement() {
       unsavedDrafts.set(draftKey(selectedType), { subject, html_body, seen: seen === undefined ? versionOf(saved) : seen })
     }
     redraw()
+  }
+
+  // Where a "Fill in" button puts its text: the field last typed in.
+  const lastField = useRef<'subject' | 'message'>('message')
+  const subjectRef = useRef<HTMLInputElement>(null)
+  const messageRef = useRef<TextInserter>(null)
+  function insertVariable(tag: string) {
+    const input = subjectRef.current
+    if (lastField.current === 'message' || !input || !editing) return messageRef.current?.insert(tag)
+    const at = input.selectionStart ?? input.value.length
+    const end = input.selectionEnd ?? at
+    editTemplate({ subject: input.value.slice(0, at) + tag + input.value.slice(end) })
+    // After React has put the new text in, or the cursor would jump to the end.
+    requestAnimationFrame(() => {
+      input.focus()
+      input.setSelectionRange(at + tag.length, at + tag.length)
+    })
   }
 
   useEffect(() => {
@@ -263,12 +301,12 @@ export default function EmailManagement() {
       if (typed === sentDraft) unsavedDrafts.delete(key)
       else if (typed) unsavedDrafts.set(key, { ...typed, seen: versionOf(updated) })
       setTemplates((prev) => prev.map((t) => (t.template_type === updated.template_type ? updated : t)))
-      setNotification({ type: 'success', message: 'Template saved.' })
+      setNotification({ type: 'success', message: 'Saved.' })
     } catch (err: any) {
       setNotification(
         isStale(err)
           ? { type: 'error', message: err.message, stale: selectedType }
-          : { type: 'error', message: `Error saving template: ${err.message}` },
+          : { type: 'error', message: `Couldn’t save. ${err.message}` },
       )
     } finally {
       setSaving(false)
@@ -339,7 +377,7 @@ export default function EmailManagement() {
       setSendResult(await sendRoundEmails(request))
     } catch (err) {
       setSendError(
-        `${err instanceof Error ? err.message : 'Something went wrong.'} Some emails may have gone out. Close this and check who is marked Notified before sending again.`,
+        `${err instanceof Error ? err.message : 'Something went wrong.'} Some emails may have gone out. Close this and check who is marked Emailed before sending again.`,
       )
       // One send per preview: the list has to be looked at again first.
       setPreview(null)
@@ -349,618 +387,351 @@ export default function EmailManagement() {
     await loadCandidates()
   }
 
-  return (
-    // No padding of its own: <main> pads every page. This screen used to add
-    // px-6/pt-4 on top (and an inner scroll area that never took effect), so it
-    // sat 24px further in and 16px lower than every other page.
-    <div className="space-y-6">
-      {/* Header & Top-Right Action Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <SectionHeading
-            title="Emails"
-            subtitle={
-              cycle
-                ? `${cycle.name} · ${roundLabel(cycle.current_stage)} · ${
-                    ROUND_PHASE_LABELS[cycle.current_phase]
-                  }`
-                : undefined
-            }
-          />
-        </div>
+  const groups = {
+    advancing: { label: currentStage === 'decision' ? 'Accepted' : 'Advancing', people: advancingCandidates },
+    rejected: { label: 'Not selected', people: rejectedCandidates },
+    undecided: { label: 'Undecided', people: undecidedCandidates },
+  }
+  const allInView = displayedCandidates.length > 0 && displayedCandidates.every((c) => selectedAppIds.has(c.application.id))
+  const emailFor = candidateFilter === 'rejected' ? 'Rejection' : advancingTemplateLabel
 
-        {/* Top-Right "Send Emails" Button */}
-        <div className="flex items-center gap-3">
-          <ExportDecisionsMenu
-            advancingCount={advancingCandidates.length}
-            rejectedCount={rejectedCandidates.length}
-            undecidedCount={undecidedCandidates.length}
-            disabled={candidatesLoading}
-            onExport={handleExport}
-          />
-          <Button
-            variant="primary"
-            size="md"
-            onClick={openSendDialog}
-            disabled={totalToSend === 0 || candidatesLoading || templates.length === 0}
-            className="font-semibold shadow-sm inline-flex items-center gap-2"
+  return (
+    <div className="space-y-6">
+      <SectionHeading
+        title="Emails"
+        subtitle={cycle ? `Tell people about the ${roundLabel(cycle.current_stage)} decisions · ${cycle.name}` : undefined}
+        action={
+          <div className="flex flex-wrap items-center gap-2">
+            <ExportDecisionsMenu
+              advancingCount={advancingCandidates.length}
+              rejectedCount={rejectedCandidates.length}
+              undecidedCount={undecidedCandidates.length}
+              disabled={candidatesLoading}
+              onExport={handleExport}
+            />
+            <Button onClick={openSendDialog} disabled={totalToSend === 0 || candidatesLoading || templates.length === 0}>
+              <MailIcon />
+              {totalToSend === 0 ? 'Review and send' : `Review and send to ${totalToSend}`}
+            </Button>
+          </div>
+        }
+      />
+
+      <div role="tablist" aria-label="Email" className="flex gap-1 overflow-x-auto border-b border-slate-300">
+        {TEMPLATE_TYPES.map((type) => (
+          <button
+            key={type.id}
+            type="button"
+            role="tab"
+            aria-selected={selectedType === type.id}
+            onClick={() => selectTemplate(type.id)}
+            className={`h-11 shrink-0 cursor-pointer border-b-[3px] px-3.5 text-sm font-medium ${
+              selectedType === type.id ? 'border-selected text-slate-900' : 'border-transparent text-slate-600 hover:text-slate-900'
+            }`}
           >
-            <Send className="h-4 w-4" />
-            Send Emails ({totalToSend})
-          </Button>
-        </div>
+            {type.label}
+            {isUnsaved(type.id) && <span className="ml-1.5 text-warning-fg">(not saved)</span>}
+          </button>
+        ))}
       </div>
 
-      {/* Resend Daily Limit Notice */}
-      <div>
+      {notification && (
         <div
-          className={`rounded-xl border p-3 text-xs flex items-start gap-2.5 ${
-            currentStage === 'application' && candidates.length > 100
-              ? 'border-danger/30 bg-danger-bg text-danger-fg'
-              : 'border-warning/30 bg-warning-bg/80 text-warning-fg'
+          role={notification.type === 'success' ? 'status' : 'alert'}
+          className={`flex flex-wrap items-center gap-x-4 gap-y-1 rounded-xl px-5 py-3 text-sm font-medium ${
+            notification.type === 'success' ? 'bg-success-bg text-success-fg' : 'bg-danger-bg text-danger-fg'
           }`}
         >
-          <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />
-          <div className="leading-relaxed">
-            <span className="font-semibold">Resend Daily Quota Notice:</span> Resend is capped at{' '}
-            <strong>100 emails/day</strong> on the free tier. Only use this email dispatch feature
-            for <strong>Coffee Chats and beyond</strong>, where candidate cohorts fit within the
-            quota.
-            {currentStage === 'application' && candidates.length > 100 && (
-              <span className="block mt-1 font-semibold text-danger-fg">
-                Warning: Current round is Application with {candidates.length} candidates. Sending
-                all decisions here will exceed your daily quota! Use with caution or upgrade your
-                Resend plan.
-              </span>
-            )}
-          </div>
-        </div>
-      </div>
-
-      {/* Main Split Layout: Left Editor + Cheat Sheet, Right Candidate Roster */}
-      <div>
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-          
-          {/* Left Column: Template Editor + Cheat Sheet (7 Cols) */}
-          <div className="lg:col-span-7 space-y-4">
-            {notification && (
-              <div
-                className={`rounded-xl p-3.5 text-xs font-medium flex items-center justify-between ${
-                  notification.type === 'success'
-                    ? 'bg-success-bg text-success-fg border border-success/30'
-                    : 'bg-danger-bg text-danger-fg border border-danger/30'
-                }`}
+          <span className="flex-1">{notification.message}</span>
+          {notification.stale &&
+            (['theirs', 'mine'] as const).map((keep) => (
+              <button
+                key={keep}
+                type="button"
+                onClick={() => void settle(notification.stale!, keep)}
+                className="cursor-pointer font-semibold underline underline-offset-2"
               >
-                <span className="flex-1">{notification.message}</span>
-                {notification.stale && (
-                  <>
-                    {(['theirs', 'mine'] as const).map((keep) => (
-                      <button
-                        key={keep}
-                        type="button"
-                        onClick={() => void settle(notification.stale!, keep)}
-                        className="text-xs font-semibold ml-3 hover:opacity-75 cursor-pointer underline"
-                      >
-                        {keep === 'theirs' ? 'Use their version' : 'Keep mine'}
-                      </button>
-                    ))}
-                  </>
-                )}
-                <button
-                  type="button"
-                  onClick={() => setNotification(null)}
-                  className="text-xs font-semibold ml-3 hover:opacity-75 cursor-pointer underline"
-                >
-                  Dismiss
-                </button>
-              </div>
-            )}
-
-            {/* Template Editor Card */}
-            <Card className="p-5 shadow-sm space-y-4">
-              <div className="flex items-center justify-between">
-                <h2 className="text-base font-semibold text-slate-900">Template</h2>
-                <span className="text-xs font-medium text-slate-500">
-                  {`${cycle?.name || 'Cycle'} Template`}
-                </span>
-              </div>
-
-              {/* Template Pill Selector */}
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                  Template
-                </label>
-                <div className="flex flex-wrap gap-2">
-                  {TEMPLATE_TYPES.map((type) => {
-                    const isForCurrentRound =
-                      (type.id === advancingTemplateType && candidateFilter === 'advancing') ||
-                      (type.id === 'rejected' && candidateFilter === 'rejected')
-
-                    return (
-                      <button
-                        key={type.id}
-                        type="button"
-                        onClick={() => selectTemplate(type.id)}
-                        className={`px-3 py-1 rounded-full text-xs font-medium transition-colors cursor-pointer ${
-                          selectedType === type.id
-                            ? 'bg-selected text-white shadow-xs'
-                            : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-                        } ${isForCurrentRound ? 'ring-2 ring-gold-400' : ''}`}
-                      >
-                        {type.label}
-                        {isUnsaved(type.id) && ' •'}
-                      </button>
-                    )
-                  })}
-                </div>
-              </div>
-
-              {templatesError ? (
-                <LoadError title="Couldn't load the templates" onRetry={loadTemplates} />
-              ) : !editing ? (
-                <Spinner label="Loading templates…" />
-              ) : (
-              <form onSubmit={handleSave} className="space-y-4">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Subject
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={editing.subject}
-                    onChange={(e) => editTemplate({ subject: e.target.value })}
-                    className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-xs focus:border-bruin-500 focus:outline-none focus:ring-1 focus:ring-bruin-500"
-                    placeholder="e.g. Invitation to TBG Coffee Chats"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Body
-                  </label>
-                  <RichTextEditor
-                    key={selectedType}
-                    value={editing.html_body}
-                    onChange={(html_body) => editTemplate({ html_body })}
-                  />
-                </div>
-
-                {/* Always there, so a screen reader hears it change. */}
-                <div role="status">
-                  {unknown.length > 0 && (
-                    <p className="rounded-lg border border-warning/30 bg-warning-bg p-2.5 text-xs text-warning-fg wrap-anywhere">
-                      <strong>{unknown.join(', ')}</strong> {unknown.length === 1 ? 'isn’t a variable' : 'aren’t variables'}, so
-                      applicants would see it as typed. Use one from the list below. This email can’t be sent until it’s fixed.
-                    </p>
-                  )}
-                </div>
-
-                <div className="pt-3 border-t border-slate-100 flex items-center justify-between">
-                  <p className="text-xs text-slate-500">
-                    {isUnsaved(selectedType)
-                      ? 'Unsaved changes. They are included if you send now.'
-                      : 'Official TBG signature is automatically appended.'}
-                  </p>
-                  <Button
-                    type="submit"
-                    disabled={saving}
-                    size="sm"
-                    variant="secondary"
-                  >
-                    {saving ? 'Saving…' : 'Save Template'}
-                  </Button>
-                </div>
-              </form>
-              )}
-            </Card>
-
-            {/* Variables Cheat Sheet (Underneath Template Editor) */}
-            <Card className="p-4 shadow-sm bg-slate-50/70 border-slate-200">
-              <h3 className="text-xs font-semibold text-slate-900 mb-1 flex items-center gap-1.5">
-                <span>Variables</span>
-              </h3>
-              <p className="text-xs text-slate-500 mb-3">
-                Use these anywhere in the subject or body. Each is replaced with the candidate's
-                own details when the email is sent.
-              </p>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                {EMAIL_VARIABLES.map((v) => (
-                  <div
-                    key={v.tag}
-                    className="flex items-center gap-2 rounded-md bg-card border border-slate-200/80 px-2.5 py-1.5 text-xs shadow-2xs"
-                  >
-                    <span className="font-mono text-xs font-semibold text-bruin-800 bg-bruin-50 px-1.5 py-0.5 rounded border border-bruin-200/60">
-                      {v.tag}
-                    </span>
-                    <span className="min-w-0 text-slate-600 text-xs">{v.desc}</span>
-                  </div>
-                ))}
-              </div>
-            </Card>
-          </div>
-
-          {/* Right Column: Candidate List with Toggle (5 Cols) */}
-          <div className="lg:col-span-5 space-y-4">
-            <Card className="p-4 shadow-sm space-y-3 flex flex-col h-[750px]">
-              <div>
-                <div className="flex items-center justify-between">
-                  <h3 className="text-sm font-semibold text-slate-900">
-                    Candidate Decisions ({candidates.length})
-                  </h3>
-                  <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-600">
-                    Round: {roundLabel(currentStage)}
-                  </span>
-                </div>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  Review and select candidates to receive decision emails for this round.
-                </p>
-              </div>
-
-              {/* Toggle: Accepted/Advancing vs Rejected */}
-              <div className="grid grid-cols-2 rounded-lg bg-slate-100 p-1 text-xs font-semibold">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setCandidateFilter('advancing')
-                    selectTemplate(advancingTemplateType)
-                  }}
-                  className={`py-1.5 rounded-md text-center transition cursor-pointer ${
-                    candidateFilter === 'advancing'
-                      ? 'bg-card text-success-fg shadow-xs font-semibold'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  Advancing ({advancingCandidates.length})
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setCandidateFilter('rejected')
-                    selectTemplate('rejected')
-                  }}
-                  className={`py-1.5 rounded-md text-center transition cursor-pointer ${
-                    candidateFilter === 'rejected'
-                      ? 'bg-card text-danger-fg shadow-xs font-semibold'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  Rejected ({rejectedCandidates.length})
-                </button>
-              </div>
-
-              {/* Undecided Warning if any */}
-              {undecidedCandidates.length > 0 && (
-                <div className="rounded-md bg-warning-bg border border-warning/30 p-2 text-xs text-warning-fg flex items-center justify-between">
-                  <span>
-                    {undecidedCandidates.length} candidate(s) still undecided in this round.
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setCandidateFilter('undecided')}
-                    className="font-semibold underline cursor-pointer text-warning-fg"
-                  >
-                    View
-                  </button>
-                </div>
-              )}
-
-              {/* Search & Filter Bar */}
-              <div className="space-y-2">
-                <div className="relative">
-                  <Search className="absolute left-2.5 top-2 h-3.5 w-3.5 text-slate-500" />
-                  <input
-                    type="search"
-                    placeholder="Search candidate name, email, or major…"
-                    value={candidateSearch}
-                    onChange={(e) => setCandidateSearch(e.target.value)}
-                    className="w-full rounded-md border border-slate-300 pl-8 pr-3 py-1.5 text-xs outline-none focus:border-bruin-500"
-                  />
-                </div>
-
-                <div className="flex items-center justify-between text-xs text-slate-500 pt-1">
-                  <label className="flex items-center gap-1.5 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={excludeAlreadyNotified}
-                      onChange={(e) => setExcludeAlreadyNotified(e.target.checked)}
-                      className="rounded border-slate-300 text-bruin-600 focus:ring-bruin-500 h-3.5 w-3.5"
-                    />
-                    <span className="text-xs">Exclude already notified</span>
-                  </label>
-
-                  <div className="flex items-center gap-2 text-xs">
-                    <button
-                      type="button"
-                      onClick={handleSelectAllInView}
-                      className="hover:text-bruin-700 underline cursor-pointer"
-                    >
-                      Select all
-                    </button>
-                    <span>•</span>
-                    <button
-                      type="button"
-                      onClick={handleDeselectAllInView}
-                      className="hover:text-bruin-700 underline cursor-pointer"
-                    >
-                      Deselect all
-                    </button>
-                  </div>
-                </div>
-              </div>
-
-              {/* Candidate Roster Scrollable List */}
-              <div className="flex-1 overflow-y-auto divide-y divide-slate-100 rounded-md border border-slate-200 bg-card">
-                {candidatesLoading ? (
-                  <div className="py-12 text-center">
-                    <Spinner label="Loading candidates…" />
-                  </div>
-                ) : candidatesError ? (
-                  <LoadError title="Couldn't load the candidates" onRetry={loadCandidates} />
-                ) : displayedCandidates.length === 0 ? (
-                  <div className="py-12 text-center text-xs text-slate-500">
-                    No candidates found for this view.
-                  </div>
-                ) : (
-                  displayedCandidates.map((c) => {
-                    const isSelected = selectedAppIds.has(c.application.id)
-                    const isNotified = Boolean(c.notified_at)
-
-                    return (
-                      <div
-                        key={c.application.id}
-                        onClick={() => toggleSelectCandidate(c.application.id)}
-                        className={`flex items-start gap-2.5 p-2.5 text-xs transition cursor-pointer hover:bg-slate-50 ${
-                          isSelected ? 'bg-bruin-50/40' : ''
-                        }`}
-                      >
-                        <input
-                          type="checkbox"
-                          checked={isSelected}
-                          onChange={() => toggleSelectCandidate(c.application.id)}
-                          onClick={(e) => e.stopPropagation()}
-                          className="mt-0.5 rounded border-slate-300 text-bruin-600 focus:ring-bruin-500 h-3.5 w-3.5 cursor-pointer"
-                        />
-                        <div className="flex-1 min-w-0">
-                          <div className="flex items-center justify-between gap-1">
-                            <span className="font-semibold text-slate-900 truncate">
-                              {c.application.full_name}
-                            </span>
-                            {isNotified ? (
-                              <span className="shrink-0 inline-flex items-center gap-1 rounded-full bg-info-bg px-2 py-0.2 text-xs font-semibold text-info-fg">
-                                Notified
-                              </span>
-                            ) : c.told_decision ? (
-                              <span className="shrink-0 inline-flex items-center rounded-full bg-warning-bg px-2 py-0.2 text-xs font-semibold text-warning-fg">
-                                {toldLabel(c.told_decision, currentStage)}
-                              </span>
-                            ) : (
-                              <span className="shrink-0 inline-flex items-center rounded-full bg-slate-100 px-1.5 py-0.2 text-xs font-medium text-slate-600">
-                                Ready
-                              </span>
-                            )}
-                          </div>
-                          <div className="text-xs text-slate-500 truncate">
-                            {c.application.email}
-                          </div>
-                          <div className="text-xs text-slate-500 mt-0.5 truncate">
-                            {c.application.major || 'Undeclared'} • {c.application.standing}
-                          </div>
-                        </div>
-                      </div>
-                    )
-                  })
-                )}
-              </div>
-
-              {/* Roster Bottom Status Bar */}
-              <div className="text-xs text-slate-500 pt-1 flex items-center justify-between border-t border-slate-100">
-                <span>
-                  Selected for send:{' '}
-                  <strong className="text-slate-900">{totalToSend}</strong> candidates
-                </span>
-                <span className="text-xs text-slate-500">
-                  Advancing: {advancingToSend.length} | Rejected: {rejectedToSend.length}
-                </span>
-              </div>
-            </Card>
-          </div>
-
+                {keep === 'theirs' ? 'Use their version' : 'Keep mine'}
+              </button>
+            ))}
+          <button type="button" onClick={() => setNotification(null)} className="cursor-pointer font-semibold underline underline-offset-2">
+            Dismiss
+          </button>
         </div>
+      )}
+
+      <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,9fr)_minmax(0,7fr)]">
+        <Card className="px-7 py-6">
+          {templatesError ? (
+            <LoadError title="Couldn't load the emails" onRetry={loadTemplates} />
+          ) : !editing ? (
+            <Spinner label="Loading the emails" />
+          ) : (
+            <form onSubmit={handleSave} className="space-y-5">
+              <label className={`block ${labelClass}`}>
+                Subject
+                <input
+                  ref={subjectRef}
+                  type="text"
+                  required
+                  value={editing.subject}
+                  onChange={(e) => editTemplate({ subject: e.target.value })}
+                  onFocus={() => (lastField.current = 'subject')}
+                  className={inputClass}
+                  placeholder="Like: Invitation to TBG Coffee Chats"
+                />
+              </label>
+
+              <div onFocus={() => (lastField.current = 'message')}>
+                <span className={labelClass}>Message</span>
+                <RichTextEditor
+                  key={selectedType}
+                  ref={messageRef}
+                  value={editing.html_body}
+                  onChange={(html_body) => editTemplate({ html_body })}
+                />
+                <p className="mt-1.5 text-sm text-slate-600">The TBG signature is added at the end.</p>
+              </div>
+
+              <div>
+                <p className={labelClass}>Fill in for each person</p>
+                <p className="text-sm text-slate-600">Adds it where your cursor is, in the subject or the message.</p>
+                <div className="mt-2 flex flex-wrap gap-2">
+                  {EMAIL_VARIABLES.map((v) => (
+                    <Button key={v.tag} type="button" variant="secondary" size="sm" title={`${v.desc}: ${v.tag}`} onClick={() => insertVariable(v.tag)}>
+                      {v.label}
+                    </Button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Always there, so a screen reader hears it change. */}
+              <div role="status">
+                {unknown.length > 0 && (
+                  <p className="rounded-xl bg-warning-bg px-4 py-3 text-sm wrap-anywhere text-warning-fg">
+                    <strong>{unknown.join(', ')}</strong> {unknown.length === 1 ? 'isn’t something' : 'aren’t things'} we can fill
+                    in, so applicants would see it as typed. This email can’t be sent until it’s fixed.
+                  </p>
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-3">
+                <Button type="submit" disabled={saving} variant="secondary">
+                  {saving ? 'Saving…' : 'Save'}
+                </Button>
+                {isUnsaved(selectedType) && (
+                  <p className="text-sm text-slate-600">Not saved yet. Your changes are included if you send now.</p>
+                )}
+              </div>
+            </form>
+          )}
+        </Card>
+
+        <Card className="px-7 py-6">
+          <div className="flex items-baseline justify-between gap-3">
+            <h2 className="text-xl font-semibold text-slate-900">Who gets it</h2>
+            {candidateFilter !== 'undecided' && displayedCandidates.length > 0 && (
+              <button
+                type="button"
+                onClick={allInView ? handleDeselectAllInView : handleSelectAllInView}
+                className={`text-sm ${linkClass}`}
+              >
+                {allInView ? 'Clear all' : 'Select all'}
+              </button>
+            )}
+          </div>
+          <div className="mt-3 flex flex-wrap gap-2">
+            {(['advancing', 'rejected', 'undecided'] as const).map(
+              (id) =>
+                (id !== 'undecided' || undecidedCandidates.length > 0) && (
+                  <Chip
+                    key={id}
+                    on={candidateFilter === id}
+                    onClick={() => {
+                      setCandidateFilter(id)
+                      if (id !== 'undecided') selectTemplate(id === 'rejected' ? 'rejected' : advancingTemplateType)
+                    }}
+                  >
+                    {groups[id].label} ({groups[id].people.length})
+                  </Chip>
+                ),
+            )}
+          </div>
+          <p className="mt-3 text-sm text-slate-700">
+            {candidateFilter === 'undecided'
+              ? 'Nobody here is emailed until they have a decision.'
+              : `They get the ${emailFor}.`}
+          </p>
+          <SearchBox outlined className="mt-3" label="Search these people" value={candidateSearch} onChange={setCandidateSearch} placeholder="Search name, email or major" />
+          <label className="mt-2 flex min-h-11 cursor-pointer items-center gap-3 text-sm text-slate-700">
+            <input
+              type="checkbox"
+              checked={excludeAlreadyNotified}
+              onChange={(e) => setExcludeAlreadyNotified(e.target.checked)}
+              className="h-4 w-4"
+            />
+            Leave out people already emailed
+          </label>
+
+          <div className="max-h-[26rem] overflow-y-auto">
+            {candidatesLoading ? (
+              <Spinner label="Loading people" />
+            ) : candidatesError ? (
+              <LoadError title="Couldn't load the people" onRetry={loadCandidates} />
+            ) : displayedCandidates.length === 0 ? (
+              <p className="py-6 text-sm text-slate-600">
+                {candidateSearch.trim() !== '' || groups[candidateFilter].people.length > 0 ? 'No one matches.' : 'Nobody yet.'}
+              </p>
+            ) : (
+              <ul className="divide-y divide-slate-100">
+                {displayedCandidates.map((c) => {
+                  const who = (
+                    <>
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-sm font-semibold text-slate-900">{c.application.full_name}</span>
+                        <span className="block truncate text-sm text-slate-600">{c.application.email}</span>
+                      </span>
+                      {c.notified_at ? (
+                        <Tag tone="info">Emailed</Tag>
+                      ) : (
+                        c.told_decision && <Tag tone="warn">{toldLabel(c.told_decision, currentStage)}</Tag>
+                      )}
+                    </>
+                  )
+                  return (
+                    <li key={c.application.id}>
+                      {candidateFilter === 'undecided' ? (
+                        <div className="flex items-center gap-3 py-3">{who}</div>
+                      ) : (
+                        <label className="flex cursor-pointer items-center gap-3 py-3">
+                          <input
+                            type="checkbox"
+                            checked={selectedAppIds.has(c.application.id)}
+                            onChange={() => toggleSelectCandidate(c.application.id)}
+                            className="h-4 w-4 shrink-0"
+                          />
+                          {who}
+                        </label>
+                      )}
+                    </li>
+                  )
+                })}
+              </ul>
+            )}
+          </div>
+
+          <p className="mt-3 text-sm text-slate-700">
+            {totalToSend > 0 && (
+              <>
+                Sending to <span className="font-semibold text-slate-900">{totalToSend}</span>: {advancingToSend.length}{' '}
+                {groups.advancing.label.toLowerCase()}, {rejectedToSend.length} not selected.{' '}
+              </>
+            )}
+            We can send up to 100 emails a day.
+          </p>
+          {(exceedsDailyCap(totalToSend) || (currentStage === 'application' && exceedsDailyCap(candidates.length))) && (
+            <p className="mt-3 rounded-xl bg-danger-bg px-4 py-3 text-sm font-medium text-danger-fg">
+              This round has {candidates.length} people. Emails past 100 in a day fail, unless the club’s Resend plan is upgraded.
+              It is safest to email from Coffee Chats on.
+            </p>
+          )}
+        </Card>
       </div>
 
-      {/* Confirmation Popup Modal */}
       {showConfirmModal && (
         <Dialog
           label="Send decision emails"
           onClose={() => !sending && setShowConfirmModal(false)}
-          className="flex max-h-[90vh] max-w-2xl flex-col space-y-4 overflow-hidden p-6"
+          className="flex max-h-[90vh] max-w-2xl flex-col gap-5 overflow-hidden px-7 py-6"
         >
-          <div className="flex items-start justify-between border-b border-slate-100 pb-3">
-            <div>
-              <h3 className="text-xl font-semibold text-slate-900">
-                Send decision emails
-              </h3>
-              <p className="text-xs text-slate-500">
-                Review email templates and recipient lists before dispatching via Resend.
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={() => setShowConfirmModal(false)}
-              disabled={sending}
-              aria-label="Close"
-              className="text-slate-500 hover:text-slate-600 text-xl leading-none cursor-pointer"
-            >
-              ✕
-            </button>
+          <div>
+            <h3 className="text-xl font-semibold text-slate-900">Send decision emails</h3>
+            {!sendResult && <p className="text-sm text-slate-700">Check each email and who gets it before it goes out.</p>}
           </div>
 
           {sendResult ? (
-            <div className="space-y-4 py-4">
-              <div
+            <>
+              <ul
                 role="status"
-                className={`rounded-xl border p-4 text-sm ${
+                className={`space-y-1 rounded-xl px-5 py-4 text-sm ${
                   sendResult.sent > 0 && sendResult.errors + sendResult.unrecorded === 0
-                    ? 'bg-success-bg border-success/30 text-success-fg'
-                    : 'bg-warning-bg border-warning/30 text-warning-fg'
+                    ? 'bg-success-bg text-success-fg'
+                    : 'bg-warning-bg text-warning-fg'
                 }`}
               >
-                <ul className="space-y-1">
-                  {sendSummary(sendResult).map((line, i) => (
-                    <li key={line} className={i === 0 ? 'font-semibold' : 'text-xs'}>
-                      {line}
-                    </li>
-                  ))}
-                </ul>
-              </div>
-
+                {sendSummary(sendResult).map((line, i) => (
+                  <li key={line} className={i === 0 ? 'font-semibold' : undefined}>
+                    {line}
+                  </li>
+                ))}
+              </ul>
               <div className="flex justify-end">
-                <Button variant="primary" size="sm" onClick={() => setShowConfirmModal(false)}>
-                  Done
-                </Button>
+                <Button onClick={() => setShowConfirmModal(false)}>Done</Button>
               </div>
-            </div>
+            </>
           ) : (
             <>
-              <div className="flex-1 overflow-y-auto space-y-4 text-xs pr-1">
-                {/* Resend Limit Check */}
+              <div className="min-h-0 flex-1 space-y-5 overflow-y-auto text-sm">
                 {exceedsDailyCap(totalToSend) && (
-                  <div className="rounded-lg bg-warning-bg border border-warning/30 p-3 text-warning-fg flex items-start gap-2">
-                    <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5 text-warning" />
-                    <div>
-                      <strong>Warning: Exceeds 100/day Free Tier Cap.</strong> You have selected{' '}
-                      <strong>{totalToSend}</strong> candidates. Resend free tier allows 100 emails/day.
-                      Emails beyond 100 will fail unless your account has an upgraded plan.
-                    </div>
-                  </div>
+                  <p className="rounded-xl bg-warning-bg px-4 py-3 text-warning-fg">
+                    <strong>That is more than 100.</strong> You picked {totalToSend} people, and the free Resend plan sends 100
+                    emails a day. The rest will fail unless the plan is upgraded.
+                  </p>
                 )}
-
                 {sendError && (
-                  <div role="alert" className="rounded-lg border border-danger/30 bg-danger-bg p-3 text-danger-fg">
+                  <p role="alert" className="rounded-xl bg-danger-bg px-4 py-3 text-danger-fg">
                     {sendError}
-                  </div>
+                  </p>
                 )}
 
-                {/* Section 1: the first email of each kind, rendered by the server that sends it */}
-                <div className="rounded-xl border border-slate-200 p-3.5 space-y-3 bg-slate-50/50">
-                  <h4 className="font-semibold text-slate-800 text-xs">
-                    1. Emails, as the first recipient will see them
-                  </h4>
-                  {preview ? (
-                    <>
-                      {(
-                        [
-                          [advancingTemplateLabel, preview.advancing, isUnsaved(advancingTemplateType)],
-                          ['Rejection', preview.rejected, isUnsaved('rejected')],
-                        ] as const
-                      ).map(
-                        ([label, email, unsaved]) =>
-                          email && (
-                            <div key={label} className="overflow-hidden rounded-lg border border-slate-200 bg-card">
-                              <div className="space-y-0.5 border-b border-slate-100 p-2.5">
-                                <div className="text-xs font-semibold text-slate-500">
-                                  {label} · to {email.to}
-                                  {unsaved && ' · includes unsaved changes'}
-                                </div>
-                                <div className="font-medium text-slate-900">{email.subject}</div>
-                              </div>
-                              <iframe title={`${label} email`} sandbox="" srcDoc={email.html} className="h-52 w-full bg-white" />
+                {preview ? (
+                  <>
+                    {/* The first email of each kind, rendered by the server that sends it. */}
+                    {(
+                      [
+                        [advancingTemplateLabel, preview.advancing, isUnsaved(advancingTemplateType)],
+                        ['Rejection', preview.rejected, isUnsaved('rejected')],
+                      ] as const
+                    ).map(
+                      ([label, email, unsaved]) =>
+                        email && (
+                          <section key={label}>
+                            <h4 className="text-base font-semibold text-slate-900">{label}</h4>
+                            <p className="text-slate-600">
+                              As {email.to} will see it{unsaved && ', with your unsaved changes'}
+                            </p>
+                            <div className="mt-2 overflow-hidden rounded-xl ring-1 ring-slate-200">
+                              <p className="px-4 py-2.5 font-semibold text-slate-900">{email.subject}</p>
+                              <iframe title={`${label} email`} sandbox="" srcDoc={email.html} className="h-52 w-full bg-[#fff]" />
                             </div>
-                          ),
-                      )}
-                      {correctionNotice(preview.corrected) && (
-                        <p className="font-medium text-warning-fg">{correctionNotice(preview.corrected)}</p>
-                      )}
-                      {leftOut(preview).map((line) => (
-                        <p key={line} className="font-medium text-warning-fg">
-                          {line}
-                        </p>
-                      ))}
-                    </>
-                  ) : (
-                    !sendError && <Spinner label="Loading preview…" />
-                  )}
-                </div>
+                          </section>
+                        ),
+                    )}
+                    {[correctionNotice(preview.corrected), ...leftOut(preview)].map(
+                      (line) =>
+                        line && (
+                          <p key={line} className="font-medium text-warning-fg">
+                            {line}
+                          </p>
+                        ),
+                    )}
+                  </>
+                ) : (
+                  !sendError && <Spinner label="Loading the emails" />
+                )}
 
-                {/* Section 2: Recipient Breakdown */}
-                <div className="rounded-xl border border-slate-200 p-3.5 space-y-3 bg-slate-50/50">
-                  <h4 className="font-semibold text-slate-800 text-xs">
-                    2. Applicant List & Recipient Breakdown ({totalToSend} total)
-                  </h4>
-
-                  {/* Advancing list */}
-                  {advancingToSend.length > 0 && (
-                    <div>
-                      <div className="text-xs font-semibold text-success-fg mb-1 flex items-center justify-between">
-                        <span>Advancing / Accepted ({advancingToSend.length}):</span>
-                        <span className="text-xs text-slate-500 font-normal">
-                          Will receive {advancingTemplateLabel}
-                        </span>
-                      </div>
-                      <div className="max-h-28 overflow-y-auto rounded-md border border-slate-200 bg-card divide-y divide-slate-100 text-xs">
-                        {advancingToSend.map((c) => (
-                          <div key={c.application.id} className="p-1.5 flex justify-between">
-                            <span className="font-medium text-slate-800">{c.application.full_name}</span>
-                            <span className="text-slate-500">{c.application.email}</span>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-
-                  {/* Rejected list */}
-                  {rejectedToSend.length > 0 && (
-                    <div>
-                      <div className="text-xs font-semibold text-danger-fg mb-1 flex items-center justify-between">
-                        <span>Rejected / Not Selected ({rejectedToSend.length}):</span>
-                        <span className="text-xs text-slate-500 font-normal">
-                          Will receive Rejection template
-                        </span>
-                      </div>
-                      <div className="max-h-28 overflow-y-auto rounded-md border border-slate-200 bg-card divide-y divide-slate-100 text-xs">
-                        {rejectedToSend.map((c) => (
-                          <div key={c.application.id} className="p-1.5 flex justify-between">
-                            <span className="font-medium text-slate-800">{c.application.full_name}</span>
-                            <span className="text-slate-500">{c.application.email}</span>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-                </div>
+                <Recipients title={groups.advancing.label} email={advancingTemplateLabel} people={advancingToSend} />
+                <Recipients title="Not selected" email="Rejection" people={rejectedToSend} />
               </div>
 
-              {/* Modal Footer */}
-              <div className="flex items-center justify-between pt-3 border-t border-slate-100">
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  onClick={() => setShowConfirmModal(false)}
-                  disabled={sending}
-                >
+              <div className="flex justify-end gap-2">
+                <Button variant="ghost" onClick={() => setShowConfirmModal(false)} disabled={sending}>
                   Cancel
                 </Button>
-                <Button
-                  variant="primary"
-                  size="sm"
-                  onClick={handleConfirmSend}
-                  disabled={sending || !preview?.to_send}
-                  className="inline-flex items-center gap-2"
-                >
-                  {sending ? (
-                    <>
-                      <Spinner label="Sending emails…" />
-                    </>
-                  ) : (
-                    <>
-                      <Send className="h-3.5 w-3.5" />
-                      <span>
-                        Send {preview?.to_send ?? totalToSend} {preview?.to_send === 1 ? 'email' : 'emails'}
-                      </span>
-                    </>
-                  )}
+                <Button onClick={handleConfirmSend} disabled={sending || !preview?.to_send}>
+                  {sending
+                    ? 'Sending…'
+                    : `Send ${preview?.to_send ?? totalToSend} ${preview?.to_send === 1 ? 'email' : 'emails'}`}
                 </Button>
               </div>
             </>
