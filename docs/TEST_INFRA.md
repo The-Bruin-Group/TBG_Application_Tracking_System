@@ -58,6 +58,15 @@ asked of the Worker directly for everyone else. The five tests carry on from eac
 the first failure skips the rest. Draws and pairings are random: test the rules they keep,
 never who ended up where.
 
+**Two people at once** (`together.spec.ts`): two browsers side by side, where the second
+acts on a page that was right when it loaded. They must not undo the first without knowing,
+and must be told what happened. Races are also sent straight to the Worker, several at a
+time. `test.fail()` marks a known gap: it passes while the gap is there, and fails once it is
+fixed, which is when to take the line out.
+
+On GitHub they run on two machines, and only when a pull request changes something that
+could matter. `.github/scripts/browser-tests-needed.sh` lists what can't.
+
 They reset the test season as they go, and leave it wherever the last test ended.
 `npm run qa:reset` puts it back.
 

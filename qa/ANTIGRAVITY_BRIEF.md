@@ -156,15 +156,7 @@ Every major feature on the merged code, in six parts. **Do one part per conversa
 22. **Do the numbers agree?** Home, Applicants, Rankings and Deliberation must add up. Count by hand once. (A1)
 
 ### Part C: two people at once (23 to 30)
-Use a normal and a private window, or two tabs as the same person. If your browser can't, say so and do the rest.
-23. `qa/reset.sh`, `qa/state.sh cohort coffee_chat`, `qa/state.sh coffee_chat deliberation`. In tab 2, advance `Theo Alvarez` and reject `Grace Liang`. In tab 1, without reloading, reject Theo and advance Grace. Both must be refused with a reason. Then in bulk, with two of four people already changed. (D1, F34)
-24. Advance `Caleb Osei`, then reject them in the same tab. They must be Not Selected in Coffee Chat. (F35)
-25. Edit the application as `submitted` in two tabs, and save both. (S5)
-26. As `admin` in two tabs, resolve the same duplicate pair differently. (A3)
-27. As `admin` in two tabs, save different changes to Application Form, then to the same email template. Is anyone's work silently lost? (A5, D3)
-28. As two members, host the same group and pick up the same interview. (R5, R7)
-29. `fresh1` is on the review step when `admin` adds a required question. (S3, A5)
-30. `qa/reset.sh`, `qa/state.sh cohort group_showcase`. Accept `Nina Petrova`. Leave their status page open, run `qa/state.sh decision` and watch for 90 seconds. Repeat from the reset, switching tabs and back instead. (S9, F33)
+Leave this out. `npm run test:browser` does it now, in `qa/browser/together.spec.ts`.
 
 ### Part D: running the club (31 to 40)
 `qa/reset.sh`.
