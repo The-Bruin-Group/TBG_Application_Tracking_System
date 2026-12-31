@@ -10,8 +10,7 @@ import type { ApplicationStatus, Stage, VoteChoice } from '../types'
 import { roundLabel } from '../types'
 import { useCycle } from '../context/CycleContext'
 import { useBodyScrollLock } from '../lib/useBodyScrollLock'
-import { headshotThumbUrl } from '../lib/headshots'
-import { PersonIcon } from './icons'
+import { avatarSrc } from '../lib/headshots'
 
 /** Small shared primitives. Kept in one file until any of them earns its own. */
 
@@ -186,16 +185,10 @@ export function StatusBadge({ status }: { status: ApplicationStatus }) {
 }
 
 /**
- * Candidate/person avatar. Shows initials by default; when `headshotUrl` is
- * provided it renders that image in the circle and falls back to initials if it
- * is missing or fails to load.
+ * Candidate/person avatar: a photo if there is one that loads, else initials.
  *
- * The image is the FULL uploaded object — nothing resizes it, whatever this
- * docstring used to claim. A caller rendering many of these at once is asking
- * for many megabytes, so the list screens gate it behind a preference
- * (ROSTER_HEADSHOTS_KEY) and pass undefined when it is off. Who may see a
- * headshot at all is decided server-side; this is only about how much it costs
- * to show.
+ * A candidate's `headshotUrl` must be their `headshot_thumb_url`, never the full
+ * photo (lib/headshots.ts). Who may see it at all is decided by the Worker.
  */
 export function Avatar({
   name,
@@ -206,7 +199,8 @@ export function Avatar({
   size?: 'sm' | 'md'
   headshotUrl?: string | null
 }) {
-  const [imgFailed, setImgFailed] = useState(false)
+  // The URL that failed, not just that one did: signed URLs expire, and the next one deserves a try.
+  const [failed, setFailed] = useState<string | null>(null)
 
   const initials = name
     .split(' ')
@@ -217,16 +211,16 @@ export function Avatar({
 
   const dims = size === 'sm' ? 'h-7 w-7 text-[11px]' : 'h-9 w-9 text-xs'
   const px = size === 'sm' ? 28 : 36
-  const thumb = headshotUrl ? headshotThumbUrl(headshotUrl) : null
+  const src = avatarSrc(headshotUrl)
 
   return (
     <span
       className={`relative inline-flex shrink-0 items-center justify-center overflow-hidden rounded-full bg-bruin-100 font-semibold text-bruin-700 ${dims}`}
       aria-hidden
     >
-      {thumb && !imgFailed ? (
+      {src && src !== failed ? (
         <img
-          src={thumb}
+          src={src}
           alt=""
           loading="lazy"
           decoding="async"
@@ -234,7 +228,7 @@ export function Avatar({
           // bytes land and never reflows the row around a decoded photo.
           width={px}
           height={px}
-          onError={() => setImgFailed(true)}
+          onError={() => setFailed(src)}
           className="h-full w-full object-cover"
         />
       ) : (
@@ -243,44 +237,6 @@ export function Avatar({
     </span>
   )
 }
-
-/**
- * Turns photos on or off for a list of people (the roster, the rankings
- * tables). Off by default and worth the control rather than a silent default:
- * every photo is a full-size upload, so a roster in photos is hundreds of
- * megabytes, and the title says so where someone deciding can read it.
- */
-export function ShowPhotosToggle({
-  checked,
-  onToggle,
-  count,
-}: {
-  checked: boolean
-  onToggle: () => void
-  /** How many photos turning this on would load, if the caller knows. */
-  count?: number
-}) {
-  return (
-    <Button
-      variant={checked ? 'secondary' : 'primary'}
-      size="sm"
-      onClick={onToggle}
-      className="flex items-center gap-1.5 text-xs py-2"
-      title={
-        checked
-          ? 'Hide photos'
-          : count
-            ? `Show photos — loads ${count} full-size images`
-            : 'Show photos — loads full-size images'
-      }
-      aria-pressed={checked}
-    >
-      <PersonIcon className="h-3.5 w-3.5" />
-      <span>{checked ? 'Hide photos' : 'Show photos'}</span>
-    </Button>
-  )
-}
-
 
 /** Segmented progress bar — complete / in progress / not started. */
 export function ProgressBar({

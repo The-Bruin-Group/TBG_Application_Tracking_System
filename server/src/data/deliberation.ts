@@ -15,6 +15,7 @@ import { serviceClient } from './client'
 import { signObjects } from './documents'
 import { refusal } from './refusal'
 import { chunks } from './shape'
+import { thumbPath, withThumbs } from './thumbnails'
 
 /**
  * Advance candidates to a stage (admin only). The actor is recorded against
@@ -221,47 +222,56 @@ export async function recordNotified(
 export async function stageDeliberation(env: Bindings, actor: Actor, cycleId: string, stage: Stage) {
   requireAdmin(actor)
   const db = serviceClient(env)
-  const { data, error } = await db.rpc('get_stage_deliberation_data', { p_cycle: cycleId, p_stage: cohortStage(stage) })
+  // This round's flags (#165) are read beside the RPC rather than inside it so
+  // the roster function stays as it is. One read per roster load.
+  const [{ data, error }, { data: flagRows, error: flagErr }] = await Promise.all([
+    db.rpc('get_stage_deliberation_data', { p_cycle: cycleId, p_stage: cohortStage(stage) }),
+    db.from('deliberation_flags').select('application_id').eq('cycle_id', cycleId).eq('stage', cohortStage(stage)),
+  ])
   if (error) throw new Error(`stage deliberation read failed: ${error.message}`)
+  if (flagErr) throw new Error(`flag read failed: ${flagErr.message}`)
   const roster = data as {
-    candidates?: { application: { id: string; stage: string; status: string; headshot_url?: string }; flagged?: boolean }[]
+    candidates?: { application: { id: string; stage: string; status: string; headshot_url?: string; headshot_thumb_url?: string }; flagged?: boolean }[]
   } | null
   const candidates = roster?.candidates ?? []
   if (candidates.length === 0) return roster
 
-  // This round's flags (#165), read beside the RPC rather than inside it so
-  // the roster function stays as it is. One read per roster load.
-  const { data: flagRows, error: flagErr } = await db
-    .from('deliberation_flags')
-    .select('application_id')
-    .eq('cycle_id', cycleId)
-    .eq('stage', cohortStage(stage))
-  if (flagErr) throw new Error(`flag read failed: ${flagErr.message}`)
   const flagged = new Set((flagRows ?? []).map((f) => f.application_id as string))
   for (const c of candidates) c.flagged = flagged.has(c.application.id)
 
-  // Who has been emailed this round's decision, rather than any earlier one's.
-  const notices = await loadNotices(env, candidates.map((c) => c.application.id), decisionRound(stage))
+  const appIds = candidates.map((c) => c.application.id)
+  const [notices, headshotBatches] = await Promise.all([
+    // Who has been emailed this round's decision, rather than any earlier one's.
+    loadNotices(env, appIds, decisionRound(stage)),
+    Promise.all(
+      chunks(appIds).map((ids) =>
+        db
+          .from('documents')
+          .select('application_id, kind, storage_path, application:applications(id, applicant_id)')
+          .eq('kind', 'headshot')
+          .eq('sync_status', 'ready')
+          .in('application_id', ids),
+      ),
+    ),
+  ])
   for (const c of candidates) Object.assign(c, noticeFor(notices.get(c.application.id), decisionIn(stage, c.application)))
 
   // Headshots, one batch. A row still importing has no object to sign and
   // falls through to initials, as before; a row outside its application's
   // folders is never signed.
   const rows: { application_id: string; kind: 'headshot'; storage_path: string; application: { id: string; applicant_id: string | null } | null }[] = []
-  for (const batch of chunks(candidates.map((c) => c.application.id))) {
-    const { data: docs, error: docErr } = await db
-      .from('documents')
-      .select('application_id, kind, storage_path, application:applications(id, applicant_id)')
-      .eq('kind', 'headshot')
-      .eq('sync_status', 'ready')
-      .in('application_id', batch)
+  for (const { data: docs, error: docErr } of headshotBatches) {
     if (docErr) throw new Error(`headshot read failed: ${docErr.message}`)
     rows.push(...((docs ?? []) as any[]))
   }
   const usable = rows.filter((d) => d.application && storagePathBelongsTo(d.storage_path, 'headshot', d.application))
-  const signed = await signObjects(env, usable.map((d) => d.storage_path))
-  const byApp = new Map(usable.map((d) => [d.application_id, signed[d.storage_path]]))
-  for (const c of candidates) c.application.headshot_url = byApp.get(c.application.id)
+  const signed = await signObjects(env, withThumbs(usable.map((d) => d.storage_path)))
+  const byApp = new Map(usable.map((d) => [d.application_id, d.storage_path]))
+  for (const { application } of candidates) {
+    const headshot = byApp.get(application.id)
+    application.headshot_url = headshot && signed[headshot]
+    application.headshot_thumb_url = headshot && signed[thumbPath(headshot)]
+  }
   return roster
 }
 
