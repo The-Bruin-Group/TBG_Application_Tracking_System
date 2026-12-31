@@ -350,8 +350,10 @@ function PromoteExistingForm({ onPromoted, onClose }: { onPromoted: () => void; 
       return
     }
     setAdded(`${u.full_name || u.email} is now on the team.`)
-    // Drop the promoted person from the list; they now live on the roster.
-    setResults((rs) => rs.filter((r) => r.id !== u.id))
+    // They live on the roster now, so start a new search rather than say nobody matches this one.
+    setQ('')
+    setResults([])
+    setSearched(false)
     onPromoted()
   }
 
@@ -369,7 +371,10 @@ function PromoteExistingForm({ onPromoted, onClose }: { onPromoted: () => void; 
       <SearchBox
         label="Search accounts by name or email"
         value={q}
-        onChange={setQ}
+        onChange={(term) => {
+          setQ(term)
+          setAdded(null)
+        }}
         placeholder="Name or email"
         outlined
         className="mt-5 shrink-0"

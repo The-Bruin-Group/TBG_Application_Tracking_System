@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import type { Session } from '@supabase/supabase-js'
 import { useQueryClient } from '@tanstack/react-query'
 import { isAuthRetryableFetchError, supabase } from '../lib/supabase'
+import { onRefused } from '../lib/api'
 import { loadProfile } from '../lib/profile'
 import { cyclesRead } from '../lib/queries'
 import type { Role, User } from '../types'
@@ -143,6 +144,34 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       sub.subscription.unsubscribe()
     }
   }, [start, follow, showNobody])
+
+  // A refusal can mean their role was changed while this tab was open. If so, drop
+  // what the old role loaded and show the new one's pages. If not, change nothing:
+  // a new `user` would make pages load again, and be refused again.
+  useEffect(() => {
+    if (!user) return
+    let current = true
+    let checking = false
+    const stop = onRefused(async () => {
+      if (checking) return
+      checking = true
+      try {
+        const { data } = await supabase.auth.getSession()
+        if (!data.session) return
+        const result = await loadProfile(data.session.access_token)
+        if (!current || typeof result === 'string') return
+        if (result.user.id !== user.id || result.user.role === user.role) return
+        queryClient.clear()
+        setUser(result.user)
+      } finally {
+        checking = false
+      }
+    })
+    return () => {
+      current = false
+      stop()
+    }
+  }, [user, queryClient])
 
   const value = useMemo<SessionValue>(
     () => ({

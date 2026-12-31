@@ -41,6 +41,14 @@ export function isRetryable(err: unknown): boolean {
   return !(err instanceof ApiError && err.status < 500)
 }
 
+const refusedListeners = new Set<() => void>()
+
+/** Runs `listener` when the server refuses a request (403). Returns how to stop. */
+export function onRefused(listener: () => void): () => void {
+  refusedListeners.add(listener)
+  return () => void refusedListeners.delete(listener)
+}
+
 export interface RequestOptions {
   /**
    * Use this access token instead of asking supabase-js for the session.
@@ -101,6 +109,8 @@ async function request<T>(method: string, path: string, body?: unknown, options?
     } catch {
       // non-JSON error body — keep the status line
     }
+    // Not for a handed-in token: that is the session reading its own profile.
+    if (resp.status === 403 && !options?.token) refusedListeners.forEach((tell) => tell())
     throw new ApiError(resp.status, message, code)
   }
 
