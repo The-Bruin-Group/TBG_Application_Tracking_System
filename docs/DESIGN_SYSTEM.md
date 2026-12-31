@@ -231,8 +231,9 @@ A tag is a small `rounded-lg` label with no dot or border. A meter always has it
 number written beside it.
 
 ### Score picker (`ScoreScale`)
-1 to 5 in one color. The chosen number is filled with `bg-selected` and its meaning is
-written beside the label: color alone never says how good a score is.
+1 to 5, red up to green (`score-1` to `score-5`). The chosen number takes its color, and
+the rubrics show the same colors (`BandChip`). Its meaning is written beside the label:
+color alone never says how good a score is.
 
 ---
 

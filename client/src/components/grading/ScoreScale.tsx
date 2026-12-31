@@ -1,6 +1,25 @@
 import { useId, useRef, type KeyboardEvent } from 'react'
 import type { RubricBand } from '../../types'
 
+/** Green for a 5 down to red for a 1, the same wherever a score is given or explained. */
+const BAND_FILL: Record<number, string> = {
+  5: 'bg-score-5 text-white',
+  4: 'bg-score-4 text-on-gold',
+  3: 'bg-score-3 text-on-gold',
+  2: 'bg-score-2 text-on-gold',
+  1: 'bg-score-1 text-white',
+}
+export const bandFill = (score: number) => BAND_FILL[score] ?? 'bg-selected text-white'
+
+/** A score's number on its color, in a list of what each score means. */
+export function BandChip({ score }: { score: number }) {
+  return (
+    <span className={`tabular flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-sm font-semibold ${bandFill(score)}`}>
+      {score}
+    </span>
+  )
+}
+
 /**
  * A compact 1–5 picker for grading several candidates on one screen, where the
  * full rubric can only be shown once. The chosen level's title is read out
@@ -87,7 +106,7 @@ export function ScoreScale({
               onKeyDown={(e) => onKeyDown(e, index)}
               className={`tabular h-12 rounded-lg border text-base font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${
                 checked
-                  ? 'border-selected bg-selected text-white'
+                  ? `border-transparent ${bandFill(band.score)}`
                   : 'border-slate-400 bg-card text-slate-900 hover:bg-bruin-50'
               }`}
             >
@@ -107,7 +126,7 @@ export function RubricScale({ bands }: { bands: RubricBand[] }) {
     <ol className="divide-y divide-slate-100">
       {scale.map((band) => (
         <li key={band.score} className="flex gap-3 py-3.5">
-          <span className="tabular w-4 shrink-0 text-base font-semibold text-slate-900">{band.score}</span>
+          <BandChip score={band.score} />
           <span className="min-w-0 self-center text-sm text-slate-700">
             {band.title}
             {band.detail && <span className="mt-0.5 block text-slate-600">{band.detail}</span>}

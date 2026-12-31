@@ -80,6 +80,16 @@
   --color-info-fg: #2c4c8c;
 
   /*
+   * A 1 to 5 score, red up to green. The same in dark mode: white numbers on
+   * 1 and 5, on-gold numbers on the lighter three.
+   */
+  --color-score-1: #e11d48;
+  --color-score-2: #f97316;
+  --color-score-3: #f59e0b;
+  --color-score-4: #65a30d;
+  --color-score-5: #047857;
+
+  /*
    * Type: one typeface, five sizes, weights 400, 500 and 600. Clearing the
    * stock sizes first means a size outside this list does nothing, and
    * font_scheme.test.ts fails on it. Mono is for real code only.
