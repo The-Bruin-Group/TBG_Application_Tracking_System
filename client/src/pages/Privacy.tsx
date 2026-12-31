@@ -152,7 +152,7 @@ export default function Privacy() {
             </p>
             <p>
               Cloudflare may set a cookie to tell people from bots. Its visit measurements don’t use cookies. We don’t track
-              you across other websites.
+              you across other websites. We do not respond to Do Not Track signals.
             </p>
           </Section>
 
