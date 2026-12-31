@@ -1,5 +1,6 @@
 import { useEffect, useState, type ComponentType } from 'react'
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
+import Logo from './Logo'
 import { useSession } from '../context/SessionContext'
 import { useCycle } from '../context/CycleContext'
 import type { Cycle, Role, Stage } from '../types'
@@ -226,13 +227,8 @@ function SidebarNav({ cycle }: { cycle: Cycle | null }) {
 
   return (
     <>
-      <div className="flex h-16 shrink-0 items-center gap-2.5 border-b border-slate-200 px-5">
-        <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-bruin-800">
-          <img src="/tbg-bear.png" alt="The Bruin Group" width="24" height="24" className="h-6 w-6 object-contain" />
-        </span>
-        <span className="font-display text-base font-semibold tracking-tight text-bruin-900">
-          Bruin Group ATS
-        </span>
+      <div className="shrink-0 px-5 pt-4">
+        <Logo className="w-28" />
       </div>
 
       <nav className="force-scrollbar flex-1 space-y-6 overflow-y-auto px-3 py-5">

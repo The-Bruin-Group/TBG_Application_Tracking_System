@@ -26,7 +26,7 @@ export function MyInterviewCard({ cycleId, userId }: { cycleId: string; userId: 
 
   if (!data) {
     return (
-      <Card className="px-6 py-5">
+      <Card className="border-0! p-6 shadow-none! sm:p-7">
         {isError ? (
           <p className="text-sm text-slate-600">
             Could not load your interview.{' '}
@@ -75,9 +75,9 @@ export function MyInterviewCard({ cycleId, userId }: { cycleId: string; userId: 
   }
 
   return (
-    <Card className="space-y-4 px-6 py-5">
+    <Card className="space-y-4 border-0! p-6 shadow-none! sm:p-7">
       <div>
-        <h3 ref={heading} tabIndex={-1} className="w-fit rounded text-sm font-semibold text-slate-900 outline-none focus-visible:ring-2 focus-visible:ring-bruin-500 focus-visible:ring-offset-2">
+        <h3 ref={heading} tabIndex={-1} className="w-fit rounded text-base font-semibold text-slate-900 outline-none focus-visible:ring-2 focus-visible:ring-bruin-500 focus-visible:ring-offset-2">
           Final Round interview
         </h3>
         <p role="status" className="sr-only">
@@ -89,14 +89,14 @@ export function MyInterviewCard({ cycleId, userId }: { cycleId: string; userId: 
               {describe(booking)}
               {booking.location && ` · ${booking.location}`}
             </p>
-            <p className="mt-1 text-xs text-slate-500">
+            <p className="mt-1 text-sm text-slate-600">
               {canChange
                 ? 'Los Angeles time. You can change this until 24 hours before.'
                 : 'Los Angeles time. Contact us if you need to change this.'}
             </p>
           </>
         ) : (
-          <p className="mt-1.5 text-xs leading-relaxed text-slate-600">
+          <p className="mt-1.5 text-sm leading-relaxed text-slate-600">
             {!open
               ? 'Interview sign-up isn’t open right now. When it is, you’ll pick a time here.'
               : slots.length === 0
@@ -119,7 +119,7 @@ export function MyInterviewCard({ cycleId, userId }: { cycleId: string; userId: 
       {picking && <TimeChoices name="interview-time" slots={slots} chosen={chosen} onChoose={setChosen} disabled={saving} />}
 
       {picking && pick && Date.parse(pick.starts_at) - Date.now() <= CHANGE_NOTICE_MS && (
-        <p className="text-xs text-warning-fg">This is less than 24 hours away, so you won’t be able to change it here.</p>
+        <p className="text-sm text-warning-fg">This is less than 24 hours away, so you won’t be able to change it here.</p>
       )}
 
       {(picking && slots.length > 0) || canChange ? (
@@ -140,12 +140,12 @@ export function MyInterviewCard({ cycleId, userId }: { cycleId: string; userId: 
             </>
           ) : (
             <>
-              <Button variant="secondary" size="sm" onClick={startChanging} disabled={saving}>
+              <Button variant="secondary" onClick={startChanging} disabled={saving}>
                 Change time
               </Button>
               <Button
                 variant="secondary"
-                size="sm"
+               
                 disabled={saving}
                 onClick={() => {
                   if (window.confirm('Cancel your interview? Someone else may take this time.')) void save(null)

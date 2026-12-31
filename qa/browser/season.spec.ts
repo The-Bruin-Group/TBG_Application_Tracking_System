@@ -74,8 +74,8 @@ test('someone applies', async ({ browser }) => {
 
   await as(browser, undefined, '/', async (page) => {
     await test.step('sign in', async () => {
-      await page.getByPlaceholder('you@ucla.edu').fill('fresh1@example.test')
-      await page.getByPlaceholder('Password').fill(password)
+      await page.getByLabel('Email').fill('fresh1@example.test')
+      await page.getByLabel('Password', { exact: true }).fill(password)
       await page.getByRole('button', { name: 'Sign in', exact: true }).click()
       await page.getByRole('button', { name: 'Start your application' }).click()
     })

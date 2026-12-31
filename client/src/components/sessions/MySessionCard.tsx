@@ -23,7 +23,7 @@ export function MySessionCard({ cycleId, userId }: { cycleId: string; userId: st
 
   if (isError && !data) {
     return (
-      <Card className="px-6 py-5">
+      <Card className="border-0! p-6 shadow-none! sm:p-7">
         <p className="text-sm text-slate-600">
           Could not load your session.{' '}
           <button type="button" onClick={() => void refetch()} className="font-semibold underline underline-offset-2">
@@ -76,9 +76,9 @@ export function MySessionCard({ cycleId, userId }: { cycleId: string; userId: st
   }
 
   return (
-    <Card className="space-y-4 px-6 py-5">
+    <Card className="space-y-4 border-0! p-6 shadow-none! sm:p-7">
       <div>
-        <h3 ref={heading} tabIndex={-1} className="w-fit rounded text-sm font-semibold text-slate-900 outline-none focus-visible:ring-2 focus-visible:ring-bruin-500 focus-visible:ring-offset-2">
+        <h3 ref={heading} tabIndex={-1} className="w-fit rounded text-base font-semibold text-slate-900 outline-none focus-visible:ring-2 focus-visible:ring-bruin-500 focus-visible:ring-offset-2">
           {title}
         </h3>
         <p role="status" className="sr-only">
@@ -90,7 +90,7 @@ export function MySessionCard({ cycleId, userId }: { cycleId: string; userId: st
             {signup.location && ` · ${signup.location}`}
           </p>
         )}
-        <p className="mt-1.5 text-xs leading-relaxed text-slate-600">
+        <p className="mt-1.5 text-sm leading-relaxed text-slate-600">
           {checked_in
             ? 'You’re checked in.'
             : missed
@@ -108,7 +108,7 @@ export function MySessionCard({ cycleId, userId }: { cycleId: string; userId: st
                     : 'Pick one time. All times are Los Angeles time.'}
         </p>
         {stage === 'group_showcase' && !signup && (
-          <p className="mt-1 text-xs text-slate-600">This round also has an interview, which you book separately.</p>
+          <p className="mt-1 text-sm text-slate-600">This round also has an interview, which you book separately.</p>
         )}
       </div>
 
@@ -133,7 +133,7 @@ export function MySessionCard({ cycleId, userId }: { cycleId: string; userId: st
         ))}
 
       {picking && pick && Date.parse(pick.starts_at) - Date.now() <= CHANGE_NOTICE_MS && (
-        <p className="text-xs text-warning-fg">This is less than 24 hours away, so you won’t be able to change it here.</p>
+        <p className="text-sm text-warning-fg">This is less than 24 hours away, so you won’t be able to change it here.</p>
       )}
 
       {picking && sessions.length > 0 ? (
@@ -153,13 +153,13 @@ export function MySessionCard({ cycleId, userId }: { cycleId: string; userId: st
       ) : can_change ? (
         <div className="flex flex-wrap items-center gap-2">
           {!changing && (
-            <Button variant="secondary" size="sm" onClick={startChanging} disabled={saving}>
+            <Button variant="secondary" onClick={startChanging} disabled={saving}>
               Change time
             </Button>
           )}
           <Button
             variant="secondary"
-            size="sm"
+           
             disabled={saving}
             onClick={() => {
               if (window.confirm('Give up your session? You can pick again while sign-up is open.')) void save(null)
