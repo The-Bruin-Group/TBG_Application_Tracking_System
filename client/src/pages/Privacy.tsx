@@ -142,8 +142,8 @@ export default function Privacy() {
 
           <Section title="Security">
             <p>
-              Access is restricted by role, and uploaded documents are held in access-controlled storage. No system is
-              perfectly secure, and we do not claim otherwise.
+              Access is restricted by role, passwords are stored hashed, and uploaded documents are held in
+              access-controlled storage. No system is perfectly secure, and we do not claim otherwise.
             </p>
           </Section>
 
