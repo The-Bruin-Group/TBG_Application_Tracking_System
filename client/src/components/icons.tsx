@@ -358,3 +358,20 @@ export function StepsIcon({ className }: IconProps) {
     </Svg>
   )
 }
+
+export function WarningIcon(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <path d="M12 4l9 16H3zM12 10v4M12 17v.1" />
+    </Svg>
+  )
+}
+
+export function SearchIcon(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <circle cx="11" cy="11" r="6.5" />
+      <path d="M16 16l5 5" />
+    </Svg>
+  )
+}

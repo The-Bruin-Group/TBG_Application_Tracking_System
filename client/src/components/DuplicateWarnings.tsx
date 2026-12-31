@@ -10,6 +10,7 @@ import {
 import { ApiError } from '../lib/api'
 import { duplicatesQuery } from '../lib/queries'
 import { STANDING_LABELS } from '../types'
+import { WarningIcon } from './icons'
 import { Button, Drawer, StageBadge, StatusBadge, formatDateTime } from './ui'
 
 const REASON_LABELS: Record<DuplicateReason, string> = {
@@ -40,25 +41,20 @@ export default function DuplicateWarnings({ cycleId }: { cycleId: string }) {
   if (isError) return <p className="text-xs text-danger-fg">Couldn&rsquo;t check for duplicate applicants.</p>
   if (!pairs || (pairs.length === 0 && !open)) return null
 
-  // One wrapper, because the page spaces its children with margins, which would
-  // shift the drawer off the edge of the screen.
   return (
     <div>
       {pairs.length > 0 && (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-warning/30 bg-warning-bg/60 px-4 py-2.5 text-sm text-slate-700">
-          <p>
-            <span className="font-semibold">
-              {pairs.length} possible duplicate{pairs.length === 1 ? '' : 's'}.
-            </span>{' '}
-            Some applicants may have applied twice.
-          </p>
-          <Button variant="secondary" size="sm" onClick={() => {
-              setConflict(null)
-              setOpen(true)
-            }}>
-            Review
-          </Button>
-        </div>
+        <button
+          type="button"
+          onClick={() => {
+            setConflict(null)
+            setOpen(true)
+          }}
+          className="inline-flex min-h-11 cursor-pointer items-center gap-2 whitespace-nowrap font-medium text-warning-fg underline underline-offset-2 md:min-h-8"
+        >
+          <WarningIcon />
+          {pairs.length} possible duplicate{pairs.length === 1 ? '' : 's'}
+        </button>
       )}
       {open && (
         <Drawer label="Possible duplicates" onClose={() => setOpen(false)} className="max-w-2xl">

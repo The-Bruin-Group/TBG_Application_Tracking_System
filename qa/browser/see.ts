@@ -101,7 +101,7 @@ export async function screens(browser: Browser, userId: string, paths: string[],
       await settled()
       expect(new URL(page.url()).pathname, 'signed in, and allowed on this screen').toBe(path)
       if (openDrawerOf && path === '/applicants') {
-        await page.getByPlaceholder('Search name, email, or major').fill(openDrawerOf)
+        await page.getByRole('searchbox', { name: 'Search applicants' }).fill(openDrawerOf)
         await page.getByText(openDrawerOf, { exact: true }).first().click()
         await expect(page.getByRole('dialog')).toBeVisible()
         await settled()
