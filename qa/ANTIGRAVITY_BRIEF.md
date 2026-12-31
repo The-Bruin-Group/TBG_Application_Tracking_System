@@ -96,6 +96,9 @@ Runs 1 to 9 are finished; do not repeat them. If you come across one of these st
 | F58 | Under Resume and Name-blocked resume, the form shows a picture of an example: the same resume, with an invented name and then with it blacked out. Pressing one opens the whole page; Escape, the X or a press outside closes it. |
 | F59 | Someone whose club access is removed while they have a tab open is taken to the applicant page the next time that tab asks the server for anything. |
 | F60 | After adding someone on Team & Access, the search clears and only the success message shows. |
+| F61 | Offline, picking a coffee chat, showcase or interview time fails but keeps the choice, so pressing the button again once back online works. |
+| F62 | With no connection, messages say "Couldn't reach the server. Check your connection and try again.", never "Failed to fetch". |
+| F63 | Scores, notes and group notes that failed to save offline save by themselves once back online. Nothing is submitted: after a failed Submit the card says "Draft saved, not submitted". |
 
 ## Removed: not missing
 - The word cloud and its keywords, from Deliberation and the applicant panel (December 31, 2026). Do report anything left behind: an empty space, a heading with nothing under it, or a mention of it in Help.

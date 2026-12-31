@@ -48,6 +48,7 @@ export function MyInterviewCard({ cycleId, userId }: { cycleId: string; userId: 
 
   function startChanging() {
     setChanging(true)
+    setChosen(null)
     heading.current?.focus()
     // The list may be from when the page opened, and places free up.
     void refetch()
@@ -61,12 +62,13 @@ export function MyInterviewCard({ cycleId, userId }: { cycleId: string; userId: 
     try {
       await setMyInterview(cycleId, slotId)
       setChanging(false)
+      setChosen(null)
       done = !slotId ? 'Your interview is cancelled.' : booking ? 'Your interview is moved.' : 'Your interview is booked.'
     } catch (err) {
+      // Keep what they picked, so trying again is one press. If it has gone, so has the button.
       setError(err instanceof Error ? err.message : 'Could not save. Try again.')
     } finally {
-      setChosen(null)
-      // After a failure too: it usually means someone else took the time.
+      // After a failure too: it can mean someone else took the time.
       await queryClient.invalidateQueries({ queryKey: query.queryKey })
       setSaving(false)
       setSaid(done)

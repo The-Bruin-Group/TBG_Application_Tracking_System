@@ -1,5 +1,5 @@
 import { uploadToSignedUrl } from './supabase'
-import { apiPost } from './api'
+import { apiPost, uploadMessage } from './api'
 import { imageFormatError, prepareHeadshot } from './imageUploads'
 import { pdfProblem } from './pdfFile'
 import type { DocumentKind } from '../types'
@@ -80,7 +80,7 @@ export async function uploadApplicationDocument(
         }).catch(() => null)
       : null,
   ])
-  if (uploadError) throw new Error(`Upload failed: ${uploadError.message}`)
+  if (uploadError) throw new Error(`Upload failed: ${uploadMessage(uploadError)}`)
 
   const signedUrl = await getSignedDocumentUrl(storagePath)
 

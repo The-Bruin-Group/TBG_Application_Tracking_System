@@ -1,6 +1,6 @@
 import { describe, it, afterEach } from 'node:test'
 import assert from 'node:assert/strict'
-import { ApiError, apiGet, isRetryable, onRefused } from '../lib/api'
+import { ApiError, apiGet, isRetryable, onRefused, UNREACHABLE, uploadMessage } from '../lib/api'
 
 // The Worker client: errors keep their HTTP status, validation errors read as a
 // sentence, and only failures that could change on retry are retried.
@@ -79,6 +79,18 @@ describe('lib/api', () => {
     respond(403, { detail: 'staff only' })
     await assert.rejects(apiGet('/api/anything'), ApiError)
     assert.equal(refused, 1)
+  })
+
+  it('says the same thing for no answer, however the browser words it', async () => {
+    for (const words of ['Failed to fetch', 'Load failed', 'NetworkError when attempting to fetch resource.']) {
+      globalThis.fetch = (async () => { throw new TypeError(words) }) as typeof fetch
+      await assert.rejects(apiGet('/api/anything', { token: 'tok' }), (err: Error) => {
+        assert.equal(err.message, UNREACHABLE)
+        return isRetryable(err)
+      })
+      assert.equal(uploadMessage(new Error(words)), UNREACHABLE)
+    }
+    assert.equal(uploadMessage(Object.assign(new Error('The object exceeded the maximum allowed size'), { status: 413 })), 'The object exceeded the maximum allowed size')
   })
 
   it('retries network failures and 5xx, never a 4xx', () => {
