@@ -122,6 +122,9 @@ Runs 1 to 9 are finished; do not repeat them. If you come across one of these st
 - In the drawer, admins see only their own notes under "Your notes". Everyone's notes are on Deliberation.
 - A full interview time is not listed to applicants. Sessions are never full.
 - Applicants have no Settings or Help page: both go back to the status page. The password is changed with Forgot password.
+- The status page has no status badge. In the Decision round, or once someone withdraws, a message under the current stage says where they stand.
+- Withdraw application and Delete account are small links under "Your progress", on purpose. Both still ask first. With no application, Delete account is under the message.
+- In a browser tab, the club's name under the bear is too small to read.
 - Notes over 20,000 characters do not save. The counter turns red and the card says to shorten them.
 - Members see everyone's Yes / No totals once they can vote. Votes by name are never shown to members.
 - Emails keeps unsaved edits while you move around the app, marked with a dot. Closing the tab asks first. The preview is in the Send Emails window.
