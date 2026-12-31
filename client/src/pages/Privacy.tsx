@@ -96,6 +96,10 @@ export default function Privacy() {
               interviews, and contact you about them. We also use it to keep the portal working and secure, and to improve
               how we recruit.
             </p>
+            <p>
+              We share your information only with the members and admins who help with recruitment, the companies that help
+              us run our site and send our emails, and anyone the law requires.
+            </p>
             <p>We don’t sell your information, and we don’t use it or share it for advertising.</p>
           </Section>
 
