@@ -235,11 +235,11 @@ def main():
         profile = r.get("profile", "consulting")
         major = r.get("major", "Business Economics")
         first, last = split_name(name)
-        email = f"{slug(first)}.{slug(last)}@ucla.edu"
+        email = f"{slug(first)}.{slug(last)}@example.test"
 
         # Per-candidate deterministic RNG (stable regardless of pool size).
         rng = random.Random(f"{args.seed}:{rid}:{name}")
-        quality = rng.choices(qualities, weights=qweights, k=1)[0]
+        quality = r.get("quality") or rng.choices(qualities, weights=qweights, k=1)[0]
         lens = PROFILE_LENS.get(profile, PROFILE_LENS["consulting"])
         field = PROFILE_FIELD.get(profile, PROFILE_FIELD["consulting"])
 

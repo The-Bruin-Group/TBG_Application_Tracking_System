@@ -20,11 +20,14 @@ Usage:
     python3 generate_resumes.py --count 30            # generate + compile 30
     python3 generate_resumes.py --count 300           # scale up
     python3 generate_resumes.py --count 30 --no-pdf   # .tex only, skip compile
-    python3 generate_resumes.py --seed 7              # reproducible run
+    python3 generate_resumes.py --seed 7              # same people every run
+    python3 generate_resumes.py --people ../qa/season/applicants.json
+                                                      # a written list instead of random people
 """
 
 import argparse
 import csv
+import json
 import random
 import re
 import shutil
@@ -176,7 +179,7 @@ PROFILES = {
     "finance": {
         "titles": ["Bachelor of Science", "Bachelor of Arts"],
         "majors": [
-            "Business Economics", "Economics", "Mathematics/Economics",
+            "Business Economics", "Economics", "Mathematics / Economics",
             "Financial Actuarial Mathematics", "Statistics and Data Science",
             "Mathematics of Computation",
         ],
@@ -487,6 +490,8 @@ def gpa(rng: random.Random) -> str:
 # Person model
 # --------------------------------------------------------------------------- #
 
+EMAIL_DOMAIN = "example.test"
+
 # Given "today" is Aug 2026, a candidate's expected class standing follows from
 # their graduation year (grad window is June 2027 - June 2030).
 GRAD_TO_STANDING = {2027: "senior", 2028: "junior", 2029: "sophomore", 2030: "freshman"}
@@ -541,37 +546,48 @@ def community_college(rng: random.Random, grad_year: int) -> dict:
     }
 
 
-def draw_identity(rng: random.Random, profile: str) -> dict:
-    """Stable fields that do NOT change when content is trimmed for fit."""
+def contact_links(local: str) -> dict:
+    """Contact details that can't belong to anyone: example.test never resolves."""
+    return {
+        "email": f"{local}@{EMAIL_DOMAIN}",
+        "linkedin": f"linkedin.example.test/in/{local}",
+        "github": f"github.example.test/{local}",
+    }
+
+
+def draw_identity(rng: random.Random, profile: str, listed: dict | None = None) -> dict:
+    """Stable fields that do NOT change when content is trimmed for fit. `listed`
+    is someone from a --people file, whose own details win over the random ones."""
     p = PROFILES[profile]
     first, last = rng.choice(FIRST_NAMES), rng.choice(LAST_NAMES)
+    if listed:
+        first, last = listed["first_name"], listed["last_name"]
     # Every applicant attends UCLA.
     university, uni_city = "University of California, Los Angeles", "Los Angeles, CA"
-    is_transfer = rng.random() < TRANSFER_RATE
+    is_transfer = listed["class"] == "transfer" if listed else rng.random() < TRANSFER_RATE
     if is_transfer:
-        grad = transfer_grad_date(rng)
+        grad = f"Jun {listed['grad_year']}" if listed else transfer_grad_date(rng)
         grad_year = int(grad.split()[-1])
         # Recorded as "freshman" (0-1 years at UCLA); grad within two years makes
         # the app classify them as a Junior Transfer.
         standing = "freshman"
         cc = community_college(rng, grad_year)
     else:
-        grad = grad_date(rng)
+        grad = f"Jun {listed['grad_year']}" if listed else grad_date(rng)
         grad_year = int(grad.split()[-1])
         standing = GRAD_TO_STANDING.get(grad_year, "junior")
         cc = None
     return {
         "first": first, "last": last, "name": f"{first} {last}",
         "university": university, "uni_city": uni_city,
-        "title": rng.choice(p["titles"]), "major": rng.choice(p["majors"]),
+        "title": rng.choice(p["titles"]), "major": listed["major"] if listed else rng.choice(p["majors"]),
         "grad": grad, "grad_year": grad_year,
         "standing": standing,
         "transfer": is_transfer, "cc": cc,
-        "gpa": gpa(rng),
-        "phone": f"({rng.randint(200,989)}) {rng.randint(200,989)}-{rng.randint(1000,9999)}",
-        "email": f"{slugify(first)}.{slugify(last)}@ucla.edu",
-        "linkedin": f"linkedin.com/in/{slugify(first)}-{slugify(last)}",
-        "github": f"github.com/{slugify(first)}{slugify(last)}",
+        "gpa": f"{listed['gpa']:.2f}" if listed else gpa(rng),
+        # 555-0100 to 555-0199 are set aside for made-up numbers.
+        "phone": listed["phone"] if listed else f"(310) 555-01{rng.randint(0, 99):02d}",
+        **contact_links(listed["email"].split("@")[0] if listed else f"{slugify(first)}.{slugify(last)}"),
         "tagline": rng.choice(p["roles"]),
         "coursework": rng.sample(p["coursework"], 5),
         "langs": ", ".join(rng.sample(p["skills_langs"], min(4, len(p["skills_langs"])))),
@@ -923,6 +939,7 @@ def main():
     ap.add_argument("--count", type=int, default=30)
     ap.add_argument("--seed", type=int, default=42)
     ap.add_argument("--no-pdf", action="store_true")
+    ap.add_argument("--people", type=Path, help="JSON list of people to write resumes for, instead of --count random ones.")
     args = ap.parse_args()
 
     rng = random.Random(args.seed)
@@ -936,29 +953,29 @@ def main():
     if not args.no_pdf and tectonic is None:
         print("WARNING: tectonic not found; generating .tex only.")
 
-    profiles = weighted_profiles(args.count, rng)
+    people = json.loads(args.people.read_text(encoding="utf-8")) if args.people else None
+    profiles = [p["profile"] for p in people] if people else weighted_profiles(args.count, rng)
     manifest, failures, trimmed = [], [], 0
     seen_emails = set()
 
     for i, profile in enumerate(profiles, start=1):
+        listed = people[i - 1] if people else None
         template = rng.choice(TEMPLATE_FOR_PROFILE[profile])
-        rid = f"{i:04d}"
+        rid = listed["id"] if listed else f"{i:04d}"
 
         # Identity is fixed up front so trimming only removes content, never
         # renames the file -> each density attempt overwrites the same path.
-        identity = draw_identity(rng, profile)
+        identity = draw_identity(rng, profile, listed)
         # Guarantee unique emails (the ATS importer rejects duplicates). On a
         # name collision, append a number to email / linkedin / github so the
         # rendered resume and the import row stay consistent.
         local = identity["email"].split("@")[0]
         n, uniq = 1, local
-        while f"{uniq}@ucla.edu" in seen_emails:
+        while f"{uniq}@{EMAIL_DOMAIN}" in seen_emails:
             n += 1
             uniq = f"{local}{n}"
         if n > 1:
-            identity["email"] = f"{uniq}@ucla.edu"
-            identity["linkedin"] += f"-{n}"
-            identity["github"] += str(n)
+            identity.update(contact_links(uniq))
         seen_emails.add(identity["email"])
         slug = slugify(identity["name"])
         tex_path = TEX_DIR / f"{rid}_{slug}.tex"
@@ -986,6 +1003,7 @@ def main():
             "university": person.university, "major": person.major,
             "gpa": person.gpa, "grad_year": person.grad_year,
             "standing": person.standing, "transfer": person.transfer,
+            "quality": listed["quality"] if listed else "",
             "tex": f"{rid}_{slug}.tex",
             "pdf": f"{rid}_{slug}.pdf" if do_pdf else "",
         })

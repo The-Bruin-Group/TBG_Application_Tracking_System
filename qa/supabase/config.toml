@@ -1,0 +1,62 @@
+project_id = "tbg-antigravity-qa"
+# Supabase configuration for local development and schema management
+# The QA stack: its own project id and ports, so it runs beside the normal local
+# one (../../supabase/config.toml). Keep the ports in step with ../config.sh.
+
+[studio]
+enabled = false
+
+[realtime]
+enabled = false
+
+[inbucket]
+enabled = true
+port = 55325
+
+[api]
+enabled = true
+port = 55321
+schemas = ["public", "storage", "graphql_public"]
+extra_search_path = ["public", "extensions"]
+max_rows = 1000
+
+[db]
+port = 55322
+shadow_port = 55320
+major_version = 17
+
+[db.pooler]
+enabled = false
+port = 55329
+pool_mode = "transaction"
+default_pool_size = 20
+max_client_conn = 100
+
+[auth]
+enabled = true
+site_url = "http://localhost:5174"
+additional_redirect_urls = ["https://localhost:5174"]
+jwt_expiry = 3600
+enable_signup = true
+
+[auth.email]
+enable_signup = true
+double_confirm_changes = true
+enable_confirmations = false
+
+[storage]
+enabled = true
+file_size_limit = "50MiB"
+
+[storage.buckets.documents]
+public = false
+file_size_limit = "10MiB"
+allowed_mime_types = ["application/pdf", "image/jpeg", "image/png", "image/webp"]
+
+[edge_runtime]
+enabled = false
+port = 55324
+inspector_port = 8093
+
+[analytics]
+enabled = false
