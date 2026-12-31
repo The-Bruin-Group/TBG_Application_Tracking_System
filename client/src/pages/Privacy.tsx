@@ -49,9 +49,8 @@ export default function Privacy() {
         <Card className="mt-6 space-y-8 px-5 py-6 text-base text-slate-700 sm:px-7">
           <Section title="Who this covers">
             <p>
-              This policy covers everyone who uses The Bruin Group’s application portal: people who create an account or
-              apply, and the members and admins who run recruitment. It explains what we collect, why, and what you can
-              do about it.
+              This policy covers people who create an account or apply through The Bruin Group’s application portal. It
+              explains what we collect, why, and what you can do about it.
             </p>
             <p>
               The Bruin Group is a student organization at UCLA. The Bruin Group is responsible for this portal; it is not
