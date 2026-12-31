@@ -6,9 +6,8 @@
 
     <!--
       Icons. The SVG is what modern browsers use for the tab; the PNGs exist
-      for Google, which wants a square raster at a multiple of 48. favicon.svg
-      is the source for all of them (it already pads the wide bear onto a
-      square), so regenerate with:
+      for Google, which wants a square raster at a multiple of 48. All of them
+      are favicon.svg, so regenerate with:
         rsvg-convert -w 48 -h 48 client/public/favicon.svg -o client/public/icon-48.png
     -->
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
@@ -24,7 +23,7 @@
     <meta name="theme-color" content="#003b5c" />
     <link rel="canonical" href="https://thebruingroup-recruitment.com/" />
 
-    <!-- Open Graph. tbg-bear.png is 1640x911, near enough to OG's 1.91:1. -->
+    <!-- Open Graph. The logo on its blue, because white on nothing vanishes in a chat. -->
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="The Bruin Group" />
     <meta property="og:title" content="The Bruin Group | Application Portal" />
@@ -33,9 +32,9 @@
       content="Apply to The Bruin Group at UCLA. Submit your application, track your status, and complete each round of recruitment."
     />
     <meta property="og:url" content="https://thebruingroup-recruitment.com/" />
-    <meta property="og:image" content="https://thebruingroup-recruitment.com/tbg-bear.png" />
-    <meta property="og:image:width" content="1640" />
-    <meta property="og:image:height" content="911" />
+    <meta property="og:image" content="https://thebruingroup-recruitment.com/og-image.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
     <meta property="og:image:alt" content="The Bruin Group" />
 
     <meta name="twitter:card" content="summary_large_image" />
@@ -44,7 +43,7 @@
       name="twitter:description"
       content="Apply to The Bruin Group at UCLA. Submit your application, track your status, and complete each round of recruitment."
     />
-    <meta name="twitter:image" content="https://thebruingroup-recruitment.com/tbg-bear.png" />
+    <meta name="twitter:image" content="https://thebruingroup-recruitment.com/og-image.png" />
 
     <!--
       The logo beside a Google search result comes from Organization

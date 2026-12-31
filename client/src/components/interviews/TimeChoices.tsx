@@ -18,7 +18,7 @@ export function TimeChoices({
 }) {
   return byInterviewDay(slots).map(([day, daySlots]) => (
     <fieldset key={day} disabled={disabled}>
-      <legend className="text-xs font-semibold text-slate-700">{day}</legend>
+      <legend className="text-sm font-semibold text-slate-700">{day}</legend>
       <div className="mt-2 grid gap-2 sm:grid-cols-2">
         {daySlots.map((slot) => (
           <label
@@ -30,7 +30,7 @@ export function TimeChoices({
             <input type="radio" name={name} checked={chosen === slot.id} onChange={() => onChoose(slot.id)} />
             <span>
               {interviewTimeRange(slot.starts_at, slot.minutes)}
-              {slot.location && <span className="block text-xs text-slate-500">{slot.location}</span>}
+              {slot.location && <span className="block text-sm text-slate-600">{slot.location}</span>}
             </span>
           </label>
         ))}
