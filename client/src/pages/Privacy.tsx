@@ -73,16 +73,6 @@ export default function Privacy() {
                 <B>Your time in recruitment:</B> the sessions and interviews you sign up for, your groups, whether you
                 attended, and your reason for withdrawing if you give one.
               </li>
-              <li>
-                <B>What our team writes:</B> scores, comparisons, votes, notes and decisions about your application.
-              </li>
-              <li>
-                <B>Technical information:</B> your IP address, browser, the pages you load and when, and any errors.
-              </li>
-              <li>
-                <B>If you’re a member or admin:</B> your profile photo if you add one, and the reviews and other work you do
-                here.
-              </li>
             </List>
             <p>
               Some older applications also came from a Google Form, and some older accounts include a UCLA ID number. We no
