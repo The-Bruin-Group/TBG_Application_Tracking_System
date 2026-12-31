@@ -70,13 +70,13 @@ export function CandidateIdentity({ app, size = 'lg' }: { app: Application; size
     <div className={`flex min-w-0 items-center gap-3 ${lg ? 'flex-1' : ''}`}>
       <span
         className={`flex shrink-0 items-center justify-center rounded-full bg-white/15 font-semibold ${
-          lg ? 'h-14 w-14 text-lg' : 'h-10 w-10 text-sm'
+          lg ? 'h-14 w-14 text-xl' : 'h-10 w-10 text-sm'
         }`}
       >
         {initials}
       </span>
       <div className="min-w-0">
-        <h1 className={`font-display font-semibold tracking-tight ${lg ? 'text-2xl' : 'text-xl'}`}>
+        <h1 className={`font-semibold tracking-tight ${lg ? 'text-2xl' : 'text-xl'}`}>
           {app.full_name}
         </h1>
         <p className="truncate text-sm text-bruin-100">{meta}</p>

@@ -69,7 +69,7 @@ function StepNode({ step }: { step: Step }) {
         </span>
       </div>
       <div
-        className={`mt-1 pl-3.5 text-[11px] ${
+        className={`mt-1 pl-3.5 text-xs ${
           isActive ? 'text-white/80' : isComplete ? 'text-success-fg/70' : 'text-slate-400'
         }`}
       >

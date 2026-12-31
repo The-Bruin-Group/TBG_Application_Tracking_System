@@ -33,7 +33,7 @@ export function DeliberationHeadshotPanel({
     <Card className="flex shrink-0 flex-col overflow-hidden">
       {/* Panel Header */}
       <div className="flex items-center justify-between border-b border-slate-200 bg-slate-50/70 px-3.5 py-2.5">
-        <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+        <div className="text-xs font-semibold text-slate-500">
           Candidate Headshot
         </div>
         {onClose && (
@@ -72,7 +72,7 @@ export function DeliberationHeadshotPanel({
               <div className="truncate text-sm font-semibold text-bruin-900">
                 {candidate.application.full_name}
               </div>
-              <div className="truncate text-[11px] text-slate-500">
+              <div className="truncate text-xs text-slate-500">
                 {[candidate.application.major, `Class of ${candidate.application.grad_year}`]
                   .filter(Boolean)
                   .join(' · ')}

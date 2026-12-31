@@ -455,7 +455,7 @@ function RoundGrading({ stage }: { stage: Stage | null }) {
     return (
       <Card className="mx-auto max-w-xl overflow-hidden">
         <div className="border-b border-slate-200 px-5 py-4">
-          <h1 className="font-display text-lg font-semibold tracking-tight text-slate-900">
+          <h1 className="text-xl font-semibold tracking-tight text-slate-900">
             Choose your {STAGE_LABELS[stage]} group
           </h1>
           <p className="mt-1 text-sm text-slate-500">
@@ -519,7 +519,7 @@ function RoundGrading({ stage }: { stage: Stage | null }) {
       {groupComplete && (
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-success/30 bg-success-bg px-5 py-3 text-xs text-success-fg shadow-sm">
           <div className="flex items-center gap-2">
-            <span className="flex h-5 w-5 items-center justify-center rounded-full bg-success text-white font-bold text-[10px]">
+            <span className="flex h-5 w-5 items-center justify-center rounded-full bg-success text-white font-semibold text-xs">
               ✓
             </span>
             <span className="font-semibold text-success-fg">

@@ -79,7 +79,7 @@ function FaqItem({ faq }: { faq: any }) {
       <details className="group">
         <summary className="flex cursor-pointer list-none items-center justify-between p-5 font-medium text-slate-900 [&::-webkit-details-marker]:hidden">
           <span className="flex items-start gap-2">
-            <span className="text-bruin-800 font-bold">Q.</span>
+            <span className="text-bruin-800 font-semibold">Q.</span>
             {faq.question}
           </span>
           <span className="transition-transform duration-200 group-open:rotate-180">
@@ -189,7 +189,7 @@ export default function Help() {
     <div className="space-y-7 relative pb-8">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="font-display text-2xl font-bold tracking-tight text-slate-900">
+          <h1 className="text-2xl font-semibold tracking-tight text-slate-900">
             Help (Me) Center
           </h1>
           <p className="mt-1 text-sm text-slate-500">
@@ -200,7 +200,7 @@ export default function Help() {
       
       {/* Video Placeholders */}
       <section className="space-y-3">
-        <h2 className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+        <h2 className="text-xs font-semibold text-slate-500">
           Walkthroughs
         </h2>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -211,7 +211,7 @@ export default function Help() {
 
       {/* FAQs */}
       <section className="space-y-3">
-        <h2 className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+        <h2 className="text-xs font-semibold text-slate-500">
           FAQ
         </h2>
         <div className="space-y-3">

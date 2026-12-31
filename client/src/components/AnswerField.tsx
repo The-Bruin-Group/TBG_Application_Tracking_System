@@ -43,7 +43,7 @@ export function AnswerField({
             point at one control. */}
         {isGroup ? <span id={id}>{title}</span> : <label htmlFor={id}>{title}</label>}
         {q.type === 'text' && (
-          <span className={`shrink-0 font-mono text-xs ${isOver ? 'font-bold text-danger' : 'text-slate-500'}`}>
+          <span className={`shrink-0 font-mono text-xs ${isOver ? 'font-semibold text-danger' : 'text-slate-500'}`}>
             {words}{q.word_limit ? ` / ${q.word_limit}` : ''} words{isOver ? ' · OVER LIMIT' : ''}
           </span>
         )}

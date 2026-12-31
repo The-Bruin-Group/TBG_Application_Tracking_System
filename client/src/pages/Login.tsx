@@ -127,7 +127,7 @@ export default function Login() {
       <div className="w-full max-w-lg rounded-3xl bg-white px-6 py-9 sm:px-12 sm:py-11">
         <div className="flex flex-col items-center text-center">
           <Logo className="w-44" />
-          <h1 className="mt-7 text-[28px] font-semibold leading-9 tracking-tight text-slate-900">{screen.title}</h1>
+          <h1 className="mt-7 text-2xl font-semibold leading-9 tracking-tight text-slate-900">{screen.title}</h1>
           <p className="mt-2 text-base text-slate-600">{screen.text}</p>
         </div>
 

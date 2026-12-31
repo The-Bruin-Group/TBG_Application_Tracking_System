@@ -1,6 +1,5 @@
 import { useEffect, useState, type ComponentType } from 'react'
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
-import Logo from './Logo'
 import { useSession } from '../context/SessionContext'
 import { useCycle } from '../context/CycleContext'
 import type { Cycle, Role, Stage } from '../types'
@@ -200,7 +199,7 @@ function AccountBlock() {
           // Whoever signs in next starts at their own home page, not on this one.
           navigate('/')
         }}
-        className="shrink-0 cursor-pointer rounded-md px-1 py-1 text-[13px] text-bruin-700 underline underline-offset-2"
+        className="shrink-0 cursor-pointer rounded-md px-1 py-1 text-xs text-bruin-700 underline underline-offset-2"
       >
         Sign out
       </button>
@@ -227,14 +226,15 @@ function SidebarNav({ cycle }: { cycle: Cycle | null }) {
 
   return (
     <>
-      <div className="shrink-0 px-5 pt-4">
-        <Logo className="w-28" />
+      <div className="flex shrink-0 items-center gap-3 px-5 pt-4">
+        <img src="/favicon.svg" alt="" width="44" height="44" className="h-11 w-11 shrink-0" />
+        <span className="text-base font-semibold text-slate-900">Bruin Group ATS</span>
       </div>
 
       <nav className="force-scrollbar flex-1 space-y-6 overflow-y-auto px-3 py-5">
         {navGroups.map((group) => (
           <div key={group.heading}>
-            <div className="px-2.5 pb-1 text-[13px] text-slate-500">
+            <div className="px-2.5 pb-1 text-xs text-slate-500">
               {group.heading}
             </div>
             <ul className="space-y-0.5">

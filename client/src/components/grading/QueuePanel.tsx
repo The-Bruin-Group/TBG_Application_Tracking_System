@@ -151,7 +151,7 @@ export function QueuePanel({
                     // sticky header would otherwise sit at z-index auto, and
                     // the rows come later in the DOM — so headshots scrolled
                     // over the top of the group bar instead of under it.
-                    className={`sticky top-0 z-10 flex w-full items-center justify-between border-b border-slate-200 px-5 py-2 text-[11px] font-semibold uppercase tracking-wider transition-colors ${
+                    className={`sticky top-0 z-10 flex w-full items-center justify-between border-b border-slate-200 px-5 py-2 text-xs font-semibold transition-colors ${
                       isCurrent
                         ? 'bg-bruin-50 text-bruin-700'
                         : 'bg-slate-50 text-slate-500 hover:bg-slate-100'
@@ -160,7 +160,7 @@ export function QueuePanel({
                     <span className="flex items-center gap-2">
                       {group.label}
                       {isCurrent && (
-                        <span className="rounded bg-bruin-600 px-1.5 py-0.5 text-[9px] font-bold text-white">
+                        <span className="rounded bg-bruin-600 px-1.5 py-0.5 text-xs font-semibold text-white">
                           Current
                         </span>
                       )}

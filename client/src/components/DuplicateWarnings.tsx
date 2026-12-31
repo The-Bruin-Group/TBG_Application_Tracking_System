@@ -60,7 +60,7 @@ export default function DuplicateWarnings({ cycleId }: { cycleId: string }) {
         <Drawer label="Possible duplicates" onClose={() => setOpen(false)} className="max-w-2xl">
           <div className="flex items-start justify-between gap-4 border-b border-slate-200 px-5 py-4">
             <div>
-              <h2 className="font-display text-lg font-bold text-slate-900">Possible duplicates</h2>
+              <h2 className="text-xl font-semibold text-slate-900">Possible duplicates</h2>
               <p className="mt-0.5 text-xs text-slate-500">
                 Nothing changes until you choose. Applicants are not emailed.
               </p>

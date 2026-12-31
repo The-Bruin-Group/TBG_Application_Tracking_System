@@ -115,7 +115,7 @@ function ModalShell({
     <Dialog label={title} onClose={onClose} closeOnBackdrop className="max-w-lg overflow-hidden">
       <div className="flex items-start justify-between gap-4 border-b border-slate-100 px-5 py-4">
         <div className="min-w-0">
-          <h2 className="font-display text-lg font-semibold text-bruin-900">{title}</h2>
+          <h2 className="text-xl font-semibold text-bruin-900">{title}</h2>
           {subtitle && <p className="truncate text-sm text-slate-500">{subtitle}</p>}
         </div>
         <button

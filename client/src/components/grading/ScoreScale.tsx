@@ -54,7 +54,7 @@ export function ScoreScale({
   return (
     <div>
       <div className="flex items-baseline gap-2">
-        <span id={labelId} className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+        <span id={labelId} className="text-xs font-semibold text-slate-500">
           {label}
         </span>
         <span className="min-w-0 flex-1 truncate text-right text-xs font-medium text-slate-700">
@@ -95,7 +95,7 @@ export function ScoreScale({
               disabled={disabled}
               onClick={() => onChange(band.score)}
               onKeyDown={(e) => onKeyDown(e, index)}
-              className={`tabular h-11 rounded-lg border text-sm font-bold transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${
+              className={`tabular h-11 rounded-lg border text-sm font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${
                 checked
                   ? `border-transparent ${bandSelected(band.score)}`
                   : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
@@ -120,7 +120,7 @@ export function RubricReference({ title, bands }: { title: string; bands: Rubric
         {scale.map((band) => (
           <li key={band.score} className="flex gap-3 px-4 py-3">
             <span
-              className={`tabular mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-xs font-bold ${bandSelected(band.score)}`}
+              className={`tabular mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-xs font-semibold ${bandSelected(band.score)}`}
             >
               {band.score}
             </span>

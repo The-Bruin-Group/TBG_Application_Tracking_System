@@ -243,7 +243,7 @@ export default function PdfViewer({
           >
             −
           </button>
-          <span className="text-[11px] text-slate-500">{Math.round(scale * 100)}%</span>
+          <span className="text-xs text-slate-500">{Math.round(scale * 100)}%</span>
           <button
             type="button"
             onClick={() => setScale((s) => Math.min(1.8, s + 0.1))}

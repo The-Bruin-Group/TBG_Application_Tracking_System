@@ -6,7 +6,7 @@ import RoundPhaseIndicator from './RoundPhaseIndicator'
 import StepRow, { type Step } from './StepRow'
 
 /** Sub-section label shared by the Phase and Cycle blocks so both read alike. */
-const SUB_LABEL = 'text-[11px] font-bold uppercase tracking-wider text-slate-400'
+const SUB_LABEL = 'text-xs font-semibold text-slate-400'
 
 /**
  * Where the club is: the phase within the current round, then the round within

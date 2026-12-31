@@ -42,8 +42,8 @@ function VoteCounts({
     <div className="grid grid-cols-3 gap-3">
       {cells.map(({ label, value, color }) => (
         <div key={label}>
-          <div className={`tabular text-2xl font-bold ${hasVotes ? color : 'text-slate-400'}`}>{value ?? '–'}</div>
-          <div className={`text-[11px] font-semibold uppercase ${hasVotes ? 'text-slate-500' : 'text-slate-400'}`}>
+          <div className={`tabular text-2xl font-semibold ${hasVotes ? color : 'text-slate-400'}`}>{value ?? '–'}</div>
+          <div className={`text-xs font-semibold ${hasVotes ? 'text-slate-500' : 'text-slate-400'}`}>
             {label}
           </div>
         </div>
@@ -128,10 +128,10 @@ export function DeliberationDossier({
                   headshotUrl={activeCandidate.application.headshot_thumb_url}
                 />
                 <div>
-                  <h2 className="font-display text-xl font-bold text-bruin-900">
+                  <h2 className="text-xl font-semibold text-bruin-900">
                     {activeCandidate.application.full_name}
                     {isMakeup && (
-                      <span className="ml-2 inline-block rounded-full bg-gold-100 px-2 py-0.5 align-middle font-sans text-[11px] font-semibold text-gold-700">
+                      <span className="ml-2 inline-block rounded-full bg-gold-100 px-2 py-0.5 align-middle font-sans text-xs font-semibold text-gold-700">
                         Make-up
                       </span>
                     )}
@@ -149,7 +149,7 @@ export function DeliberationDossier({
               </div>
 
               {/* Decision Controls */}
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2 whitespace-nowrap">
                 <Button
                   variant="gold"
                   size="sm"
@@ -199,7 +199,7 @@ export function DeliberationDossier({
           <div className="space-y-5 p-5">
             {/* 1. Evaluation & Consensus Summary */}
             <section>
-              <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400">
+              <h3 className="text-xs font-semibold text-slate-400">
                 Review feedback
               </h3>
 
@@ -207,32 +207,32 @@ export function DeliberationDossier({
                 <div className="mt-3 rounded-lg border border-slate-200 bg-slate-50 p-4 space-y-4">
                   {/* Section 1: Application Review (Pairwise Comparisons) */}
                   <div>
-                    <div className="text-xs font-bold uppercase tracking-wider text-slate-600 mb-2">
+                    <div className="text-xs font-semibold text-slate-600 mb-2">
                       Application Review (Pairwise Comparisons)
                     </div>
                     {activeCandidate.ranking ? (
                       <div className="grid grid-cols-3 gap-3">
                         <div>
-                          <div className="tabular text-2xl font-bold text-bruin-900">
+                          <div className="tabular text-2xl font-semibold text-bruin-900">
                             {(activeCandidate.ranking.score * 100).toFixed(1)}
                           </div>
-                          <div className="text-[11px] font-semibold text-slate-500 uppercase">
+                          <div className="text-xs font-semibold text-slate-500">
                             BT Strength
                           </div>
                         </div>
                         <div>
-                          <div className="tabular text-2xl font-bold text-slate-800">
+                          <div className="tabular text-2xl font-semibold text-slate-800">
                             {activeCandidate.ranking.wins} - {activeCandidate.ranking.losses}
                           </div>
-                          <div className="text-[11px] font-semibold text-slate-500 uppercase">
+                          <div className="text-xs font-semibold text-slate-500">
                             Win - Loss Record
                           </div>
                         </div>
                         <div>
-                          <div className="tabular text-2xl font-bold text-slate-800">
+                          <div className="tabular text-2xl font-semibold text-slate-800">
                             {activeCandidate.ranking.comparison_count}
                           </div>
-                          <div className="text-[11px] font-semibold text-slate-500 uppercase">
+                          <div className="text-xs font-semibold text-slate-500">
                             Comparisons
                           </div>
                         </div>
@@ -240,20 +240,20 @@ export function DeliberationDossier({
                     ) : (
                       <div className="grid grid-cols-3 gap-3">
                         <div>
-                          <div className="tabular text-2xl font-bold text-slate-400">N/A</div>
-                          <div className="text-[11px] font-semibold text-slate-400 uppercase">
+                          <div className="tabular text-2xl font-semibold text-slate-400">N/A</div>
+                          <div className="text-xs font-semibold text-slate-400">
                             BT Strength
                           </div>
                         </div>
                         <div>
-                          <div className="tabular text-2xl font-bold text-slate-400">N/A</div>
-                          <div className="text-[11px] font-semibold text-slate-400 uppercase">
+                          <div className="tabular text-2xl font-semibold text-slate-400">N/A</div>
+                          <div className="text-xs font-semibold text-slate-400">
                             Win - Loss Record
                           </div>
                         </div>
                         <div>
-                          <div className="tabular text-2xl font-bold text-slate-400">N/A</div>
-                          <div className="text-[11px] font-semibold text-slate-400 uppercase">
+                          <div className="tabular text-2xl font-semibold text-slate-400">N/A</div>
+                          <div className="text-xs font-semibold text-slate-400">
                             Comparisons
                           </div>
                         </div>
@@ -263,7 +263,7 @@ export function DeliberationDossier({
 
                   {/* Gray dividing line */}
                   <div className="border-t border-slate-200 pt-3">
-                    <div className="text-xs font-bold uppercase tracking-wider text-bruin-800 mb-2">
+                    <div className="text-xs font-semibold text-bruin-800 mb-2">
                       Deliberation vote
                     </div>
                     <VoteCounts votesByApp={votesByApp} applicationId={activeCandidate.application.id} />
@@ -288,33 +288,33 @@ export function DeliberationDossier({
                   <div className="mt-3 rounded-lg border border-slate-200 bg-slate-50 p-4 space-y-4">
                     {/* Section 1: Round Grading */}
                     <div>
-                      <div className="text-xs font-bold uppercase tracking-wider text-slate-600 mb-2">
+                      <div className="text-xs font-semibold text-slate-600 mb-2">
                         {currentStage === 'group_showcase' ? 'Group Showcase Grading' : `${STAGE_LABELS[currentStage]} Grading`}
                       </div>
                       <div className="grid grid-cols-3 gap-3">
                         <div>
                           <div className="flex items-center gap-2">
                             <span
-                              className={`tabular text-2xl font-bold ${
+                              className={`tabular text-2xl font-semibold ${
                                 hasRoundMean ? 'text-success' : 'text-slate-400'
                               }`}
                             >
                               {hasRoundMean ? roundMean.toFixed(2) : 'N/A'}
                             </span>
                           </div>
-                          <div className={`text-[11px] font-semibold uppercase ${hasRoundMean ? 'text-slate-500' : 'text-slate-400'}`}>
+                          <div className={`text-xs font-semibold ${hasRoundMean ? 'text-slate-500' : 'text-slate-400'}`}>
                             Consensus mean
                           </div>
                         </div>
                         <div>
                           <div
-                            className={`tabular text-2xl font-bold ${
+                            className={`tabular text-2xl font-semibold ${
                               hasRoundAdj ? 'text-bruin-800' : 'text-slate-400'
                             }`}
                           >
                             {hasRoundAdj ? roundAdj.adjusted_mean!.toFixed(2) : 'N/A'}
                           </div>
-                          <div className={`text-[11px] font-semibold uppercase ${hasRoundAdj ? 'text-slate-500' : 'text-slate-400'}`}>
+                          <div className={`text-xs font-semibold ${hasRoundAdj ? 'text-slate-500' : 'text-slate-400'}`}>
                             Bias-Adjusted
                           </div>
                         </div>
@@ -326,7 +326,7 @@ export function DeliberationDossier({
                           >
                             {hasRoundCount ? `${roundCount} completed` : 'N/A'}
                           </div>
-                          <div className={`text-[11px] font-semibold uppercase ${hasRoundCount ? 'text-slate-500' : 'text-slate-400'}`}>
+                          <div className={`text-xs font-semibold ${hasRoundCount ? 'text-slate-500' : 'text-slate-400'}`}>
                             Reviews submitted
                           </div>
                         </div>
@@ -335,33 +335,33 @@ export function DeliberationDossier({
 
                     {currentStage === 'group_showcase' && (
                       <div className="border-t border-slate-200 pt-3">
-                        <div className="text-xs font-bold uppercase tracking-wider text-slate-600 mb-2">
+                        <div className="text-xs font-semibold text-slate-600 mb-2">
                           Final Round Grading
                         </div>
                         <div className="grid grid-cols-3 gap-3">
                           <div>
                             <div className="flex items-center gap-2">
                               <span
-                                className={`tabular text-2xl font-bold ${
+                                className={`tabular text-2xl font-semibold ${
                                   hasFinalRoundMean ? 'text-success' : 'text-slate-400'
                                 }`}
                               >
                                 {hasFinalRoundMean ? finalRoundMean.toFixed(2) : 'N/A'}
                               </span>
                             </div>
-                            <div className={`text-[11px] font-semibold uppercase ${hasFinalRoundMean ? 'text-slate-500' : 'text-slate-400'}`}>
+                            <div className={`text-xs font-semibold ${hasFinalRoundMean ? 'text-slate-500' : 'text-slate-400'}`}>
                               Consensus mean
                             </div>
                           </div>
                           <div>
                             <div
-                              className={`tabular text-2xl font-bold ${
+                              className={`tabular text-2xl font-semibold ${
                                 hasFinalRoundAdj ? 'text-bruin-800' : 'text-slate-400'
                               }`}
                             >
                               {hasFinalRoundAdj ? finalRoundAdj.adjusted_mean!.toFixed(2) : 'N/A'}
                             </div>
-                            <div className={`text-[11px] font-semibold uppercase ${hasFinalRoundAdj ? 'text-slate-500' : 'text-slate-400'}`}>
+                            <div className={`text-xs font-semibold ${hasFinalRoundAdj ? 'text-slate-500' : 'text-slate-400'}`}>
                               Bias-Adjusted
                             </div>
                           </div>
@@ -373,7 +373,7 @@ export function DeliberationDossier({
                             >
                               {hasFinalRoundCount ? `${finalRoundCount} completed` : 'N/A'}
                             </div>
-                            <div className={`text-[11px] font-semibold uppercase ${hasFinalRoundCount ? 'text-slate-500' : 'text-slate-400'}`}>
+                            <div className={`text-xs font-semibold ${hasFinalRoundCount ? 'text-slate-500' : 'text-slate-400'}`}>
                               Reviews submitted
                             </div>
                           </div>
@@ -384,7 +384,7 @@ export function DeliberationDossier({
                     {/* Gray dividing line */}
                     <div className="border-t border-slate-200 pt-3">
                       {/* Section 2: Deliberation vote */}
-                      <div className="text-xs font-bold uppercase tracking-wider text-bruin-800 mb-2">
+                      <div className="text-xs font-semibold text-bruin-800 mb-2">
                         Deliberation vote
                       </div>
                       <VoteCounts votesByApp={votesByApp} applicationId={activeCandidate.application.id} />
@@ -407,7 +407,7 @@ export function DeliberationDossier({
                           <span className="font-semibold text-sm text-slate-800">
                             {rev.reviewer_name}
                           </span>
-                          <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[11px] font-medium text-slate-600">
+                          <span className="rounded bg-slate-100 px-1.5 py-0.5 text-xs font-medium text-slate-600">
                             {STAGE_LABELS[rev.stage as Stage]}
                           </span>
                         </div>
@@ -416,7 +416,7 @@ export function DeliberationDossier({
                             Submitted {formatDate(rev.submitted_at)}
                           </span>
                         ) : (
-                          <span className="rounded bg-warning-bg px-1.5 py-0.5 text-[11px] font-medium text-warning-fg">
+                          <span className="rounded bg-warning-bg px-1.5 py-0.5 text-xs font-medium text-warning-fg">
                             Draft
                           </span>
                         )}
@@ -440,7 +440,7 @@ export function DeliberationDossier({
                         if (!text) return null
                         return (
                           <div key={field.id} className="mt-2.5 rounded bg-slate-50 p-2.5">
-                            <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                            <div className="text-xs font-semibold text-slate-500">
                               {field.label}
                             </div>
                             <p className="mt-1 text-xs text-slate-700 leading-relaxed whitespace-pre-wrap">
@@ -467,7 +467,7 @@ export function DeliberationDossier({
               <section className="border-t border-slate-200 pt-5">
                 {showsResume(currentStage, activeDetail?.resumeUrl) && (
                   <div className="mb-5">
-                    <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400">
+                    <h3 className="text-xs font-semibold text-slate-400">
                       Application materials
                     </h3>
                     <DeliberationResumePanel
@@ -477,7 +477,7 @@ export function DeliberationDossier({
                   </div>
                 )}
 
-                <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400">
+                <h3 className="text-xs font-semibold text-slate-400">
                   Essay responses
                 </h3>
                 {!activeDetail && detailLoading ? (
@@ -521,7 +521,7 @@ export function DeliberationDossier({
                   const renderNotesSection = (title: string, shown: DeliberationNote[], all: DeliberationNote[]) => (
                     <div className="space-y-3">
                       <div className="flex flex-wrap items-center justify-between gap-2">
-                        <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400">
+                        <h3 className="text-xs font-semibold text-slate-400">
                           {title}
                         </h3>
                         {all.length > 0 && (

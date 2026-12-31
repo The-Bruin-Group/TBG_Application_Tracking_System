@@ -101,7 +101,7 @@ function GroupNoteEditor({
   return (
     <>
       <div className="flex items-baseline justify-between gap-2">
-        <label htmlFor="group-note" className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+        <label htmlFor="group-note" className="text-xs font-semibold text-slate-500">
           Group notes
         </label>
         <NoteCounter length={text.length} id="group-note-count" />

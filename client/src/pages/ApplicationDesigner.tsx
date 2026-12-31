@@ -364,7 +364,7 @@ function Canvas({
                   maxLength={120}
                   value={step.title}
                   onChange={(e) => patchStep({ title: e.target.value })}
-                  className="-mx-2 block w-[calc(100%+1rem)] rounded-lg border border-transparent px-2 py-1 text-lg font-semibold text-slate-900 outline-none hover:bg-slate-50 focus:border-bruin-500 focus:bg-white"
+                  className="-mx-2 block w-[calc(100%+1rem)] rounded-lg border border-transparent px-2 py-1 text-xl font-semibold text-slate-900 outline-none hover:bg-slate-50 focus:border-bruin-500 focus:bg-white"
                 />
                 <input
                   aria-label="Step description"
@@ -453,7 +453,7 @@ function Canvas({
 
         <section className="rounded-2xl border border-slate-200/80 bg-white px-4 py-4 shadow-sm sm:px-6">
           <p className="text-xs text-slate-600">Step {total} of {total}</p>
-          <p className="mt-1 text-lg font-semibold text-slate-900">Review & Submit</p>
+          <p className="mt-1 text-xl font-semibold text-slate-900">Review & Submit</p>
           <p className="text-sm text-slate-600">Always last. Applicants check their answers here before submitting.</p>
         </section>
 

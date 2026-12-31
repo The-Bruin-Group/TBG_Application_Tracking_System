@@ -50,14 +50,14 @@ export function WordCloud({
   return (
     <div className={`space-y-2.5 ${className}`}>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+        <div className="text-xs font-semibold text-slate-500">
           Keywords from member notes
         </div>
         <div className="flex items-center gap-3">
           {hasTone && (
             <button
               onClick={() => setShowTone((v) => !v)}
-              className="text-[11px] font-medium text-slate-500 hover:text-slate-700 cursor-pointer"
+              className="text-xs font-medium text-slate-500 hover:text-slate-700 cursor-pointer"
               aria-pressed={showTone}
               title="Toggle the automated tone hint on keywords"
             >
@@ -67,7 +67,7 @@ export function WordCloud({
           {selectedWord && (
             <button
               onClick={() => onSelectWord(null)}
-              className="text-[11px] font-medium text-bruin-600 hover:text-bruin-800 cursor-pointer"
+              className="text-xs font-medium text-bruin-600 hover:text-bruin-800 cursor-pointer"
             >
               Clear highlight ({selectedWord.word}) ×
             </button>
@@ -88,10 +88,10 @@ export function WordCloud({
             weightClasses = 'text-sm font-semibold text-bruin-800 bg-bruin-50 shadow-2xs'
             weightBorder = 'border-bruin-200'
           } else if (item.weight === 4) {
-            weightClasses = 'text-sm font-bold text-bruin-900 bg-bruin-100/80 shadow-xs'
+            weightClasses = 'text-sm font-semibold text-bruin-900 bg-bruin-100/80 shadow-xs'
             weightBorder = 'border-bruin-300'
           } else if (item.weight >= 5) {
-            weightClasses = 'text-base font-extrabold text-bruin-950 bg-bruin-200/90 shadow-sm'
+            weightClasses = 'text-base font-semibold text-bruin-950 bg-bruin-200/90 shadow-sm'
             weightBorder = 'border-bruin-400'
           }
 
@@ -108,7 +108,7 @@ export function WordCloud({
               onClick={() => onSelectWord(isSelected ? null : item)}
               className={`group inline-flex items-center rounded-lg border px-2.5 py-1 transition-all cursor-pointer select-none ${
                 isSelected
-                  ? 'bg-gold-100 text-gold-900 border-gold-400 ring-2 ring-gold-400 font-bold shadow-xs'
+                  ? 'bg-gold-100 text-gold-900 border-gold-400 ring-2 ring-gold-400 font-semibold shadow-xs'
                   : `${weightClasses} ${borderClass} ${hoverClass}`
               }`}
               title={`Used ${item.count} time${item.count === 1 ? '' : 's'} across notes.${toneNote} Click to filter notes.`}
@@ -116,7 +116,7 @@ export function WordCloud({
               {tone && (
                 <span
                   aria-label={tone.label}
-                  className={`mr-1 text-[10px] font-bold leading-none ${
+                  className={`mr-1 text-xs font-semibold leading-none ${
                     isSelected ? 'text-gold-700' : tone.cls
                   }`}
                 >
@@ -125,7 +125,7 @@ export function WordCloud({
               )}
               <span>{item.word}</span>
               <span
-                className={`ml-1.5 tabular text-[10px] font-mono ${
+                className={`ml-1.5 tabular text-xs font-mono ${
                   isSelected ? 'text-gold-700' : 'text-slate-400 group-hover:text-slate-600'
                 }`}
               >
@@ -137,15 +137,15 @@ export function WordCloud({
       </div>
 
       {showTone && hasTone ? (
-        <p className="text-[11px] text-slate-400 text-center">
+        <p className="text-xs text-slate-400 text-center">
           Click any word to highlight it in your own notes below. Everyone’s notes are on Deliberation. Sized by how often members used the word. Tone (
-          <span className="text-emerald-600 font-bold">+</span> positive,{' '}
-          <span className="text-rose-600 font-bold">−</span> negative,{' '}
-          <span className="text-amber-600 font-bold">±</span> divisive) is generated from
+          <span className="text-emerald-600 font-semibold">+</span> positive,{' '}
+          <span className="text-rose-600 font-semibold">−</span> negative,{' '}
+          <span className="text-amber-600 font-semibold">±</span> divisive) is generated from
           the surrounding note text, not a verdict.
         </p>
       ) : (
-        <p className="text-[11px] text-slate-400 text-center">
+        <p className="text-xs text-slate-400 text-center">
           Click any word to highlight it in your own notes below. Everyone’s notes are on Deliberation. Sized by how often members used the word.
         </p>
       )}

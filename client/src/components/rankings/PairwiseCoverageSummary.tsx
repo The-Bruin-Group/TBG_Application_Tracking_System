@@ -5,10 +5,10 @@ import { CheckIcon, ClockIcon } from '../icons'
 export function Metric({ label, value }: { label: string; value: number }) {
   return (
     <Card className="px-5 py-4">
-      <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+      <div className="text-xs font-semibold text-slate-500">
         {label}
       </div>
-      <div className="mt-1 tabular text-3xl font-semibold text-slate-900">
+      <div className="mt-1 tabular text-2xl font-semibold text-slate-900">
         {Number.isInteger(value) ? value : value.toFixed(0)}
       </div>
     </Card>
@@ -145,7 +145,7 @@ export function PairwiseCoverageSummary({
             total={total}
             segments={[{ value: covered, className: 'bg-bruin-500', label: 'Covered' }]}
           />
-          <div className="mt-1 text-[11px] text-slate-400">
+          <div className="mt-1 text-xs text-slate-400">
             Goal: every candidate at {target}+ comparisons
           </div>
         </div>
@@ -167,7 +167,7 @@ export function PairwiseCoverageSummary({
               },
             ]}
           />
-          <div className="mt-1 text-[11px] text-slate-400">
+          <div className="mt-1 text-xs text-slate-400">
             Freshmen and older students are ranked separately
           </div>
         </div>
@@ -205,7 +205,7 @@ export function PairwiseCoverageSummary({
                   <button
                     type="button"
                     onClick={() => onOffloadReviewer(row.reviewer.id, row.reviewer.full_name)}
-                    className="shrink-0 rounded-md border border-warning/30 bg-warning-bg px-2 py-1 text-[11px] font-semibold text-warning-fg hover:bg-warning/20 transition shadow-2xs cursor-pointer"
+                    className="shrink-0 rounded-md border border-warning/30 bg-warning-bg px-2 py-1 text-xs font-semibold text-warning-fg hover:bg-warning/20 transition shadow-2xs cursor-pointer"
                     title="Reassign unsubmitted comparisons to other active reviewers"
                   >
                     Offload backlog

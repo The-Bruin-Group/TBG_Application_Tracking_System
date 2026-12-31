@@ -34,7 +34,7 @@ const stepLabel = (stage: Application['stage']) =>
     ? `${STAGE_LABELS.group_showcase} & ${STAGE_LABELS.final_round}`
     : STAGE_LABELS[stage]
 
-const TITLE = 'text-[26px] font-semibold leading-tight tracking-tight text-slate-900'
+const TITLE = 'text-2xl font-semibold tracking-tight text-slate-900'
 const QUIET = 'min-h-11 cursor-pointer text-sm text-slate-600 underline underline-offset-4 hover:text-danger-fg'
 
 /**
@@ -223,7 +223,7 @@ export default function ApplicantProgress() {
               type="button"
               onClick={handleDeleteAccount}
               disabled={deleteConfirmText.trim() !== 'DELETE' || deletingAccount}
-              className="rounded-lg bg-danger px-4 py-2 text-sm font-bold text-white shadow-xs hover:bg-danger-fg disabled:cursor-not-allowed disabled:opacity-40 transition"
+              className="rounded-lg bg-danger px-4 py-2 text-sm font-semibold text-white shadow-xs hover:bg-danger-fg disabled:cursor-not-allowed disabled:opacity-40 transition"
             >
               {deletingAccount ? 'Deleting…' : 'Permanently delete'}
             </button>
