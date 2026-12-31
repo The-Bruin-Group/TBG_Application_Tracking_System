@@ -7,6 +7,7 @@ import {
   combineProblems,
   fieldEnabled,
   filesProblem,
+  filesToPrepare,
   fromApplication,
   gpaQuestion,
   gradYearRange,
@@ -107,6 +108,13 @@ describe('profileProblem', () => {
     assert.equal(problem({ first_name: 'a'.repeat(100) }), null)
     assert.match(problem({ first_name: 'a'.repeat(101) })!, /first name is too long.*100/)
     assert.match(problem({ middle_name: 'a'.repeat(101) })!, /middle name is too long/)
+  })
+})
+
+describe('filesToPrepare', () => {
+  it('lists every file the form asks for, and none an admin switched off', () => {
+    assert.equal(filesToPrepare(undefined).length, 3)
+    assert.match(filesToPrepare({ resume: { enabled: false }, headshot: { enabled: false } }).join(), /^A second copy of your resume/)
   })
 })
 

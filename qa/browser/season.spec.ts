@@ -76,6 +76,7 @@ test('someone applies', async ({ browser }) => {
       await page.getByLabel('Email').fill('fresh1@example.test')
       await page.getByLabel('Password', { exact: true }).fill(password)
       await page.getByRole('button', { name: 'Sign in', exact: true }).click()
+      await expect(page.getByText('A second copy of your resume with your name')).toBeVisible()
       await page.getByRole('button', { name: 'Start your application' }).click()
     })
     await test.step('the form refuses to go on without what it needs', async () => {
@@ -83,11 +84,26 @@ test('someone applies', async ({ browser }) => {
       await expect(page.getByRole('heading', { name: 'Background & Academics' })).toBeVisible()
       await expect(page.locator('[aria-invalid=true]').first()).toBeVisible()
     })
+    await test.step('a quick tap on a phone, as the first draft saves, is not lost', async () => {
+      const size = page.viewportSize()!
+      await page.setViewportSize({ width: 375, height: 812 })
+      await page.reload()
+      await page.getByLabel('Phone number').fill('(310) 555-0100')
+      await page.getByRole('button', { name: 'Finish later' }).click()
+      await page.getByRole('button', { name: 'Continue your application' }).click()
+      await page.setViewportSize(size)
+    })
     await fillForm(page)
     await test.step('coming back finds the draft', async () => {
       // Saved a moment after the last change, sooner than a person could leave.
       await page.waitForFunction(() => Object.values(localStorage).some((v) => String(v).includes('headshot.jpg')))
       await page.reload()
+      await expect(page.getByText('We brought back your draft')).toBeVisible()
+    })
+    await test.step('the status page knows about the draft', async () => {
+      await page.getByRole('button', { name: 'Finish later' }).click()
+      await expect(page.getByText('No application on file')).toBeHidden()
+      await page.getByRole('button', { name: 'Continue your application' }).click()
       await expect(page.getByText('We brought back your draft')).toBeVisible()
     })
     await test.step('submit', async () => {

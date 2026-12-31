@@ -87,6 +87,14 @@ export function fieldEnabled(config: Cycle['field_config'], field: string): bool
   return config?.[field]?.enabled !== false
 }
 
+/** The files this cycle asks for, told before starting: the blacked-out resume takes time to make. */
+export const filesToPrepare = (config: Cycle['field_config']): string[] =>
+  [
+    ['resume', 'Your resume, as a PDF'],
+    ['name_blocked_resume', 'A second copy of your resume with your name, email and phone blacked out, as a PDF'],
+    ['headshot', 'A headshot, as a JPG, PNG or WebP'],
+  ].flatMap(([field, label]) => (fieldEnabled(config, field) ? [label] : []))
+
 /**
  * A checkbox answer is several options in one string, one per line. Not commas:
  * an option may contain one.
@@ -282,6 +290,15 @@ export const applicationDraftKey = (userId: string, cycleId: string) => `tbg_app
 export function hasUnsentApplication(userId: string): boolean {
   try {
     return Object.keys(localStorage).some((key) => key.startsWith(applicationDraftKey(userId, '')))
+  } catch {
+    return false // storage is blocked, so there is no draft either
+  }
+}
+
+/** Whether this browser holds an application to this cycle that was started but never submitted. */
+export function hasStartedApplication(userId: string, cycleId: string): boolean {
+  try {
+    return readDraft(localStorage.getItem(applicationDraftKey(userId, cycleId))) !== null
   } catch {
     return false // storage is blocked, so there is no draft either
   }
