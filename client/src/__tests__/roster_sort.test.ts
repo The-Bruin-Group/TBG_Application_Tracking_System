@@ -3,7 +3,6 @@ import assert from 'node:assert/strict'
 import {
   compareRoster,
   hasReached,
-  scoreSortable,
   sortRoster,
   type RosterSort,
   type ScoreOf,
@@ -90,19 +89,21 @@ describe('rosterSort', () => {
     })
   })
 
-  describe('yearMajor', () => {
-    it('sorts by class year first, then major within it', () => {
-      const apps = [
-        app('Older Zoo', { grad_year: 2027, major: 'Zoology' }),
-        app('Newer Art', { grad_year: 2029, major: 'Art' }),
-        app('Older Art', { grad_year: 2027, major: 'Art' }),
-      ]
-      assert.deepEqual(names(sortRoster(apps, asc('yearMajor'), noScores)), [
-        'Older Art',
-        'Older Zoo',
-        'Newer Art',
-      ])
-    })
+  it('sorts by year or by major, names breaking ties', () => {
+    const apps = [
+      app('Zoe', { grad_year: 2027, major: 'Art' }),
+      app('Adam', { grad_year: 2029, major: 'Art' }),
+      app('Mia', { grad_year: 2027, major: 'Zoology' }),
+    ]
+    assert.deepEqual(names(sortRoster(apps, asc('year'), noScores)), ['Mia', 'Zoe', 'Adam'])
+    assert.deepEqual(names(sortRoster(apps, desc('major'), noScores)), ['Mia', 'Adam', 'Zoe'])
+  })
+
+  it('sorts by the adjusted score on its own', () => {
+    const scoreOf: ScoreOf = (a, key) => ({ A: { score: 4, adjusted: 2 }, B: { score: 3, adjusted: 5 } })[a.full_name]![key]
+    const apps = [app('A'), app('B')]
+    assert.deepEqual(names(sortRoster(apps, desc('score'), scoreOf)), ['A', 'B'])
+    assert.deepEqual(names(sortRoster(apps, desc('adjusted'), scoreOf)), ['B', 'A'])
   })
 
   describe('applicant', () => {
@@ -125,35 +126,11 @@ describe('rosterSort', () => {
     // Once with no score (the both-null path) and once with one, so the score
     // key exercises the numeric comparison and not just the null shortcut.
     for (const scoreOf of [noScores, (() => 3.5) as ScoreOf]) {
-      for (const key of ['applicant', 'yearMajor', 'round', 'score'] as const) {
+      for (const key of ['applicant', 'major', 'year', 'round', 'score', 'adjusted'] as const) {
         assert.equal(compareRoster(a, a, asc(key), scoreOf), 0, key)
         assert.equal(compareRoster(a, a, desc(key), scoreOf), 0, key)
       }
     }
-  })
-
-  describe('scoreSortable', () => {
-    it('is off for an admin across rounds and on within one', () => {
-      // Across rounds the column mixes a Bradley-Terry strength with a 1-to-5
-      // mean, so ordering by it would interleave two scales.
-      assert.equal(scoreSortable('all', true), false)
-      assert.equal(scoreSortable('application', true), true)
-      assert.equal(scoreSortable('group_showcase', true), true)
-      assert.equal(scoreSortable('decision', true), true)
-    })
-
-    it('is off for everyone who reached the application round, on for later ones', () => {
-      assert.equal(scoreSortable('application', true, true), false)
-      assert.equal(scoreSortable('coffee_chat', true, true), true)
-    })
-
-    it('is always on for members, whose roster is one round already', () => {
-      // The round filter is admin-only and stageFilter defaults to 'all', so
-      // keying off the filter alone left members with a permanently disabled
-      // header telling them to pick a round they have no control for.
-      assert.equal(scoreSortable('all', false), true)
-      assert.equal(scoreSortable('application', false), true)
-    })
   })
 
   describe('hasReached', () => {

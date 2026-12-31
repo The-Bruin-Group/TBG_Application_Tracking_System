@@ -7,7 +7,7 @@ import { COHORT_STAGES, type Application, type Stage } from '../types'
  * judgement calls worth testing, and none of them need React to exercise.
  */
 
-export type SortKey = 'applicant' | 'yearMajor' | 'round' | 'score'
+export type SortKey = 'applicant' | 'major' | 'year' | 'round' | 'score' | 'adjusted'
 export type SortDir = 'asc' | 'desc'
 
 export interface RosterSort {
@@ -19,38 +19,10 @@ export interface RosterSort {
 export const DEFAULT_SORT: RosterSort = { key: 'applicant', dir: 'asc' }
 
 /**
- * A candidate's score as a number, or null when the roster has none for them.
- *
- * Injected rather than computed here because the value lives in three different
- * maps on the screen (Bradley-Terry strengths, bias-adjusted means, plain
- * means) and which one applies depends on the candidate's round.
+ * A candidate's score, or its adjusted form, as a number. Null when the roster has none for them.
+ * Injected because the value depends on which round the screen is showing.
  */
-export type ScoreOf = (app: Application) => number | null
-
-/**
- * Whether sorting by score is meaningful right now.
- *
- * Only when the list is a single round. The column shows a Bradley-Terry
- * strength for the application round and a 1-to-5 mean for the interview
- * rounds, so ordering a mixed list by it would interleave two scales and read
- * as a ranking — 0.87 would sort below 4.2 while meaning nothing of the sort.
- * Every other key is comparable across rounds and stays available.
- *
- * Everyone who reached the application round is a mixed list too, so it does not
- * qualify; those who reached any later round all carry 1-to-5 means.
- *
- * Members always qualify: their roster is filtered to the cycle's current round
- * before it ever reaches here, and the round filter is an admin-only control.
- * Keying this off the filter alone would leave every member looking at a
- * permanently disabled header telling them to pick a round they cannot pick.
- *
- * "One round" is by the candidate's current stage. On the decision filter, rows
- * legitimately resolve to different earlier rounds via the score fallback — but
- * those are all 1-to-5 means and each cell names its round, so the scale is
- * still one scale.
- */
-export const scoreSortable = (stageFilter: string, isAdmin: boolean, reached = false) =>
-  !isAdmin || (stageFilter !== 'all' && !(reached && stageFilter === 'application'))
+export type ScoreOf = (app: Application, key: 'score' | 'adjusted') => number | null
 
 /**
  * Whether a candidate got at least as far as `stage`, wherever they ended up.
@@ -69,17 +41,18 @@ function primary(a: Application, b: Application, key: SortKey, scoreOf: ScoreOf)
   switch (key) {
     case 'applicant':
       return byName(a, b)
-    case 'yearMajor':
-      // Year first: the major is the sub-grouping within a class, not the
-      // other way round.
-      return a.grad_year - b.grad_year || a.major.localeCompare(b.major)
+    case 'major':
+      return a.major.localeCompare(b.major)
+    case 'year':
+      return a.grad_year - b.grad_year
     case 'round':
       // Funnel position, never alphabetical — sorting the labels would file
       // Decision between Coffee Chat and Group Showcase.
       return COHORT_STAGES.indexOf(a.stage) - COHORT_STAGES.indexOf(b.stage)
-    case 'score': {
-      const sa = scoreOf(a)
-      const sb = scoreOf(b)
+    case 'score':
+    case 'adjusted': {
+      const sa = scoreOf(a, key)
+      const sb = scoreOf(b, key)
       if (sa === null || sb === null) return 0
       return sa - sb
     }
@@ -101,9 +74,9 @@ export function compareRoster(
   sort: RosterSort,
   scoreOf: ScoreOf,
 ): number {
-  if (sort.key === 'score') {
-    const sa = scoreOf(a)
-    const sb = scoreOf(b)
+  if (sort.key === 'score' || sort.key === 'adjusted') {
+    const sa = scoreOf(a, sort.key)
+    const sb = scoreOf(b, sort.key)
     if (sa === null && sb === null) return byName(a, b)
     if (sa === null) return 1
     if (sb === null) return -1

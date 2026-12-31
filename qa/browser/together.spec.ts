@@ -322,7 +322,7 @@ test('two admins set up the season', async ({ browser }) => {
   const season = await freshSeason()
   await test.step('they settle the same duplicate differently', () => both(browser, season.admin, season.otherAdmin, '/applicants', async (a, b) => {
     const pair = (page: Page) => page.getByRole('region', { name: 'Avery Chen and Avery Chen' })
-    for (const page of [a, b]) await page.getByRole('button', { name: 'Review', exact: true }).click()
+    for (const page of [a, b]) await page.getByRole('button', { name: /possible duplicate/ }).click()
     await pair(a).getByRole('button', { name: 'Keep this one: avery.chen@example.test' }).click()
     await pair(b).getByRole('button', { name: 'Keep this one: avery.chen2@example.test' }).click()
     await pair(a).getByRole('button', { name: 'Withdraw it' }).click()

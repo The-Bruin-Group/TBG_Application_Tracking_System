@@ -108,7 +108,7 @@ test('someone applies', async ({ browser }) => {
   expect(sql(`select string_agg(kind::text, ',' order by kind::text) from documents where application_id = '${hero.appId}'`)).toBe('headshot,name_blocked_resume,resume')
 
   await test.step('an admin sees them, answers and all', () => as(browser, season.admin, '/applicants', async (page) => {
-    await page.getByPlaceholder('Search name, email, or major').fill(hero.name)
+    await page.getByRole('searchbox', { name: 'Search applicants' }).fill(hero.name)
     await page.getByText(hero.name, { exact: true }).first().click()
     await page.getByRole('button', { name: 'Show resume and written responses' }).click()
     await expect(page.getByRole('dialog').getByText('I like taking a messy question apart.')).toBeVisible()
@@ -346,7 +346,7 @@ test('showcase and interviews', async ({ browser }) => {
 
   await phase(browser, 'Deliberation')
   await test.step('members vote', () => as(browser, season.member, '/applicants', async (page) => {
-    await page.getByPlaceholder('Search name, email, or major').fill(hero.name)
+    await page.getByRole('searchbox', { name: 'Search applicants' }).fill(hero.name)
     await page.getByText(hero.name, { exact: true }).first().click()
     await page.getByRole('dialog').getByRole('button', { name: /^Yes/ }).click()
     await expect(page.getByText('Vote saved: Yes.')).toBeVisible()
