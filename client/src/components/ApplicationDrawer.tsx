@@ -265,7 +265,7 @@ export default function ApplicationDrawer({
       onClose={onClose}
       className="max-w-xl overflow-y-auto"
     >
-        <div className="sticky top-0 z-10 border-b border-slate-200 bg-white px-6 py-5">
+        <div className="sticky top-0 z-10 border-b border-slate-200 bg-card px-6 py-5">
           <div className="flex items-start justify-between gap-4">
             <div className="flex min-w-0 items-start gap-3">
               {/* Always clickable: with no headshot the lightbox says so, rather than the click doing nothing */}
@@ -287,7 +287,7 @@ export default function ApplicationDrawer({
                       records one it could not read as null rather than refusing the
                       submission, so without this the application looks complete. */}
                   {app.gpa === null ? (
-                    <span className="font-medium text-amber-700">GPA not reported</span>
+                    <span className="font-medium text-warning-fg">GPA not reported</span>
                   ) : (
                     `GPA ${app.gpa.toFixed(2)}`
                   )}
@@ -345,7 +345,7 @@ export default function ApplicationDrawer({
                   <p className="text-xs text-slate-500">{roundLabel(voteStage)}</p>
                 </div>
                 {existingVote ? (
-                  <span className="rounded-full bg-bruin-800 px-2.5 py-0.5 text-xs font-semibold text-white">
+                  <span className="rounded-full bg-selected px-2.5 py-0.5 text-xs font-semibold text-white">
                     Voted: {VOTE_LABELS[existingVote]}
                   </span>
                 ) : (

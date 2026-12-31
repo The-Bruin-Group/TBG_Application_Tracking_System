@@ -136,7 +136,7 @@ function SessionDrawRow({
                     value={plan.groups}
                     onChange={setWanted}
                     disabled={busy}
-                    className="w-16 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm text-slate-800 outline-none transition focus:border-bruin-800 focus:ring-1 focus:ring-bruin-800"
+                    className="w-16 rounded-lg border border-slate-300 bg-field px-2.5 py-1.5 text-sm text-slate-800 outline-none transition focus:border-bruin-800 focus:ring-1 focus:ring-bruin-800"
                   />
                 </label>
                 <Button size="sm" variant={redrawing ? 'danger' : 'primary'} onClick={draw} disabled={busy} aria-label={`Draw groups for ${when}`}>

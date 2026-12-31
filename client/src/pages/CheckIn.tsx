@@ -235,14 +235,14 @@ export default function CheckIn() {
       {notice && <LoadWarning onRetry={retry}>{notice}</LoadWarning>}
 
       <Card className="overflow-hidden">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 bg-white px-5 py-4">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 bg-card px-5 py-4">
           <div className="flex min-w-0 max-w-full flex-wrap items-center gap-3">
             <input
               type="search"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Search name, email, or major..."
-              className="w-72 max-w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs outline-none placeholder:text-slate-400 focus:border-bruin-800 focus:ring-1 focus:ring-bruin-800 transition"
+              className="w-72 max-w-full rounded-xl border border-slate-300 bg-field px-3.5 py-2 text-xs outline-none placeholder:text-slate-400 focus:border-bruin-800 focus:ring-1 focus:ring-bruin-800 transition"
             />
             <StageBadge stage={stage} />
             {sessions.length > 0 && (
@@ -250,7 +250,7 @@ export default function CheckIn() {
                 aria-label="Session"
                 value={sessionId}
                 onChange={(e) => setPickedSession(e.target.value)}
-                className="max-w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-800 outline-none focus:border-bruin-800 focus:ring-1 focus:ring-bruin-800"
+                className="max-w-full rounded-xl border border-slate-300 bg-field px-3 py-2 text-xs text-slate-800 outline-none focus:border-bruin-800 focus:ring-1 focus:ring-bruin-800"
               >
                 {sessions.map((s) => (
                   <option key={s.id} value={s.id}>

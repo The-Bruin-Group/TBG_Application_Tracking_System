@@ -17,9 +17,9 @@ const TONE: Record<
   SentimentLabel,
   { glyph: string; cls: string; border: string; label: string } | null
 > = {
-  positive: { glyph: '+', cls: 'text-emerald-600', border: 'border-emerald-500', label: 'positive tone' },
-  negative: { glyph: '−', cls: 'text-rose-600', border: 'border-rose-500', label: 'negative tone' },
-  mixed: { glyph: '±', cls: 'text-amber-600', border: 'border-amber-500', label: 'divisive tone (praised and criticized)' },
+  positive: { glyph: '+', cls: 'text-success-fg', border: 'border-success', label: 'positive tone' },
+  negative: { glyph: '−', cls: 'text-danger-fg', border: 'border-danger', label: 'negative tone' },
+  mixed: { glyph: '±', cls: 'text-warning-fg', border: 'border-warning', label: 'divisive tone (praised and criticized)' },
   neutral: null,
 }
 
@@ -78,11 +78,11 @@ export function WordCloud({
       <div className="flex flex-wrap items-center justify-center gap-2 rounded-xl border border-slate-200/80 bg-slate-50/70 p-4 min-h-[100px]">
         {words.map((item) => {
           const isSelected = selectedWord?.key === item.key
-          let weightClasses = 'text-xs font-normal text-slate-600 bg-white'
+          let weightClasses = 'text-xs font-normal text-slate-600 bg-card'
           let weightBorder = 'border-slate-200'
 
           if (item.weight === 2) {
-            weightClasses = 'text-xs font-medium text-slate-700 bg-white shadow-2xs'
+            weightClasses = 'text-xs font-medium text-slate-700 bg-card shadow-2xs'
             weightBorder = 'border-slate-300'
           } else if (item.weight === 3) {
             weightClasses = 'text-sm font-semibold text-bruin-800 bg-bruin-50 shadow-2xs'
@@ -91,7 +91,7 @@ export function WordCloud({
             weightClasses = 'text-sm font-semibold text-bruin-900 bg-bruin-100/80 shadow-xs'
             weightBorder = 'border-bruin-300'
           } else if (item.weight >= 5) {
-            weightClasses = 'text-base font-semibold text-bruin-950 bg-bruin-200/90 shadow-sm'
+            weightClasses = 'text-base font-semibold text-bruin-900 bg-bruin-200/90 shadow-sm'
             weightBorder = 'border-bruin-400'
           }
 
@@ -108,7 +108,7 @@ export function WordCloud({
               onClick={() => onSelectWord(isSelected ? null : item)}
               className={`group inline-flex items-center rounded-lg border px-2.5 py-1 transition-all cursor-pointer select-none ${
                 isSelected
-                  ? 'bg-gold-100 text-gold-900 border-gold-400 ring-2 ring-gold-400 font-semibold shadow-xs'
+                  ? 'bg-gold-100 text-gold-700 border-gold-400 ring-2 ring-gold-400 font-semibold shadow-xs'
                   : `${weightClasses} ${borderClass} ${hoverClass}`
               }`}
               title={`Used ${item.count} time${item.count === 1 ? '' : 's'} across notes.${toneNote} Click to filter notes.`}
@@ -139,9 +139,9 @@ export function WordCloud({
       {showTone && hasTone ? (
         <p className="text-xs text-slate-400 text-center">
           Click any word to highlight it in your own notes below. Everyone’s notes are on Deliberation. Sized by how often members used the word. Tone (
-          <span className="text-emerald-600 font-semibold">+</span> positive,{' '}
-          <span className="text-rose-600 font-semibold">−</span> negative,{' '}
-          <span className="text-amber-600 font-semibold">±</span> divisive) is generated from
+          <span className="text-success-fg font-semibold">+</span> positive,{' '}
+          <span className="text-danger-fg font-semibold">−</span> negative,{' '}
+          <span className="text-warning-fg font-semibold">±</span> divisive) is generated from
           the surrounding note text, not a verdict.
         </p>
       ) : (

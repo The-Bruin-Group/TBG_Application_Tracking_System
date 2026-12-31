@@ -162,7 +162,7 @@ function FormBuilder({ cycle, initial }: { cycle: Cycle; initial: SavedForm }) {
   const bad = clash?.message ?? error ?? problem
   return (
     <div>
-      <header className="z-30 -mx-1 mb-2 flex flex-wrap items-center justify-between gap-3 bg-bruin-50 px-1 pb-3 md:sticky md:-top-6 md:-mt-6 md:pt-6">
+      <header className="z-30 -mx-1 mb-2 flex flex-wrap items-center justify-between gap-3 bg-page px-1 pb-3 md:sticky md:-top-6 md:-mt-6 md:pt-6">
         <SectionHeading title="Application Form" subtitle={cycle.name} />
         <div className="flex flex-wrap items-center gap-2">
           <span role="status" className={`mr-1 text-xs ${bad ? 'font-medium text-danger' : 'text-slate-600'}`}>
@@ -209,12 +209,12 @@ function FormBuilder({ cycle, initial }: { cycle: Cycle; initial: SavedForm }) {
       {undo && (
         <div
           role="status"
-          className="fixed bottom-5 left-1/2 z-40 flex max-w-[calc(100vw-2rem)] -translate-x-1/2 gap-4 rounded-xl bg-slate-900 px-4 py-2.5 text-sm text-white shadow-lg"
+          className="fixed bottom-5 left-1/2 z-40 flex max-w-[calc(100vw-2rem)] -translate-x-1/2 gap-4 rounded-xl bg-selected px-4 py-2.5 text-sm text-white shadow-lg"
         >
           <span className="truncate">{undo.message}</span>
           <button
             type="button"
-            className="cursor-pointer font-semibold text-bruin-200 hover:underline"
+            className="cursor-pointer font-semibold text-gold-200 hover:underline"
             onClick={() => {
               setForm(undo.form)
               setSelected(undo.selected)
@@ -336,7 +336,7 @@ function Canvas({
             <section
               key={step.id}
               aria-label={step.title || 'Untitled step'}
-              className="@container rounded-2xl border border-slate-200/80 bg-white px-4 pt-4 pb-3 shadow-sm sm:px-6"
+              className="@container rounded-2xl border border-slate-200/80 bg-card px-4 pt-4 pb-3 shadow-sm sm:px-6"
               onDragOver={(e) => {
                 if (!drag.current) return
                 e.preventDefault()
@@ -364,7 +364,7 @@ function Canvas({
                   maxLength={120}
                   value={step.title}
                   onChange={(e) => patchStep({ title: e.target.value })}
-                  className="-mx-2 block w-[calc(100%+1rem)] rounded-lg border border-transparent px-2 py-1 text-xl font-semibold text-slate-900 outline-none hover:bg-slate-50 focus:border-bruin-500 focus:bg-white"
+                  className="-mx-2 block w-[calc(100%+1rem)] rounded-lg border border-transparent px-2 py-1 text-xl font-semibold text-slate-900 outline-none hover:bg-slate-50 focus:border-bruin-500 focus:bg-field"
                 />
                 <input
                   aria-label="Step description"
@@ -372,7 +372,7 @@ function Canvas({
                   maxLength={500}
                   value={step.description}
                   onChange={(e) => patchStep({ description: e.target.value })}
-                  className="-mx-2 block w-[calc(100%+1rem)] rounded-lg border border-transparent px-2 py-1 text-sm text-slate-600 outline-none hover:bg-slate-50 focus:border-bruin-500 focus:bg-white"
+                  className="-mx-2 block w-[calc(100%+1rem)] rounded-lg border border-transparent px-2 py-1 text-sm text-slate-600 outline-none hover:bg-slate-50 focus:border-bruin-500 focus:bg-field"
                 />
               </div>
 
@@ -451,7 +451,7 @@ function Canvas({
           )
         })}
 
-        <section className="rounded-2xl border border-slate-200/80 bg-white px-4 py-4 shadow-sm sm:px-6">
+        <section className="rounded-2xl border border-slate-200/80 bg-card px-4 py-4 shadow-sm sm:px-6">
           <p className="text-xs text-slate-600">Step {total} of {total}</p>
           <p className="mt-1 text-xl font-semibold text-slate-900">Review & Submit</p>
           <p className="text-sm text-slate-600">Always last. Applicants check their answers here before submitting.</p>
@@ -482,7 +482,7 @@ function Canvas({
       </div>
 
       <div
-        className="sticky top-20 hidden gap-0.5 rounded-xl border border-slate-200 bg-white p-1 shadow-sm sm:grid"
+        className="sticky top-20 hidden gap-0.5 rounded-xl border border-slate-200 bg-card p-1 shadow-sm sm:grid"
         onKeyDown={(e) => e.key === 'Escape' && setMenuOpen(false)}
         onBlur={(e) => !e.currentTarget.contains(e.relatedTarget) && setMenuOpen(false)}
       >
@@ -492,7 +492,7 @@ function Canvas({
           <PersonIcon />
         </IconButton>
         {menuOpen && (
-          <div className="absolute top-0 right-13 w-64 rounded-xl border border-slate-200 bg-white p-1.5 shadow-lg">
+          <div className="absolute top-0 right-13 w-64 rounded-xl border border-slate-200 bg-card p-1.5 shadow-lg">
             <p className="px-2.5 py-1.5 text-xs text-slate-600">
               {missing.length > 0 ? 'Standard fields not on the form' : 'Every standard field is on the form.'}
             </p>

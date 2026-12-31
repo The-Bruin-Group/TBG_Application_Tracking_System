@@ -551,7 +551,7 @@ export default function ApplicationRankings() {
     <select
       value={cohortFilter}
       onChange={(event) => setCohortFilter(event.target.value as CohortFilter)}
-      className="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs outline-none focus:border-bruin-500 shadow-xs"
+      className="rounded-md border border-slate-300 bg-field px-3 py-1.5 text-xs outline-none focus:border-bruin-500 shadow-xs"
     >
       <option value="all">All cohorts</option>
       {COHORT_ORDER.map((cohort) => (
@@ -587,7 +587,7 @@ export default function ApplicationRankings() {
           {/* Primary Deliberation Mode Entry Button */}
           <Link
             to="/deliberation"
-            className="inline-flex items-center gap-2 rounded-lg bg-gold-400 px-4 py-2 text-sm font-semibold text-bruin-900 shadow-sm transition hover:bg-gold-500"
+            className="inline-flex items-center gap-2 rounded-lg bg-gold-400 px-4 py-2 text-sm font-semibold text-on-gold shadow-sm transition hover:bg-gold-500"
           >
             Begin Deliberation Here
           </Link>

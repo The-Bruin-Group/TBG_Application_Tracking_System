@@ -119,7 +119,7 @@ export function DeliberationDossier({
       {activeCandidate ? (
         <div className="flex h-full flex-col overflow-y-auto">
           {/* Dossier Header */}
-          <div className="sticky top-0 z-10 border-b border-slate-200 bg-white px-5 py-3.5 shadow-xs">
+          <div className="sticky top-0 z-10 border-b border-slate-200 bg-card px-5 py-3.5 shadow-xs">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div className="flex items-start gap-3">
                 <Avatar
@@ -399,7 +399,7 @@ export function DeliberationDossier({
                   {stageReviews.map((rev) => (
                     <div
                       key={rev.id}
-                      className="rounded-lg border border-slate-200 bg-white p-4 shadow-2xs"
+                      className="rounded-lg border border-slate-200 bg-card p-4 shadow-2xs"
                     >
                       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2">
                         <div className="flex items-center gap-2">
@@ -487,7 +487,7 @@ export function DeliberationDossier({
                 ) : activeDetail && activeDetail.responses.length > 0 ? (
                   <div className="mt-3 space-y-4">
                     {activeDetail.responses.map((resp, i) => (
-                      <div key={resp.prompt_id || i} className="rounded-lg border border-slate-200 bg-white p-4">
+                      <div key={resp.prompt_id || i} className="rounded-lg border border-slate-200 bg-card p-4">
                         <h4 className="font-semibold text-xs text-slate-700">
                           {resp.prompt}
                         </h4>
@@ -542,7 +542,7 @@ export function DeliberationDossier({
                           {shown.map((note) => (
                             <div
                               key={note.id}
-                              className="rounded-lg border border-slate-200 bg-white p-4 shadow-2xs"
+                              className="rounded-lg border border-slate-200 bg-card p-4 shadow-2xs"
                             >
                               <p className="text-xs text-slate-700 leading-relaxed whitespace-pre-wrap">
                                 <HighlightedText text={note.text} terms={selectedTerm?.surfaceForms ?? null} />

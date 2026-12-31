@@ -163,7 +163,7 @@ function CandidateScoreCard({
             onClick={onSubmit}
             disabled={!groupReady || draft.status === 'submitting' || disabled}
             title={groupReady ? undefined : 'Score everyone in the group before submitting.'}
-            className="min-h-9 rounded-lg bg-bruin-600 px-3.5 text-sm font-medium text-white hover:bg-bruin-700 disabled:cursor-not-allowed disabled:bg-slate-300"
+            className="min-h-9 rounded-lg bg-primary px-3.5 text-sm font-medium text-on-primary hover:bg-primary-hover disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-500"
           >
             {draft.status === 'submitting' ? 'Submitting…' : 'Submit'}
           </button>
@@ -308,7 +308,7 @@ export function GroupScoresheet({
             <button
               type="button"
               onClick={() => setRubricOpen(true)}
-              className="min-h-10 shrink-0 rounded-lg border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-700 shadow-sm hover:bg-slate-50"
+              className="min-h-10 shrink-0 rounded-lg border border-slate-300 bg-card px-3 text-xs font-semibold text-slate-700 shadow-sm hover:bg-slate-50"
             >
               Rubric
             </button>
@@ -361,7 +361,7 @@ export function GroupScoresheet({
         down onto the edge: full-bleed and clear of the iPhone home bar on a
         phone, a floating bar from md up.
       */}
-      <div className="sticky -bottom-[calc(1.5rem+env(safe-area-inset-bottom))] z-20 -mx-4 flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-slate-200 bg-white/95 px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] shadow-[0_-4px_12px_rgba(15,23,42,0.06)] backdrop-blur-sm md:-bottom-2 md:mx-0 md:rounded-xl md:border md:pb-3 md:shadow-lg">
+      <div className="sticky -bottom-[calc(1.5rem+env(safe-area-inset-bottom))] z-20 -mx-4 flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-slate-200 bg-card/95 px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] shadow-[0_-4px_12px_rgba(15,23,42,0.06)] backdrop-blur-sm md:-bottom-2 md:mx-0 md:rounded-xl md:border md:pb-3 md:shadow-lg">
         <p className="min-w-0 flex-1 text-sm text-slate-700">
           <span className="tabular font-semibold">{submittedCount}</span> of {rows.length} submitted
           {bulk.failed > 0 && (
@@ -375,7 +375,7 @@ export function GroupScoresheet({
             type="button"
             onClick={submitGroup}
             disabled={!group.canSubmit || bulk.busy || disabled}
-            className="min-h-10 rounded-lg bg-bruin-600 px-4 text-sm font-semibold text-white hover:bg-bruin-700 disabled:cursor-not-allowed disabled:bg-slate-300"
+            className="min-h-10 rounded-lg bg-primary px-4 text-sm font-semibold text-on-primary hover:bg-primary-hover disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-500"
           >
             {submitLabel}
           </button>
@@ -414,7 +414,7 @@ export function GroupScoresheet({
               Close
             </button>
           </div>
-          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain bg-bruin-50 p-4">
+          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain bg-page p-4">
             <InterviewContext app={background} />
           </div>
         </Drawer>

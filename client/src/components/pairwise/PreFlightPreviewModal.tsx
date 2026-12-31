@@ -132,7 +132,7 @@ export function PreFlightPreviewModal({
           <h4 className="text-xs font-semibold text-slate-700">
             Reviewer load after this plan
           </h4>
-          <div className="max-h-48 overflow-y-auto divide-y divide-slate-100 rounded-lg border border-slate-200 bg-white">
+          <div className="max-h-48 overflow-y-auto divide-y divide-slate-100 rounded-lg border border-slate-200 bg-card">
             {previewResult.reviewerLoad.length === 0 ? (
               <div className="p-4 text-center text-xs text-slate-400">No reviewers assigned</div>
             ) : (

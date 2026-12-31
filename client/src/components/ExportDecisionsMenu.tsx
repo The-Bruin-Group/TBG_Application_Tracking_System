@@ -41,7 +41,7 @@ export function ExportDecisionsMenu({
         disabled={disabled}
         aria-haspopup="menu"
         aria-expanded={open}
-        className="inline-flex items-center gap-2 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm font-semibold text-slate-700 shadow-sm transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-45 cursor-pointer"
+        className="inline-flex items-center gap-2 rounded-xl border border-slate-300 bg-card px-3.5 py-2 text-sm font-semibold text-slate-700 shadow-sm transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-45 cursor-pointer"
       >
         <Download className="h-4 w-4" />
         Export CSV
@@ -51,7 +51,7 @@ export function ExportDecisionsMenu({
       {open && (
         <div
           role="menu"
-          className="absolute right-0 z-20 mt-1.5 w-60 max-w-[calc(100vw-2rem)] overflow-hidden rounded-xl border border-slate-200 bg-white py-1 shadow-lg"
+          className="absolute right-0 z-20 mt-1.5 w-60 max-w-[calc(100vw-2rem)] overflow-hidden rounded-xl border border-slate-200 bg-card py-1 shadow-lg"
         >
           {options.map((option) => (
             <button

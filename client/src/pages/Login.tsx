@@ -1,5 +1,6 @@
 import { useState, useEffect, useId, type InputHTMLAttributes, type ReactNode } from 'react'
 import { useSession } from '../context/SessionContext'
+import LogoMark from '../components/LogoMark'
 import { Button } from '../components/ui'
 
 /**
@@ -87,6 +88,7 @@ export default function Login() {
       else if (needsConfirmation) {
         setNotice(`Check ${form.email.trim()} for a confirmation link, then sign in.`)
         setMode('signin')
+        setShowPassword(false)
       }
     } else if (mode === 'forgot') {
       const { error } = await resetPassword(form.email)
@@ -102,6 +104,7 @@ export default function Login() {
       } else {
         setNotice('Password updated successfully. You can now sign in with your new password.')
         setMode('signin')
+        setShowPassword(false)
       }
     }
 
@@ -118,14 +121,14 @@ export default function Login() {
   const screen = SCREENS[mode]
 
   return (
-    <main className="flex min-h-screen flex-col items-center justify-center bg-bruin-50 px-4 py-8">
+    <main className="flex min-h-screen flex-col items-center justify-center bg-page px-4 py-8">
       <div className="flex items-center gap-4">
-        <img src="/favicon.svg" alt="" width="64" height="64" className="h-16 w-16 shrink-0" />
+        <LogoMark className="h-16 w-16 dark:w-20" />
         <p className="text-2xl font-semibold text-slate-900">The Bruin Group</p>
       </div>
       <p className="mt-3 text-xl font-medium text-slate-600">Application Tracking System</p>
 
-      <form onSubmit={handleSubmit} className="mt-8 flex w-full max-w-md flex-col gap-5 rounded-2xl bg-white px-6 py-8 sm:px-10 sm:py-9">
+      <form onSubmit={handleSubmit} className="mt-8 flex w-full max-w-md flex-col gap-5 rounded-2xl bg-card px-6 py-8 sm:px-10 sm:py-9">
         <div>
           <h1 className="text-2xl font-semibold text-slate-900">{screen.title}</h1>
           {screen.text && <p className="mt-1.5 text-base text-slate-600">{screen.text}</p>}
@@ -218,11 +221,11 @@ function Field({ label, children, ...input }: { label: string; children?: ReactN
         {...input}
         id={id}
         placeholder=" "
-        className={`peer h-14 w-full rounded-lg border border-slate-400 bg-white pl-4 text-base text-slate-900 outline-none transition-colors focus:border-bruin-600 focus:ring-1 focus:ring-bruin-600 ${children ? 'pr-14' : 'pr-4'}`}
+        className={`peer h-14 w-full rounded-lg border border-slate-400 bg-field pl-4 text-base text-slate-900 outline-none transition-colors focus:border-bruin-600 focus:ring-1 focus:ring-bruin-600 ${children ? 'pr-14' : 'pr-4'}`}
       />
       <label
         htmlFor={id}
-        className="pointer-events-none absolute -top-2.5 left-3 bg-white px-1 text-xs font-medium text-slate-600 transition-all peer-focus:text-bruin-700 peer-[:placeholder-shown:not(:focus):not(:autofill)]:top-4 peer-[:placeholder-shown:not(:focus):not(:autofill)]:text-base peer-[:placeholder-shown:not(:focus):not(:autofill)]:font-normal"
+        className="pointer-events-none absolute -top-2.5 left-3 bg-linear-to-b from-card from-55% to-field to-55% px-1 text-xs font-medium text-slate-600 transition-all peer-focus:text-bruin-700 peer-[:placeholder-shown:not(:focus):not(:autofill)]:top-4 peer-[:placeholder-shown:not(:focus):not(:autofill)]:text-base peer-[:placeholder-shown:not(:focus):not(:autofill)]:font-normal peer-[:placeholder-shown:not(:focus):not(:autofill)]:bg-none"
       >
         {label}
       </label>

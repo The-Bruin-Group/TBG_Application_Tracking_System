@@ -115,7 +115,7 @@ export default function ApplicantProgress() {
     return (
       <div className="mx-auto max-w-5xl">
         <h2 className={TITLE}>Application status</h2>
-        <section className="mt-6 rounded-2xl bg-white p-6 sm:p-7">
+        <section className="mt-6 rounded-2xl bg-card p-6 sm:p-7">
           <h3 className="text-xl font-semibold tracking-tight text-slate-900">No application on file</h3>
           <p className="mt-1.5 max-w-prose text-sm leading-relaxed text-slate-600">{hint}</p>
           {status === 'open' && (
@@ -223,7 +223,7 @@ export default function ApplicantProgress() {
               type="button"
               onClick={handleDeleteAccount}
               disabled={deleteConfirmText.trim() !== 'DELETE' || deletingAccount}
-              className="rounded-lg bg-danger px-4 py-2 text-sm font-semibold text-white shadow-xs hover:bg-danger-fg disabled:cursor-not-allowed disabled:opacity-40 transition"
+              className="rounded-lg bg-danger-solid px-4 py-2 text-sm font-semibold text-white shadow-xs hover:bg-danger-solid-hover disabled:cursor-not-allowed disabled:opacity-40 transition"
             >
               {deletingAccount ? 'Deleting…' : 'Permanently delete'}
             </button>
@@ -248,7 +248,7 @@ export default function ApplicantProgress() {
       <div className="mt-6 grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_19rem]">
         {/* What to know and do now comes first, on a phone too. */}
         <div className="space-y-6">
-          <section className="rounded-2xl bg-white p-6 sm:p-7">
+          <section className="rounded-2xl bg-card p-6 sm:p-7">
             <p className="text-sm text-slate-600">Current stage</p>
             <p className="mt-1 text-2xl font-semibold tracking-tight text-slate-900">{stepLabel(app.stage)}</p>
 
@@ -321,7 +321,7 @@ export default function ApplicantProgress() {
         </div>
 
         <div className="space-y-4">
-          <section className="rounded-2xl bg-white p-6">
+          <section className="rounded-2xl bg-card p-6">
             <h3 className="text-base font-semibold text-slate-900">Your progress</h3>
             <Timeline app={app} decisionsReleaseAt={cycle?.decisions_release_at} />
           </section>
@@ -382,7 +382,7 @@ export default function ApplicantProgress() {
                 type="button"
                 onClick={handleWithdraw}
                 disabled={withdrawing}
-                className="bg-danger hover:bg-danger-fg text-white"
+                className="bg-danger-solid hover:bg-danger-solid-hover text-white"
               >
                 {withdrawing ? 'Withdrawing…' : 'Confirm withdrawal'}
               </Button>
@@ -471,10 +471,10 @@ function Timeline({
             <span
               className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full ${
                 event.state === 'complete'
-                  ? 'bg-bruin-500 text-white'
+                  ? 'bg-selected text-white'
                   : current
-                    ? 'border-2 border-gold-500 bg-white'
-                    : 'border-2 border-slate-300 bg-white'
+                    ? 'border-2 border-gold-500 bg-card'
+                    : 'border-2 border-slate-300 bg-card'
               }`}
               aria-hidden
             >

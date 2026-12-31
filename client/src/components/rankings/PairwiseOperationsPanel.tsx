@@ -76,7 +76,7 @@ function MaintenanceMenu({
         aria-expanded={open}
         aria-label="More assignment operations"
         title="More operations"
-        className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-slate-300 bg-white text-base text-slate-600 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-45 cursor-pointer"
+        className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-slate-300 bg-card text-base text-slate-600 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-45 cursor-pointer"
       >
         <MoreIcon />
       </button>
@@ -84,7 +84,7 @@ function MaintenanceMenu({
       {open && (
         <div
           role="menu"
-          className="absolute right-0 z-20 mt-1.5 w-72 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-lg"
+          className="absolute right-0 z-20 mt-1.5 w-72 overflow-hidden rounded-xl border border-slate-200 bg-card shadow-lg"
         >
           <p className="border-b border-slate-100 px-3 py-2 text-xs font-semibold text-slate-400">
             Maintenance
@@ -236,7 +236,7 @@ export function PairwiseOperationsPanel({
             onChange={(e) => {
               onModeChange(e.target.value as 'full' | 'top_up')
             }}
-            className="rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-sm outline-none focus:border-bruin-500 shadow-2xs"
+            className="rounded-md border border-slate-300 bg-field px-2.5 py-1.5 text-sm outline-none focus:border-bruin-500 shadow-2xs"
           >
             <option value="full">Full pool plan</option>
             <option value="top_up">Top up low coverage only</option>
@@ -246,7 +246,7 @@ export function PairwiseOperationsPanel({
         <button
           type="button"
           onClick={onOpenReviewerModal}
-          className="inline-flex items-center gap-1.5 rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-sm text-slate-700 transition hover:bg-slate-50 shadow-2xs cursor-pointer"
+          className="inline-flex items-center gap-1.5 rounded-md border border-slate-300 bg-card px-2.5 py-1.5 text-sm text-slate-700 transition hover:bg-slate-50 shadow-2xs cursor-pointer"
         >
           <UsersIcon className="h-3.5 w-3.5 text-slate-500" />
           <span>
@@ -354,7 +354,7 @@ function CoverageReadout({ plan }: { plan: CoveragePlan | null }) {
       <span>Comparisons per candidate</span>
       <span
         className={`tabular rounded-md px-2 py-0.5 font-semibold ${
-          plan.blocked ? 'bg-warning-bg text-warning-fg' : 'bg-white text-slate-900 ring-1 ring-slate-200'
+          plan.blocked ? 'bg-warning-bg text-warning-fg' : 'bg-card text-slate-900 ring-1 ring-slate-200'
         }`}
       >
         {plan.coverage ?? '—'}

@@ -67,12 +67,12 @@ export function ApplicantForm({
                   ? 'border-bruin-600 bg-bruin-50/60 ring-2 ring-bruin-500/20'
                   : isDone
                     ? 'border-success/30 bg-success-bg/40 hover:bg-success-bg/80'
-                    : 'border-slate-200 bg-white'
+                    : 'border-slate-200 bg-card'
               }`}
             >
               <span
                 className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-xs font-semibold ${
-                  isCurrent ? 'bg-bruin-600 text-white' : isDone ? 'bg-success text-white' : 'bg-slate-100 text-slate-600'
+                  isCurrent ? 'bg-selected text-white' : isDone ? 'bg-success-solid text-white' : 'bg-slate-100 text-slate-600'
                 }`}
               >
                 {isDone && !isCurrent ? <CheckIcon className="h-4 w-4" /> : i + 1}
@@ -160,7 +160,7 @@ function ReviewStep({
   onEdit: () => void
 }) {
   return (
-    <section className="space-y-3 rounded-xl border border-slate-200 bg-white p-4 @lg:p-5">
+    <section className="space-y-3 rounded-xl border border-slate-200 bg-card p-4 @lg:p-5">
       <div className="flex items-center justify-between gap-3 border-b border-slate-100 pb-2.5">
         <h4 className="text-sm font-semibold text-slate-900">
           {number}. {step.title || 'Untitled step'}

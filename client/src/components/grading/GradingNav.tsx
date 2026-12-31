@@ -112,7 +112,7 @@ export function FinalRoundBar({
   onOpenRubric?: () => void
 }) {
   return (
-    <div className="flex flex-wrap items-center gap-3 rounded-xl bg-bruin-800 px-6 py-4 text-white">
+    <div className="flex flex-wrap items-center gap-3 rounded-xl bg-selected px-6 py-4 text-white">
       <CandidateIdentity app={app} size="sm" />
 
       <div className="ml-auto flex flex-wrap items-center gap-2">

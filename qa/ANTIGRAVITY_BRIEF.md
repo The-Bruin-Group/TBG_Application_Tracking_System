@@ -121,6 +121,7 @@ Runs 1 to 9 are finished; do not repeat them. If you come across one of these st
 - Compare's web address and responses contain application IDs. A pair can be looked up that way by someone determined; do not report it again.
 - In the drawer, admins see only their own notes under "Your notes". Everyone's notes are on Deliberation.
 - A full interview time is not listed to applicants. Sessions are never full.
+- The menu has Auto, Light and Dark, for applicants too. Auto follows the device. Light or Dark is remembered in that browser, also after signing out.
 - Applicants have no Settings or Help page: both go back to the status page. The password is changed with Forgot password.
 - The status page has no status badge. In the Decision round, or once someone withdraws, a message under the current stage says where they stand.
 - Withdraw application and Delete account are small links under "Your progress", on purpose. Both still ask first. With no application, Delete account is under the message.
@@ -180,7 +181,7 @@ Leave this out. `npm run test:browser` does it now, in `qa/browser/together.spec
 37. **Team & Access.** Promote someone, change a name, remove club access from `member3` while they have a tab open. Can `admin` remove themselves or the last admin? (A7)
 38. **A new season.** On Cycles, create one. Try a deadline before the opening, a repeated name and no dates. As someone rejected last season, apply again. Is anything from last season shown as this one? Can `admin` still read last season? (A6)
 39. Start deleting the old cycle, and cancel at the last step. Is it clear what would be lost? (A6)
-40. **Settings and Help**, as `member1` and `admin`. Name, password and photo, with bad values too. Does every link in Help work, and is it true of the app as it is now? (A8)
+40. **Settings and Help**, as `member1` and `admin`. Name, password and photo, with bad values too. Does every link in Help work, and is it true of the app as it is now? Then choose Dark in the menu and walk through every page: is anything hard to read or left white (resumes and email previews should be)? Reload, and it must still be dark. (A8)
 
 ### Part E: when things go wrong (41 to 47)
 41. As `fresh1` on Slow 3G, sign in, upload all files and submit. Is it always clear something is happening? Can you press anything twice? (S10)

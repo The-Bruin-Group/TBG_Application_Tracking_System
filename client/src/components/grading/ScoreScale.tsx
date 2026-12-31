@@ -9,7 +9,7 @@ export const BAND_SELECTED: Record<number, string> = {
   2: 'bg-orange-500 text-white',
   1: 'bg-rose-600 text-white',
 }
-export const bandSelected = (score: number) => BAND_SELECTED[score] ?? 'bg-bruin-800 text-white'
+export const bandSelected = (score: number) => BAND_SELECTED[score] ?? 'bg-selected text-white'
 
 /**
  * A compact 1–5 picker for grading several candidates on one screen, where the
@@ -98,7 +98,7 @@ export function ScoreScale({
               className={`tabular h-11 rounded-lg border text-sm font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${
                 checked
                   ? `border-transparent ${bandSelected(band.score)}`
-                  : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                  : 'border-slate-200 bg-card text-slate-600 hover:bg-slate-50'
               }`}
             >
               {band.score}

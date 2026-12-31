@@ -61,7 +61,7 @@ export default function AdminHome() {
         <div className="mt-4 flex justify-center">
           <Link
             to="/cycles"
-            className="inline-flex items-center gap-1.5 rounded-lg bg-bruin-600 px-4 py-2 text-sm font-medium text-white hover:bg-bruin-700"
+            className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-on-primary hover:bg-primary-hover"
           >
             Go to cycles
             <ArrowRightIcon />
@@ -146,7 +146,7 @@ export default function AdminHome() {
             )}
             <Link
               to={reviewRoute}
-              className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-bruin-800 px-3.5 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-bruin-900"
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-primary px-3.5 py-2 text-xs font-semibold text-on-primary shadow-sm transition hover:bg-primary-hover"
             >
               Review now
               <ArrowRightIcon />
@@ -162,7 +162,7 @@ export default function AdminHome() {
             <p className="text-sm font-semibold text-success-fg">Nothing needs attention</p>
           </Card>
         ) : (
-          <div className="divide-y divide-slate-100 rounded-2xl border border-slate-200/80 bg-white shadow-sm overflow-hidden">
+          <div className="divide-y divide-slate-100 rounded-2xl border border-slate-200/80 bg-card shadow-sm overflow-hidden">
             {displayedAttention.map((item) => (
               <AttentionRow key={item.id || item.key} item={item} />
             ))}
@@ -198,7 +198,7 @@ export default function AdminHome() {
       {/* Pipeline & graders */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
         {/* Pipeline Card */}
-        <div className="flex flex-col justify-between rounded-2xl border border-slate-200/80 bg-white p-6 shadow-sm">
+        <div className="flex flex-col justify-between rounded-2xl border border-slate-200/80 bg-card p-6 shadow-sm">
           <div>
             <SectionLabel className="mb-2">Pipeline</SectionLabel>
             <div className="flex items-center justify-between">
@@ -209,7 +209,7 @@ export default function AdminHome() {
             </div>
             <div className="mt-2.5 h-3 w-full overflow-hidden rounded-full bg-slate-100">
               <div
-                className="h-full rounded-full bg-bruin-800 transition-all duration-500"
+                className="h-full rounded-full bg-bruin-500 transition-all duration-500"
                 style={{ width: `${Math.min(100, reviewedPercent)}%` }}
               />
             </div>
@@ -245,7 +245,7 @@ export default function AdminHome() {
         </div>
 
         {/* Team Health Card */}
-        <div className="flex flex-col justify-between rounded-2xl border border-slate-200/80 bg-white p-6 shadow-sm">
+        <div className="flex flex-col justify-between rounded-2xl border border-slate-200/80 bg-card p-6 shadow-sm">
           <div>
             <SectionLabel className="mb-2">Graders</SectionLabel>
             {/* Per-grader rows are resume-round only: later rounds are claimed a
@@ -279,7 +279,7 @@ export default function AdminHome() {
                           </div>
                           <div className="h-2 w-full overflow-hidden rounded-full bg-slate-100">
                             <div
-                              className="h-full rounded-full bg-bruin-800 transition-all duration-300"
+                              className="h-full rounded-full bg-bruin-500 transition-all duration-300"
                               style={{ width: `${Math.min(100, pct)}%` }}
                             />
                           </div>
@@ -335,7 +335,7 @@ export default function AdminHome() {
             <Link
               key={stage}
               to={`/applicants?reached=${stage}`}
-              className="flex flex-col justify-between rounded-xl border border-slate-200 bg-white p-3 text-slate-900 transition-all hover:border-slate-300 hover:shadow-md"
+              className="flex flex-col justify-between rounded-xl border border-slate-200 bg-card p-3 text-slate-900 transition-all hover:border-slate-300 hover:shadow-md"
             >
               <span className="text-xs font-semibold text-slate-500">
                 {roundLabel(stage)}

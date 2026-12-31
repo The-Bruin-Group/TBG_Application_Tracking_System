@@ -24,7 +24,7 @@ export function TimeChoices({
           <label
             key={slot.id}
             className={`flex min-h-11 cursor-pointer items-center gap-2.5 rounded-lg border px-3 py-2 text-sm ${
-              chosen === slot.id ? 'border-bruin-800 bg-bruin-50' : 'border-slate-300 bg-white hover:bg-slate-50'
+              chosen === slot.id ? 'border-bruin-800 bg-bruin-50' : 'border-slate-300 bg-card hover:bg-slate-50'
             }`}
           >
             <input type="radio" name={name} checked={chosen === slot.id} onChange={() => onChoose(slot.id)} />

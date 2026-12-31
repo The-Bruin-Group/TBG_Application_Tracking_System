@@ -43,6 +43,6 @@ found through what imports it, so a new component needs no entry. A new screen d
 | A5 | Application Form builder | 27, 29, 35 | pages/ApplicationDesigner, questions |
 | A6 | Cycles: phases, rounds, a new season | 12, 38, 39 | pages/Cycles, cycles, CycleContext |
 | A7 | Team & Access | 37 | pages/Team, team |
-| A8 | Settings and Help | 40 | pages/Settings, pages/Help, account, avatars |
+| A8 | Settings and Help | 40 | pages/Settings, pages/Help, account, avatars, theme |
 
 Not testable here: whether real emails arrive, and replies reaching the club inbox.

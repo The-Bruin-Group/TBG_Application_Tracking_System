@@ -1,36 +1,54 @@
 @import 'tailwindcss';
 
+/* `dark:` is for the few things a color swap can't do, like the logo's tile. */
+@custom-variant dark (&:where([data-theme='dark'], [data-theme='dark'] *));
+
 /*
  * Design tokens — TBG ATS Design System (source of truth:
- * docs/DESIGN_SYSTEM.md). Palette is anchored on the official UCLA brand
- * colors: UCLA Blue leads all structural work, UCLA Gold is reserved for the
- * single "advancing" signal (see StageBadge — gold marks only the cycle's
- * active stage). Never hardcode a hex in a component; reference a token.
+ * docs/DESIGN_SYSTEM.md). The navy and blues come from the club's website;
+ * gold is reserved for the single "now" signal. Never hardcode a hex in a
+ * component; reference a token.
  *
- * Tailwind v4 note: the primary blue keeps the historical `bruin-*` class
- * names but now resolves to UCLA Blue, and the stock `slate-*` ramp is
- * retuned to the spec's blue-tinted neutrals — so existing utility classes
- * adopt the new system without a rename across every file.
+ * These are the light values. Dark mode redefines the same names further down,
+ * so a screen using them works in both without knowing which one is on. Two
+ * rules make that hold: surfaces use bg-card, bg-page, bg-field or bg-menu,
+ * never bg-white, and white text goes only on a -solid, primary or selected
+ * fill. dark_mode.test.ts checks both.
  */
 @theme {
-  /* Brand — UCLA Blue (primary / structural), exposed as bruin-* */
-  --color-bruin-50: #eff6fc;
-  --color-bruin-100: #daebfe;
-  --color-bruin-200: #b4d3f0;
-  --color-bruin-300: #8bb8e8;
-  --color-bruin-400: #4e93ce;
-  --color-bruin-500: #2774ae; /* UCLA Blue — core */
-  --color-bruin-600: #216395;
-  --color-bruin-700: #1a4f78;
-  --color-bruin-800: #003b5c; /* UCLA darkest */
-  --color-bruin-900: #002a42;
+  /* Surfaces and fills, named for the job they do */
+  --color-page: #eff6fc;
+  --color-card: #ffffff;
+  --color-field: #ffffff;
+  --color-menu: #ffffff;
+  --color-primary: #0e1c52; /* the club website's navy */
+  --color-primary-hover: #0b153f;
+  --color-on-primary: #ffffff;
+  --color-selected: #2c4c8c; /* the club website's blue */
+  --color-on-gold: #131a21;
+  --color-success-solid: #14663f;
+  --color-success-solid-hover: #0f5132;
+  --color-danger-solid: #c0392b;
+  --color-danger-solid-hover: #8e271c;
 
-  /* Brand — UCLA Gold (accent, restrained) */
+  /* Brand blues, for text, tints, lines and bars */
+  --color-bruin-50: #eff4fd;
+  --color-bruin-100: #e4eeff;
+  --color-bruin-200: #c3d4f3;
+  --color-bruin-300: #9dbdf2;
+  --color-bruin-400: #6b96cf;
+  --color-bruin-500: #3a6da7;
+  --color-bruin-600: #335a98;
+  --color-bruin-700: #2c4c8c;
+  --color-bruin-800: #1d346f;
+  --color-bruin-900: #0e1c52;
+
+  /* Gold (accent, restrained) */
   --color-gold-50: #fffbeb;
   --color-gold-100: #fff3c4;
   --color-gold-200: #ffe699;
   --color-gold-300: #ffd965;
-  --color-gold-400: #ffd100; /* UCLA Gold */
+  --color-gold-400: #ffd100;
   --color-gold-500: #ffb81c;
   --color-gold-600: #b9820a; /* gold-on-white text floor */
   --color-gold-700: #8a6108;
@@ -57,9 +75,9 @@
   --color-danger: #c0392b;
   --color-danger-bg: #fbebe9;
   --color-danger-fg: #8e271c;
-  --color-info: #216395;
-  --color-info-bg: #eff6fc;
-  --color-info-fg: #1a4f78;
+  --color-info: #335a98;
+  --color-info-bg: #eff4fd;
+  --color-info-fg: #2c4c8c;
 
   /*
    * Type: one typeface, five sizes, weights 400, 500 and 600. Clearing the
@@ -87,7 +105,71 @@
   --text-2xl--line-height: 36px;
 
   /* Focus ring */
-  --tbg-ring: 0 0 0 3px rgba(39, 116, 174, 0.35);
+  --tbg-ring: 0 0 0 3px rgba(58, 109, 167, 0.4);
+}
+
+/*
+ * Dark mode. Near-black with a trace of the website's navy, whose blue is kept
+ * for what is selected. The ramps run the other way round: 50 is still the
+ * faintest tint and 900 still the strongest text, against a dark card.
+ */
+:root[data-theme='dark'] {
+  color-scheme: dark;
+
+  --color-page: #11151f;
+  --color-card: #1b212e;
+  --color-field: #11151f;
+  --color-menu: #0c0f17;
+  --color-primary: #ffffff;
+  --color-primary-hover: #dbe5fb;
+  --color-on-primary: #2c4c8c;
+  --color-success-solid: #17704a;
+  --color-success-solid-hover: #1b8357;
+  --color-danger-solid: #b23a2e;
+  --color-danger-solid-hover: #c94a3d;
+
+  --color-bruin-50: #232d45;
+  --color-bruin-100: #2a3b5e;
+  --color-bruin-200: #3b5080;
+  --color-bruin-300: #5674ae;
+  --color-bruin-400: #7597d6;
+  --color-bruin-500: #8fb0ea;
+  --color-bruin-600: #a3bff0;
+  --color-bruin-700: #b9cdf5;
+  --color-bruin-800: #cddcf9;
+  --color-bruin-900: #e4eeff;
+
+  --color-gold-50: #2b2618;
+  --color-gold-100: #453613;
+  --color-gold-300: #806624;
+  --color-gold-600: #f2b93b;
+  --color-gold-700: #ffdf8f;
+
+  --color-slate-50: #222937;
+  --color-slate-100: #282f3f;
+  --color-slate-200: #343d50;
+  --color-slate-300: #4b566c;
+  --color-slate-400: #8e99ae;
+  --color-slate-500: #a7b1c2;
+  --color-slate-600: #b8c0cf;
+  --color-slate-700: #d3d8e2;
+  --color-slate-800: #e6e9f0;
+  --color-slate-900: #ffffff;
+
+  --color-success: #4fc08d;
+  --color-success-bg: #123f30;
+  --color-success-fg: #bdeed5;
+  --color-warning: #e3ab52;
+  --color-warning-bg: #453613;
+  --color-warning-fg: #ffe2a6;
+  --color-danger: #f28f84;
+  --color-danger-bg: #4b2128;
+  --color-danger-fg: #ffcfc9;
+  --color-info: #8fb0ea;
+  --color-info-bg: #232d45;
+  --color-info-fg: #cddcf9;
+
+  --tbg-ring: 0 0 0 3px rgba(143, 176, 234, 0.5);
 }
 
 /* 600 is the heaviest weight in the scheme; browsers default these to 700. */
@@ -106,7 +188,7 @@ body,
 }
 
 body {
-  @apply bg-bruin-50 text-slate-800 antialiased;
+  @apply bg-page text-slate-800 antialiased;
   font-size: 14px;
   line-height: 1.5;
 }
@@ -138,6 +220,9 @@ body {
 .force-scrollbar::-webkit-scrollbar-thumb {
   border-radius: 4px;
   background-color: rgba(0, 0, 0, 0.2);
+}
+:root[data-theme='dark'] .force-scrollbar::-webkit-scrollbar-thumb {
+  background-color: rgba(255, 255, 255, 0.25);
 }
 
 /*
@@ -174,7 +259,8 @@ input[type='number']::-webkit-outer-spin-button {
  * 11px roster filters to the 16px mobile floor below. Being unlayered, this
  * padding wins over the `px-*` utilities, which still set the left side.
  *
- * The stroke is slate-500 written out: a data URI cannot read a CSS variable.
+ * The stroke is slate-500 written out, once for each mode: a data URI cannot
+ * read a CSS variable.
  */
 select:not([multiple], [size]) {
   appearance: none;
@@ -183,6 +269,9 @@ select:not([multiple], [size]) {
   background-repeat: no-repeat;
   background-position: right 0.75em center;
   background-size: 1.25em;
+}
+:root[data-theme='dark'] select:not([multiple], [size]) {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23a7b1c2' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4 6 4 4 4-4'/%3E%3C/svg%3E");
 }
 
 /*

@@ -47,7 +47,7 @@ export function PdfPreview({
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className="rounded-lg bg-bruin-600 px-3.5 py-2 text-sm font-medium text-white hover:bg-bruin-700"
+        className="rounded-lg bg-primary px-3.5 py-2 text-sm font-medium text-on-primary hover:bg-primary-hover"
       >
         Preview resume
       </button>

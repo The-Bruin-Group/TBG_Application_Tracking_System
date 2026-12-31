@@ -194,7 +194,7 @@ function WriteReferralModal({
           rows={5}
           autoFocus
           placeholder="Why are you referring this candidate?"
-          className="w-full resize-y rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm outline-none placeholder:text-slate-400 focus:border-bruin-800 focus:ring-1 focus:ring-bruin-800 transition"
+          className="w-full resize-y rounded-xl border border-slate-300 bg-field px-3.5 py-2.5 text-sm outline-none placeholder:text-slate-400 focus:border-bruin-800 focus:ring-1 focus:ring-bruin-800 transition"
         />
         {error && <p className="text-xs font-medium text-danger">{error}</p>}
         <div className="flex items-center justify-between gap-3">

@@ -372,13 +372,13 @@ export default function ApplicationCompare() {
         action={
           <div className="flex flex-wrap items-center justify-end gap-3 sm:gap-4">
             {role === 'admin' && (
-              <div className="flex items-center rounded-xl border border-slate-200 bg-white p-1 text-xs font-medium text-slate-600 shadow-xs">
+              <div className="flex items-center rounded-xl border border-slate-200 bg-card p-1 text-xs font-medium text-slate-600 shadow-xs">
                 <button
                   type="button"
                   onClick={() => setShowOnlyMine(true)}
                   className={`rounded-lg px-3 py-1.5 transition-all cursor-pointer ${
                     showOnlyMine
-                      ? 'bg-bruin-800 font-semibold text-white shadow-sm'
+                      ? 'bg-selected font-semibold text-white shadow-sm'
                       : 'text-slate-500 hover:text-slate-900'
                   }`}
                 >
@@ -389,7 +389,7 @@ export default function ApplicationCompare() {
                   onClick={() => setShowOnlyMine(false)}
                   className={`rounded-lg px-3 py-1.5 transition-all cursor-pointer ${
                     !showOnlyMine
-                      ? 'bg-bruin-800 font-semibold text-white shadow-sm'
+                      ? 'bg-selected font-semibold text-white shadow-sm'
                       : 'text-slate-500 hover:text-slate-900'
                   }`}
                 >
@@ -404,7 +404,7 @@ export default function ApplicationCompare() {
             <button
               type="button"
               onClick={() => setGuidelinesOpen(true)}
-              className="inline-flex items-center gap-2 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 shadow-sm hover:bg-slate-50 hover:text-slate-900 cursor-pointer transition"
+              className="inline-flex items-center gap-2 rounded-xl border border-slate-300 bg-card px-3.5 py-2 text-xs font-semibold text-slate-700 shadow-sm hover:bg-slate-50 hover:text-slate-900 cursor-pointer transition"
             >
               <svg className="h-4 w-4 text-slate-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                 <path
@@ -422,7 +422,7 @@ export default function ApplicationCompare() {
             <button
               type="button"
               onClick={() => setQueueOpen(true)}
-              className="inline-flex items-center gap-2 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 shadow-sm hover:bg-slate-50 hover:text-slate-900 cursor-pointer transition"
+              className="inline-flex items-center gap-2 rounded-xl border border-slate-300 bg-card px-3.5 py-2 text-xs font-semibold text-slate-700 shadow-sm hover:bg-slate-50 hover:text-slate-900 cursor-pointer transition"
             >
               <svg className="h-4 w-4 text-slate-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 6h16M4 12h16M4 18h16" />
@@ -445,14 +445,14 @@ export default function ApplicationCompare() {
             <button
               type="button"
               onClick={() => setQueueOpen(true)}
-              className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+              className="rounded-lg border border-slate-300 bg-card px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
             >
               Review queue
             </button>
             {role === 'admin' && (
               <Link
                 to="/rankings"
-                className="inline-flex items-center gap-1.5 rounded-lg bg-bruin-800 px-3 py-1.5 text-xs font-semibold text-white shadow-sm hover:bg-bruin-900"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-on-primary shadow-sm hover:bg-primary-hover"
               >
                 Pairwise generator
                 <ArrowRightIcon />
@@ -629,7 +629,7 @@ function ComparisonPane({
               onClick={onPrev}
               disabled={!hasPrev || isParentCelebrating}
               aria-label="Previous pair"
-              className="flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 transition-colors hover:bg-slate-100 disabled:opacity-30"
+              className="flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-card text-slate-600 transition-colors hover:bg-slate-100 disabled:opacity-30"
             >
               <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
@@ -640,7 +640,7 @@ function ComparisonPane({
               onClick={onNextPair}
               disabled={!hasNext || isParentCelebrating}
               aria-label="Next pair"
-              className="flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 transition-colors hover:bg-slate-100 disabled:opacity-30"
+              className="flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-card text-slate-600 transition-colors hover:bg-slate-100 disabled:opacity-30"
             >
               <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
@@ -686,7 +686,7 @@ function ComparisonPane({
         <div
           role="tablist"
           aria-label="Candidate"
-          className="flex sticky -top-[calc(4rem+env(safe-area-inset-top))] z-20 bg-white border-b border-slate-200 shadow-sm"
+          className="flex sticky -top-[calc(4rem+env(safe-area-inset-top))] z-20 bg-card border-b border-slate-200 shadow-sm"
         >
           <button
             role="tab"
@@ -820,7 +820,7 @@ function CandidateCard({
                 {label}
               </h2>
               {selected && (
-                <span className="inline-flex items-center rounded-full bg-bruin-600 px-2 py-0.5 text-xs font-semibold text-white">
+                <span className="inline-flex items-center rounded-full bg-selected px-2 py-0.5 text-xs font-semibold text-white">
                   Selected
                 </span>
               )}
@@ -866,7 +866,7 @@ function CandidateCard({
                 Free responses
               </h3>
               {candidate.responses.map((resp, i) => (
-                <div key={resp.prompt_id || i} className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+                <div key={resp.prompt_id || i} className="rounded-xl border border-slate-200 bg-card p-4 shadow-sm">
                   <p className="mb-2 text-xs font-semibold text-slate-900">{resp.prompt}</p>
                   <p className="whitespace-pre-wrap text-sm text-slate-700">{resp.answer}</p>
                 </div>
@@ -882,15 +882,15 @@ function CandidateCard({
           needed a matching `pb-24` on the grid to reserve room — a spacer that
           had to be kept in sync by hand. Sticky keeps it pinned to the bottom of
           the pane while it still occupies its own space in the flow. */}
-      <div className={`sticky bottom-0 z-10 mt-auto flex justify-center border-t border-slate-200 p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] backdrop-blur-sm shadow-[0_-4px_6px_-1px_rgba(0,0,0,0.05)] md:pb-4 ${selected ? 'bg-bruin-100/95' : 'bg-bruin-50/95'}`}>
+      <div className={`sticky bottom-0 z-10 mt-auto flex justify-center border-t border-slate-200 p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] backdrop-blur-sm shadow-[0_-4px_6px_-1px_rgba(0,0,0,0.05)] md:pb-4 ${selected ? 'bg-bruin-100/95' : 'bg-page/95'}`}>
         <Button
           variant={selected ? 'primary' : 'secondary'}
           onClick={onSelect}
           disabled={!isMine || disabled}
           className={`w-full max-w-xs ${
             selected 
-              ? 'bg-bruin-600 text-white hover:bg-bruin-700' 
-              : '!bg-transparent !border-slate-200 !shadow-none text-slate-500 hover:text-slate-700 hover:!bg-white/60 hover:!border-slate-300'
+              ? 'bg-primary text-on-primary hover:bg-primary-hover' 
+              : '!bg-transparent !border-slate-200 !shadow-none text-slate-500 hover:text-slate-700 hover:!bg-card/60 hover:!border-slate-300'
           }`}
         >
           {selected ? (
@@ -990,7 +990,7 @@ function ComparisonQueueDrawer({
           {/* Progress Bar */}
           <div className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
             <div
-              className="h-full bg-bruin-600 transition-all duration-300"
+              className="h-full bg-bruin-500 transition-all duration-300"
               style={{ width: `${percent}%` }}
             />
           </div>
@@ -1003,7 +1003,7 @@ function ComparisonQueueDrawer({
                 onClick={() => setShowOnlyMine(true)}
                 className={`flex-1 rounded-md py-1 text-center transition-all ${
                   showOnlyMine
-                    ? 'bg-white font-semibold text-slate-900 shadow-xs'
+                    ? 'bg-card font-semibold text-slate-900 shadow-xs'
                     : 'text-slate-500 hover:text-slate-900'
                 }`}
               >
@@ -1014,7 +1014,7 @@ function ComparisonQueueDrawer({
                 onClick={() => setShowOnlyMine(false)}
                 className={`flex-1 rounded-md py-1 text-center transition-all ${
                   !showOnlyMine
-                    ? 'bg-white font-semibold text-slate-900 shadow-xs'
+                    ? 'bg-card font-semibold text-slate-900 shadow-xs'
                     : 'text-slate-500 hover:text-slate-900'
                 }`}
               >
@@ -1042,7 +1042,7 @@ function ComparisonQueueDrawer({
                 <select
                   value={selectedCohort}
                   onChange={(e) => setSelectedCohort(e.target.value as GradeCohort | 'all')}
-                  className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-800 shadow-xs focus:border-bruin-500 focus:outline-none focus:ring-1 focus:ring-bruin-500"
+                  className="w-full rounded-lg border border-slate-200 bg-field px-2.5 py-1.5 text-xs text-slate-800 shadow-xs focus:border-bruin-500 focus:outline-none focus:ring-1 focus:ring-bruin-500"
                 >
                   <option value="all">All grades</option>
                   {COHORT_ORDER.map((cohort) => (
@@ -1060,7 +1060,7 @@ function ComparisonQueueDrawer({
                 <select
                   value={statusFilter}
                   onChange={(e) => setStatusFilter(e.target.value as 'all' | 'open' | 'submitted')}
-                  className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-800 shadow-xs focus:border-bruin-500 focus:outline-none focus:ring-1 focus:ring-bruin-500"
+                  className="w-full rounded-lg border border-slate-200 bg-field px-2.5 py-1.5 text-xs text-slate-800 shadow-xs focus:border-bruin-500 focus:outline-none focus:ring-1 focus:ring-bruin-500"
                 >
                   <option value="all">All statuses</option>
                   <option value="open">Open (Awaiting)</option>
@@ -1101,7 +1101,7 @@ function ComparisonQueueDrawer({
                         · Candidate 1 vs Candidate 2
                       </span>
                       {active && (
-                        <span className="rounded bg-bruin-600 px-1.5 py-0.2 text-xs font-semibold text-white">
+                        <span className="rounded bg-selected px-1.5 py-0.2 text-xs font-semibold text-white">
                           Current
                         </span>
                       )}
@@ -1233,7 +1233,7 @@ function ToneHeading({ tone }: { tone: 'for' | 'against' }) {
       >
         {isFor ? '✓' : '✕'}
       </span>
-      <h4 className={`text-sm font-semibold ${isFor ? 'text-emerald-800' : 'text-rose-800'}`}>
+      <h4 className={`text-sm font-semibold ${isFor ? 'text-success-fg' : 'text-danger-fg'}`}>
         {isFor ? 'For' : 'Against'}
       </h4>
     </div>

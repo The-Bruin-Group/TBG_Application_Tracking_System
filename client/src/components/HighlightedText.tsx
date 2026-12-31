@@ -13,7 +13,7 @@ export function HighlightedText({ text, terms }: { text: string; terms: string[]
     <>
       {parts.map((part, i) =>
         lookup.has(part.toLowerCase()) ? (
-          <mark key={i} className="bg-gold-200 text-gold-900 font-semibold px-0.5 rounded">
+          <mark key={i} className="bg-gold-200 text-on-gold font-semibold px-0.5 rounded">
             {part}
           </mark>
         ) : (

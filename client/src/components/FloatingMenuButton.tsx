@@ -62,7 +62,7 @@ export function FloatingMenuButton({
       onFocus={onReveal}
       aria-label="Open navigation"
       aria-expanded={expanded}
-      className={`fixed left-[max(0.75rem,env(safe-area-inset-left))] top-[max(0.75rem,env(safe-area-inset-top))] z-40 flex h-11 w-11 items-center justify-center rounded-full border border-slate-200 bg-white/95 text-slate-700 shadow-md backdrop-blur-sm motion-safe:transition-transform motion-safe:duration-200 md:hidden ${
+      className={`fixed left-[max(0.75rem,env(safe-area-inset-left))] top-[max(0.75rem,env(safe-area-inset-top))] z-40 flex h-11 w-11 items-center justify-center rounded-full border border-slate-200 bg-card/95 text-slate-700 shadow-md backdrop-blur-sm motion-safe:transition-transform motion-safe:duration-200 md:hidden ${
         hidden ? 'pointer-events-none -translate-y-20' : ''
       }`}
     >

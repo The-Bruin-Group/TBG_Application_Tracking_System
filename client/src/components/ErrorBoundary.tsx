@@ -66,12 +66,12 @@ export class ErrorBoundary extends React.Component<Props, State> {
         )
       }
       return (
-        <div className="flex flex-col items-center justify-center p-8 text-center bg-red-50 text-red-800 rounded-lg border border-red-200" role="alert">
+        <div className="flex flex-col items-center justify-center p-8 text-center bg-danger-bg text-danger-fg rounded-lg border border-danger/30" role="alert">
           <h2 className="text-xl font-semibold mb-2">Something went wrong</h2>
           <p className="text-sm mb-4">An unexpected error occurred in this component.</p>
           <button
             onClick={this.retry}
-            className="mt-4 px-4 py-2 bg-red-600 text-white rounded hover:bg-red-700 transition"
+            className="mt-4 px-4 py-2 bg-danger-solid text-white rounded hover:bg-danger-solid-hover transition"
           >
             Try again
           </button>

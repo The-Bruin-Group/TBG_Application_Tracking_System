@@ -6,6 +6,8 @@ import type { Cycle, Role, Stage } from '../types'
 import { ROLE_LABELS, roundLabel } from '../types'
 import { ErrorBoundary } from './ErrorBoundary'
 import { Avatar, Drawer, LoadError, Spinner } from './ui'
+import LogoMark from './LogoMark'
+import ThemePicker from './ThemePicker'
 import { FloatingMenuButton, useHideOnScroll } from './FloatingMenuButton'
 import { pageTitle } from '../lib/pageTitles'
 import { hasUnsentApplication } from '../lib/applicationForm'
@@ -227,7 +229,7 @@ function SidebarNav({ cycle }: { cycle: Cycle | null }) {
   return (
     <>
       <div className="flex shrink-0 items-center gap-3 px-5 pt-4">
-        <img src="/favicon.svg" alt="" width="44" height="44" className="h-11 w-11 shrink-0" />
+        <LogoMark className="h-11 w-11" />
         <span className="text-base font-semibold text-slate-900">Bruin Group ATS</span>
       </div>
 
@@ -245,7 +247,7 @@ function SidebarNav({ cycle }: { cycle: Cycle | null }) {
                     className={({ isActive }) =>
                       `flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm font-medium transition-colors ${
                         isActive
-                          ? 'bg-bruin-700 text-white'
+                          ? 'bg-selected text-white'
                           : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
                       }`
                     }
@@ -267,7 +269,7 @@ function SidebarNav({ cycle }: { cycle: Cycle | null }) {
             className={({ isActive }) =>
               `flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm font-medium transition-colors ${
                 isActive
-                  ? 'bg-bruin-700 text-white'
+                  ? 'bg-selected text-white'
                   : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
               }`
             }
@@ -282,7 +284,7 @@ function SidebarNav({ cycle }: { cycle: Cycle | null }) {
             className={({ isActive }) =>
               `flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm font-medium transition-colors ${
                 isActive
-                  ? 'bg-bruin-700 text-white'
+                  ? 'bg-selected text-white'
                   : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
               }`
             }
@@ -291,6 +293,7 @@ function SidebarNav({ cycle }: { cycle: Cycle | null }) {
             Help
           </NavLink>
         )}
+        <ThemePicker />
         <AccountBlock />
       </div>
     </>
@@ -299,7 +302,7 @@ function SidebarNav({ cycle }: { cycle: Cycle | null }) {
 
 function Sidebar({ cycle }: { cycle: Cycle | null }) {
   return (
-    <aside className="hidden md:flex w-60 shrink-0 flex-col border-r border-slate-200 bg-white">
+    <aside className="hidden md:flex w-60 shrink-0 flex-col border-r border-slate-200 bg-menu">
       <SidebarNav cycle={cycle} />
     </aside>
   )
@@ -352,10 +355,10 @@ export default function AppLayout() {
   const containerClass = isWidePage ? '' : 'mx-auto w-full max-w-7xl'
 
   return (
-    <div className="flex h-screen bg-bruin-50">
+    <div className="flex h-screen bg-page">
       <Sidebar cycle={cycle} />
 
-      <div className="flex min-w-0 flex-1 flex-col bg-bruin-50 relative">
+      <div className="flex min-w-0 flex-1 flex-col bg-page relative">
         {isMobile && (
           <FloatingMenuButton
             hidden={menuButton.hidden}
@@ -372,7 +375,7 @@ export default function AppLayout() {
             and compiled to nothing. */}
         <main
           onScroll={menuButton.onScroll}
-          className="force-scrollbar min-h-0 flex-1 overflow-auto bg-bruin-50 px-4 pt-[calc(4rem+env(safe-area-inset-top))] pb-[calc(1.5rem+env(safe-area-inset-bottom))] md:px-6 md:pt-6 md:pb-6"
+          className="force-scrollbar min-h-0 flex-1 overflow-auto bg-page px-4 pt-[calc(4rem+env(safe-area-inset-top))] pb-[calc(1.5rem+env(safe-area-inset-bottom))] md:px-6 md:pt-6 md:pb-6"
         >
           <div className={containerClass}>
             {/* Every page is about a cycle, and says "no cycle" when there is

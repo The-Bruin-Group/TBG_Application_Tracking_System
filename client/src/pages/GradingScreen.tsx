@@ -57,14 +57,14 @@ export default function GradingScreen() {
   const part = PARTS.find((p) => p.param === searchParams.get('part')) ?? PARTS[0]
   return (
     <>
-      <nav aria-label="Part of the round" className="mb-4 inline-flex rounded-lg border border-slate-200 bg-white p-1 shadow-sm">
+      <nav aria-label="Part of the round" className="mb-4 inline-flex rounded-lg border border-slate-200 bg-card p-1 shadow-sm">
         {PARTS.map((p) => (
           <Link
             key={p.stage}
             to={p.param ? `/grade?part=${p.param}` : '/grade'}
             aria-current={p === part ? 'page' : undefined}
             className={`inline-flex min-h-9 items-center rounded-md px-4 text-sm font-semibold transition ${
-              p === part ? 'bg-bruin-800 text-white' : 'text-slate-600 hover:bg-slate-50'
+              p === part ? 'bg-selected text-white' : 'text-slate-600 hover:bg-slate-50'
             }`}
           >
             {p.label}
@@ -519,7 +519,7 @@ function RoundGrading({ stage }: { stage: Stage | null }) {
       {groupComplete && (
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-success/30 bg-success-bg px-5 py-3 text-xs text-success-fg shadow-sm">
           <div className="flex items-center gap-2">
-            <span className="flex h-5 w-5 items-center justify-center rounded-full bg-success text-white font-semibold text-xs">
+            <span className="flex h-5 w-5 items-center justify-center rounded-full bg-success-solid text-white font-semibold text-xs">
               ✓
             </span>
             <span className="font-semibold text-success-fg">

@@ -66,7 +66,7 @@ const SCORED_ROUNDS: Stage[] = ['final_round', 'group_showcase', 'coffee_chat', 
  */
 const ROSTER_PAGE = 'flex flex-col gap-4 md:h-[calc(100dvh-3rem)]'
 
-const ROSTER_CARD = 'overflow-hidden rounded-2xl bg-white md:flex md:flex-col md:min-h-0 md:flex-1'
+const ROSTER_CARD = 'overflow-hidden rounded-2xl bg-card md:flex md:flex-col md:min-h-0 md:flex-1'
 
 /**
  * `min-h-0` is load-bearing in both of the above and here: a flex item's
@@ -147,7 +147,7 @@ export default function Applicants() {
     <div className={ROSTER_PAGE}>
       <header className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
         <h2 className="text-2xl font-semibold leading-tight tracking-tight text-slate-900">Applicants</h2>
-        <label className="flex h-11 w-full items-center gap-2.5 rounded-full bg-white px-4 text-slate-500 shadow-sm focus-within:ring-2 focus-within:ring-bruin-500 md:max-w-[30rem] md:flex-1">
+        <label className="flex h-11 w-full items-center gap-2.5 rounded-full bg-card px-4 text-slate-500 shadow-sm focus-within:ring-2 focus-within:ring-bruin-500 md:max-w-[30rem] md:flex-1">
           <SearchIcon />
           <input
             type="search"
@@ -165,7 +165,7 @@ export default function Applicants() {
       ) : !cycle ? (
         // Loading finished and there is still no cycle: a genuinely empty
         // install, not a slow one.
-        <section className="rounded-2xl bg-white">
+        <section className="rounded-2xl bg-card">
           <EmptyState
             title="No cycle yet"
             hint="Create a recruitment cycle on the Cycles screen to start taking applications."
@@ -540,7 +540,7 @@ function Roster({
               >
                 {t === 'all' ? 'All' : roundLabel(t)}
                 <span className="tabular font-normal text-slate-600">{apps.filter((a) => inTab(a, t, 'here')).length}</span>
-                {t === currentTab && <span className="rounded-lg bg-gold-200 px-2 text-xs text-bruin-900">Now</span>}
+                {t === currentTab && <span className="rounded-lg bg-gold-200 px-2 text-xs text-on-gold">Now</span>}
               </button>
             ))}
           </div>
@@ -634,7 +634,7 @@ function Roster({
           ) : (
             <table className={TABLE}>
               <ColumnWidths columns={columns} />
-              <thead className="sticky top-0 z-10 bg-white text-slate-600">
+              <thead className="sticky top-0 z-10 bg-card text-slate-600">
                 <tr>
                   {columns.map((c) => (
                     <HeaderCell key={c.key} column={c} sort={activeSort} onSort={toggleSort} />
@@ -770,7 +770,7 @@ function Chip({ on, onClick, title, children }: { on: boolean; onClick: () => vo
       onClick={onClick}
       title={title}
       className={`h-11 shrink-0 cursor-pointer rounded-lg border px-3.5 font-medium whitespace-nowrap md:h-[34px] ${
-        on ? 'border-bruin-100 bg-bruin-100 text-bruin-800' : 'border-slate-400 text-slate-700 hover:bg-white'
+        on ? 'border-bruin-100 bg-bruin-100 text-bruin-800' : 'border-slate-400 text-slate-700 hover:bg-card'
       }`}
     >
       {on && <span aria-hidden>✓ </span>}

@@ -109,7 +109,7 @@ function PairwiseBoard({
             </div>
           </div>
           <div className="flex gap-4 text-xs">
-            <Legend className="bg-bruin-800" label="Submitted" value={totals.submitted} />
+            <Legend className="bg-bruin-500" label="Submitted" value={totals.submitted} />
             <Legend className="bg-slate-200" label="Open" value={totals.open} />
           </div>
         </div>
@@ -117,7 +117,7 @@ function PairwiseBoard({
           <ProgressBar
             total={totals.assigned}
             segments={[
-              { value: totals.submitted, className: 'bg-bruin-800', label: 'Submitted' },
+              { value: totals.submitted, className: 'bg-bruin-500', label: 'Submitted' },
               { value: totals.open, className: 'bg-slate-200', label: 'Open' },
             ]}
           />

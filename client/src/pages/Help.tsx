@@ -97,7 +97,7 @@ function FaqItem({ faq }: { faq: any }) {
               {imageList.length > 1 && (
                 <button 
                   onClick={handlePrev} 
-                  className="shrink-0 flex items-center justify-center h-8 w-8 bg-white hover:bg-slate-50 text-slate-800 rounded-full shadow-sm border border-slate-200 transition-colors cursor-pointer"
+                  className="shrink-0 flex items-center justify-center h-8 w-8 bg-card hover:bg-slate-50 text-slate-800 rounded-full shadow-sm border border-slate-200 transition-colors cursor-pointer"
                   aria-label="Previous image"
                 >
                   <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -117,7 +117,7 @@ function FaqItem({ faq }: { faq: any }) {
                     {imageList.map((_: any, i: number) => (
                       <span 
                         key={i} 
-                        className={`block h-1.5 w-1.5 rounded-full transition-colors shadow-sm ${i === currentImageIndex ? 'bg-bruin-800' : 'bg-slate-300'}`} 
+                        className={`block h-1.5 w-1.5 rounded-full transition-colors shadow-sm ${i === currentImageIndex ? 'bg-bruin-500' : 'bg-slate-300'}`} 
                       />
                     ))}
                   </div>
@@ -127,7 +127,7 @@ function FaqItem({ faq }: { faq: any }) {
               {imageList.length > 1 && (
                 <button 
                   onClick={handleNext} 
-                  className="shrink-0 flex items-center justify-center h-8 w-8 bg-white hover:bg-slate-50 text-slate-800 rounded-full shadow-sm border border-slate-200 transition-colors cursor-pointer"
+                  className="shrink-0 flex items-center justify-center h-8 w-8 bg-card hover:bg-slate-50 text-slate-800 rounded-full shadow-sm border border-slate-200 transition-colors cursor-pointer"
                   aria-label="Next image"
                 >
                   <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -161,7 +161,7 @@ function VideoEmbedCard({ videoId, title }: { videoId: string; title: string }) 
             title={title}
             allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
             allowFullScreen
-            className="absolute inset-0 w-full h-full border-0"
+            className="absolute inset-0 w-full h-full border-0 [color-scheme:light]"
           />
         </div>
       </Card>

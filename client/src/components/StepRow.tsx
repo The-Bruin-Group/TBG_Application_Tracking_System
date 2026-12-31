@@ -43,10 +43,10 @@ function StepNode({ step }: { step: Step }) {
     <div
       className={`flex-1 rounded-xl border p-3.5 transition-all ${
         isActive
-          ? 'border-success-fg bg-success-fg shadow-xs'
+          ? 'border-success-solid bg-success-solid shadow-xs'
           : isComplete
           ? 'border-success/30 bg-success-bg'
-          : 'border-slate-200/80 bg-white'
+          : 'border-slate-200/80 bg-card'
       }`}
     >
       <div className="flex min-w-0 items-center gap-1.5">

@@ -78,7 +78,7 @@ export function GroupList({
                       {group.label}
                     </span>
                     {group.hosting && (
-                      <span className="shrink-0 rounded bg-bruin-600 px-1.5 py-0.5 text-xs font-semibold text-white">
+                      <span className="shrink-0 rounded bg-selected px-1.5 py-0.5 text-xs font-semibold text-white">
                         Hosting
                       </span>
                     )}
@@ -172,7 +172,7 @@ export function GroupPicker({
         type="button"
         onClick={() => setOpen((v) => !v)}
         aria-expanded={open}
-        className={`flex h-10 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-700 shadow-sm transition hover:bg-slate-50 ${
+        className={`flex h-10 items-center gap-1.5 rounded-lg border border-slate-300 bg-card px-3 text-xs font-semibold text-slate-700 shadow-sm transition hover:bg-slate-50 ${
           stretch ? 'w-full' : 'max-w-[45vw] sm:max-w-none'
         }`}
       >
@@ -190,7 +190,7 @@ export function GroupPicker({
 
       {open &&
         (wide ? (
-          <div className="absolute right-0 top-full z-30 mt-1.5 w-80 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-lg">
+          <div className="absolute right-0 top-full z-30 mt-1.5 w-80 overflow-hidden rounded-xl border border-slate-200 bg-card shadow-lg">
             <p className="border-b border-slate-100 px-4 py-2.5 text-xs font-semibold text-slate-500">
               {heading}
             </p>
