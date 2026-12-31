@@ -23,6 +23,8 @@ let captured: Captured
 let phase: string
 let applicantId: string
 let upsertError: { code: string; message: string } | null
+/** The review already saved, for the checks on which version a save started from. */
+let stored: Record<string, any> | null
 
 const realFetch = globalThis.fetch
 
@@ -45,6 +47,18 @@ function installStub() {
         cycle_id: 'cycle-1',
         cycle: { current_stage: 'coffee_chat', current_phase: phase, applications_close_at: null },
       })
+    }
+
+    if (url.includes('/rest/v1/reviews') && method === 'GET') return pgrst(init, stored ?? [])
+    if (url.includes('/rest/v1/reviews') && method === 'PATCH') {
+      if (!stored || eqFilter(url, 'updated_at') !== stored.updated_at) return pgrst(init, [])
+      stored = { ...stored, ...JSON.parse(init!.body as string) }
+      return pgrst(init, stored)
+    }
+    if (url.includes('/rest/v1/reviews') && method === 'POST' && !url.includes('on_conflict')) {
+      if (stored) return pgrstError(409, { code: '23505', message: 'duplicate key' })
+      stored = { id: 'review-1', submitted_at: null, ...JSON.parse(init!.body as string) }
+      return pgrst(init, stored)
     }
 
     if (url.includes('/rest/v1/reviews') && method === 'POST') {
@@ -74,6 +88,7 @@ describe('PUT /api/reviews', () => {
     phase = 'grading'
     applicantId = APPLICANT.id
     upsertError = null
+    stored = null
     installStub()
   })
 
@@ -187,7 +202,9 @@ describe('PUT /api/reviews', () => {
 
   it('returns the saved review in the same shape as before', async () => {
     const res = await put(MEMBER.id, DRAFT)
-    assert.deepEqual(await res.json(), {
+    const { updated_at, ...review } = (await res.json()) as Record<string, unknown>
+    assert.equal(typeof updated_at, 'string')
+    assert.deepEqual(review, {
       id: 'review-1',
       application_id: APP_ID,
       reviewer_id: MEMBER.id,
@@ -196,6 +213,33 @@ describe('PUT /api/reviews', () => {
       note_fields: { overall: 'strong structure' },
       submitted_at: null,
     })
+  })
+
+  it('a second device can’t wipe what the first one wrote', async () => {
+    const save = (note: string, seen_updated_at: string | null) =>
+      put(MEMBER.id, { ...DRAFT, note_fields: { notes: note }, seen_updated_at })
+    const first = (await (await save('from the laptop', null)).json()) as { updated_at: string }
+    assert.equal(stored!.note_fields.notes, 'from the laptop')
+
+    // The phone opened the review before that, when there was none.
+    const res = await save('', null)
+    assert.equal(res.status, 409)
+    assert.equal(((await res.json()) as { code: string }).code, 'stale')
+    assert.equal(stored!.note_fields.notes, 'from the laptop')
+
+    await new Promise((r) => setTimeout(r, 2))
+    assert.equal((await save('more from the laptop', first.updated_at)).status, 200)
+    assert.equal((await save('older', first.updated_at)).status, 409)
+    assert.equal(stored!.note_fields.notes, 'more from the laptop')
+  })
+
+  it('sending the same save again, because the answer got lost, is not a clash', async () => {
+    const same = { ...DRAFT, note_fields: { b: '2', a: '1' }, seen_updated_at: null }
+    assert.equal((await put(MEMBER.id, same)).status, 200)
+    stored!.note_fields = { a: '1', b: '2' }
+    assert.equal((await put(MEMBER.id, same)).status, 200)
+    // A submit that never landed is still to do.
+    assert.equal((await put(MEMBER.id, { ...same, submit: true })).status, 409)
   })
 
   it('refuses a note longer than NOTE_MAX_LENGTH — nothing is written', async () => {

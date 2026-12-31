@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import { saveReview } from '../../api/reviews'
+import { listReviewsForReviewer, saveReview } from '../../api/reviews'
+import { isStale } from '../../lib/api'
 import { analytics } from '../../lib/analytics'
 import {
   draftKey,
@@ -21,6 +22,7 @@ export type SaveStatus = 'idle' | 'saving' | 'submitting' | 'saved' | 'error'
 interface DraftMeta {
   status?: SaveStatus
   error?: string | null
+  stale?: boolean
   submittedAt?: string | null
 }
 
@@ -28,6 +30,8 @@ interface DraftMeta {
 export interface Draft extends DraftValues {
   status: SaveStatus
   error: string | null
+  /** Saved from another device since: nothing saves until the grader picks a version. */
+  stale: boolean
   submittedAt: string | null
   /** A review exists on the server (a draft was saved at some point). */
   started: boolean
@@ -50,6 +54,14 @@ const isTooLong = (v: DraftValues) =>
  * the way out, or that older text could land last.
  */
 const chains = new Map<string, Promise<unknown>>()
+
+/**
+ * The updated_at that each review's edits started from, which every save sends so
+ * the server can refuse one that is out of date. Outside the hook with `chains`:
+ * a save finishing after its editor closed still moves it on, so coming back
+ * doesn't clash with the grader's own save.
+ */
+const versions = new Map<string, string | null>()
 
 function average(scores: Record<string, number | null>): number | undefined {
   const values = Object.values(scores).filter((n): n is number => typeof n === 'number')
@@ -123,6 +135,14 @@ export function useReviewDrafts({
     setMeta((prev) => ({ ...prev, [appId]: { ...prev[appId], ...patch } }))
   }
 
+  /** The first edit starts from the review on screen, so from its version. */
+  function start(appId: string) {
+    if (valuesRef.current[appId]) return
+    const { rows, stage, reviewerId } = live.current
+    const review = rows.find((r) => r.app.id === appId)?.review
+    versions.set(draftKey({ reviewerId, stage, appId }), review?.updated_at ?? null)
+  }
+
   function save(appId: string, submit: boolean): Promise<Review | null> {
     clearTimeout(timers.current.get(appId))
     timers.current.delete(appId)
@@ -136,6 +156,7 @@ export function useReviewDrafts({
         const edit = edits.current.get(appId) ?? 0
         if (!submit && edit === (savedEdits.current.get(appId) ?? 0)) return null
 
+        start(appId)
         const draft = current(appId)
         if (isTooLong(draft)) {
           // Held rather than sent: the server would refuse it. The card already
@@ -147,7 +168,7 @@ export function useReviewDrafts({
           return null
         }
 
-        patchMeta(appId, { status: submit ? 'submitting' : 'saving', error: null })
+        patchMeta(appId, { status: submit ? 'submitting' : 'saving', error: null, stale: false })
         inFlight.current += 1
         try {
           const review = await saveReview({
@@ -157,7 +178,9 @@ export function useReviewDrafts({
             scores: draft.scores,
             noteFields: draft.notes,
             submit,
+            seen_updated_at: versions.get(draftKey(owner)) ?? null,
           })
+          versions.set(draftKey(owner), review.updated_at ?? null)
           savedEdits.current.set(appId, edit)
           releaseDraft(owner, draft)
           releaseDraft(owner, restored[appId])
@@ -166,7 +189,7 @@ export function useReviewDrafts({
           if (submit) analytics.submitReview({ stage, score: average(draft.scores) })
           return review
         } catch (err) {
-          patchMeta(appId, { status: 'error', error: err instanceof Error ? err.message : 'Could not save.' })
+          patchMeta(appId, { status: 'error', error: err instanceof Error ? err.message : 'Could not save.', stale: isStale(err) })
           throw err
         } finally {
           inFlight.current -= 1
@@ -182,6 +205,7 @@ export function useReviewDrafts({
 
   function edit(appId: string, change: (v: DraftValues) => DraftValues) {
     if (live.current.disabled) return
+    start(appId)
     const next = change(current(appId))
     valuesRef.current = { ...valuesRef.current, [appId]: next }
     setValues(valuesRef.current)
@@ -231,6 +255,35 @@ export function useReviewDrafts({
     return () => window.removeEventListener('beforeunload', onBeforeUnload)
   }, [])
 
+  /** After a save from another device: take that version, or save this one over it. */
+  async function settle(appId: string, keep: 'theirs' | 'mine') {
+    const { stage, reviewerId } = live.current
+    const owner = { reviewerId, stage, appId }
+    clearTimeout(timers.current.get(appId))
+    timers.current.delete(appId)
+    try {
+      const latest = (await listReviewsForReviewer(reviewerId, stage)).find((r) => r.application_id === appId)
+      versions.set(draftKey(owner), latest?.updated_at ?? null)
+      if (keep === 'mine') {
+        // Counted as an edit, or a submit that changed nothing would have nothing to save.
+        valuesRef.current = { ...valuesRef.current, [appId]: current(appId) }
+        setValues(valuesRef.current)
+        edits.current.set(appId, (edits.current.get(appId) ?? 0) + 1)
+        if (latest?.submitted_at) patchMeta(appId, { submittedAt: latest.submitted_at })
+        await save(appId, false).catch(() => undefined)
+        return
+      }
+      releaseDraft(owner, heldDraft(owner))
+      valuesRef.current = { ...valuesRef.current, [appId]: fromReview(latest ?? null) }
+      setValues(valuesRef.current)
+      savedEdits.current.set(appId, edits.current.get(appId) ?? 0)
+      patchMeta(appId, { status: 'saved', error: null, stale: false, submittedAt: latest?.submitted_at ?? null })
+      if (latest) live.current.onSaved(latest)
+    } catch {
+      patchMeta(appId, { status: 'error', error: 'Could not load the other version. Try again.', stale: true })
+    }
+  }
+
   function draft(appId: string): Draft {
     const review = rows.find((r) => r.app.id === appId)?.review ?? null
     const v = values[appId] ?? fromReview(review)
@@ -239,6 +292,7 @@ export function useReviewDrafts({
       ...v,
       status: m.status ?? 'idle',
       error: m.error ?? null,
+      stale: m.stale ?? false,
       submittedAt: m.submittedAt ?? review?.submitted_at ?? null,
       started: review !== null || m.status === 'saved',
       ready: categoryIds.length > 0 && categoryIds.every((id) => typeof v.scores[id] === 'number'),
@@ -263,6 +317,7 @@ export function useReviewDrafts({
     },
     /** Try a failed save again. */
     retry: (appId: string) => void save(appId, false).catch(() => undefined),
+    settle: (appId: string, keep: 'theirs' | 'mine') => void settle(appId, keep),
     /** Submit one candidate. Resolves false on failure; the draft carries the error. */
     submit: (appId: string) =>
       save(appId, true).then(

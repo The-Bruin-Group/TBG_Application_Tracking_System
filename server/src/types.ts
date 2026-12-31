@@ -126,10 +126,19 @@ export const CycleCreateSchema = z.object({
 export type CycleCreatePayload = z.infer<typeof CycleCreateSchema>
 
 /** The two round controls an admin changes on a live cycle; nothing else is writable here. */
+/**
+ * The updated_at a page loaded, sent back so a save can tell whether it is out
+ * of date. Null: there was nothing saved yet. Left out by a tab from before this
+ * check, which then saves as it always did.
+ */
+const SeenVersion = z.string().datetime({ offset: true }).nullable().optional()
+
 export const CycleUpdateSchema = z
   .object({
     current_stage: StageEnum.optional(),
     current_phase: RoundPhaseEnum.optional(),
+    /** Where the page showed the cycle. Refused if it has moved since. */
+    seen: z.object({ current_stage: StageEnum, current_phase: RoundPhaseEnum }).optional(),
   })
   .refine((v) => v.current_stage !== undefined || v.current_phase !== undefined, {
     message: 'Nothing to change.',
@@ -387,6 +396,7 @@ export const ReviewSaveSchema = z.object({
   noteFields: z.record(z.string().max(100), z.string().max(NOTE_MAX_LENGTH)).default({}),
   note_fields: z.record(z.string().max(100), z.string().max(NOTE_MAX_LENGTH)).optional(),
   submit: z.boolean().default(false),
+  seen_updated_at: SeenVersion,
 }).transform((data, ctx) => {
   const applicationId = data.applicationId || data.application_id
   if (!applicationId) return missing(ctx, { applicationId })
@@ -398,6 +408,7 @@ export const ReviewSaveSchema = z.object({
     scores: data.scores,
     note_fields: noteFields,
     submit: data.submit,
+    seen_updated_at: data.seen_updated_at,
   }
 })
 export type ReviewSavePayload = z.infer<typeof ReviewSaveSchema>
@@ -839,6 +850,7 @@ export const EmailTemplateSchema = z.object({
   subject: z.string().min(1).max(500),
   html_body: z.string().min(1).max(100000),
   text_body: z.string().max(100000).optional(),
+  seen_updated_at: SeenVersion,
 })
 export type EmailTemplatePayload = z.infer<typeof EmailTemplateSchema>
 

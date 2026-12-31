@@ -20,7 +20,9 @@ interface Captured {
   headers: Headers[]
 }
 let captured: Captured
-let existing: { id: string } | null
+let existing: { id: string; updated_at?: string } | null
+/** Someone else's save lands between the look-up and the write. */
+let raced: boolean
 let writeError: { code: string; message: string } | null
 
 const realFetch = globalThis.fetch
@@ -38,14 +40,15 @@ function installStub() {
     if (url.includes('/rest/v1/email_templates')) {
       if (method === 'GET') {
         captured.reads.push(url)
-        // The save's lookup selects only id; the list selects every column.
-        if (new URL(url).searchParams.get('select') === 'id') return pgrst(init, existing)
+        // The save's lookup selects only two columns; the list selects every column.
+        if (new URL(url).searchParams.get('select') === 'id,updated_at') return pgrst(init, existing)
         return pgrst(init, [{ id: EXISTING_ID, template_type: 'advance' }])
       }
       const body = JSON.parse(init!.body as string)
       if (writeError) return pgrstError(409, writeError)
       if (method === 'POST') captured.inserts.push(body)
       if (method === 'PATCH') captured.updates.push({ url, body })
+      if (raced) return pgrst(init, [])
       return pgrst(init, { id: existing?.id ?? 'new-template', ...body })
     }
 
@@ -65,6 +68,7 @@ describe('templates', () => {
     clearActorCache()
     existing = null
     writeError = null
+    raced = false
     installStub()
   })
 
@@ -135,6 +139,24 @@ describe('templates', () => {
       assert.equal(res.status, 200)
       assert.equal(captured.inserts.length, 0)
       assert.equal(eqFilter(captured.updates[0].url, 'id'), EXISTING_ID)
+    })
+
+    it('refuses a save from an out-of-date page, and writes nothing', async () => {
+      const save = (seen_updated_at: string | null) =>
+        call('PUT', `/api/templates/${CYCLE_ID}/advance`, ADMIN.id, { ...TEMPLATE, seen_updated_at })
+      existing = { id: EXISTING_ID, updated_at: '2026-12-30T10:00:00.5+00:00' }
+      // One had an older version open, the other opened it before anyone had saved one.
+      for (const seen of ['2026-12-30T09:00:00+00:00', null]) {
+        const res = await save(seen)
+        assert.equal(res.status, 409)
+        assert.equal(((await res.json()) as { code: string }).code, 'stale')
+      }
+      assert.equal(captured.updates.length + captured.inserts.length, 0)
+
+      assert.equal((await save(existing.updated_at!)).status, 200)
+      assert.equal(eqFilter(captured.updates[0].url, 'updated_at'), existing.updated_at)
+      raced = true
+      assert.equal((await save(existing.updated_at!)).status, 409)
     })
 
     it('a global template is looked up with cycle_id is null and saved with a null cycle', async () => {

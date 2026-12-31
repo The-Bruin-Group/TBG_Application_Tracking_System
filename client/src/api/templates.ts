@@ -19,7 +19,10 @@ export async function getEmailTemplates(cycleId: string): Promise<EmailTemplate[
 export async function updateEmailTemplate(
   cycleId: string,
   type: string,
-  data: Partial<EmailTemplate>
+  data: Pick<EmailTemplate, 'cycle_id' | 'template_type' | 'subject' | 'html_body'> & {
+    /** The template's updated_at as this edit started from it, or null if the cycle had none. */
+    seen_updated_at: string | null
+  },
 ): Promise<EmailTemplate> {
   return await apiPut(`/api/templates/${cycleId}/${type}`, data)
 }
