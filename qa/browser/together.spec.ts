@@ -376,7 +376,6 @@ test('a decision reaches a status page left open', async ({ browser }) => {
 })
 
 test('two admins change the application form', async ({ browser }) => {
-  test.fail() // Known gap: a save replaces the whole form, so an older page undoes what was added since.
   const season = await freshSeason()
   await both(browser, season.admin, season.otherAdmin, '/application', async (a, b) => {
     const save = async (page: Page) => {
