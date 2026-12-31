@@ -11,7 +11,7 @@ import { Card, linkClass } from '../components/ui'
  * new date. Cloudflare's analytics and bot check are switched on in its
  * dashboard, not in this repository.
  */
-const LAST_UPDATED = 'December 30, 2026'
+const LAST_UPDATED = 'December 31, 2026'
 const CONTACT = 'thebruingroup@gmail.com'
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
@@ -57,8 +57,7 @@ export default function Privacy() {
           <Section title="What we collect">
             <List>
               <li>
-                <B>Your account:</B> your name, email address and password. Passwords are stored in scrambled (hashed)
-                form, so we can’t read them.
+                <B>Your account:</B> your name, email address and password.
               </li>
               <li>
                 <B>Your application:</B> your contact details, year, graduation year, major, minor and GPA, your answers to
@@ -70,8 +69,7 @@ export default function Privacy() {
                 attended, and your reason for withdrawing if you give one.
               </li>
               <li>
-                <B>What our team writes:</B> scores, comparisons, votes, notes, referrals and decisions about your
-                application.
+                <B>What our team writes:</B> scores, comparisons, votes, notes and decisions about your application.
               </li>
               <li>
                 <B>Technical information:</B> your IP address, browser, the pages you load and when, and any errors.
