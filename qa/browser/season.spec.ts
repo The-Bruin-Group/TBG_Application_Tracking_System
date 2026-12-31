@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { type Browser, type Page, expect, test } from '@playwright/test'
 import { call, db, ok, sql } from '../lib'
-import { type Person, type Round, type Season, advance, freshSeason } from './season'
+import { type Person, type Round, type Season, advance, checkDraw, fillForm, freshSeason } from './season'
 import { browserFor } from './see'
 
 /**
@@ -67,27 +67,12 @@ async function decideOn(page: Page, person: Person, button: string | RegExp, tag
   await roster.fill('')
 }
 
-/** Everyone signed up is in one group of their session, and nobody is in with the other pool. */
-function checkDraw(stage: Round, people: Person[]) {
-  const seats = sql(`select m.application_id, g.id, g.pool, a.pool, g.session_id = s.session_id
-    from pnm_group_members m join pnm_groups g on g.id = m.group_id join applications a on a.id = m.application_id
-    left join session_signups s on s.application_id = a.id and s.stage = m.stage where m.stage = '${stage}'`)
-    .split('\n').map((l) => l.split('|'))
-  expect(seats.map(([id]) => id).sort(), 'everyone signed up has one place').toEqual(people.map((p) => p.appId).sort())
-  for (const [, , group, person, theirs] of seats) {
-    expect(person, 'freshmen and sophomores+ stay apart').toBe(group)
-    expect(theirs, 'in a group of the session they picked').toBe('t')
-  }
-  return [...new Set(seats.map(([, id]) => id))]
-}
-
 test('someone applies', async ({ browser }) => {
   season = await freshSeason()
   ;[theo, grace, caleb, nina, rohan, sofia, elias, camila] = ['02', '07', '08', '09', '14', '15', '16', '17'].map(season.person)
   const { password } = JSON.parse(readFileSync('qa/accounts.json', 'utf8'))
 
   await as(browser, undefined, '/', async (page) => {
-    const next = () => page.getByRole('button', { name: 'Continue →' }).click()
     await test.step('sign in', async () => {
       await page.getByPlaceholder('you@ucla.edu').fill('fresh1@example.test')
       await page.getByPlaceholder('Password').fill(password)
@@ -95,34 +80,11 @@ test('someone applies', async ({ browser }) => {
       await page.getByRole('button', { name: 'Start your application' }).click()
     })
     await test.step('the form refuses to go on without what it needs', async () => {
-      await next()
+      await page.getByRole('button', { name: 'Continue →' }).click()
       await expect(page.getByRole('heading', { name: 'Step 1' })).toBeVisible()
       await expect(page.locator('[aria-invalid=true]').first()).toBeVisible()
     })
-    await test.step('fill in step 1', async () => {
-      await page.getByLabel('Phone number').fill('(310) 555-0199')
-      await page.getByLabel('How many years have you attended UCLA?').selectOption('freshman')
-      await page.getByLabel('Expected graduation year').fill('2030')
-      await page.getByLabel('Primary major').selectOption('Economics')
-      await page.getByRole('spinbutton', { name: /GPA/ }).fill('3.9')
-      await page.getByLabel('Friend or current member').check()
-      await next()
-    })
-    await test.step('answer the questions', async () => {
-      await page.getByLabel('Why do you want to join The Bruin Group?').fill('I want to learn from people who care about the work.')
-      await page.getByLabel('Why consulting?').fill('I like taking a messy question apart.')
-      // An option with a comma in it, which once came apart into two.
-      await page.getByLabel('Marketing, brand and growth').check()
-      await page.getByLabel('How many hours a week can you commit?').selectOption('5 to 10')
-      await next()
-    })
-    await test.step('upload the files', async () => {
-      for (const [box, file] of [['Choose resume', 'resume.pdf'], ['Choose name-blocked resume', 'resume_name_blocked.pdf'], ['Choose headshot photo', 'headshot.jpg']]) {
-        await page.getByLabel(box, { exact: true }).setInputFiles(`qa/fixtures/${file}`)
-        await expect(page.getByText(file, { exact: true })).toBeVisible()
-      }
-      await next()
-    })
+    await fillForm(page)
     await test.step('coming back finds the draft', async () => {
       // Saved a moment after the last change, sooner than a person could leave.
       await page.waitForFunction(() => Object.values(localStorage).some((v) => String(v).includes('headshot.jpg')))

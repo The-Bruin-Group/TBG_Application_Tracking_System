@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process'
+import { type Page, expect, test } from '@playwright/test'
 import { applicants, call, db, ok, sql } from '../lib'
 
 /** Moving a test season along, the way the club would. */
@@ -19,7 +20,7 @@ export async function freshSeason() {
     const app = apps.find((a) => a.email === email)!
     return { name: app.full_name, userId: app.applicant_id, appId: app.id, email }
   }
-  return { cycleId: cycle.id, admin: staff('admin'), member: staff('member1'), otherMember: staff('member2'), person }
+  return { cycleId: cycle.id, admin: staff('admin'), otherAdmin: staff('admin2'), member: staff('member1'), otherMember: staff('member2'), person }
 }
 export type Season = Awaited<ReturnType<typeof freshSeason>>
 
@@ -66,4 +67,47 @@ export async function advance({ admin }: Season, { appId }: Person, from: Round)
 /** Undecide someone. */
 export async function reset({ admin }: Season, { appId }: Person, round: Round) {
   await call(admin, 'POST', '/api/deliberation/reset', { app_id: appId, stage: round, seen: await seen(appId) })
+}
+
+/** Everyone signed up is in one group of their session, and nobody is in with the other pool. */
+export function checkDraw(stage: Round, people: Person[]) {
+  const seats = sql(`select m.application_id, g.id, g.pool, a.pool, g.session_id = s.session_id
+    from pnm_group_members m join pnm_groups g on g.id = m.group_id join applications a on a.id = m.application_id
+    left join session_signups s on s.application_id = a.id and s.stage = m.stage where m.stage = '${stage}'`)
+    .split('\n').map((l) => l.split('|'))
+  expect(seats.map(([id]) => id).sort(), 'everyone signed up has one place').toEqual(people.map((p) => p.appId).sort())
+  for (const [, , group, person, theirs] of seats) {
+    expect(person, 'freshmen and sophomores+ stay apart').toBe(group)
+    expect(theirs, 'in a group of the session they picked').toBe('t')
+  }
+  return [...new Set(seats.map(([, id]) => id))]
+}
+
+/** Fills in the whole application as a freshman, up to the last step. */
+export async function fillForm(page: Page) {
+  const next = () => page.getByRole('button', { name: 'Continue →' }).click()
+  await test.step('fill in step 1', async () => {
+    await page.getByLabel('Phone number').fill('(310) 555-0199')
+    await page.getByLabel('How many years have you attended UCLA?').selectOption('freshman')
+    await page.getByLabel('Expected graduation year').fill('2030')
+    await page.getByLabel('Primary major').selectOption('Economics')
+    await page.getByRole('spinbutton', { name: /GPA/ }).fill('3.9')
+    await page.getByLabel('Friend or current member').check()
+    await next()
+  })
+  await test.step('answer the questions', async () => {
+    await page.getByLabel('Why do you want to join The Bruin Group?').fill('I want to learn from people who care about the work.')
+    await page.getByLabel('Why consulting?').fill('I like taking a messy question apart.')
+    // An option with a comma in it, which once came apart into two.
+    await page.getByLabel('Marketing, brand and growth').check()
+    await page.getByLabel('How many hours a week can you commit?').selectOption('5 to 10')
+    await next()
+  })
+  await test.step('upload the files', async () => {
+    for (const [box, file] of [['Choose resume', 'resume.pdf'], ['Choose name-blocked resume', 'resume_name_blocked.pdf'], ['Choose headshot photo', 'headshot.jpg']]) {
+      await page.getByLabel(box, { exact: true }).setInputFiles(`qa/fixtures/${file}`)
+      await expect(page.getByText(file, { exact: true })).toBeVisible()
+    }
+    await next()
+  })
 }
