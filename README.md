@@ -116,3 +116,5 @@ Database changes also need a migration and an update to `db/schema.sql`. The
 | [Testing](docs/TEST_INFRA.md) | What each test suite covers and where it lives |
 | [Design system](docs/DESIGN_SYSTEM.md) | Colors, type and shared components |
 | [Roadmap](docs/ROADMAP.md) | What still needs building |
+
+This applicant tracking system is proprietary technology of The Bruin Group Consulting at UCLA.
