@@ -1,6 +1,6 @@
 import { uploadToSignedUrl } from './supabase'
 import { apiPost } from './api'
-import { imageFormatError } from './imageUploads'
+import { imageFormatError, prepareHeadshot } from './imageUploads'
 import { pdfProblem } from './pdfFile'
 import type { DocumentKind } from '../types'
 
@@ -54,10 +54,13 @@ export async function uploadApplicationDocument(
     }
   }
 
-  const normalizedExt = isPdf ? 'pdf' : ext === 'jpeg' ? 'jpg' : ext
-  const contentType = file.type || (isPdf ? 'application/pdf' : 'image/jpeg')
+  // A headshot is stored smaller than it was taken, with a thumbnail for lists.
+  const { photo: upload, thumb } = isPdf ? { photo: file, thumb: null } : await prepareHeadshot(file)
+  const uploadExt = upload === file ? ext : 'jpg'
+  const normalizedExt = isPdf ? 'pdf' : uploadExt === 'jpeg' ? 'jpg' : uploadExt
+  const contentType = upload.type || (isPdf ? 'application/pdf' : 'image/jpeg')
 
-  const target = await apiPost<{ path: string; token: string }>('/api/documents/upload-url', {
+  const target = await apiPost<{ path: string; token: string; thumb?: { path: string; token: string } }>('/api/documents/upload-url', {
     kind,
     ext: normalizedExt,
     ...(applicationId ? { application_id: applicationId } : {}),
@@ -67,10 +70,16 @@ export async function uploadApplicationDocument(
   // The one storage call left in the browser, and it cannot choose its object:
   // the token is signed for exactly `storagePath`. A failed upload is an error —
   // this used to log and carry on, so the form recorded a file that was not there.
-  const { error: uploadError } = await uploadToSignedUrl('documents', storagePath, target.token, file, {
-    contentType,
-    cacheControl: '3600',
-  })
+  const [{ error: uploadError }] = await Promise.all([
+    uploadToSignedUrl('documents', storagePath, target.token, upload, { contentType, cacheControl: '3600' }),
+    // Without its thumbnail a photo still counts: lists show initials instead.
+    thumb && target.thumb
+      ? uploadToSignedUrl('documents', target.thumb.path, target.thumb.token, thumb, {
+          contentType: 'image/jpeg',
+          cacheControl: '3600',
+        }).catch(() => null)
+      : null,
+  ])
   if (uploadError) throw new Error(`Upload failed: ${uploadError.message}`)
 
   const signedUrl = await getSignedDocumentUrl(storagePath)
@@ -78,9 +87,9 @@ export async function uploadApplicationDocument(
   return {
     storage_path: storagePath,
     filename: file.name,
-    byte_size: file.size,
+    byte_size: upload.size,
     content_type: contentType,
-    preview_url: signedUrl || URL.createObjectURL(file),
+    preview_url: signedUrl || URL.createObjectURL(upload),
   }
 }
 

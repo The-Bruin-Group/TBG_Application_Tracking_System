@@ -1,6 +1,6 @@
 import { uploadToSignedUrl } from './supabase'
 import { apiDelete, apiPost, apiPut } from './api'
-import { imageFormatError } from './imageUploads'
+import { imageFormatError, prepareAvatar } from './imageUploads'
 
 /**
  * Staff profile photos.
@@ -40,12 +40,13 @@ export async function uploadOwnAvatar(
   const invalid = validateAvatarFile(file)
   if (invalid) return { path: null, error: invalid }
 
-  const ext = file.name.split('.').pop()?.toLowerCase() || 'jpg'
+  const photo = await prepareAvatar(file)
+  const ext = photo.name.split('.').pop()?.toLowerCase() || 'jpg'
   try {
     const target = await apiPost<{ path: string; token: string }>('/api/me/avatar/upload-url', { ext })
-    const { error: uploadError } = await uploadToSignedUrl('avatars', target.path, target.token, file, {
+    const { error: uploadError } = await uploadToSignedUrl('avatars', target.path, target.token, photo, {
       cacheControl: '3600',
-      contentType: file.type || 'image/jpeg',
+      contentType: photo.type || 'image/jpeg',
     })
     if (uploadError) return { path: null, error: uploadError.message }
 

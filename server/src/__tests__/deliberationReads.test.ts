@@ -231,6 +231,7 @@ describe('deliberation reads', () => {
     const body = (await res.json()) as any
     assert.deepEqual(rpcs[0], { name: 'get_stage_deliberation_data', body: { p_cycle: CYCLE_ID, p_stage: 'group_showcase' } })
     assert.match(body.candidates[0].application.headshot_url, new RegExp(`${APP_ID}/headshot\\.jpg`))
+    assert.match(body.candidates[0].application.headshot_thumb_url, new RegExp(`${APP_ID}/headshot-thumb\\.jpg`))
     assert.equal(body.candidates[0].flagged, true, 'the roster carries the round\'s flag (#165)')
     const flagRead = reads.find((u) => u.pathname.endsWith('/deliberation_flags'))!
     assert.equal(flagRead.searchParams.get('stage'), 'eq.group_showcase', 'final round reads the showcase flags')
@@ -241,6 +242,7 @@ describe('deliberation reads', () => {
     signed = []
     const again = (await (await call('GET', `/api/deliberation/roster?cycle_id=${CYCLE_ID}&stage=coffee_chat`, ADMIN.id)).json()) as any
     assert.equal(again.candidates[0].application.headshot_url, undefined)
+    assert.equal(again.candidates[0].application.headshot_thumb_url, undefined)
     assert.deepEqual(signed, [])
   })
 

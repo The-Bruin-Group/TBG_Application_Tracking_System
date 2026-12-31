@@ -378,6 +378,15 @@ describe('applications: submit', () => {
     assert.equal(bucket.get(docs.body[0].storage_path), 'draft resume.pdf')
   })
 
+  it('a headshot takes its thumbnail with it, and a missing one does not stop the submission', async () => {
+    const draft = `${APPLICANT.id}/draft-headshot-thumb.jpg`
+    bucket.set(draft, 'thumb')
+    assert.equal((await call('POST', '/api/applications', APPLICANT.id, SUBMISSION)).status, 201)
+    const appId = writesTo('applications', 'POST')[0].body.id
+    assert.equal(bucket.get(`${appId}/headshot-thumb.jpg`), 'thumb')
+    assert.equal(bucket.has(draft), false, 'the used draft is cleared')
+  })
+
   it('a file uploaded before drafts existed still submits, and the original is kept', async () => {
     const old = `${APPLICANT.id}/resume.pdf`
     assert.equal((await call('POST', '/api/applications', APPLICANT.id, { ...SUBMISSION, resume_url: old })).status, 201)

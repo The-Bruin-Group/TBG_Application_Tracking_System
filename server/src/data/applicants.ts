@@ -7,6 +7,7 @@ import { signObjects } from './documents'
 import { chunks, numericOrNull } from './shape'
 import { AUTO_REJECT_NOTE_PREFIX, applicantFacingStage } from './autoReject'
 import { WITHDRAWN_NOTE } from './applications'
+import { thumbPath, withThumbs } from './thumbnails'
 
 /**
  * The Applicants screen and the applicant drawer.
@@ -94,35 +95,39 @@ export async function listApplications(env: Bindings, actor: Actor, cycleId: str
       }
     }
   }
-  const signed = await signObjects(env, usable.map((d) => d.storage_path))
-  const headshotOf = new Map(usable.map((d) => [d.application_id, signed[d.storage_path]]))
+  const signed = await signObjects(env, withThumbs(usable.map((d) => d.storage_path)))
+  const headshotOf = new Map(usable.map((d) => [d.application_id, d.storage_path]))
 
-  return apps.map((r) => ({
-    ...r,
-    major: r.majors,
-    gpa: numericOrNull(r.gpa),
-    hear_about: r.hear_about ?? [],
-    resume_url: '',
-    responses: [],
-    headshot_url: headshotOf.get(r.id as string),
-    assigned_reviewer_ids: [...(assigned.get(r.id as string) ?? [])],
-    ...(isAdmin(actor)
-      ? {
-          // Still rejected, and by intake rather than by the room (#171). One an admin
-          // has since reset is no longer auto-rejected, whatever its history says.
-          auto_rejected: r.status === 'rejected' && autoRejected.has(r.id as string),
-          // The admin home's "Unassigned Candidates" count, person by person.
-          needs_reviewer:
-            REVIEWED_ROUNDS.includes(cycleStage) &&
-            r.stage === cycleStage &&
-            r.status === 'in_progress' &&
-            !assignedThisRound.has(r.id as string),
-          withdrawal_reason: reasons.get(r.id as string),
-        }
-      : // Everyone reads as undecided, and no further along than the cycle: a
-        // decision moves someone on at once, so their round would give it away.
-        { status: 'in_progress', stage: applicantFacingStage(r.stage as string, cycleStage), phone: undefined }),
-  }))
+  return apps.map((r) => {
+    const headshot = headshotOf.get(r.id as string)
+    return {
+      ...r,
+      major: r.majors,
+      gpa: numericOrNull(r.gpa),
+      hear_about: r.hear_about ?? [],
+      resume_url: '',
+      responses: [],
+      headshot_url: headshot && signed[headshot],
+      headshot_thumb_url: headshot && signed[thumbPath(headshot)],
+      assigned_reviewer_ids: [...(assigned.get(r.id as string) ?? [])],
+      ...(isAdmin(actor)
+        ? {
+            // Still rejected, and by intake rather than by the room (#171). One an admin
+            // has since reset is no longer auto-rejected, whatever its history says.
+            auto_rejected: r.status === 'rejected' && autoRejected.has(r.id as string),
+            // The admin home's "Unassigned Candidates" count, person by person.
+            needs_reviewer:
+              REVIEWED_ROUNDS.includes(cycleStage) &&
+              r.stage === cycleStage &&
+              r.status === 'in_progress' &&
+              !assignedThisRound.has(r.id as string),
+            withdrawal_reason: reasons.get(r.id as string),
+          }
+        : // Everyone reads as undecided, and no further along than the cycle: a
+          // decision moves someone on at once, so their round would give it away.
+          { status: 'in_progress', stage: applicantFacingStage(r.stage as string, cycleStage), phone: undefined }),
+    }
+  })
 }
 
 /** Why each withdrawn applicant said they left, by application id. Only what they wrote themselves. */

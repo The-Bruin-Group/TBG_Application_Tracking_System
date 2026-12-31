@@ -124,7 +124,7 @@ export function DeliberationDossier({
                 <Avatar
                   name={activeCandidate.application.full_name}
                   size="md"
-                  headshotUrl={activeCandidate.application.headshot_url}
+                  headshotUrl={activeCandidate.application.headshot_thumb_url}
                 />
                 <div>
                   <h2 className="font-display text-xl font-bold text-bruin-900">
