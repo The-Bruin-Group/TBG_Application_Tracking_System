@@ -50,8 +50,8 @@ export default function Privacy() {
         <Card className="mt-6 space-y-8 px-5 py-6 text-base text-slate-700 sm:px-7">
           <p>
             The Bruin Group is a student organization at UCLA. This policy covers our application portal: what we collect
-            when you use it, why, who sees it, and what you can do about it. It does not cover UCLA’s own websites or
-            services.
+            when you use it, why, who sees it, and what you can do about it. The Bruin Group is responsible for this
+            portal; it is not operated by UCLA. This policy does not cover UCLA’s own websites or services.
           </p>
 
           <Section title="What we collect">
