@@ -147,6 +147,12 @@ pg_dump "$DATABASE_URL" --clean --if-exists -F c -f tbg_ats_backup_$(date +%Y%m%
 psql "$DATABASE_URL" -c "\copy (select * from applications where cycle_id = 'CYCLE_UUID') to 'cycle_archive.csv' csv header"
 ```
 
+### Privacy Policy
+
+`/privacy` (`client/src/pages/Privacy.tsx`) tells applicants what the portal collects, who sees it and which
+companies handle it. Update it, and its date, in the same PR as any change to those. Cloudflare Web Analytics
+and its bot check are switched on in the Cloudflare dashboard, so check the policy when changing them there too.
+
 ---
 
 ## 8. Incident Response & Security Triage

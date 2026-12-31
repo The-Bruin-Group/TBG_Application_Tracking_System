@@ -144,7 +144,7 @@ Every major feature on the merged code, in parts. One part per conversation.
 
 ### Part A: applying (1 to 10)
 `qa/reset.sh`. This is the most important screen in the app: real applicants see it once.
-1. **Accounts.** Sign up, sign in, sign out, wrong password, short password, email already used, Forgot password as far as the email. (S1)
+1. **Accounts.** Sign up, sign in, sign out, wrong password, short password, email already used, Forgot password as far as the email. The privacy policy opens from the sign-in page, the menu and the last step of the form, signed in or not. (S1)
 2. **First look.** As `fresh1`, before applying: is it clear what to do, what you will need and by when? (S2)
 3. **Applying.** As `fresh1`, complete every step with real files and submit. Then as `fresh2`, as a transfer. The GPA must be asked for as the community college GPA. (S3, S4)
 4. **Mistakes.** As `fresh3`, press Continue on an empty step, then leave two different mistakes at once. Every error must name the field and be next to it. (S3)

@@ -1,10 +1,11 @@
 import { useState, useEffect, useId, type InputHTMLAttributes, type ReactNode } from 'react'
+import { Link } from 'react-router-dom'
 import { useSession } from '../context/SessionContext'
 import LogoMark from '../components/LogoMark'
 import { Button } from '../components/ui'
 
 /**
- * The only screen an unauthenticated visitor can reach.
+ * The only screen an unauthenticated visitor can reach, besides the privacy policy.
  *
  * Signing up here always produces an applicant account. Club roles are granted
  * afterwards by an admin promoting the account from the Team screen — so a UCLA
@@ -203,6 +204,9 @@ export default function Login() {
           </p>
         </div>
       </form>
+      <Link to="/privacy" className="mt-4 inline-flex min-h-11 items-center text-sm text-slate-600 underline underline-offset-4 hover:text-slate-900">
+        Privacy policy
+      </Link>
     </main>
   )
 }

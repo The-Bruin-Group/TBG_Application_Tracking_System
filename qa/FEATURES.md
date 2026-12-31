@@ -7,7 +7,7 @@ found through what imports it, so a new component needs no entry. A new screen d
 
 | ID | Applicants | Steps | Code |
 |---|---|---|---|
-| S1 | Sign up, sign in, forgot password | 1 | pages/Login, users |
+| S1 | Sign up, sign in, forgot password, privacy policy | 1 | pages/Login, pages/Privacy, users |
 | S2 | Status page before applying | 2, 8 | pages/ApplicantProgress |
 | S3 | The application form: steps, drafts, errors, every question type | 3, 4, 6, 29 | pages/ApplicationForm, applications |
 | S4 | File uploads and transfer GPA | 3, 5 | pages/ApplicationForm, documents, draftFiles |

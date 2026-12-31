@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { useAuthedSession } from '../context/SessionContext'
 import { useCycle } from '../context/CycleContext'
 import {
@@ -13,7 +13,7 @@ import {
 import { ApiError, isStale } from '../lib/api'
 import { fileHash, uploadApplicationDocument } from '../lib/documents'
 import { useAsync } from '../components/useAsync'
-import { Button, Card, EmptyState, LoadError, SectionHeading, Skeleton, formatDeadline } from '../components/ui'
+import { Button, Card, EmptyState, LoadError, SectionHeading, Skeleton, formatDeadline, linkClass } from '../components/ui'
 import {
   STANDING_LABELS,
   type Application,
@@ -640,6 +640,14 @@ export default function ApplicationForm() {
                   Everything above is accurate and my own work, and I’m ready to submit it.
                 </span>
               </label>
+              {/* In a new tab, so they don't lose their place on the form. */}
+              <p className="text-sm text-slate-600">
+                Our{' '}
+                <Link to="/privacy" target="_blank" className={linkClass}>
+                  privacy policy
+                </Link>{' '}
+                explains who sees your application and how to delete it.
+              </p>
             </>
           }
           footer={

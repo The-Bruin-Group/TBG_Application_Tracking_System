@@ -27,6 +27,7 @@ const Scoreboard = lazy(() => import('./pages/Scoreboard'))
 const Team = lazy(() => import('./pages/Team'))
 const Help = lazy(() => import('./pages/Help'))
 const Settings = lazy(() => import('./pages/Settings'))
+const Privacy = lazy(() => import('./pages/Privacy'))
 
 /** Landing route for each role — also where we bounce anyone who wanders. */
 const HOME_BY_ROLE: Record<Role, string> = {
@@ -67,7 +68,24 @@ const ADMIN_ONLY: { path: string; element: React.ReactNode }[] = [
   { path: '/team', element: <Team /> },
 ]
 
+/** The privacy policy is for everyone, so it doesn't wait to learn who is signed in. */
 export default function App() {
+  return (
+    <Routes>
+      <Route
+        path="/privacy"
+        element={
+          <Suspense fallback={<PageLoading />}>
+            <Privacy />
+          </Suspense>
+        }
+      />
+      <Route path="*" element={<Portal />} />
+    </Routes>
+  )
+}
+
+function Portal() {
   const { role, loading, unreachable } = useSession()
 
   // Wait for the session check before deciding anything, or a signed-in user
@@ -90,7 +108,7 @@ export default function App() {
     )
   }
 
-  // Unauthenticated: the login screen is the only thing that exists. Real
+  // Unauthenticated: besides /privacy, the login screen is all there is. Real
   // enforcement is in the database — this only decides what gets drawn.
   if (!role) {
     return (

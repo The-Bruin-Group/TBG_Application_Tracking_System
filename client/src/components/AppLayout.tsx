@@ -1,5 +1,5 @@
 import { useEffect, useState, type ComponentType } from 'react'
-import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
+import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { useSession } from '../context/SessionContext'
 import { useCycle } from '../context/CycleContext'
 import type { Cycle, Role, Stage } from '../types'
@@ -295,6 +295,9 @@ function SidebarNav({ cycle }: { cycle: Cycle | null }) {
         )}
         <ThemePicker />
         <AccountBlock />
+        <Link to="/privacy" className="self-start px-2.5 text-xs text-slate-600 underline underline-offset-2 hover:text-slate-900">
+          Privacy policy
+        </Link>
       </div>
     </>
   )
