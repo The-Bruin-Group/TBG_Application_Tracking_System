@@ -99,7 +99,8 @@ export async function screens(browser: Browser, userId: string, paths: string[],
         await expect(page.getByRole('dialog')).toBeVisible()
         await settled()
       }
-      sight[`screen ${path}`] = steady(await page.locator('body').innerHTML()).replace(/></g, '>\n<')
+      // React leaves an empty style on a page it hid while a screen loaded, and showed again.
+      sight[`screen ${path}`] = steady(await page.locator('body').innerHTML()).replaceAll(' style=""', '').replace(/></g, '>\n<')
       sight[`text ${path}`] = await page.locator('body').innerText()
     }))
   } finally {
