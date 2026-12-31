@@ -88,7 +88,7 @@ test('someone applies', async ({ browser }) => {
       // Saved a moment after the last change, sooner than a person could leave.
       await page.waitForFunction(() => Object.values(localStorage).some((v) => String(v).includes('headshot.jpg')))
       await page.reload()
-      await expect(page.getByText('We restored your previous draft')).toBeVisible()
+      await expect(page.getByText('We brought back your draft')).toBeVisible()
     })
     await test.step('submit', async () => {
       await page.getByRole('button', { name: 'Review & Submit' }).click()

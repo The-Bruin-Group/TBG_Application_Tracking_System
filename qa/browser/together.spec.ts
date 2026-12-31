@@ -345,7 +345,7 @@ test('a question is added while someone is on the last step', async ({ browser }
     await page.getByRole('button', { name: 'Submit Application' }).click()
     await expect(page.getByRole('alert').filter({ hasText: 'The application form changed while you were filling it in. Your answers are kept.' })).toBeVisible()
     expect(sql(`select count(*) from applications where applicant_id = '${fresh1}'`)).toBe('0')
-    await page.getByRole('button', { name: 'Written Responses' }).click()
+    await page.getByRole('button', { name: 'Written Responses', exact: true }).click()
     await expect(page.getByLabel('Why consulting?'), 'what they wrote is still there').toHaveValue('I like taking a messy question apart.')
     await page.getByLabel('What is new?').fill('This question.')
     await page.getByRole('button', { name: 'Review & Submit' }).click()
