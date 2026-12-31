@@ -1,6 +1,6 @@
 import type { Bindings, ReviewSavePayload } from '../types'
 import type { Actor } from '../authz/actor'
-import { HttpError } from '../authz/errors'
+import { HttpError, stale } from '../authz/errors'
 import { requireCurrentRound, requirePhase } from '../authz/phase'
 import { isAdmin, refuseOwnApplication, requireStaff } from '../authz/policies'
 import { findApplicationContext } from './applications'
@@ -15,7 +15,10 @@ export interface Review {
   scores: Record<string, number | null>
   note_fields: Record<string, string>
   submitted_at: string | null
+  updated_at: string
 }
+
+const REVIEW_COLUMNS = 'id, application_id, reviewer_id, stage, scores, note_fields, submitted_at, updated_at'
 
 /**
  * The only columns a review save may set from the request. reviewer_id is
@@ -72,6 +75,12 @@ export function coalesceNoteFields(stage: string, fields: Record<string, string>
   return out
 }
 
+/** Compared by key, since Postgres hands jsonb back in an order of its own. */
+function sameFields(a: Record<string, unknown> | null, b: Record<string, unknown>): boolean {
+  const keys = new Set([...Object.keys(a ?? {}), ...Object.keys(b)])
+  return [...keys].every((k) => a?.[k] === b[k])
+}
+
 /**
  * Save (and optionally submit) the actor's own review of one application.
  *
@@ -81,6 +90,9 @@ export function coalesceNoteFields(stage: string, fields: Record<string, string>
  *   - non-admins only in the round the application's cycle is running, while it
  *     is grading or deliberating (admins may correct a review at any time);
  *   - a draft save never clears submitted_at — it is only ever set, on submit.
+ *
+ * A save says which version it started from (seen_updated_at), and is refused if
+ * the review has been saved since, so one device can't wipe what another wrote.
  */
 export async function saveReview(
   env: Bindings,
@@ -114,15 +126,33 @@ export async function saveReview(
     ...(input.submit ? { submitted_at: now } : {}),
   }
 
-  const { data, error } = await serviceClient(env)
-    .from('reviews')
-    .upsert(row, { onConflict: 'application_id,reviewer_id,stage' })
-    .select('id, application_id, reviewer_id, stage, scores, note_fields, submitted_at')
-    .single()
+  const reviews = () => serviceClient(env).from('reviews')
+  const seen = input.seen_updated_at
+  const own = { application_id: input.application_id, reviewer_id: actor.id, stage: input.stage }
+  const write = () => {
+    // A tab from before the check doesn't say.
+    if (seen === undefined) return reviews().upsert(row, { onConflict: 'application_id,reviewer_id,stage' })
+    return seen === null ? reviews().insert(row) : reviews().update(row).match(own).eq('updated_at', seen)
+  }
+  const { data: written, error } = await write().select(REVIEW_COLUMNS).maybeSingle()
+  const missed = seen !== undefined && (error?.code === '23505' || (!error && !written))
 
   // The remaining database checks are data rules (score range, foreign keys),
   // so their message is about the input — the same 422 the route always gave.
-  if (error) throw new HttpError(422, error.message)
+  if (error && !missed) throw new HttpError(422, error.message)
+
+  let data = written
+  if (missed) {
+    const { data: stored, error: readError } = await reviews().select(REVIEW_COLUMNS).match(own).maybeSingle()
+    if (readError) throw new Error(`review read failed: ${readError.message}`)
+    // The same review again is one whose first answer never got back to the
+    // grader. It is saved, so say so.
+    const landed = stored && (!input.submit || stored.submitted_at)
+      && sameFields(stored.scores, row.scores) && sameFields(stored.note_fields, row.note_fields)
+    if (!landed) throw stale('This review changed on another device. What you wrote is still here.')
+    data = stored
+  }
+  if (!data) throw new Error('review save returned nothing')
 
   return {
     id: data.id,
@@ -132,5 +162,6 @@ export async function saveReview(
     scores: data.scores || {},
     note_fields: data.note_fields || {},
     submitted_at: data.submitted_at,
+    updated_at: data.updated_at,
   }
 }

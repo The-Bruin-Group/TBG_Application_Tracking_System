@@ -13,6 +13,7 @@ import {
   type RoundEmailRequest,
   type RoundEmailResult,
 } from '../api/deliberation'
+import { isStale } from '../lib/api'
 import { useCycle } from '../context/CycleContext'
 import { ExportDecisionsMenu, type DecisionExportGroup } from '../components/ExportDecisionsMenu'
 import { exportDecisionCsv, partitionByDecision } from '../lib/decisionExport'
@@ -39,9 +40,10 @@ const TEMPLATE_TYPES = [
 
 /**
  * Unsaved template edits, by cycle and type. Outside the component so that
- * changing template, or leaving the page and coming back, loses nothing.
+ * changing template, or leaving the page and coming back, loses nothing. Each
+ * remembers the version it started from, so saving can't undo a newer one.
  */
-const unsavedDrafts = new Map<string, EmailCopy>()
+const unsavedDrafts = new Map<string, EmailCopy & { seen: string | null }>()
 
 export default function EmailManagement() {
   const { cycle } = useCycle()
@@ -53,6 +55,8 @@ export default function EmailManagement() {
   const [notification, setNotification] = useState<{
     type: 'success' | 'error'
     message: string
+    /** The type someone else changed, while the admin picks which version to keep. */
+    stale?: string
   } | null>(null)
 
   // Candidates & deliberation data for the current active round
@@ -98,6 +102,8 @@ export default function EmailManagement() {
 
   const savedTemplate = (type: string) => templates.find((t) => t.template_type === type)
   const draftKey = (type: string) => `${cycleId}:${type}`
+  /** When the cycle's own copy was saved. Null while it uses the global or built-in one. */
+  const versionOf = (t: EmailTemplate) => (t.cycle_id === cycleId ? t.updated_at ?? null : null)
   /** A template as the editor has it: with any unsaved edits. */
   const templateInUse = (type: string): EmailCopy | undefined => unsavedDrafts.get(draftKey(type)) ?? savedTemplate(type)
   const isUnsaved = (type: string) => unsavedDrafts.has(draftKey(type))
@@ -109,7 +115,10 @@ export default function EmailManagement() {
     if (!saved || !editing) return
     const { subject, html_body } = { ...editing, ...change }
     if (subject === saved.subject && html_body === saved.html_body) unsavedDrafts.delete(draftKey(selectedType))
-    else unsavedDrafts.set(draftKey(selectedType), { subject, html_body })
+    else {
+      const seen = unsavedDrafts.get(draftKey(selectedType))?.seen
+      unsavedDrafts.set(draftKey(selectedType), { subject, html_body, seen: seen === undefined ? versionOf(saved) : seen })
+    }
     redraw()
   }
 
@@ -234,7 +243,8 @@ export default function EmailManagement() {
     e.preventDefault()
     setNotification(null)
 
-    if (!cycle?.id || !editing) return
+    const saved = savedTemplate(selectedType)
+    if (!cycle?.id || !editing || !saved) return
 
     const key = draftKey(selectedType)
     const sentDraft = unsavedDrafts.get(key)
@@ -245,16 +255,45 @@ export default function EmailManagement() {
         template_type: selectedType,
         subject: editing.subject,
         html_body: editing.html_body,
+        seen_updated_at: sentDraft ? sentDraft.seen : versionOf(saved),
       })
 
       // Keep anything typed while the save was on its way.
-      if (unsavedDrafts.get(key) === sentDraft) unsavedDrafts.delete(key)
+      const typed = unsavedDrafts.get(key)
+      if (typed === sentDraft) unsavedDrafts.delete(key)
+      else if (typed) unsavedDrafts.set(key, { ...typed, seen: versionOf(updated) })
       setTemplates((prev) => prev.map((t) => (t.template_type === updated.template_type ? updated : t)))
       setNotification({ type: 'success', message: 'Template saved.' })
     } catch (err: any) {
-      setNotification({ type: 'error', message: `Error saving template: ${err.message}` })
+      setNotification(
+        isStale(err)
+          ? { type: 'error', message: err.message, stale: selectedType }
+          : { type: 'error', message: `Error saving template: ${err.message}` },
+      )
     } finally {
       setSaving(false)
+    }
+  }
+
+  /** After someone else's save: take their version, or keep this one to save over it. */
+  async function settle(type: string, keep: 'theirs' | 'mine') {
+    if (!cycleId) return
+    try {
+      const loaded = await getEmailTemplates(cycleId)
+      const theirs = loaded.find((t) => t.template_type === type)
+      const mine = templateInUse(type)
+      if (!theirs) return
+      if (keep === 'mine' && mine) {
+        unsavedDrafts.set(draftKey(type), { subject: mine.subject, html_body: mine.html_body, seen: versionOf(theirs) })
+      } else unsavedDrafts.delete(draftKey(type))
+      setTemplates(loaded)
+      setNotification(
+        keep === 'mine'
+          ? { type: 'success', message: 'Kept your version. Saving now replaces theirs.' }
+          : { type: 'success', message: 'This is the version they saved.' },
+      )
+    } catch {
+      setNotification({ type: 'error', message: 'Could not load their version. Try again.', stale: type })
     }
   }
 
@@ -392,7 +431,21 @@ export default function EmailManagement() {
                     : 'bg-danger-bg text-danger-fg border border-danger/30'
                 }`}
               >
-                <span>{notification.message}</span>
+                <span className="flex-1">{notification.message}</span>
+                {notification.stale && (
+                  <>
+                    {(['theirs', 'mine'] as const).map((keep) => (
+                      <button
+                        key={keep}
+                        type="button"
+                        onClick={() => void settle(notification.stale!, keep)}
+                        className="text-xs font-semibold ml-3 hover:opacity-75 cursor-pointer underline"
+                      >
+                        {keep === 'theirs' ? 'Use their version' : 'Keep mine'}
+                      </button>
+                    ))}
+                  </>
+                )}
                 <button
                   type="button"
                   onClick={() => setNotification(null)}

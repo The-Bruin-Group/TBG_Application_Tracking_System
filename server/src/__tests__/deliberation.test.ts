@@ -123,7 +123,7 @@ function installStub(options: {
     }
 
     // Email templates query
-    if (url.includes('/rest/v1/email_templates?select=')) {
+    if (method === 'GET' && url.includes('/rest/v1/email_templates')) {
       if (templatesFail) return json({ message: 'simulated' }, 500)
       return json(templates)
     }

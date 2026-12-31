@@ -382,6 +382,8 @@ export interface Review {
    * `ROUND_CONFIG.noteFields`.
    */
   note_fields: Record<string, string>
+  /** Only on the caller's own reviews. */
+  updated_at?: string
   submitted_at: string | null
 }
 
