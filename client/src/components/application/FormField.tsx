@@ -16,6 +16,7 @@ import { AnswerField } from '../AnswerField'
 import { inputClass, labelClass } from '../formClasses'
 import { buttonClass } from '../ui'
 import { FieldProblem, markInvalid } from './FieldProblem'
+import { NameBlockedExample } from './NameBlockedExample'
 
 /** Everything a field on the form needs, whichever field it is. */
 export interface FormValues {
@@ -115,6 +116,7 @@ function StandardField({
         <div className="space-y-1">
           <p className={labelClass}>{label}</p>
           {help && <p className="text-sm text-slate-600">{help}</p>}
+          {name === 'name_blocked_resume' && <NameBlockedExample />}
         </div>
         <div className="mt-4 space-y-2">
           {filename && (
