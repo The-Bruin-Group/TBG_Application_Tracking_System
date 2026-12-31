@@ -56,7 +56,7 @@ export function MakeupGroupDetails({
   }
 
   return (
-    <div className="space-y-3 border-b border-slate-200 bg-gold-50/50 px-5 py-3">
+    <div className="mt-3 space-y-3 rounded-xl bg-slate-50 px-4 py-3">
       {editing ? (
         // A form, so the browser refuses a half-filled time. Its value reads as
         // blank, which would otherwise save as no time.
@@ -72,7 +72,7 @@ export function MakeupGroupDetails({
             <Button
               type="button"
               size="sm"
-              variant="secondary"
+              variant="ghost"
               onClick={() => setEditing(false)}
               disabled={busy}
             >
@@ -90,7 +90,7 @@ export function MakeupGroupDetails({
             {group.location ?? 'Place not set'}
           </p>
           {canEdit && (
-            <Button size="sm" variant="secondary" onClick={startEditing} disabled={busy}>
+            <Button size="sm" variant="ghost" onClick={startEditing} disabled={busy}>
               Edit time and place
             </Button>
           )}
@@ -98,12 +98,12 @@ export function MakeupGroupDetails({
       )}
       {error && <p className="text-sm text-danger-fg">{error}</p>}
       {canEdit && !editing && !group.scheduled_at && (
-        <p className="text-xs text-slate-600">
+        <p className="text-sm text-slate-600">
           Set a time so no-shows can be cleared and graders are sent here by &ldquo;Next group&rdquo;.
         </p>
       )}
       {group.hosts.length === 0 && (
-        <p className="text-xs text-slate-600">
+        <p className="text-sm text-slate-600">
           Best hosted by someone who also graded a regular group. Scores are adjusted for harsh and
           easy graders, and that only works when a grader has seen both.
         </p>

@@ -153,7 +153,7 @@ export default function Sessions() {
           <EmptyState title="No sessions yet" hint="Add the first one above, then open sign-up." />
         </Card>
       ) : (
-        <div className={`grid items-start gap-6 ${unsigned.length > 0 ? 'xl:grid-cols-[minmax(0,1fr)_400px]' : ''}`}>
+        <div className={`grid grid-cols-1 items-start gap-6 ${unsigned.length > 0 ? 'xl:grid-cols-[minmax(0,1fr)_400px]' : ''}`}>
           <div className="space-y-6">
             {days.map(([day, daySessions]) => (
               <Card key={day} className="px-7 py-6">

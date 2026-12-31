@@ -30,6 +30,7 @@ import { MOBILE_QUERY, useMediaQuery } from '../lib/useMediaQuery'
 import { matchesPerson } from '../lib/personSearch'
 import Outcome from '../components/Outcome'
 import { Avatar, Chip, EmptyState, SearchBox, Skeleton } from '../components/ui'
+import { people } from '../lib/people'
 
 const TABS: RosterTab[] = ['all', ...COHORT_STAGES]
 
@@ -497,7 +498,6 @@ function Roster({
     }
   }
 
-  const people = (n: number) => `${n} ${n === 1 ? 'person' : 'people'}`
   const narrowed = query.trim() !== '' || activeChips.length > 0
   const empty = (
     <EmptyState

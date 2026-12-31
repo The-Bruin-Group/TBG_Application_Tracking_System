@@ -233,7 +233,7 @@ const draw = (browser: Browser, people: number) => as(browser, season.admin, '/g
 /** An admin checks the hero in at the door; the rest are checked in directly. */
 async function checkIn(browser: Browser, stage: Round, people: Person[]) {
   await as(browser, season.admin, '/check-in', async (page) => {
-    await page.getByPlaceholder('Search name, email, or major...').fill(hero.name)
+    await page.getByRole('searchbox', { name: 'Search the list' }).fill(hero.name)
     await page.getByRole('button', { name: 'Check in', exact: true }).click()
     await expect(page.getByText('Checked in', { exact: true }).first()).toBeVisible()
   })

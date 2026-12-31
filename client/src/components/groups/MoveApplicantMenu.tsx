@@ -8,7 +8,7 @@ import {
 } from '../../lib/groupMoves'
 import type { ApplicantPool } from '../../types'
 import { GROUP_POOL_LABELS } from '../../types'
-import { ArrowRightIcon } from '../icons'
+import { buttonClass } from '../ui'
 import { useDismiss } from '../useDismiss'
 
 /** w-72, in px — the placement maths needs the number the class encodes. */
@@ -163,10 +163,9 @@ export function MoveApplicantMenu({
         aria-haspopup="menu"
         aria-expanded={open}
         aria-label={`Move ${applicantName} to another group`}
-        className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-card px-2 py-1 text-xs font-semibold text-slate-600 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-45 cursor-pointer"
+        className={buttonClass('ghost', 'sm')}
       >
         {busy ? 'Moving…' : label}
-        <ArrowRightIcon className="h-3 w-3 text-slate-500" />
       </button>
 
       {open && pos && createPortal(
@@ -181,11 +180,11 @@ export function MoveApplicantMenu({
             maxHeight: pos.maxHeight,
             width: MENU_WIDTH,
           }}
-          className="z-50 flex max-w-[calc(100vw-1rem)] flex-col overflow-hidden rounded-xl border border-slate-200 bg-card shadow-lg"
+          className="z-50 flex max-w-[calc(100vw-1rem)] flex-col overflow-hidden rounded-xl bg-menu shadow-lg ring-1 ring-slate-200"
         >
           <div className="shrink-0 border-b border-slate-100 px-3 py-2">
-            <p className="truncate text-xs font-semibold text-slate-900">{applicantName}</p>
-            <p className="mt-0.5 text-xs text-slate-500">
+            <p className="truncate text-sm font-semibold text-slate-900">{applicantName}</p>
+            <p className="mt-0.5 text-xs text-slate-600">
               Move to · {GROUP_POOL_LABELS[applicantPool]} applicant
             </p>
           </div>
@@ -213,10 +212,10 @@ export function MoveApplicantMenu({
                       className="flex min-w-0 flex-1 items-center justify-between gap-2 px-3 py-2 text-left transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-45 disabled:hover:bg-transparent cursor-pointer"
                     >
                       <span className="min-w-0">
-                        <span className="block truncate text-xs font-medium text-slate-800">
+                        <span className="block truncate text-sm font-medium text-slate-900">
                           {target.label}
                         </span>
-                        <span className="block text-xs text-slate-500">
+                        <span className="block text-xs text-slate-600">
                           {GROUP_POOL_LABELS[target.pool]}
                           {target.crossPool && !target.moveDisabled && (
                             <span className="ml-1 font-semibold text-warning-fg">
@@ -258,7 +257,7 @@ export function MoveApplicantMenu({
                   </div>
 
                   {expanded && (
-                    <ul role="group" aria-label={`Swap with someone in ${target.label}`} className="bg-slate-50/70 py-1">
+                    <ul role="group" aria-label={`Swap with someone in ${target.label}`} className="bg-slate-50 py-1">
                       {target.swapTargets.map((partner) => (
                         <li key={partner.applicationId}>
                           <button
@@ -272,7 +271,7 @@ export function MoveApplicantMenu({
                             className="flex w-full items-center justify-between gap-2 py-1.5 pl-7 pr-3 text-left transition hover:bg-slate-100 cursor-pointer"
                           >
                             <span className="min-w-0">
-                              <span className="block truncate text-xs text-slate-800">
+                              <span className="block truncate text-sm text-slate-900">
                                 {partner.fullName}
                               </span>
                               {dirtiesAPool(target, partner.applicationId) && (

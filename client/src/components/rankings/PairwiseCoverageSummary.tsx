@@ -1,8 +1,7 @@
 import type { ReactNode } from 'react'
 import type { PairwiseAssignmentSummary } from '../../types'
 import { Button, Card, Meter } from '../ui'
-
-const people = (n: number) => `${n} ${n === 1 ? 'person' : 'people'}`
+import { people } from '../../lib/people'
 
 /** Whether everyone can be ranked yet, and in plain words what is missing if not. */
 export function coverageVerdict(summary: PairwiseAssignmentSummary) {

@@ -28,13 +28,13 @@ export function MissedCandidatesNotice({ cycleId, stage }: { cycleId: string; st
 
   if (eligible.isError || attendance.isError || makeups.isError) {
     return (
-      <p className="mt-2 text-xs text-danger-fg">
+      <p className="mt-2 text-sm text-danger-fg">
         Couldn&rsquo;t check who missed this round. Look at the Groups screen before moving on.
       </p>
     )
   }
   const missed = missedCandidates(eligible.data, attendance.data, makeups.data)
-  if (!missed) return <p className="mt-2 text-xs text-slate-500">Checking who missed this round…</p>
+  if (!missed) return <p className="mt-2 text-sm text-slate-600">Checking who missed this round…</p>
 
   const { waiting, unresolved } = missed
   const total = waiting.length + unresolved.length
@@ -42,7 +42,7 @@ export function MissedCandidatesNotice({ cycleId, stage }: { cycleId: string; st
 
   const names = (list: { full_name: string }[]) => list.map((a) => a.full_name).join(', ')
   return (
-    <div className="mt-2 rounded-lg border border-warning/30 bg-warning-bg/60 px-3 py-2 text-xs text-slate-700">
+    <div className="mt-2 rounded-xl bg-warning-bg px-4 py-3 text-sm text-slate-900">
       <p className="font-semibold">
         {total} candidate{total === 1 ? '' : 's'} never checked in
       </p>

@@ -27,8 +27,8 @@ export function UnplacedPeople({
       </h2>
       <ul className="mt-1.5 divide-y divide-slate-100 text-sm">
         {people.map((person) => (
-          <li key={person.application_id} className="flex flex-wrap items-center justify-between gap-2 py-3">
-            <span className="min-w-0">
+          <li key={person.application_id} className="flex items-center justify-between gap-3 py-3">
+            <span className="min-w-0 wrap-anywhere">
               <span className="block font-semibold text-slate-900">{person.full_name}</span>
               <span className="block truncate text-slate-600">{person.email}</span>
             </span>
@@ -38,6 +38,7 @@ export function UnplacedPeople({
               slots={slots}
               disabled={disabled}
               onPick={(id) => onPick(person, id)}
+              className="w-36 shrink-0"
             />
           </li>
         ))}

@@ -7,6 +7,8 @@ import { Card, EmptyState, Spinner, Tag } from '../ui'
 
 interface RankedRow {
   app: Application
+  /** Null for someone nobody has scored, who has no rank either. */
+  mean?: number | null
 }
 
 const strong = (text: ReactNode) => <span className="font-semibold text-slate-900">{text}</span>
@@ -42,7 +44,7 @@ function RankingsTable<Row extends RankedRow>({
             <PersonCell name={app.full_name} detail={`${app.major} · ${app.grad_year}`} photo={app.headshot_thumb_url} />
           ),
         },
-        { key: 'rank', label: 'Rank', numeric: true, cell: (_, i) => strong(i + 1) },
+        { key: 'rank', label: 'Rank', numeric: true, cell: ({ mean }, i) => (mean === null ? '–' : strong(i + 1)) },
         { key: 'year', label: 'Year', cell: ({ app }) => (app.cohort ? GRADE_COHORT_LABELS[app.cohort] : '–') },
         ...numbers,
         { key: 'decision', label: 'Decision', cell: ({ app }) => <Outcome app={app} tab={stage} /> },

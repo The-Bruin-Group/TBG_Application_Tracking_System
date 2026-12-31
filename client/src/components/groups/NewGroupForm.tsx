@@ -44,7 +44,7 @@ export function NewGroupForm({
   }
 
   return (
-    <Card className="px-5 py-4">
+    <Card className="px-7 py-6">
       <form onSubmit={handleSubmit} className="space-y-4">
         <h2 className="text-base font-semibold text-slate-900">New group</h2>
         <ApplicantPicker
@@ -56,10 +56,10 @@ export function NewGroupForm({
         />
         {error && <p className="text-sm text-danger-fg">{error}</p>}
         <div className="flex justify-end gap-2">
-          <Button type="button" variant="secondary" size="sm" onClick={onCancel} disabled={saving}>
+          <Button type="button" variant="ghost" onClick={onCancel} disabled={saving}>
             Cancel
           </Button>
-          <Button type="submit" size="sm" disabled={saving || selected.length === 0}>
+          <Button type="submit" disabled={saving || selected.length === 0}>
             {saving ? 'Creating…' : 'Create group'}
           </Button>
         </div>

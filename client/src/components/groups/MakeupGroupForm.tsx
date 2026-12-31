@@ -53,7 +53,7 @@ export function MakeupGroupForm({
   }
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-4 border-b border-slate-200 px-5 py-4">
+    <form onSubmit={handleSubmit} className="mt-4 space-y-4 border-t border-slate-100 pt-4">
       <ApplicantPicker
         legend="Who is it for?"
         applicants={applicants}
@@ -73,10 +73,10 @@ export function MakeupGroupForm({
       {error && <p className="text-sm text-danger-fg">{error}</p>}
 
       <div className="flex justify-end gap-2">
-        <Button type="button" variant="secondary" size="sm" onClick={onCancel} disabled={saving}>
+        <Button type="button" variant="ghost" onClick={onCancel} disabled={saving}>
           Cancel
         </Button>
-        <Button type="submit" size="sm" disabled={saving || selected.length === 0}>
+        <Button type="submit" disabled={saving || selected.length === 0}>
           {saving ? 'Creating…' : 'Create make-up group'}
         </Button>
       </div>

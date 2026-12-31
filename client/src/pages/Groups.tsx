@@ -21,14 +21,15 @@ import {
   EmptyState,
   LoadError,
   LoadWarning,
-  NumberField,
+  SectionHeading,
   Spinner,
+  Tag,
 } from '../components/ui'
-import { CheckIcon } from '../components/icons'
+import { ActionMessage } from '../components/ActionMessage'
 import { MakeupGroupDetails } from '../components/groups/MakeupGroupDetails'
 import { MakeupGroupForm } from '../components/groups/MakeupGroupForm'
-import { SessionDraw } from '../components/groups/SessionDraw'
-import { isSessionStage } from '../api/sessions'
+import { GroupCount, SessionDraw } from '../components/groups/SessionDraw'
+import { isSessionStage, type RoundSession } from '../api/sessions'
 import { NewGroupForm } from '../components/groups/NewGroupForm'
 import { MoveApplicantMenu } from '../components/groups/MoveApplicantMenu'
 import { countSeatedNoShows, type MoveTargetGroup } from '../lib/groupMoves'
@@ -36,7 +37,7 @@ import { failedLoads } from '../lib/failedLoads'
 import { confirmingNotes } from '../lib/confirmingNotes'
 import { interviewDay, interviewShortTime, interviewTimeRange } from '../lib/interviews'
 import { pageTitle } from '../lib/pageTitles'
-import { planGroups } from '../lib/groupPlan'
+import { planGroups, planSummary } from '../lib/groupPlan'
 import { checkInTimes, isUpcomingGroup, MAKEUP_STAGES } from '../lib/makeups'
 import { useCycle } from '../context/CycleContext'
 import { useAuthedSession } from '../context/SessionContext'
@@ -49,8 +50,12 @@ import {
   type RoundPhase,
   type Stage,
 } from '../types'
+import { people } from '../lib/people'
 
 const GROUPABLE_STAGES: Stage[] = ['coffee_chat', 'group_showcase']
+
+const aboutMember = (m: PnmGroupMember) =>
+  `${GRADE_COHORT_LABELS[m.cohort as GradeCohort]} · ${m.majors ?? 'Undeclared'} · ${m.grad_year}`
 
 export default function Groups() {
   const { role, user } = useAuthedSession()
@@ -142,6 +147,8 @@ export default function Groups() {
     [groups],
   )
 
+  const groupableById = useMemo(() => new Map((groupable ?? []).map((p) => [p.application_id, p])), [groupable])
+
   const groupedAppIds = useMemo(
     () => new Set((groups ?? []).flatMap((g) => g.members.map((m) => m.application_id))),
     [groups],
@@ -222,7 +229,7 @@ export default function Groups() {
       setWantedGroups(null)
       await refreshGroups()
     } catch (err) {
-      setMessage(err instanceof Error ? err.message : 'Failed to generate groups.')
+      setMessage(err instanceof Error ? err.message : 'Could not draw the groups.')
     } finally {
       setGenerating(false)
     }
@@ -243,12 +250,12 @@ export default function Groups() {
       cleared = true
       const result = await generatePnmGroups(cycle.id, stage, count)
       setMessage(
-        `Regenerated ${result.groups_created} groups for ${result.applicants_assigned} applicants.`,
+        `Drew ${result.groups_created} groups again for ${result.applicants_assigned} applicants.`,
       )
       await refreshGroups()
     } catch (err) {
-      const why = err instanceof Error ? err.message : 'Failed to regenerate groups.'
-      setMessage(cleared ? `The old groups were deleted, but new ones weren’t drawn. Generate groups to try again. (${why})` : why)
+      const why = err instanceof Error ? err.message : 'Could not draw the groups again.'
+      setMessage(cleared ? `The old groups were deleted, but new ones weren’t drawn. Draw groups to try again. (${why})` : why)
       // The reset can have gone through even if its answer was lost.
       await refreshGroups()
     } finally {
@@ -405,153 +412,112 @@ export default function Groups() {
 
   const groupRows = groups ?? []
   const isAdmin = role === 'admin'
+  const inSetup = cycle.current_phase === 'setup'
+  const seated = groupRows.reduce((n, g) => n + g.members.length, 0)
+  const undrawn = sessions.filter((s) => s.applicants.length > 0 && !groupRows.some((g) => g.session_id === s.id)).length
+  const grouped = `${people(seated)} in ${groupRows.length} group${groupRows.length === 1 ? '' : 's'}`
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-slate-900">
-            {pageTitle('/groups', stage)}
-          </h1>
-          <p className="mt-1 text-sm text-slate-500">
-            {!isAdmin
-              ? 'Choose a group to host it and grade its applicants.'
-              : bySession
-                ? 'Draw each session’s groups. A group made by hand meets in the session its people picked.'
-                : 'Drawn groups keep Freshman and Sophomore+ apart, unless there are only one or two of either. You can also make groups by hand, then draw the rest.'}
-          </p>
-        </div>
-        {isAdmin && (
-          <div className="flex flex-wrap items-center justify-end gap-2">
-            {!bySession && plan && cycle.current_phase === 'setup' && (
-              <label className="flex items-center gap-2 text-xs font-medium text-slate-600">
-                Groups to generate
-                <NumberField
-                  min={plan.min}
-                  max={plan.max}
-                  value={plan.groups}
-                  onChange={setWantedGroups}
-                  disabled={generating}
-                  className="w-16 rounded-lg border border-slate-300 bg-field px-2.5 py-1.5 text-sm text-slate-800 outline-none transition focus:border-bruin-800 focus:ring-1 focus:ring-bruin-800"
-                />
-              </label>
-            )}
-            {/* Disabled until attendance has loaded and someone is actually
-                missing: before check-in opens this would empty the round, and
-                the server refuses that case outright too. */}
-            {groupRows.length > 0 && canMove && (
-              <Button
-                variant="secondary"
-                onClick={handleClearNoShows}
-                disabled={generating || !seatedNoShowCount}
-                title={
-                  seatedNoShowCount === null
-                    ? 'Waiting for check-in data'
-                    : seatedNoShowCount === 0
-                      ? 'Everyone in a group has checked in'
-                      : undefined
-                }
-              >
-                {seatedNoShowCount
-                  ? `Clear ${seatedNoShowCount} no-show${seatedNoShowCount === 1 ? '' : 's'}`
-                  : 'Clear no-shows'}
-              </Button>
-            )}
-            {canMove && ungrouped.length > 0 && !addingGroup && (
-              <Button variant="secondary" onClick={() => setAddingGroup(true)} disabled={generating}>
-                New group
-              </Button>
-            )}
-            {/* The draw only runs in setup. */}
-            {!bySession && groupRows.length > 0 && ungrouped.length > 0 && cycle.current_phase === 'setup' && !confirmingReset && (
-              <Button onClick={handleGenerate} disabled={generating}>
-                {generating ? 'Generating...' : `Group the remaining ${ungrouped.length}`}
-              </Button>
-            )}
-            {bySession ? null : groupRows.length === 0 ? (
-              <Button onClick={handleGenerate} disabled={generating}>
-                {generating ? 'Generating...' : 'Generate groups'}
-              </Button>
-            ) : confirmingReset ? (
-              <>
-                <Button variant="danger" size="sm" onClick={handleRegenerate} disabled={generating}>
-                  {generating ? 'Regenerating…' : 'Confirm reshuffle'}
+      <SectionHeading
+        title={pageTitle('/groups', stage)!}
+        subtitle={
+          !isAdmin
+            ? 'Host a group to score its applicants.'
+            : undrawn > 0
+              ? `${grouped}, ${undrawn} session${undrawn === 1 ? '' : 's'} still to draw`
+              : grouped
+        }
+        action={
+          isAdmin && (
+            <div className="flex flex-wrap items-center gap-2 sm:justify-end">
+              {/* Disabled until attendance has loaded and someone is actually
+                  missing: before check-in opens this would empty the round, and
+                  the server refuses that case outright too. */}
+              {groupRows.length > 0 && canMove && (
+                <Button
+                  variant="ghost"
+                  onClick={handleClearNoShows}
+                  disabled={generating || !seatedNoShowCount}
+                  title={
+                    seatedNoShowCount === null
+                      ? 'Waiting for check-in data'
+                      : seatedNoShowCount === 0
+                        ? 'Everyone in a group has checked in'
+                        : undefined
+                  }
+                >
+                  {seatedNoShowCount
+                    ? `Clear ${seatedNoShowCount} no-show${seatedNoShowCount === 1 ? '' : 's'}`
+                    : 'Clear no-shows'}
                 </Button>
+              )}
+              {canMove && ungrouped.length > 0 && !addingGroup && (
+                <Button variant="secondary" onClick={() => setAddingGroup(true)} disabled={generating}>
+                  New group
+                </Button>
+              )}
+              {!bySession && plan && inSetup && <GroupCount plan={plan} onChange={setWantedGroups} disabled={generating} />}
+              {/* The draw only runs in setup. */}
+              {!bySession && groupRows.length > 0 && ungrouped.length > 0 && inSetup && !confirmingReset && (
+                <Button onClick={handleGenerate} disabled={generating}>
+                  {generating ? 'Drawing…' : `Group the remaining ${ungrouped.length}`}
+                </Button>
+              )}
+              {bySession ? null : groupRows.length === 0 ? (
+                <Button onClick={handleGenerate} disabled={generating}>
+                  {generating ? 'Drawing…' : 'Draw groups'}
+                </Button>
+              ) : confirmingReset ? (
+                <>
+                  <Button variant="danger" onClick={handleRegenerate} disabled={generating}>
+                    {generating ? 'Drawing…' : 'Delete and draw again'}
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    onClick={() => {
+                      setConfirmingReset(false)
+                      setWantedGroups(null)
+                    }}
+                    disabled={generating}
+                  >
+                    Cancel
+                  </Button>
+                </>
+              ) : (
                 <Button
                   variant="secondary"
-                  size="sm"
                   onClick={() => {
-                    setConfirmingReset(false)
+                    setConfirmingReset(true)
                     setWantedGroups(null)
                   }}
-                  disabled={generating}
+                  // The draw itself only runs in setup, so past it this would
+                  // delete every group and then fail to replace them.
+                  disabled={generating || !inSetup}
+                  title={inSetup ? undefined : 'Groups can only be redrawn during setup'}
                 >
-                  Cancel
+                  Draw again
                 </Button>
-              </>
-            ) : (
-              <Button
-                variant="secondary"
-                onClick={() => {
-                  setConfirmingReset(true)
-                  setWantedGroups(null)
-                }}
-                // The draw itself only runs in setup, so past it this would
-                // delete every group and then fail to replace them.
-                disabled={generating || cycle.current_phase !== 'setup'}
-                title={
-                  cycle.current_phase !== 'setup'
-                    ? 'Groups can only be redrawn during setup'
-                    : undefined
-                }
-              >
-                Regenerate groups
-              </Button>
-            )}
-            {!bySession && plan && cycle.current_phase === 'setup' && (
-              <p className="w-full text-right text-xs text-slate-500">
-                {plan.pools
-                  .map(
-                    (p) =>
-                      `${p.groups} ${GROUP_POOL_LABELS[p.pool]} group${p.groups === 1 ? '' : 's'} of ${p.smallest === p.largest ? p.largest : `${p.smallest}–${p.largest}`}`,
-                  )
-                  .join(', ')}
-              </p>
-            )}
-          </div>
-        )}
-      </div>
+              )}
+            </div>
+          )
+        }
+      />
+
+      {isAdmin && !bySession && plan && inSetup && <p className="text-sm text-slate-600">{planSummary(plan)}</p>}
 
       {confirmingReset && (
-        <Card className="border-danger/30 bg-danger-bg/40 px-4 py-3">
-          <p className="text-sm text-slate-700">
-            This deletes the current {STAGE_LABELS[stage]} groups and reshuffles everyone,
-            including groups you made by hand and anyone in a make-up group. Members who claimed
-            groups will need to re-claim, and their grading assignments are cleared —{' '}
-            <span className="font-semibold">already-submitted grades are kept.</span>
-          </p>
-        </Card>
+        <p className="rounded-xl bg-danger-bg px-5 py-3 text-sm text-danger-fg">
+          This deletes the current {STAGE_LABELS[stage]} groups and reshuffles everyone, including groups you made by hand
+          and anyone in a make-up group. Members who host groups will need to host again, and their grading assignments are
+          cleared. <span className="font-semibold">Grades already submitted are kept.</span>
+        </p>
       )}
 
-      {(message || error) && (
-        <Card className="px-4 py-3">
-          <p className="text-sm text-slate-700">{message ?? error}</p>
-        </Card>
-      )}
+      {(message || error) && <ActionMessage text={message ?? error!} failed={!message} />}
 
       {failedLoads([attendanceLoad]).length > 0 && (
         <LoadWarning onRetry={() => void attendanceLoad.refetch()}>Couldn’t load who has checked in.</LoadWarning>
-      )}
-
-      {isAdmin && bySession && (
-        <SessionDraw
-          sessions={sessions}
-          groups={groupRows}
-          groupable={groupable ?? []}
-          checkedInAppIds={checkedInAppIds}
-          canDraw={canMove}
-          onDrawn={handleGroupsChanged}
-        />
       )}
 
       {addingGroup && canMove && ungrouped.length > 0 && (
@@ -590,29 +556,40 @@ export default function Groups() {
         </UnassignedCard>
       )}
 
-      {groupRows.length === 0 ? (
-        <Card className="p-8">
+      {groupRows.length === 0 && !(isAdmin && bySession) && (
+        <Card>
           <EmptyState
             title="No groups yet"
             hint={
               isAdmin
-                ? bySession
-                  ? 'Draw each session’s groups above, once enough people have signed up.'
-                  : 'Generate groups once the applicants for this round are ready.'
-                : 'Groups will appear here once an admin generates them.'
+                ? 'Draw groups once the applicants for this round are ready.'
+                : 'Groups will appear here once an admin draws them.'
             }
           />
         </Card>
-      ) : (
-        groupsBySession(groupRows).map((section) => (
-          <section key={section.key} className="space-y-3">
-            {section.title && (
-              <h2 className="text-sm font-semibold text-slate-900">
-                {section.title}
-                {section.location && <span className="font-normal text-slate-500"> · {section.location}</span>}
-              </h2>
-            )}
-            <div className="grid items-start gap-4 xl:grid-cols-2">
+      )}
+
+      {groupsBySession(groupRows, isAdmin ? sessions : []).map((section) => (
+        <section key={section.key} className="space-y-4">
+          {section.session ? (
+            <SessionDraw
+              session={section.session}
+              groups={section.groups}
+              people={section.session.applicants.flatMap((a) => groupableById.get(a.application_id) ?? [])}
+              checkedInAppIds={checkedInAppIds}
+              canDraw={canMove}
+              onDrawn={handleGroupsChanged}
+            />
+          ) : (
+            section.title && (
+              <div>
+                <h2 className="text-xl font-semibold text-slate-900">{section.title}</h2>
+                {section.location && <p className="text-sm text-slate-700">{section.location}</p>}
+              </div>
+            )
+          )}
+          {section.groups.length > 0 && (
+            <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-2">
               {section.groups.map((group) => (
                 <GroupCard
                   key={group.id}
@@ -636,16 +613,35 @@ export default function Groups() {
                 />
               ))}
             </div>
-          </section>
-        ))
+          )}
+        </section>
+      ))}
+
+      {isAdmin && (
+        <p className="text-sm text-slate-600">
+          Freshmen stay apart from everyone else, unless there are only one or two of either.
+          {bySession && ' Once a session is drawn, applicants can’t join or leave it themselves. A group made by hand meets in the session its people picked.'}
+        </p>
       )}
     </div>
   )
 }
 
+interface GroupSection {
+  key: string
+  title: string | null
+  location: string | null
+  groups: PnmGroup[]
+  /** Set for admins, who draw from the heading. */
+  session?: RoundSession
+}
+
 /** Groups under the session they meet in, in time order; ones with no session last, under no heading. */
-function groupsBySession(groups: PnmGroup[]) {
-  const sections = new Map<string, { key: string; title: string | null; location: string | null; groups: PnmGroup[] }>()
+function groupsBySession(groups: PnmGroup[], sessions: RoundSession[]) {
+  // An admin's sessions are listed before they have groups, since that is where they are drawn.
+  const sections = new Map<string, GroupSection>(
+    sessions.map((session) => [session.id, { key: session.id, title: null, location: null, groups: [], session }]),
+  )
   for (const group of groups) {
     const key = group.session_id ?? 'none'
     const section = sections.get(key) ?? {
@@ -709,43 +705,27 @@ function GroupCard({
   ).length
 
   return (
-    <Card className="overflow-hidden">
-      <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-200 px-5 py-4">
+    <Card className="px-7 py-6">
+      <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <div className="flex items-center gap-2">
-            <h2 className="text-base font-semibold text-slate-900">{group.label}</h2>
-            <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-600">
-              {GROUP_POOL_LABELS[group.pool]}
-            </span>
-            {group.is_makeup && (
-              <span className="rounded-full bg-gold-100 px-2 py-0.5 text-xs font-semibold text-gold-700">
-                Make-up
-              </span>
-            )}
-          </div>
-          <p className="mt-1 text-xs text-slate-500">
-            {group.members.length} applicant{group.members.length === 1 ? '' : 's'}
-            {checkedInAppIds && (
-              <span className="tabular font-medium text-success-fg ml-1.5">
-                ({checkedInCount} checked in)
-              </span>
-            )}
-            {group.hosts.length > 0 && (
-              <span className="ml-1.5 text-slate-500">
-                · <span className="font-semibold text-slate-700">{group.hosts.length}</span> active grader{group.hosts.length === 1 ? '' : 's'}
-              </span>
-            )}
+          <h3 className="flex flex-wrap items-center gap-2 text-xl font-semibold text-slate-900">
+            {group.label}
+            {group.is_makeup && <Tag>Make-up</Tag>}
+          </h3>
+          <p className="text-sm text-slate-700">
+            {GROUP_POOL_LABELS[group.pool]} · {group.members.length} applicant{group.members.length === 1 ? '' : 's'}
+            {checkedInAppIds && `, ${checkedInCount} checked in`}
           </p>
         </div>
         <div className="flex gap-2">
           {canMove && group.members.length === 0 && (
-            <Button size="sm" variant="danger" onClick={onDelete} disabled={deleting || busy}>
+            <Button size="sm" variant="dangerOutline" onClick={onDelete} disabled={deleting || busy}>
               {deleting ? 'Deleting…' : 'Delete group'}
             </Button>
           )}
           {canChoose && (
-            <Button size="sm" variant={chosen ? 'secondary' : 'primary'} onClick={onChoose} disabled={busy || deleting}>
-              {busy ? 'Opening...' : chosen ? 'Open group' : 'Choose group'}
+            <Button size="sm" variant={chosen ? 'primary' : 'secondary'} onClick={onChoose} disabled={busy || deleting}>
+              {busy ? 'Opening…' : chosen ? 'Open group' : 'Host this group'}
             </Button>
           )}
         </div>
@@ -755,7 +735,7 @@ function GroupCard({
         <MakeupGroupDetails group={group} canEdit={canMove} onChanged={onMakeupChanged} />
       )}
 
-      <ul className="divide-y divide-slate-100">
+      <ul className="mt-2 divide-y divide-slate-100">
         {group.members.map((member) => {
           // Clicking the person opens their actions. Offered only for someone
           // who has NOT checked in, and only once attendance has loaded —
@@ -767,19 +747,16 @@ function GroupCard({
 
           const details = (
             <>
-              <p className="truncate text-sm font-medium text-slate-900">{member.full_name}</p>
-              <p className="text-xs text-slate-500">
-                {member.majors ?? 'Undeclared'} · Class of {member.grad_year}
-              </p>
+              <p className="truncate text-sm font-semibold text-slate-900">{member.full_name}</p>
+              <p className="text-sm text-slate-600">{aboutMember(member)}</p>
             </>
           )
 
           return (
-            <li key={member.application_id} className="px-5 py-3">
+            <li key={member.application_id} className="py-3">
               <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
               <Avatar
                 name={member.full_name}
-                size="sm"
                 headshotUrl={stageRevealsIdentity(group.stage) ? member.headshot_thumb_url : undefined}
               />
               {removable ? (
@@ -805,10 +782,7 @@ function GroupCard({
                   wraps to its own line, indented past the avatar to stay read as
                   part of the same person. It only rides alongside the name once
                   there is room for it. */}
-              <div className="flex w-full shrink-0 flex-wrap items-center gap-2 pl-11 sm:w-auto sm:pl-0">
-                <span className="rounded-full bg-bruin-50 px-2 py-0.5 text-xs font-semibold text-bruin-700">
-                  {GRADE_COHORT_LABELS[member.cohort as GradeCohort]}
-                </span>
+              <div className="flex w-full shrink-0 flex-wrap items-center gap-2 pl-12 sm:w-auto sm:pl-0">
                 {checkedInAppIds && (
                   <AttendanceBadge
                     checkedIn={checkedInAppIds.has(member.application_id)}
@@ -831,8 +805,8 @@ function GroupCard({
               </div>
 
               {confirming && (
-                <div className="mt-2 flex flex-wrap items-center justify-end gap-2 rounded-lg border border-warning/30 bg-warning-bg/60 px-3 py-2 sm:ml-11">
-                  <p className="min-w-0 flex-1 text-xs text-slate-700">
+                <div className="mt-2 flex flex-wrap items-center justify-end gap-2 rounded-xl bg-warning-bg px-4 py-3 sm:ml-12">
+                  <p className="min-w-0 flex-1 text-sm text-slate-900">
                     <span className="font-semibold">{member.full_name}</span>{' '}
                     {upcoming ? 'hasn’t checked in yet.' : 'never checked in.'}
                     Take them out of {group.label}? They stay in the round, and can be placed
@@ -840,7 +814,7 @@ function GroupCard({
                   </p>
                   <Button
                     size="sm"
-                    variant="secondary"
+                    variant="ghost"
                     onClick={() => setConfirmingRemoveId(null)}
                     disabled={movingAppId === member.application_id}
                   >
@@ -864,17 +838,11 @@ function GroupCard({
         })}
       </ul>
 
-      {group.hosts.length > 0 && (
-        <div className="border-t border-slate-200 bg-slate-50 px-5 py-3">
-          <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-500">
-            <span className="h-1.5 w-1.5 rounded-full bg-success animate-pulse" />
-            <span>Actively grading</span>
-          </div>
-          <p className="mt-1 text-sm font-medium text-slate-700">
-            {group.hosts.map((host) => host.full_name).join(', ')}
-          </p>
-        </div>
-      )}
+      <p className="mt-3 text-sm text-slate-600">
+        {group.hosts.length === 0
+          ? 'No hosts yet'
+          : `Hosts: ${group.hosts.map((host) => (host.member_id === currentUserId ? 'you' : host.full_name)).join(', ')}`}
+      </p>
     </Card>
   )
 }
@@ -909,57 +877,45 @@ function UnassignedCard({
   children?: ReactNode
 }) {
   return (
-    <Card className="overflow-hidden border-gold-300/60">
-      <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-200 bg-gold-50/50 px-5 py-4">
+    <Card className="px-7 py-6">
+      <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0 flex-1">
-          <h2 className="text-base font-semibold text-slate-900">
-            Not in a group ({applicants.length})
+          <h2 className="text-xl font-semibold text-slate-900">
+            {people(applicants.length)} {applicants.length === 1 ? 'isn’t' : 'aren’t'} in a group
           </h2>
-          <p className="mt-1 text-xs text-slate-600">
-            In {STAGE_LABELS[stage]} but not in a group yet, or taken out of one. Place them in a
-            group without reshuffling the round.
+          <p className="text-sm text-slate-700">
+            They’re in {STAGE_LABELS[stage]}. Placing them won’t reshuffle anyone else.
           </p>
         </div>
         {onAddMakeup && (
-          <Button size="sm" onClick={onAddMakeup}>
+          <Button variant="secondary" size="sm" onClick={onAddMakeup}>
             Add make-up group
           </Button>
         )}
       </div>
       {children}
 
-      <ul className="divide-y divide-slate-100">
+      <ul className="mt-2 divide-y divide-slate-100">
         {applicants.map((applicant) => (
-          <li
-            key={applicant.application_id}
-            className="flex flex-wrap items-center gap-x-3 gap-y-2 px-5 py-3"
-          >
+          <li key={applicant.application_id} className="flex items-center gap-3 py-3">
             <Avatar
               name={applicant.full_name}
-              size="sm"
               headshotUrl={stageRevealsIdentity(stage) ? applicant.headshot_thumb_url : undefined}
             />
-            <div className="min-w-0 flex-1">
-              <p className="truncate text-sm font-medium text-slate-900">{applicant.full_name}</p>
-              <p className="text-xs text-slate-500">
-                {applicant.majors ?? 'Undeclared'} · Class of {applicant.grad_year}
-              </p>
+            <div className="min-w-0 flex-1 text-sm">
+              <p className="truncate font-semibold text-slate-900">{applicant.full_name}</p>
+              <p className="text-slate-600">{aboutMember(applicant)}</p>
             </div>
-            <div className="flex w-full shrink-0 flex-wrap items-center gap-2 pl-11 sm:w-auto sm:pl-0">
-              <span className="rounded-full bg-bruin-50 px-2 py-0.5 text-xs font-semibold text-bruin-700">
-                {GRADE_COHORT_LABELS[applicant.cohort as GradeCohort]}
-              </span>
-              <MoveApplicantMenu
-                applicantName={applicant.full_name}
-                applicantPool={applicant.pool}
-                applicationId={applicant.application_id}
-                currentGroupId={null}
-                groups={moveTargets}
-                busy={movingAppId === applicant.application_id}
-                onMove={(toGroupId) => onMove(applicant.application_id, toGroupId)}
-                label="Place"
-              />
-            </div>
+            <MoveApplicantMenu
+              applicantName={applicant.full_name}
+              applicantPool={applicant.pool}
+              applicationId={applicant.application_id}
+              currentGroupId={null}
+              groups={moveTargets}
+              busy={movingAppId === applicant.application_id}
+              onMove={(toGroupId) => onMove(applicant.application_id, toGroupId)}
+              label="Place"
+            />
           </li>
         ))}
       </ul>
@@ -973,26 +929,6 @@ function UnassignedCard({
  * green Present, red Not Present — and it stays that way through deliberation.
  */
 function AttendanceBadge({ checkedIn, decided }: { checkedIn: boolean; decided: boolean }) {
-  if (checkedIn) {
-    return (
-      <span className="inline-flex items-center gap-1 rounded-full bg-success-bg px-2 py-0.5 text-xs font-semibold text-success-fg ring-1 ring-inset ring-success">
-        <CheckIcon className="h-3 w-3" />
-        {decided ? 'Present' : 'Checked in'}
-      </span>
-    )
-  }
-  if (decided) {
-    return (
-      <span className="inline-flex items-center gap-1 rounded-full bg-danger-bg px-2 py-0.5 text-xs font-semibold text-danger-fg ring-1 ring-inset ring-danger/40">
-        <span className="h-1.5 w-1.5 rounded-full bg-danger" />
-        Not Present
-      </span>
-    )
-  }
-  return (
-    <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-500">
-      <span className="h-1.5 w-1.5 rounded-full bg-slate-400" />
-      Not checked in
-    </span>
-  )
+  if (checkedIn) return <Tag tone="good">{decided ? 'Present' : 'Checked in'}</Tag>
+  return decided ? <Tag tone="bad">Not present</Tag> : <span className="text-xs text-slate-600">Not checked in</span>
 }

@@ -2,56 +2,12 @@ import { useState } from 'react'
 import { drawSessionGroups, type PnmGroup, type PnmGroupMember } from '../../api/groups'
 import type { RoundSession } from '../../api/sessions'
 import { confirmingNotes } from '../../lib/confirmingNotes'
-import { planGroups } from '../../lib/groupPlan'
+import { planGroups, planSummary, type GroupPlan } from '../../lib/groupPlan'
 import { interviewDay, interviewTimeRange } from '../../lib/interviews'
-import { GROUP_POOL_LABELS } from '../../types'
-import { Button, Card, NumberField } from '../ui'
+import { Button, NumberField, Tag } from '../ui'
 
-/** Draw a round's groups one session at a time (admin). */
+/** A session's time and place, and drawing its groups (admin). The groups themselves go below it. */
 export function SessionDraw({
-  sessions,
-  groups,
-  groupable,
-  checkedInAppIds,
-  canDraw,
-  onDrawn,
-}: {
-  sessions: RoundSession[]
-  groups: PnmGroup[]
-  /** Everyone active in the round, for their pools. */
-  groupable: PnmGroupMember[]
-  /** Null until loaded, when nothing can be redrawn yet. */
-  checkedInAppIds: Set<string> | null
-  /** Setup and grading: a later session is drawn after an earlier one has met. */
-  canDraw: boolean
-  onDrawn: (message: string) => Promise<void>
-}) {
-  const people = new Map(groupable.map((p) => [p.application_id, p]))
-  return (
-    <Card className="px-5 py-4">
-      <h2 className="text-sm font-semibold text-slate-900">Draw groups by session</h2>
-      <p className="mt-0.5 text-xs text-slate-500">
-        Freshman and Sophomore+ stay apart, unless a session has only one or two of either. Once a session is drawn,
-        applicants can’t join or leave it themselves.
-      </p>
-      <ul className="mt-2 divide-y divide-slate-100">
-        {sessions.map((session) => (
-          <SessionDrawRow
-            key={session.id}
-            session={session}
-            groups={groups.filter((g) => g.session_id === session.id)}
-            people={session.applicants.flatMap((a) => people.get(a.application_id) ?? [])}
-            checkedInAppIds={checkedInAppIds}
-            canDraw={canDraw}
-            onDrawn={onDrawn}
-          />
-        ))}
-      </ul>
-    </Card>
-  )
-}
-
-function SessionDrawRow({
   session,
   groups,
   people,
@@ -104,20 +60,18 @@ function SessionDrawRow({
   }
 
   return (
-    <li className="py-3">
-      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+    <div>
+      <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
         <div>
-          <p className="text-sm font-medium text-slate-800">
+          <h2 className="flex flex-wrap items-center gap-2 text-xl font-semibold text-slate-900">
             {when}
-            {session.is_makeup && (
-              <span className="ml-2 rounded-full bg-gold-100 px-2 py-0.5 text-xs font-semibold text-gold-700">Make-up</span>
-            )}
-          </p>
-          <p className="text-xs text-slate-500">
+            {session.is_makeup && <Tag>Make-up</Tag>}
+          </h2>
+          <p className="text-sm text-slate-700">
             {[
               session.location,
               `${people.length} signed up`,
-              drawn && `${groups.length} group${groups.length === 1 ? '' : 's'}`,
+              drawn ? `${groups.length} group${groups.length === 1 ? '' : 's'}` : people.length > 0 && 'not drawn yet',
               drawn && waiting.length > 0 && `${waiting.length} not in a group`,
             ]
               .filter(Boolean)
@@ -125,59 +79,59 @@ function SessionDrawRow({
           </p>
         </div>
         {canDraw && people.length > 0 && (
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-3">
             {choosing && plan && (
               <>
-                <label className="flex items-center gap-2 text-xs font-medium text-slate-600">
-                  Groups
-                  <NumberField
-                    min={plan.min}
-                    max={plan.max}
-                    value={plan.groups}
-                    onChange={setWanted}
-                    disabled={busy}
-                    className="w-16 rounded-lg border border-slate-300 bg-field px-2.5 py-1.5 text-sm text-slate-800 outline-none transition focus:border-bruin-800 focus:ring-1 focus:ring-bruin-800"
-                  />
-                </label>
-                <Button size="sm" variant={redrawing ? 'danger' : 'primary'} onClick={draw} disabled={busy} aria-label={`Draw groups for ${when}`}>
-                  {busy ? 'Drawing…' : redrawing ? 'Confirm redraw' : drawn ? `Group the other ${waiting.length}` : 'Draw groups'}
+                <GroupCount plan={plan} onChange={setWanted} disabled={busy} />
+                <Button variant={redrawing ? 'danger' : 'primary'} onClick={draw} disabled={busy} aria-label={`Draw groups for ${when}`}>
+                  {busy ? 'Drawing…' : redrawing ? 'Delete and draw again' : drawn ? `Group the other ${waiting.length}` : 'Draw groups'}
                 </Button>
               </>
             )}
             {drawn && (redrawing || canRedraw) && (
               <Button
-                size="sm"
                 variant="secondary"
                 disabled={busy}
-                aria-label={redrawing ? undefined : `Redraw groups for ${when}`}
+                aria-label={redrawing ? undefined : `Draw groups again for ${when}`}
                 onClick={() => {
                   setRedrawing(!redrawing)
                   setWanted(null)
                   setError(null)
                 }}
               >
-                {redrawing ? 'Cancel' : 'Redraw'}
+                {redrawing ? 'Cancel' : 'Draw again'}
               </Button>
             )}
           </div>
         )}
       </div>
       {canDraw && choosing && plan && (
-        <p className="mt-1.5 text-xs text-slate-500">
-          {redrawing && 'This deletes the session’s groups, hosts and grading assignments and starts over. It would make '}
-          {plan.pools
-            .map(
-              (p) =>
-                `${p.groups} ${GROUP_POOL_LABELS[p.pool]} group${p.groups === 1 ? '' : 's'} of ${p.smallest === p.largest ? p.largest : `${p.smallest}–${p.largest}`}`,
-            )
-            .join(', ')}
+        <p className="mt-1.5 text-sm text-slate-600">
+          {redrawing && 'This deletes the session’s groups, hosts and grading assignments and starts over. '}
+          {planSummary(plan)}
         </p>
       )}
       {error && (
-        <p role="alert" className="mt-1.5 text-xs font-medium text-danger-fg">
+        <p role="alert" className="mt-1.5 text-sm font-medium text-danger-fg">
           {error}
         </p>
       )}
-    </li>
+    </div>
+  )
+}
+
+export function GroupCount({ plan, onChange, disabled }: { plan: GroupPlan; onChange: (groups: number) => void; disabled: boolean }) {
+  return (
+    <label className="flex items-center gap-2 text-sm font-medium text-slate-700">
+      Groups
+      <NumberField
+        min={plan.min}
+        max={plan.max}
+        value={plan.groups}
+        onChange={onChange}
+        disabled={disabled}
+        className="h-10 w-16 rounded-lg border border-slate-400 bg-field px-3 text-sm text-slate-900"
+      />
+    </label>
   )
 }

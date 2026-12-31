@@ -1,4 +1,4 @@
-import type { ApplicantPool, GroupPool } from '../types'
+import { GROUP_POOL_LABELS, type ApplicantPool, type GroupPool } from '../types'
 import { MAX_GROUP_SIZE } from './groupMoves'
 
 const MIN_GROUP_SIZE = 2
@@ -65,3 +65,12 @@ export function planGroups(people: { pool: ApplicantPool }[], wanted: number | n
     ],
   }
 }
+
+/** What a draw would make, like "Makes 2 Freshman groups of 5–6." */
+export const planSummary = (plan: GroupPlan) =>
+  `Makes ${plan.pools
+    .map(
+      (p) =>
+        `${p.groups} ${GROUP_POOL_LABELS[p.pool]} group${p.groups === 1 ? '' : 's'} of ${p.smallest === p.largest ? p.largest : `${p.smallest}–${p.largest}`}`,
+    )
+    .join(', ')}.`
