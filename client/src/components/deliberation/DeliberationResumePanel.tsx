@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import PdfViewer from '../PdfViewer'
-import { Drawer, Spinner } from '../ui'
+import { Button, Drawer } from '../ui'
 
 /**
  * Whether the dossier offers a resume at all.
@@ -36,13 +36,10 @@ type ViewerState =
 export function DeliberationResumePanel({
   candidateName,
   onOpen,
-  caption = 'The PDF reviewers scored against.',
   title = 'Resume',
 }: {
   candidateName: string
   onOpen: () => Promise<string | null>
-  /** The line under "Resume"; the drawer uses it outside the Application round. */
-  caption?: string
   /** Which resume, where both are offered. */
   title?: string
 }) {
@@ -60,60 +57,36 @@ export function DeliberationResumePanel({
 
   return (
     <>
-      <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 bg-card p-4">
-        <div>
-          <h4 className="text-xs font-semibold text-slate-700">{title}</h4>
-          <p className="mt-0.5 text-xs text-slate-500">
-            {state.phase === 'error'
-              ? 'Could not load this resume. Try again, or open it from the grading screen.'
-              : caption}
-          </p>
-        </div>
-        <button
-          type="button"
-          onClick={open}
-          disabled={state.phase === 'loading'}
-          className="rounded-lg bg-primary px-3.5 py-2 text-sm font-medium text-on-primary hover:bg-primary-hover disabled:opacity-60"
-        >
-          {state.phase === 'loading'
-            ? 'Opening…'
-            : state.phase === 'error'
-              ? 'Retry'
-              : `View ${title.toLowerCase()}`}
-        </button>
-      </div>
-
-      {state.phase === 'loading' && (
-        <div className="mt-2">
-          <Spinner label="Preparing resume" />
-        </div>
+      <Button variant="secondary" size="sm" onClick={open} disabled={state.phase === 'loading'}>
+        {state.phase === 'loading' ? 'Opening…' : state.phase === 'error' ? 'Try again' : `Open ${title.toLowerCase()}`}
+      </Button>
+      {state.phase === 'error' && (
+        <p role="alert" className="w-full text-sm text-danger-fg">
+          Could not load this resume. Try again, or open it from the grading screen.
+        </p>
       )}
 
       {state.phase === 'open' && (
         <Drawer
-          label={`${title} — ${candidateName}`}
+          label={`${title}, ${candidateName}`}
           onClose={() => setState({ phase: 'closed' })}
           className="max-w-2xl"
         >
-          <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4">
+          <div className="flex items-center justify-between gap-4 px-7 pt-6 pb-4">
             <div>
-              <h3 className="text-base font-semibold text-slate-900">{title}</h3>
-              <p className="text-xs text-slate-500">{candidateName}</p>
+              <h3 className="text-xl font-semibold text-slate-900">{title}</h3>
+              <p className="text-sm text-slate-600">{candidateName}</p>
             </div>
-            <button
-              type="button"
-              onClick={() => setState({ phase: 'closed' })}
-              className="rounded-md px-3 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100"
-            >
+            <Button variant="ghost" size="sm" className="-mr-3" onClick={() => setState({ phase: 'closed' })}>
               Close
-            </button>
+            </Button>
           </div>
           {/* `min-h-0 flex-1` + the viewer's own `overflow-y-auto` is what makes a
               letter-size page scrollable inside the panel; without the floor a
               flex child refuses to shrink and the foot of the page is unreachable. */}
           <PdfViewer
             url={state.url}
-            title={`${title} — ${candidateName}`}
+            title={`${title}, ${candidateName}`}
             className="min-h-0 flex-1 rounded-none border-0"
             minHeight=""
             maxHeight="max-h-full"

@@ -8,7 +8,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 const { WordCloud } = await import('../components/WordCloud.tsx')
 
 const shown = (words: 'loading' | 'failed' | []) =>
-  renderToStaticMarkup(React.createElement(WordCloud, { words, selectedWord: null, onSelectWord: () => {} }))
+  renderToStaticMarkup(React.createElement(WordCloud, { title: 'Keywords', hint: '', words, selectedWord: null, onSelectWord: () => {} }))
 
 describe('a word cloud with no words yet', () => {
   it('never says there are no notes when its code just has not loaded', () => {

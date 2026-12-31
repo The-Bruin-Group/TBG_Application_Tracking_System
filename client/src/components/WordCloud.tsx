@@ -1,8 +1,12 @@
 import { useState } from 'react'
+import { Chip, linkClass } from './ui'
 import type { Keywords } from '../lib/useKeywords'
 import type { SentimentLabel, WordFrequency } from '../lib/wordCloud'
 
 interface WordCloudProps {
+  title: string
+  /** What picking a word does here. */
+  hint: string
   words: Keywords
   selectedWord: WordFrequency | null
   onSelectWord: (word: WordFrequency | null) => void
@@ -10,31 +14,34 @@ interface WordCloudProps {
 }
 
 /**
- * Tone cue: a colored bubble outline plus a shape-distinct glyph (not color
- * alone, so it stays colorblind-safe).
+ * Tone cue: a different sign for each, never color alone.
  */
 const TONE: Record<
   SentimentLabel,
-  { glyph: string; cls: string; border: string; label: string } | null
+  { glyph: string; cls: string; label: string } | null
 > = {
-  positive: { glyph: '+', cls: 'text-success-fg', border: 'border-success', label: 'positive tone' },
-  negative: { glyph: '−', cls: 'text-danger-fg', border: 'border-danger', label: 'negative tone' },
-  mixed: { glyph: '±', cls: 'text-warning-fg', border: 'border-warning', label: 'divisive tone (praised and criticized)' },
+  positive: { glyph: '+', cls: 'text-success-fg', label: 'praise' },
+  negative: { glyph: '−', cls: 'text-danger-fg', label: 'criticism' },
+  mixed: { glyph: '±', cls: 'text-warning-fg', label: 'both praise and criticism' },
   neutral: null,
 }
 
 export function WordCloud({
+  title,
+  hint,
   words,
   selectedWord,
   onSelectWord,
   className = '',
 }: WordCloudProps) {
   const [showTone, setShowTone] = useState(true)
+  const heading = <h3 className="text-base font-semibold text-slate-900">{title}</h3>
 
   if (typeof words === 'string' || words.length === 0) {
     return (
-      <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50/50 p-6 text-center">
-        <p className="text-xs text-slate-500 italic">
+      <div className={className}>
+        {heading}
+        <p className="mt-1 text-sm text-slate-600">
           {words === 'loading'
             ? 'Loading keywords…'
             : words === 'failed'
@@ -48,105 +55,49 @@ export function WordCloud({
   const hasTone = words.some((w) => w.sentimentLabel !== 'neutral')
 
   return (
-    <div className={`space-y-2.5 ${className}`}>
+    <div className={className}>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="text-xs font-semibold text-slate-500">
-          Keywords from member notes
-        </div>
-        <div className="flex items-center gap-3">
-          {hasTone && (
-            <button
-              onClick={() => setShowTone((v) => !v)}
-              className="text-xs font-medium text-slate-500 hover:text-slate-700 cursor-pointer"
-              aria-pressed={showTone}
-              title="Toggle the automated tone hint on keywords"
-            >
-              Tone {showTone ? '●' : '○'}
-            </button>
-          )}
-          {selectedWord && (
-            <button
-              onClick={() => onSelectWord(null)}
-              className="text-xs font-medium text-bruin-600 hover:text-bruin-800 cursor-pointer"
-            >
-              Clear highlight ({selectedWord.word}) ×
-            </button>
-          )}
-        </div>
+        {heading}
+        {hasTone && (
+          <button
+            type="button"
+            onClick={() => setShowTone((v) => !v)}
+            className={`text-sm ${linkClass}`}
+            title="Whether the words around each keyword read as praise or criticism"
+          >
+            {showTone ? 'Hide tone' : 'Show tone'}
+          </button>
+        )}
       </div>
+      <p className="text-sm text-slate-600">{hint}</p>
 
-      <div className="flex flex-wrap items-center justify-center gap-2 rounded-xl border border-slate-200/80 bg-slate-50/70 p-4 min-h-[100px]">
+      <div className="mt-3 flex flex-wrap gap-2">
         {words.map((item) => {
-          const isSelected = selectedWord?.key === item.key
-          let weightClasses = 'text-xs font-normal text-slate-600 bg-card'
-          let weightBorder = 'border-slate-200'
-
-          if (item.weight === 2) {
-            weightClasses = 'text-xs font-medium text-slate-700 bg-card shadow-2xs'
-            weightBorder = 'border-slate-300'
-          } else if (item.weight === 3) {
-            weightClasses = 'text-sm font-semibold text-bruin-800 bg-bruin-50 shadow-2xs'
-            weightBorder = 'border-bruin-200'
-          } else if (item.weight === 4) {
-            weightClasses = 'text-sm font-semibold text-bruin-900 bg-bruin-100/80 shadow-xs'
-            weightBorder = 'border-bruin-300'
-          } else if (item.weight >= 5) {
-            weightClasses = 'text-base font-semibold text-bruin-900 bg-bruin-200/90 shadow-sm'
-            weightBorder = 'border-bruin-400'
-          }
-
+          const on = selectedWord?.key === item.key
           const tone = showTone ? TONE[item.sentimentLabel] : null
-          const toneNote = tone ? ` ${tone.label}.` : ''
-          // Sentiment colors the outline; fall back to the weight border when neutral.
-          const borderClass = tone ? tone.border : weightBorder
-          const hoverClass = tone ? 'hover:shadow-xs' : 'hover:border-bruin-400 hover:shadow-xs'
-
           return (
-            <button
+            <Chip
               key={item.key}
-              type="button"
-              onClick={() => onSelectWord(isSelected ? null : item)}
-              className={`group inline-flex items-center rounded-lg border px-2.5 py-1 transition-all cursor-pointer select-none ${
-                isSelected
-                  ? 'bg-gold-100 text-gold-700 border-gold-400 ring-2 ring-gold-400 font-semibold shadow-xs'
-                  : `${weightClasses} ${borderClass} ${hoverClass}`
-              }`}
-              title={`Used ${item.count} time${item.count === 1 ? '' : 's'} across notes.${toneNote} Click to filter notes.`}
+              on={on}
+              onClick={() => onSelectWord(on ? null : item)}
+              title={`Used ${item.count} time${item.count === 1 ? '' : 's'}.${tone ? ` ${tone.label}.` : ''}`}
             >
               {tone && (
-                <span
-                  aria-label={tone.label}
-                  className={`mr-1 text-xs font-semibold leading-none ${
-                    isSelected ? 'text-gold-700' : tone.cls
-                  }`}
-                >
+                <span role="img" aria-label={tone.label} className={`mr-1 font-semibold ${tone.cls}`}>
                   {tone.glyph}
                 </span>
               )}
-              <span>{item.word}</span>
-              <span
-                className={`ml-1.5 tabular text-xs font-mono ${
-                  isSelected ? 'text-gold-700' : 'text-slate-500 group-hover:text-slate-600'
-                }`}
-              >
-                {item.count}
-              </span>
-            </button>
+              {item.word} <span className="tabular text-slate-600">{item.count}</span>
+            </Chip>
           )
         })}
       </div>
 
-      {showTone && hasTone ? (
-        <p className="text-xs text-slate-500 text-center">
-          Click any word to highlight it in your own notes below. Everyone’s notes are on Deliberation. Sized by how often members used the word. Tone (
-          <span className="text-success-fg font-semibold">+</span> positive,{' '}
-          <span className="text-danger-fg font-semibold">−</span> negative,{' '}
-          <span className="text-warning-fg font-semibold">±</span> divisive) is generated from
-          the surrounding note text, not a verdict.
-        </p>
-      ) : (
-        <p className="text-xs text-slate-500 text-center">
-          Click any word to highlight it in your own notes below. Everyone’s notes are on Deliberation. Sized by how often members used the word.
+      {showTone && hasTone && (
+        <p className="mt-3 text-sm text-slate-600">
+          <span className="font-semibold text-success-fg">+</span> praise, <span className="font-semibold text-danger-fg">−</span>{' '}
+          criticism, <span className="font-semibold text-warning-fg">±</span> both. Worked out by the computer from the words
+          around it, so read the note before relying on it.
         </p>
       )}
     </div>

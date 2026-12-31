@@ -56,12 +56,13 @@ const PAIRS = [
   ['on-primary', 'primary-hover'],
   ['on-gold', 'gold-400'],
   ['on-gold', 'gold-500'],
+  ...['score-2', 'score-3', 'score-4'].map((score) => ['on-gold', score]),
   ['bruin-800', 'bruin-50'],
   ['bruin-800', 'bruin-100'],
   ['slate-600', 'slate-100'],
   ['gold-700', 'gold-50'],
 ]
-const WHITE_TEXT_ON = ['selected', 'success-solid', 'success-solid-hover', 'danger-solid', 'danger-solid-hover']
+const WHITE_TEXT_ON = ['selected', 'success-solid', 'success-solid-hover', 'danger-solid', 'danger-solid-hover', 'score-1', 'score-5']
 
 for (const [mode, palette] of [['light', light], ['dark', dark]] as const) {
   test(`text is readable on what it sits on in ${mode} mode`, () => {

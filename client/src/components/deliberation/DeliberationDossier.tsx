@@ -2,16 +2,17 @@ import type {
   DeliberationCandidate,
   DeliberationCandidateDetail,
 } from '../../api/deliberation'
-import type { Stage } from '../../types'
-import { ROUND_CONFIG, roundLabel, STAGE_LABELS, reviewCategories } from '../../types'
+import type { GradeCohort, Stage } from '../../types'
+import { GRADE_COHORT_LABELS, ROUND_CONFIG, roundLabel, STAGE_LABELS, reviewCategories } from '../../types'
 import type { Keywords } from '../../lib/useKeywords'
 import type { WordFrequency } from '../../lib/wordCloud'
+import { ScoresTable, type ScoreLine } from '../ScoresTable'
 import { WordCloud } from '../WordCloud'
 import { HighlightedText } from '../HighlightedText'
 import { yesPercent, type VoteTally } from '../../lib/deliberationVotes'
 import type { DeliberationNote } from '../../lib/deliberationNotes'
-import { Avatar, Button, Card, EmptyState, LoadError, Spinner, formatDate } from '../ui'
-import { CheckIcon, XIcon, FlagIcon } from '../icons'
+import { Avatar, Button, Card, EmptyState, LoadError, Spinner, Tag, formatDate, linkClass } from '../ui'
+import { FlagIcon } from '../icons'
 import { DeliberationGroupNotes } from './DeliberationGroupNotes'
 import { DeliberationResumePanel, showsResume } from './DeliberationResumePanel'
 
@@ -23,32 +24,147 @@ export interface CandidateAdjustedSummary {
   n_reviews: number
 }
 
-/** Yes votes, No votes and % Yes. Dashes until loaded, so a failed read never looks like zero votes. */
-function VoteCounts({
-  votesByApp,
-  applicationId,
-}: {
-  votesByApp: Map<string, VoteTally> | null
-  applicationId: string
-}) {
-  const tally = votesByApp && (votesByApp.get(applicationId) ?? { yes: 0, no: 0 })
-  const cells = [
-    { label: 'Yes votes', value: tally?.yes, color: 'text-success' },
-    { label: 'No votes', value: tally?.no, color: 'text-slate-800' },
-    { label: '% Yes', value: tally ? yesPercent(tally) : undefined, color: 'text-bruin-800' },
-  ]
-  const hasVotes = !!tally && tally.yes + tally.no > 0
+type Figure = [label: string, value: string | number | null | undefined]
+
+/** Three numbers side by side, each over what it counts. */
+function Figures({ figures }: { figures: Figure[] }) {
   return (
-    <div className="grid grid-cols-3 gap-3">
-      {cells.map(({ label, value, color }) => (
-        <div key={label}>
-          <div className={`tabular text-2xl font-semibold ${hasVotes ? color : 'text-slate-500'}`}>{value ?? '–'}</div>
-          <div className={`text-xs font-semibold ${hasVotes ? 'text-slate-500' : 'text-slate-500'}`}>
-            {label}
-          </div>
+    <dl className="mt-3 grid grid-cols-3 gap-3">
+      {figures.map(([label, value]) => (
+        <div key={label} className="flex flex-col-reverse">
+          <dt className="text-sm text-slate-600">{label}</dt>
+          <dd className="tabular text-xl font-semibold text-slate-900">{value ?? '–'}</dd>
         </div>
       ))}
-    </div>
+    </dl>
+  )
+}
+
+/** The room's Yes and No votes. Says it is loading until they are, so a failed read never looks like zero votes. */
+function VoteCard({ tally }: { tally: VoteTally | null }) {
+  const total = tally ? tally.yes + tally.no : 0
+  return (
+    <Card className="px-7 py-6">
+      <h3 className="text-base font-semibold text-slate-900">Vote</h3>
+      {!tally ? (
+        <p className="mt-1 text-sm text-slate-600">Votes aren’t loaded yet.</p>
+      ) : total === 0 ? (
+        <p className="mt-1 text-sm text-slate-600">Nobody has voted yet.</p>
+      ) : (
+        <>
+          <div role="img" aria-label={`${tally.yes} yes, ${tally.no} no`} className="mt-3 flex h-3 gap-[3px] overflow-hidden rounded-full">
+            {tally.yes > 0 && <span className="bg-selected" style={{ flex: tally.yes }} />}
+            {tally.no > 0 && <span className="bg-slate-400" style={{ flex: tally.no }} />}
+          </div>
+          <Figures
+            figures={[
+              ['Yes votes', tally.yes],
+              ['No votes', tally.no],
+              ['Voted yes', yesPercent(tally)],
+            ]}
+          />
+        </>
+      )}
+    </Card>
+  )
+}
+
+/** The Application round is ranked by comparisons, not graded. */
+function ComparisonCard({ ranking }: { ranking: DeliberationCandidate['ranking'] }) {
+  const figures: Figure[] = [
+    ['Strength', ranking && (ranking.score * 100).toFixed(1)],
+    ['Won', ranking && `${ranking.wins} of ${ranking.wins + ranking.losses}`],
+    ['Comparisons', ranking?.comparison_count],
+  ]
+  return (
+    <Card className="px-7 py-6">
+      <h3 className="text-base font-semibold text-slate-900">Resume comparisons</h3>
+      <Figures figures={figures} />
+    </Card>
+  )
+}
+
+/** A named reviewer's scores and notes, where the Application round was graded by hand. */
+function ReviewerCard({ review }: { review: DeliberationReview }) {
+  const stage = review.stage as Stage
+  return (
+    <Card className="px-7 py-6">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        <Avatar name={review.reviewer_name ?? 'R'} size="sm" />
+        <h3 className="flex-1 text-sm font-semibold text-slate-900">{review.reviewer_name}</h3>
+        {review.submitted_at ? (
+          <span className="text-sm text-slate-600">Submitted {formatDate(review.submitted_at)}</span>
+        ) : (
+          <Tag tone="warn">Draft</Tag>
+        )}
+      </div>
+      <p className="mt-2 text-sm text-slate-700">
+        {reviewCategories(stage, review.scores)
+          .map((cat) => `${cat.label}: ${review.scores[cat.id] ?? '–'}`)
+          .join(' · ')}
+      </p>
+      {ROUND_CONFIG[stage]?.noteFields.map(
+        (field) =>
+          review.note_fields[field.id] && (
+            <div key={field.id} className="mt-3">
+              <h4 className="text-sm font-medium text-slate-700">{field.label}</h4>
+              <p className="mt-1 text-base whitespace-pre-wrap text-slate-900">{review.note_fields[field.id]}</p>
+            </div>
+          ),
+      )}
+    </Card>
+  )
+}
+
+function NotesList({
+  title,
+  all,
+  shown,
+  loading,
+  term,
+  onClearTerm,
+}: {
+  title: string
+  all: DeliberationNote[]
+  /** `all` narrowed by the picked word. */
+  shown: DeliberationNote[]
+  loading: boolean
+  term: WordFrequency | null
+  onClearTerm: () => void
+}) {
+  return (
+    <section>
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <h4 className="text-sm font-semibold text-slate-900">{title}</h4>
+        {all.length > 0 && (
+          <span className="tabular text-sm text-slate-600">
+            {term
+              ? `${shown.length} of ${all.length} with “${term.word}”`
+              : `${all.length} note${all.length === 1 ? '' : 's'}`}
+          </span>
+        )}
+      </div>
+      {loading ? (
+        <Spinner label="Loading notes" />
+      ) : shown.length > 0 ? (
+        <div className="divide-y divide-slate-100">
+          {shown.map((note) => (
+            <p key={note.id} className="py-3 text-base whitespace-pre-wrap text-slate-900">
+              <HighlightedText text={note.text} terms={term?.surfaceForms ?? null} />
+            </p>
+          ))}
+        </div>
+      ) : (
+        <p className="mt-1 text-sm text-slate-600">
+          {term ? `No notes with “${term.word}”. ` : 'No notes yet.'}
+          {term && (
+            <button type="button" onClick={onClearTerm} className={linkClass}>
+              Show every note
+            </button>
+          )}
+        </p>
+      )}
+    </section>
   )
 }
 
@@ -61,6 +177,7 @@ export function DeliberationDossier({
   votesByApp,
   adjustedByApp,
   adjustedFinalRoundByApp,
+  adjustedCoffeeByApp,
   activeDetail,
   detailLoading,
   detailFailed,
@@ -87,7 +204,9 @@ export function DeliberationDossier({
   /** null until the votes have loaded. */
   votesByApp: Map<string, VoteTally> | null
   adjustedByApp: Map<string, CandidateAdjustedSummary>
-  adjustedFinalRoundByApp?: Map<string, CandidateAdjustedSummary>
+  adjustedFinalRoundByApp: Map<string, CandidateAdjustedSummary>
+  /** How they did in Coffee Chat, shown while deciding the Showcase & Final Round. */
+  adjustedCoffeeByApp: Map<string, CandidateAdjustedSummary>
   activeDetail: DeliberationCandidateDetail | null
   detailLoading: boolean
   detailFailed: boolean
@@ -114,487 +233,154 @@ export function DeliberationDossier({
   onToggleFlag: (id: string, flagged: boolean) => void
   busy: boolean
 }) {
+  if (!activeCandidate) {
+    return (
+      <Card>
+        <EmptyState title="Pick someone" hint="Choose a person from the list to see their scores and what graders wrote." />
+      </Card>
+    )
+  }
+
+  const { application: app } = activeCandidate
+  const votes = votesByApp && (votesByApp.get(app.id) ?? { yes: 0, no: 0 })
+  const line = (part: string, adj: CandidateAdjustedSummary | undefined): ScoreLine => ({
+    part,
+    mean: adj?.raw_mean,
+    adjusted: adj?.adjusted_mean,
+    reviews: adj?.n_reviews ?? 0,
+  })
+  const roundAdj = adjustedByApp.get(app.id)
+  const lines: ScoreLine[] =
+    currentStage === 'group_showcase'
+      ? [
+          line('Group Showcase', roundAdj),
+          line('Final Round interview', adjustedFinalRoundByApp.get(app.id)),
+          line('Coffee Chat', adjustedCoffeeByApp.get(app.id)),
+        ]
+      : [
+          {
+            part: STAGE_LABELS[currentStage],
+            mean: roundAdj?.raw_mean ?? activeCandidate.meanScore,
+            adjusted: roundAdj?.adjusted_mean,
+            reviews: roundAdj?.n_reviews ?? activeCandidate.reviewsCount,
+          },
+        ]
+
+  /** One part's notes, or the round's when no part is named. */
+  const notesProps = (stage?: Stage) => ({
+    all: notes.filter((n) => !stage || n.stage === stage),
+    shown: displayedNotes.filter((n) => !stage || n.stage === stage),
+    loading: !activeDetail && detailLoading,
+    term: selectedTerm,
+    onClearTerm: () => onSelectTerm(null),
+  })
+
   return (
-    <Card className="flex h-full flex-col overflow-hidden">
-      {activeCandidate ? (
-        <div className="flex h-full flex-col overflow-y-auto">
-          {/* Dossier Header */}
-          <div className="sticky top-0 z-10 border-b border-slate-200 bg-card px-5 py-3.5 shadow-xs">
-            <div className="flex flex-wrap items-start justify-between gap-3">
-              <div className="flex items-start gap-3">
-                <Avatar
-                  name={activeCandidate.application.full_name}
-                  size="md"
-                  headshotUrl={activeCandidate.application.headshot_thumb_url}
-                />
-                <div>
-                  <h2 className="text-xl font-semibold text-bruin-900">
-                    {activeCandidate.application.full_name}
-                    {isMakeup && (
-                      <span className="ml-2 inline-block rounded-full bg-gold-100 px-2 py-0.5 align-middle font-sans text-xs font-semibold text-gold-700">
-                        Make-up
-                      </span>
-                    )}
-                  </h2>
-                  <p className="text-xs text-slate-500">
-                    {[
-                      activeCandidate.application.major,
-                      `Class of ${activeCandidate.application.grad_year}`,
-                    ]
-                      .filter(Boolean)
-                      .join(' · ')}
-                  </p>
-                  <p className="text-xs text-slate-500">{activeCandidate.application.email}</p>
-                </div>
-              </div>
-
-              {/* Decision Controls */}
-              <div className="flex flex-wrap items-center gap-2 whitespace-nowrap">
-                <Button
-                  variant="primary"
-                  size="sm"
-                  onClick={() => onAdvanceSingle(activeCandidate.application.id)}
-                  disabled={busy}
-                >
-                  {isFinalStage ? (
-                    <>
-                      <CheckIcon /> Accept into TBG
-                    </>
-                  ) : (
-                    `Advance to ${roundLabel(nextCohortStage ?? 'decision')}`
-                  )}
-                </Button>
-                <Button
-                  variant="danger"
-                  size="sm"
-                  onClick={() => onRejectSingle(activeCandidate.application.id)}
-                  disabled={busy}
-                >
-                  <XIcon /> Reject
-                </Button>
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  onClick={() => onResetSingle(activeCandidate.application.id)}
-                  disabled={busy}
-                >
-                  Reset
-                </Button>
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  onClick={() => onToggleFlag(activeCandidate.application.id, !activeCandidate.flagged)}
-                  disabled={busy}
-                  aria-pressed={!!activeCandidate.flagged}
-                  className={activeCandidate.flagged ? 'text-warning-fg ring-1 ring-warning/40' : undefined}
-                  title={activeCandidate.flagged ? 'Clear this round\'s flag' : 'Flag for the room to revisit'}
-                >
-                  <FlagIcon /> {activeCandidate.flagged ? 'Flagged' : 'Flag'}
-                </Button>
-              </div>
-            </div>
+    <div className="space-y-6 xl:h-full xl:overflow-y-auto">
+      <Card className="z-10 px-7 py-6 xl:sticky xl:top-0 xl:shadow-md">
+        <div className="flex items-center gap-4">
+          <Avatar name={app.full_name} size="lg" headshotUrl={app.headshot_thumb_url} />
+          <div className="min-w-0 text-sm text-slate-700">
+            <h2 className="flex flex-wrap items-center gap-2 text-xl font-semibold text-slate-900">
+              {app.full_name}
+              {isMakeup && <Tag>Make-up</Tag>}
+            </h2>
+            <p>
+              {[GRADE_COHORT_LABELS[app.cohort as GradeCohort], app.major, `class of ${app.grad_year}`]
+                .filter(Boolean)
+                .join(' · ')}
+            </p>
+            <p className="break-all">{app.email}</p>
           </div>
-
-          {/* Dossier Content Body */}
-          <div className="space-y-5 p-5">
-            {/* 1. Evaluation & Consensus Summary */}
-            <section>
-              <h3 className="text-xs font-semibold text-slate-500">
-                Review feedback
-              </h3>
-
-              {currentStage === 'application' ? (
-                <div className="mt-3 rounded-lg border border-slate-200 bg-slate-50 p-4 space-y-4">
-                  {/* Section 1: Application Review (Pairwise Comparisons) */}
-                  <div>
-                    <div className="text-xs font-semibold text-slate-600 mb-2">
-                      Application Review (Pairwise Comparisons)
-                    </div>
-                    {activeCandidate.ranking ? (
-                      <div className="grid grid-cols-3 gap-3">
-                        <div>
-                          <div className="tabular text-2xl font-semibold text-bruin-900">
-                            {(activeCandidate.ranking.score * 100).toFixed(1)}
-                          </div>
-                          <div className="text-xs font-semibold text-slate-500">
-                            BT Strength
-                          </div>
-                        </div>
-                        <div>
-                          <div className="tabular text-2xl font-semibold text-slate-800">
-                            {activeCandidate.ranking.wins} - {activeCandidate.ranking.losses}
-                          </div>
-                          <div className="text-xs font-semibold text-slate-500">
-                            Win - Loss Record
-                          </div>
-                        </div>
-                        <div>
-                          <div className="tabular text-2xl font-semibold text-slate-800">
-                            {activeCandidate.ranking.comparison_count}
-                          </div>
-                          <div className="text-xs font-semibold text-slate-500">
-                            Comparisons
-                          </div>
-                        </div>
-                      </div>
-                    ) : (
-                      <div className="grid grid-cols-3 gap-3">
-                        <div>
-                          <div className="tabular text-2xl font-semibold text-slate-500">N/A</div>
-                          <div className="text-xs font-semibold text-slate-500">
-                            BT Strength
-                          </div>
-                        </div>
-                        <div>
-                          <div className="tabular text-2xl font-semibold text-slate-500">N/A</div>
-                          <div className="text-xs font-semibold text-slate-500">
-                            Win - Loss Record
-                          </div>
-                        </div>
-                        <div>
-                          <div className="tabular text-2xl font-semibold text-slate-500">N/A</div>
-                          <div className="text-xs font-semibold text-slate-500">
-                            Comparisons
-                          </div>
-                        </div>
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Gray dividing line */}
-                  <div className="border-t border-slate-200 pt-3">
-                    <div className="text-xs font-semibold text-bruin-800 mb-2">
-                      Deliberation vote
-                    </div>
-                    <VoteCounts votesByApp={votesByApp} applicationId={activeCandidate.application.id} />
-                  </div>
-                </div>
-              ) : (() => {
-                const roundAdj = adjustedByApp.get(activeCandidate.application.id)
-                const roundMean = roundAdj?.raw_mean ?? (currentStage !== 'group_showcase' ? activeCandidate.meanScore : null)
-                const roundCount = roundAdj?.n_reviews ?? (currentStage !== 'group_showcase' ? activeCandidate.reviewsCount : 0)
-                const hasRoundMean = roundMean !== null && roundMean !== undefined
-                const hasRoundAdj = hasRoundMean && roundAdj?.adjusted_mean !== null && roundAdj?.adjusted_mean !== undefined
-                const hasRoundCount = roundCount > 0
-
-                const finalRoundAdj = adjustedFinalRoundByApp?.get(activeCandidate.application.id)
-                const finalRoundMean = finalRoundAdj?.raw_mean
-                const finalRoundCount = finalRoundAdj?.n_reviews ?? 0
-                const hasFinalRoundMean = finalRoundMean !== null && finalRoundMean !== undefined
-                const hasFinalRoundAdj = hasFinalRoundMean && finalRoundAdj?.adjusted_mean !== null && finalRoundAdj?.adjusted_mean !== undefined
-                const hasFinalRoundCount = finalRoundCount > 0
-
-                return (
-                  <div className="mt-3 rounded-lg border border-slate-200 bg-slate-50 p-4 space-y-4">
-                    {/* Section 1: Round Grading */}
-                    <div>
-                      <div className="text-xs font-semibold text-slate-600 mb-2">
-                        {currentStage === 'group_showcase' ? 'Group Showcase Grading' : `${STAGE_LABELS[currentStage]} Grading`}
-                      </div>
-                      <div className="grid grid-cols-3 gap-3">
-                        <div>
-                          <div className="flex items-center gap-2">
-                            <span
-                              className={`tabular text-2xl font-semibold ${
-                                hasRoundMean ? 'text-success' : 'text-slate-500'
-                              }`}
-                            >
-                              {hasRoundMean ? roundMean.toFixed(2) : 'N/A'}
-                            </span>
-                          </div>
-                          <div className={`text-xs font-semibold ${hasRoundMean ? 'text-slate-500' : 'text-slate-500'}`}>
-                            Consensus mean
-                          </div>
-                        </div>
-                        <div>
-                          <div
-                            className={`tabular text-2xl font-semibold ${
-                              hasRoundAdj ? 'text-bruin-800' : 'text-slate-500'
-                            }`}
-                          >
-                            {hasRoundAdj ? roundAdj.adjusted_mean!.toFixed(2) : 'N/A'}
-                          </div>
-                          <div className={`text-xs font-semibold ${hasRoundAdj ? 'text-slate-500' : 'text-slate-500'}`}>
-                            Bias-Adjusted
-                          </div>
-                        </div>
-                        <div>
-                          <div
-                            className={`tabular text-xl font-semibold ${
-                              hasRoundCount ? 'text-slate-800' : 'text-slate-500'
-                            }`}
-                          >
-                            {hasRoundCount ? `${roundCount} completed` : 'N/A'}
-                          </div>
-                          <div className={`text-xs font-semibold ${hasRoundCount ? 'text-slate-500' : 'text-slate-500'}`}>
-                            Reviews submitted
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-
-                    {currentStage === 'group_showcase' && (
-                      <div className="border-t border-slate-200 pt-3">
-                        <div className="text-xs font-semibold text-slate-600 mb-2">
-                          Final Round Grading
-                        </div>
-                        <div className="grid grid-cols-3 gap-3">
-                          <div>
-                            <div className="flex items-center gap-2">
-                              <span
-                                className={`tabular text-2xl font-semibold ${
-                                  hasFinalRoundMean ? 'text-success' : 'text-slate-500'
-                                }`}
-                              >
-                                {hasFinalRoundMean ? finalRoundMean.toFixed(2) : 'N/A'}
-                              </span>
-                            </div>
-                            <div className={`text-xs font-semibold ${hasFinalRoundMean ? 'text-slate-500' : 'text-slate-500'}`}>
-                              Consensus mean
-                            </div>
-                          </div>
-                          <div>
-                            <div
-                              className={`tabular text-2xl font-semibold ${
-                                hasFinalRoundAdj ? 'text-bruin-800' : 'text-slate-500'
-                              }`}
-                            >
-                              {hasFinalRoundAdj ? finalRoundAdj.adjusted_mean!.toFixed(2) : 'N/A'}
-                            </div>
-                            <div className={`text-xs font-semibold ${hasFinalRoundAdj ? 'text-slate-500' : 'text-slate-500'}`}>
-                              Bias-Adjusted
-                            </div>
-                          </div>
-                          <div>
-                            <div
-                              className={`tabular text-xl font-semibold ${
-                                hasFinalRoundCount ? 'text-slate-800' : 'text-slate-500'
-                              }`}
-                            >
-                              {hasFinalRoundCount ? `${finalRoundCount} completed` : 'N/A'}
-                            </div>
-                            <div className={`text-xs font-semibold ${hasFinalRoundCount ? 'text-slate-500' : 'text-slate-500'}`}>
-                              Reviews submitted
-                            </div>
-                          </div>
-                        </div>
-                      </div>
-                    )}
-
-                    {/* Gray dividing line */}
-                    <div className="border-t border-slate-200 pt-3">
-                      {/* Section 2: Deliberation vote */}
-                      <div className="text-xs font-semibold text-bruin-800 mb-2">
-                        Deliberation vote
-                      </div>
-                      <VoteCounts votesByApp={votesByApp} applicationId={activeCandidate.application.id} />
-                    </div>
-                  </div>
-                )
-              })()}
-
-              {/* Application-Stage Reviewer Feedback Cards */}
-              {currentStage === 'application' && activeDetail && stageReviews.length > 0 && (
-                <div className="mt-4 space-y-3">
-                  {stageReviews.map((rev) => (
-                    <div
-                      key={rev.id}
-                      className="rounded-lg border border-slate-200 bg-card p-4 shadow-2xs"
-                    >
-                      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2">
-                        <div className="flex items-center gap-2">
-                          <Avatar name={rev.reviewer_name ?? 'R'} size="sm" />
-                          <span className="font-semibold text-sm text-slate-800">
-                            {rev.reviewer_name}
-                          </span>
-                          <span className="rounded bg-slate-100 px-1.5 py-0.5 text-xs font-medium text-slate-600">
-                            {STAGE_LABELS[rev.stage as Stage]}
-                          </span>
-                        </div>
-                        {rev.submitted_at ? (
-                          <span className="text-xs text-slate-500">
-                            Submitted {formatDate(rev.submitted_at)}
-                          </span>
-                        ) : (
-                          <span className="rounded bg-warning-bg px-1.5 py-0.5 text-xs font-medium text-warning-fg">
-                            Draft
-                          </span>
-                        )}
-                      </div>
-
-                      {/* Category Scores */}
-                      <div className="mt-2.5 flex flex-wrap gap-1.5">
-                        {reviewCategories(rev.stage as Stage, rev.scores).map((cat) => (
-                          <span
-                            key={cat.id}
-                            className="rounded bg-bruin-50 px-2 py-0.5 text-xs font-semibold text-bruin-800"
-                          >
-                            {cat.label}: {rev.scores[cat.id] ?? '—'}
-                          </span>
-                        ))}
-                      </div>
-
-                      {/* Qualitative Notes */}
-                      {ROUND_CONFIG[rev.stage as Stage]?.noteFields.map((field) => {
-                        const text = rev.note_fields[field.id]
-                        if (!text) return null
-                        return (
-                          <div key={field.id} className="mt-2.5 rounded bg-slate-50 p-2.5">
-                            <div className="text-xs font-semibold text-slate-500">
-                              {field.label}
-                            </div>
-                            <p className="mt-1 text-xs text-slate-700 leading-relaxed whitespace-pre-wrap">
-                              {text}
-                            </p>
-                          </div>
-                        )
-                      })}
-                    </div>
-                  ))}
-                </div>
-              )}
-            </section>
-
-            {/* 2. Stage-Specific Lower Panel: Written Responses (Application) vs Word Cloud & Member Notes (Coffee Chats & Beyond) */}
-            {detailFailed ? (
-              <section className="border-t border-slate-200 pt-5">
-                <LoadError
-                  title={currentStage === 'application' ? "Couldn't load their application" : "Couldn't load the member notes"}
-                  onRetry={onRetryDetail}
-                />
-              </section>
-            ) : currentStage === 'application' ? (
-              <section className="border-t border-slate-200 pt-5">
-                {showsResume(currentStage, activeDetail?.resumeUrl) && (
-                  <div className="mb-5">
-                    <h3 className="text-xs font-semibold text-slate-500">
-                      Application materials
-                    </h3>
-                    <DeliberationResumePanel
-                      candidateName={activeCandidate.application.full_name}
-                      onOpen={onOpenResume}
-                    />
-                  </div>
-                )}
-
-                <h3 className="text-xs font-semibold text-slate-500">
-                  Essay responses
-                </h3>
-                {!activeDetail && detailLoading ? (
-                  <div className="mt-3 flex items-center gap-2 text-xs text-slate-500">
-                    <Spinner label="Loading responses" />
-                  </div>
-                ) : activeDetail && activeDetail.responses.length > 0 ? (
-                  <div className="mt-3 space-y-4">
-                    {activeDetail.responses.map((resp, i) => (
-                      <div key={resp.prompt_id || i} className="rounded-lg border border-slate-200 bg-card p-4">
-                        <h4 className="font-semibold text-xs text-slate-700">
-                          {resp.prompt}
-                        </h4>
-                        <p className="mt-2 text-xs text-slate-800 leading-relaxed whitespace-pre-wrap">
-                          {resp.answer || <span className="italic text-slate-500">No response provided</span>}
-                        </p>
-                      </div>
-                    ))}
-                  </div>
-                ) : (
-                  <p className="mt-2 text-xs text-slate-500 italic">No responses recorded.</p>
-                )}
-              </section>
+        </div>
+        <div className="mt-4 flex flex-wrap items-center gap-2">
+          <Button onClick={() => onAdvanceSingle(app.id)} disabled={busy}>
+            {isFinalStage ? 'Accept into TBG' : `Advance to ${roundLabel(nextCohortStage ?? 'decision')}`}
+          </Button>
+          <Button variant="dangerOutline" onClick={() => onRejectSingle(app.id)} disabled={busy}>
+            Reject
+          </Button>
+          <Button
+            variant="ghost"
+            onClick={() => onToggleFlag(app.id, !activeCandidate.flagged)}
+            disabled={busy}
+            aria-pressed={!!activeCandidate.flagged}
+            title={activeCandidate.flagged ? "Clear this round's flag" : 'Flag for the room to revisit'}
+          >
+            {activeCandidate.flagged ? (
+              <>
+                <FlagIcon /> Flagged
+              </>
             ) : (
-              <section className="border-t border-slate-200 pt-5 space-y-5">
-                {/* Word Cloud of Member Notes */}
-                <WordCloud
-                  words={candidateKeywords}
-                  selectedWord={selectedTerm}
-                  onSelectWord={onSelectTerm}
-                />
-
-                {/* Member notes for this stage — the notes only, without who wrote them or
-                    how they scored. Scores already appear as the consensus figures above;
-                    here the room reads what was said. The word cloud still filters and
-                    highlights these, since a note is exactly what it indexes. */}
-                {(() => {
-                  // `shown` is what the word-cloud filter left; `all` is the same section
-                  // unfiltered, so the count can say "2 of 5 notes matching". Both come from
-                  // deliberationNotes(): submitted, non-empty, anonymous, neutrally ordered.
-                  const renderNotesSection = (title: string, shown: DeliberationNote[], all: DeliberationNote[]) => (
-                    <div className="space-y-3">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <h3 className="text-xs font-semibold text-slate-500">
-                          {title}
-                        </h3>
-                        {all.length > 0 && (
-                          <span className="text-xs text-slate-500 tabular">
-                            {selectedTerm
-                              ? `${shown.length} of ${all.length} note${all.length === 1 ? '' : 's'} matching "${selectedTerm.word}"`
-                              : `${all.length} note${all.length === 1 ? '' : 's'}`}
-                          </span>
-                        )}
-                      </div>
-
-                      {!activeDetail && detailLoading ? (
-                        <div className="py-6">
-                          <Spinner label="Loading member notes…" />
-                        </div>
-                      ) : shown.length > 0 ? (
-                        <div className="space-y-3">
-                          {shown.map((note) => (
-                            <div
-                              key={note.id}
-                              className="rounded-lg border border-slate-200 bg-card p-4 shadow-2xs"
-                            >
-                              <p className="text-xs text-slate-700 leading-relaxed whitespace-pre-wrap">
-                                <HighlightedText text={note.text} terms={selectedTerm?.surfaceForms ?? null} />
-                              </p>
-                            </div>
-                          ))}
-                        </div>
-                      ) : (
-                        <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50/50 p-6 text-center">
-                          <p className="text-xs text-slate-500 italic">
-                            {selectedTerm
-                              ? `No member notes containing "${selectedTerm.word}" found.`
-                              : `No member notes submitted yet for this round.`}
-                          </p>
-                          {selectedTerm && (
-                            <button
-                              onClick={() => onSelectTerm(null)}
-                              className="mt-2 text-xs font-medium text-bruin-600 hover:underline cursor-pointer"
-                            >
-                              Clear keyword filter
-                            </button>
-                          )}
-                        </div>
-                      )}
-                    </div>
-                  )
-
-                  if (currentStage === 'group_showcase') {
-                    const onStage = (list: DeliberationNote[], stage: Stage) => list.filter((n) => n.stage === stage)
-                    return (
-                      <div className="space-y-6">
-                        {renderNotesSection('Showcase Member Notes', onStage(displayedNotes, 'group_showcase'), onStage(notes, 'group_showcase'))}
-                        <DeliberationGroupNotes applicationId={activeCandidate.application.id} />
-                        {renderNotesSection('Final Round Member Notes', onStage(displayedNotes, 'final_round'), onStage(notes, 'final_round'))}
-                      </div>
-                    )
-                  }
-
-                  return renderNotesSection(`${STAGE_LABELS[currentStage]} Member Notes`, displayedNotes, notes)
-                })()}
-              </section>
+              'Flag'
             )}
-          </div>
+          </Button>
+          <Button variant="ghost" onClick={() => onResetSingle(app.id)} disabled={busy}>
+            Reset
+          </Button>
+          {showsResume(currentStage, activeDetail?.resumeUrl) && (
+            <DeliberationResumePanel key={app.id} candidateName={app.full_name} onOpen={onOpenResume} />
+          )}
         </div>
-      ) : (
-        <div className="flex h-full items-center justify-center p-8">
-          <EmptyState
-            title="Select a candidate"
-            hint="Click on any applicant from the roster on the left to view their feedback and application dossier."
-          />
-        </div>
+      </Card>
+
+      {currentStage === 'application' ? <ComparisonCard ranking={activeCandidate.ranking} /> : (
+        <Card className="overflow-x-auto pt-5 pb-2">
+          <h3 className="px-7 text-base font-semibold text-slate-900">Scores</h3>
+          <ScoresTable lines={lines} inset />
+        </Card>
       )}
-    </Card>
+      <VoteCard tally={votes} />
+      {currentStage === 'application' && activeDetail && stageReviews.map((r) => <ReviewerCard key={r.id} review={r} />)}
+
+      {detailFailed ? (
+        <Card>
+          <LoadError
+            title={currentStage === 'application' ? "Couldn't load their application" : "Couldn't load what graders wrote"}
+            onRetry={onRetryDetail}
+          />
+        </Card>
+      ) : currentStage === 'application' ? (
+        <Card className="px-7 py-6">
+          <h3 className="text-base font-semibold text-slate-900">Written answers</h3>
+          {!activeDetail && detailLoading ? (
+            <Spinner label="Loading answers" />
+          ) : activeDetail && activeDetail.responses.length > 0 ? (
+            <div className="divide-y divide-slate-100">
+              {activeDetail.responses.map((resp, i) => (
+                <div key={resp.prompt_id || i} className="py-4">
+                  <h4 className="text-sm font-medium text-slate-700">{resp.prompt}</h4>
+                  <p className="mt-1.5 text-base whitespace-pre-wrap text-slate-900">
+                    {resp.answer || <span className="text-slate-600">No answer</span>}
+                  </p>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <p className="mt-1 text-sm text-slate-600">No answers on file.</p>
+          )}
+        </Card>
+      ) : (
+        <Card className="space-y-6 px-7 py-6">
+          <WordCloud
+            title="What graders wrote"
+            hint="Words that come up most. Pick one to find it in the notes."
+            words={candidateKeywords}
+            selectedWord={selectedTerm}
+            onSelectWord={onSelectTerm}
+          />
+          {/* Notes only, never who wrote them or how they scored (deliberationNotes). */}
+          {currentStage === 'group_showcase' ? (
+            <>
+              <NotesList title="Showcase" {...notesProps('group_showcase')} />
+              <DeliberationGroupNotes applicationId={app.id} />
+              <NotesList title="Final Round interview" {...notesProps('final_round')} />
+            </>
+          ) : (
+            <NotesList title={STAGE_LABELS[currentStage]} {...notesProps()} />
+          )}
+        </Card>
+      )}
+    </div>
   )
 }

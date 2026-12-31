@@ -1,6 +1,7 @@
 import type { Question } from '../api/applications'
 import { DATE_MAX, DATE_MIN, SHORT_TEXT_MAX, selectedOptions, toggleOption } from '../lib/applicationForm'
 import { countWords } from '../lib/wordCount'
+import { inputClass, labelClass } from './formClasses'
 import { FieldProblem, markInvalid } from './application/FieldProblem'
 
 /** One application question, drawn as the type the admin chose. */
@@ -28,27 +29,23 @@ export function AnswerField({
   const title = (
     <>
       {q.prompt}
-      {q.is_required ? (
-        <span className="ml-1 text-danger">*</span>
-      ) : (
-        <span className="ml-1 text-xs font-normal text-slate-500">(optional)</span>
-      )}
+      {!q.is_required && ' (optional)'}
     </>
   )
 
   return (
-    <div className="space-y-1 text-sm font-medium text-slate-700">
+    <div className="space-y-1">
       <div className="flex items-baseline justify-between gap-3">
         {/* A group of options is named by aria-labelledby; a label can only
             point at one control. */}
-        {isGroup ? <span id={id}>{title}</span> : <label htmlFor={id}>{title}</label>}
+        {isGroup ? <span id={id} className={labelClass}>{title}</span> : <label htmlFor={id} className={labelClass}>{title}</label>}
         {q.type === 'text' && (
-          <span className={`shrink-0 font-mono text-xs ${isOver ? 'font-semibold text-danger' : 'text-slate-500'}`}>
-            {words}{q.word_limit ? ` / ${q.word_limit}` : ''} words{isOver ? ' · OVER LIMIT' : ''}
+          <span className={`tabular shrink-0 text-sm ${isOver ? 'font-semibold text-danger-fg' : 'text-slate-600'}`}>
+            {words}{q.word_limit ? ` / ${q.word_limit}` : ''} words{isOver ? ', over the limit' : ''}
           </span>
         )}
       </div>
-      {q.help_text && <p className="text-xs font-normal text-slate-500">{q.help_text}</p>}
+      {q.help_text && <p className="text-sm text-slate-600">{q.help_text}</p>}
 
       {q.type === 'text' && (
         <textarea
@@ -58,11 +55,7 @@ export function AnswerField({
           onChange={(e) => onChange(e.target.value)}
           rows={rows}
           maxLength={20000}
-          className={`w-full rounded-lg border px-3 py-2 text-sm outline-none transition ${
-            isOver
-              ? 'border-danger/30 bg-danger-bg/20 focus:ring-1 focus:ring-danger'
-              : 'border-slate-300 focus:ring-1 focus:ring-bruin-500'
-          }`}
+          className={`${inputClass} ${isOver ? 'border-danger! focus:ring-danger!' : ''}`}
         />
       )}
 
@@ -77,9 +70,7 @@ export function AnswerField({
           max={q.type === 'date' ? DATE_MAX : undefined}
           placeholder={q.type === 'link' ? 'https://' : undefined}
           maxLength={q.type === 'short_text' ? SHORT_TEXT_MAX : 2000}
-          className={`rounded-lg border border-slate-300 bg-field px-3 py-2 text-sm outline-none focus:ring-1 focus:ring-bruin-500 ${
-            q.type === 'date' ? 'block' : 'w-full'
-          }`}
+          className={`${inputClass} ${q.type === 'date' ? 'w-auto!' : ''}`}
         />
       )}
 
@@ -89,7 +80,7 @@ export function AnswerField({
           {...invalid}
           value={q.options.includes(answer) ? answer : ''}
           onChange={(e) => onChange(e.target.value)}
-          className="w-full rounded-lg border border-slate-300 bg-field px-3 py-2 text-sm outline-none focus:ring-1 focus:ring-bruin-500"
+          className={inputClass}
         >
           <option value="">Select an option…</option>
           {q.options.map((o) => (
@@ -101,15 +92,15 @@ export function AnswerField({
       )}
 
       {isGroup && (
-        <div role={q.type === 'checkbox' ? 'group' : 'radiogroup'} aria-labelledby={id} {...invalid} className="space-y-2 pt-1">
+        <div role={q.type === 'checkbox' ? 'group' : 'radiogroup'} aria-labelledby={id} {...invalid} className="space-y-3 pt-2">
           {q.options.map((o) => (
-            <label key={o} className="flex items-center gap-2 text-sm font-normal text-slate-700">
+            <label key={o} className="flex items-center gap-3 text-base text-slate-700">
               <input
                 type={q.type === 'checkbox' ? 'checkbox' : 'radio'}
                 name={id}
                 checked={q.type === 'checkbox' ? selectedOptions(answer).includes(o) : answer === o}
                 onChange={() => onChange(q.type === 'checkbox' ? toggleOption(answer, o, q.options) : o)}
-                className="h-4 w-4 border-slate-300 text-bruin-600 focus:ring-bruin-500"
+                className="h-[18px] w-[18px] shrink-0 accent-selected"
               />
               {o}
             </label>

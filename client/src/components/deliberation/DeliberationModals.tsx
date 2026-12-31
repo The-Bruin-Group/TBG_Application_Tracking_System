@@ -38,7 +38,7 @@ export function BatchDecisionModal({
 
   return (
     <Dialog label={`${verb} ${people}?`} onClose={() => !busy && onClose()} className="max-w-md space-y-4 p-6">
-      <h3 className="text-xl font-semibold text-bruin-900">
+      <h3 className="text-xl font-semibold text-slate-900">
         {verb} {people}?
       </h3>
       <ul className="space-y-0.5 text-sm text-slate-700">
@@ -48,34 +48,33 @@ export function BatchDecisionModal({
           </li>
         ))}
         {n > shown.length && (
-          <li className="text-xs text-slate-500">and {n - shown.length} more</li>
+          <li className="text-sm text-slate-600">and {n - shown.length} more</li>
         )}
       </ul>
       {flaggedNames.length > 0 && (
-        <p className="rounded-lg border border-warning/30 bg-warning-bg px-3 py-2 text-xs text-warning-fg">
+        <p className="rounded-xl bg-warning-bg px-4 py-3 text-sm text-warning-fg">
           {flaggedNames.length === 1 ? '1 of these is' : `${flaggedNames.length} of these are`} flagged:{' '}
           {flaggedNames.join(', ')}.
         </p>
       )}
-      <p className="text-xs text-slate-500">
+      <p className="text-sm text-slate-600">
         {action === 'reject'
-          ? 'They will be marked Not Selected. Each can be reset from their dossier.'
+          ? 'They will be marked not selected. You can reset each one from their page here.'
           : isFinalStage
-            ? 'They will be marked Accepted.'
+            ? 'They will be marked accepted.'
             : 'They will move to the next round.'}
       </p>
       {error && (
-        <p role="alert" className="rounded-lg border border-danger/30 bg-danger-bg px-3 py-2 text-xs font-medium text-danger-fg">
+        <p role="alert" className="rounded-xl bg-danger-bg px-4 py-3 text-sm font-medium text-danger-fg">
           {error}
         </p>
       )}
       <div className="flex items-center justify-end gap-2 pt-2">
-        <Button variant="secondary" size="sm" onClick={onClose} disabled={busy}>
+        <Button variant="ghost" onClick={onClose} disabled={busy}>
           Cancel
         </Button>
         <Button
           variant={action === 'reject' ? 'danger' : 'primary'}
-          size="sm"
           onClick={onConfirm}
           disabled={busy || n === 0}
         >

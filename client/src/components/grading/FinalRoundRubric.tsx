@@ -1,4 +1,5 @@
 import { GroupHeading, GuidanceDrawer } from '../GuidancePanel'
+import { BandChip } from './ScoreScale'
 
 /**
  * What a 5, 4, 3, 2 and 1 mean in each section of the final round, from the
@@ -166,7 +167,7 @@ const SECTIONS: RubricSection[] = [
 function Band({ score, title, points }: { score: number; title: string; points: string[] }) {
   return (
     <li className="flex gap-3 px-7 py-3.5">
-      <span className="tabular w-4 shrink-0 text-base font-semibold text-slate-900">{score}</span>
+      <BandChip score={score} />
       <span className="min-w-0">
         <span className="block text-sm font-semibold text-slate-900">{title}</span>
         <ul className="mt-1 space-y-1">

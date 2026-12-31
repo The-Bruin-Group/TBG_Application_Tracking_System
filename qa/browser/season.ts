@@ -85,7 +85,7 @@ export function checkDraw(stage: Round, people: Person[]) {
 
 /** Fills in the whole application as a freshman, up to the last step. */
 export async function fillForm(page: Page) {
-  const next = () => page.getByRole('button', { name: 'Continue →' }).click()
+  const next = () => page.getByRole('button', { name: 'Continue' }).click()
   await test.step('fill in step 1', async () => {
     await page.getByLabel('Phone number').fill('(310) 555-0199')
     await page.getByLabel('How many years have you attended UCLA?').selectOption('freshman')

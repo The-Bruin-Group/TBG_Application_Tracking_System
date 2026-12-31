@@ -10,7 +10,7 @@ You are testing a recruiting web app. Find bugs and confusing screens, and repor
 2. Do not edit files outside `qa/results/`. No git commands. Do not run `npm run deploy`, `db:*` scripts or `wrangler` yourself.
 3. Leave the other local stack alone (ports 5173, 8787, 54321 to 54324, containers ending `the-bruin-group-ats`).
 4. Invented data only. New accounts use `@example.test`.
-5. **Never press Notify, or "Send ... emails" inside the Send Emails window.** Opening that window to read a preview is fine.
+5. **Never press "Send ... emails" in the window that "Review and send" or "Email decisions" opens.** Opening that window to read a preview is fine.
 6. One run at a time. All runs share one database and one browser sign-in, so parallel runs corrupt each other.
 
 ## Setup
@@ -50,16 +50,16 @@ Runs 1 to 9 are finished; do not repeat them. If you come across one of these st
 | F12 | Grading says "Nothing to submit yet", and the notes placeholder is "Your notes". |
 | F13 | On the application form, every wrong field has its own message under it, linked to it. Continue moves focus to the first one. A refused file explains itself in its own box. |
 | F14 | If the form changes while someone is filling it in, submitting says so, keeps their answers, and shows the new question. |
-| F15 | Signing out with an unsent application asks first. The badge says "Draft saved in this browser". |
+| F15 | Signing out with an unsent application asks first. The line under the title says "Draft saved in this browser". |
 | F16 | Dates must be between 1900 and 2100. The link message mentions both https:// and http://. |
 | F17 | Once someone has their decision, their timeline no longer says when decisions release. |
 | F18 | The applicant drawer shows admins the phone number and the name-blocked resume. Members see neither on screen. |
-| F19 | Pressing a later step on the form opens the first unfinished one and says why. "Start Fresh" and "Discard changes" ask first. |
+| F19 | Pressing a later step on the form opens the first unfinished one and says why. "Discard draft" and "Discard changes", at the bottom, ask first. |
 | F20 | Every pop-up works by keyboard: focus stays in, Escape closes only the top one, focus returns to where it was. |
 | F21 | Members are told nothing about who was accepted, rejected, advanced or withdrew, on screen or in any `/api/` response, and receive no phone numbers. Decided people look the same as everyone else; withdrawn people are left out. |
 | F22 | Applicants and the other lists say when they could not load, and Retry works once the connection is back. |
 | F23 | Two admins can't both withdraw one half of a duplicate pair. The second is told why nothing changed, and the pair refreshes. |
-| F24 | Home's "Undecided" and "Unassigned" counts open a list of exactly those people, with the matching filter button on. Pressing it again stops filtering. |
+| F24 | "See who" on Home opens a list of exactly the undecided people, with that filter button on. "No reviewer yet" on Applicants does the same for people without one. Pressing a filter again stops it. |
 | F25 | A long name with no spaces wraps in the drawer. The Applicants table's edge fades when there is more to the right. |
 | F26 | "Remove club access" works, asks first, and takes effect at once. |
 | F27 | Rejecting someone changes nothing a member can see in Groups, Grading or Applicants until the cycle reaches Decision. Admins do see them leave the group. |
@@ -71,7 +71,7 @@ Runs 1 to 9 are finished; do not repeat them. If you come across one of these st
 | F33 | An open status page checks once a minute, and on coming back to the tab. When decisions are released it goes straight to the outcome, never "Decisions pending" for someone who has one. |
 | F34 | Advance, Accept, Reject and Reset only apply to someone who is still as the admin's page shows them. If another admin changed them first, the page says so and refreshes. In bulk, those people are skipped and counted. |
 | F35 | Rejecting someone already advanced out of a round records them as cut in the round being decided, not the next one. |
-| F36 | Emails warns about a variable that doesn't exist, such as `{{frist_name}}`, and the Send Emails window refuses it. |
+| F36 | Emails warns about a variable that doesn't exist, such as `{{frist_name}}`, and the review window refuses to send it. |
 | F37 | `/api/reviews/queue` comes back in the same order before and after a decision. |
 | F38 | Coffee chat, make-up and showcase sessions have no size: any number of people can pick one, and there is no Spots field. Interview times keep theirs. |
 | F39 | Save and Submit wait for files still uploading. A file that failed after you left its step is named on the review step. |
@@ -128,9 +128,12 @@ Runs 1 to 9 are finished; do not repeat them. If you come across one of these st
 - In a browser tab, the club's name under the bear is too small to read.
 - Notes over 20,000 characters do not save. The counter turns red and the card says to shorten them.
 - Members see everyone's Yes / No totals once they can vote. Votes by name are never shown to members.
-- Emails keeps unsaved edits while you move around the app, marked with a dot. Closing the tab asks first. The preview is in the Send Emails window.
+- Emails keeps unsaved edits while you move around the app, marked "(not saved)". Closing the tab asks first. The preview is in the "Review and send" window.
 - Deliberation shortcuts are only `j`, `k` and the up and down arrows, and are ignored while typing. Click an empty part of the page first.
-- "Yes votes", "No votes" and "% Yes" are labels under the numbers.
+- Deliberation's checkboxes appear after "Select several". Notes there are anonymous.
+- The applicant panel has tabs for admins and none for members. It opens on Application in the Application round and on Scores after that.
+- On Cycles, moving a round takes two presses ("Move to ..." or "Move here", then "Confirm move"), and so does choosing a phase. Application dates can't be changed there.
+- Only optional questions are marked on the application form. "Finish later" leaves with the draft kept. On a phone, the step bar opens a list of every step.
 - Sign-up does not verify the email address. The easter egg after 40 comparisons.
 
 ## The full sweep
@@ -178,7 +181,7 @@ Leave this out. `npm run test:browser` does it now, in `qa/browser/together.spec
 34. **Members' view.** As `member1`, on screen and in the `/api/` responses: no phone numbers, decisions, withdrawn people, or other graders' scores, averages and notes. (A4)
 35. **Application Form.** Add one question of every type, reorder, add a step, remove an answered question, preview, save, then see it as `fresh1`. (A5)
 36. **Emails.** Edit, save, reload, try `{{frist_name}}`, a very long subject and pasted Word text. Read a preview. (D3, F36)
-37. **Team & Access.** Promote someone, change a name, remove club access from `member3` while they have a tab open. Can `admin` remove themselves or the last admin? (A7)
+37. **Team & Access.** Add someone, rename someone, remove club access from `member3` while they have a tab open. Can `admin` remove themselves or the last admin? (A7)
 38. **A new season.** On Cycles, create one. Try a deadline before the opening, a repeated name and no dates. As someone rejected last season, apply again. Is anything from last season shown as this one? Can `admin` still read last season? (A6)
 39. Start deleting the old cycle, and cancel at the last step. Is it clear what would be lost? (A6)
 40. **Settings and Help**, as `member1` and `admin`. Name, password and photo, with bad values too. Does every link in Help work, and is it true of the app as it is now? Then choose Dark in the menu and walk through every page: is anything hard to read or left white (resumes and email previews should be)? Reload, and it must still be dark. (A8)

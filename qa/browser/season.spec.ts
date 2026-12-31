@@ -44,21 +44,20 @@ const cycleNow = async () => ok(await db.from('cycles').select('current_stage, c
 const row = async (p: Person) => ok(await db.from('applications').select('stage, status').eq('id', p.appId).single()) as { stage: string; status: string }
 
 const phase = (browser: Browser, name: 'Grading' | 'Deliberation' | 'Closed') => as(browser, season.admin, '/cycles', async (page) => {
-  const line = page.getByRole('listitem').filter({ has: page.getByRole('button', { name: 'Set phase' }) }).filter({ hasText: name })
-  await line.first().getByRole('button', { name: 'Set phase' }).click()
+  await page.getByRole('radio', { name: new RegExp(`^${name}`) }).check()
   await page.getByRole('button', { name: 'Confirm', exact: true }).click()
   if (name === 'Closed') await page.getByRole('button', { name: 'Stay on Cycles' }).click()
   await expect.poll(async () => (await cycleNow()).current_phase).toBe(name.toLowerCase())
 })
 const nextRound = (browser: Browser, name: string, stage: string) => as(browser, season.admin, '/cycles', async (page) => {
-  await page.getByRole('button', { name: 'Advance round' }).click()
   await page.getByRole('button', { name: `Move to ${name}` }).click()
+  await page.getByRole('button', { name: 'Confirm move' }).click()
   await expect.poll(cycleNow).toEqual({ current_stage: stage, current_phase: 'setup' })
 })
 
 /** Decides one person from their page in Deliberation. */
 async function decideOn(page: Page, person: Person, button: string | RegExp, tag: string) {
-  const roster = page.getByPlaceholder('Search candidate, email, major…')
+  const roster = page.getByRole('searchbox', { name: 'Search the list' })
   await roster.fill(person.email)
   await page.getByText(person.name, { exact: true }).first().click()
   await expect(page.getByRole('heading', { name: person.name })).toBeVisible()
@@ -80,8 +79,8 @@ test('someone applies', async ({ browser }) => {
       await page.getByRole('button', { name: 'Start your application' }).click()
     })
     await test.step('the form refuses to go on without what it needs', async () => {
-      await page.getByRole('button', { name: 'Continue →' }).click()
-      await expect(page.getByRole('heading', { name: 'Step 1' })).toBeVisible()
+      await page.getByRole('button', { name: 'Continue' }).click()
+      await expect(page.getByRole('heading', { name: 'Background & Academics' })).toBeVisible()
       await expect(page.locator('[aria-invalid=true]').first()).toBeVisible()
     })
     await fillForm(page)
@@ -89,7 +88,7 @@ test('someone applies', async ({ browser }) => {
       // Saved a moment after the last change, sooner than a person could leave.
       await page.waitForFunction(() => Object.values(localStorage).some((v) => String(v).includes('headshot.jpg')))
       await page.reload()
-      await expect(page.getByText('We restored your previous draft')).toBeVisible()
+      await expect(page.getByText('We brought back your draft')).toBeVisible()
     })
     await test.step('submit', async () => {
       await page.getByRole('button', { name: 'Review & Submit' }).click()
@@ -110,7 +109,6 @@ test('someone applies', async ({ browser }) => {
   await test.step('an admin sees them, answers and all', () => as(browser, season.admin, '/applicants', async (page) => {
     await page.getByRole('searchbox', { name: 'Search applicants' }).fill(hero.name)
     await page.getByText(hero.name, { exact: true }).first().click()
-    await page.getByRole('button', { name: 'Show resume and written responses' }).click()
     await expect(page.getByRole('dialog').getByText('I like taking a messy question apart.')).toBeVisible()
     await expect(page.getByRole('dialog').getByText('Marketing, brand and growth')).toBeVisible()
   }))
@@ -177,7 +175,8 @@ test('the resume round', async ({ browser }) => {
 
   await test.step('decide', () => as(browser, season.admin, '/deliberation', async (page) => {
     await decideOn(page, hero, 'Advance to Coffee Chat', 'Advancing')
-    await decideOn(page, caleb, /^Reject$/, 'Not Selected')
+    await decideOn(page, caleb, /^Reject$/, 'Not selected')
+    await page.getByLabel('Select several').check()
     for (const p of [theo, rohan]) {
       await page.locator('div').filter({ hasText: p.name }).filter({ has: page.getByRole('checkbox') }).last().getByRole('checkbox').check()
     }
@@ -287,7 +286,7 @@ test('coffee chats', async ({ browser }) => {
   }))
   await test.step('decide', () => as(browser, season.admin, '/deliberation', async (page) => {
     await decideOn(page, hero, /^Advance to Showcase/, 'Advancing')
-    await decideOn(page, camila, /^Reject$/, 'Not Selected')
+    await decideOn(page, camila, /^Reject$/, 'Not selected')
   }))
   showcase = [hero, theo, grace, rohan, sofia, elias]
   for (const p of showcase.slice(1)) await advance(season, p, 'coffee_chat')
@@ -353,7 +352,7 @@ test('showcase and interviews', async ({ browser }) => {
   }))
   await test.step('accept and reject', () => as(browser, season.admin, '/deliberation', async (page) => {
     await decideOn(page, hero, 'Accept into TBG', 'Accepted')
-    await decideOn(page, theo, /^Reject$/, 'Not Selected')
+    await decideOn(page, theo, /^Reject$/, 'Not selected')
   }))
   await test.step('nobody is told before the Decision round', async () => {
     for (const p of [hero, theo]) {

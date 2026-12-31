@@ -8,7 +8,7 @@ export const markInvalid = (name: string, message: string | undefined) =>
 export function FieldProblem({ name, message, alert }: { name: string; message?: string; alert?: boolean }) {
   if (!message) return null
   return (
-    <p id={problemId(name)} role={alert ? 'alert' : undefined} className="text-xs font-medium text-danger">
+    <p id={problemId(name)} role={alert ? 'alert' : undefined} className="text-sm font-medium text-danger-fg">
       {message}
     </p>
   )

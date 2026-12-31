@@ -266,7 +266,7 @@ export function SearchBox({
         value={value}
         onChange={(e) => onChange(e.target.value)}
         placeholder={placeholder}
-        className="min-w-0 flex-1 bg-transparent text-base text-slate-900 outline-none focus-visible:shadow-none md:text-sm"
+        className="min-w-0 flex-1 bg-transparent text-base text-slate-900 outline-none focus-visible:shadow-none! md:text-sm"
       />
     </label>
   )
@@ -278,33 +278,6 @@ export function Meter({ value, total, label }: { value: number; total: number; l
   return (
     <div role="img" aria-label={label} className="h-2 w-full overflow-hidden rounded-full bg-slate-200">
       <div className="h-full rounded-full bg-bruin-500 transition-[width] duration-300" style={{ width: `${pct}%` }} />
-    </div>
-  )
-}
-
-/** Segmented progress bar — complete / in progress / not started. */
-export function ProgressBar({
-  segments,
-  total,
-}: {
-  segments: { value: number; className: string; label: string }[]
-  total: number
-}) {
-  if (total === 0) {
-    return <div className="h-2 w-full rounded-full bg-slate-100" />
-  }
-  return (
-    <div className="flex h-2 w-full gap-0.5 overflow-hidden rounded-full bg-slate-100">
-      {segments
-        .filter((s) => s.value > 0)
-        .map((s) => (
-          <div
-            key={s.label}
-            className={`h-full first:rounded-l-full last:rounded-r-full ${s.className}`}
-            style={{ width: `${(s.value / total) * 100}%` }}
-            title={`${s.label}: ${s.value}`}
-          />
-        ))}
     </div>
   )
 }
@@ -744,11 +717,4 @@ export function formatDeadline(iso: string) {
     minute: '2-digit',
     timeZoneName: 'short',
   })
-}
-
-export function getVoteButtonClasses(isSelected: boolean) {
-  if (!isSelected) {
-    return 'border-slate-300 bg-card text-slate-600 hover:border-slate-400 hover:bg-slate-50'
-  }
-  return 'border-selected bg-selected text-white'
 }

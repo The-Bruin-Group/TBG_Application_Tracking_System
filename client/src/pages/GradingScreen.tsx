@@ -16,7 +16,7 @@ import { failedDrafts, subscribeHeldDrafts } from '../lib/heldDrafts'
 import { useAuthedSession } from '../context/SessionContext'
 import { useCycle } from '../context/CycleContext'
 import type { GradeCategory, Review, RubricBand, Stage } from '../types'
-import { ROUND_CONFIG, STAGE_LABELS, isComplete } from '../types'
+import { ROUND_CONFIG, ROUND_PHASE_LABELS, STAGE_LABELS, isComplete } from '../types'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   attendanceQuery,
@@ -476,14 +476,14 @@ function RoundGrading({
     }
 
     return (
-      <Card className="mx-auto max-w-xl overflow-hidden">
-        <div className="border-b border-slate-200 px-5 py-4">
+      <Card className="max-w-xl overflow-hidden pb-2">
+        <div className="px-7 pt-6 pb-3">
           <h2 className="text-xl font-semibold text-slate-900">
             Choose your {STAGE_LABELS[stage]} group
           </h2>
-          <p className="mt-1 text-sm text-slate-500">
+          <p className="text-sm text-slate-700">
             {selectedGroupId
-              ? 'That group has no candidates to grade — it may have been redrawn. Pick another.'
+              ? 'That group has no candidates to grade. It may have been drawn again. Pick another.'
               : 'Choosing a group makes you one of its hosts and loads its candidates here.'}
           </p>
         </div>
@@ -534,21 +534,16 @@ function RoundGrading({
   const banners = (
     <>
       {lostSaves.length > 0 && (
-        <p role="alert" className="mb-4 rounded-xl border border-danger/30 bg-danger-bg px-5 py-3 text-sm font-medium text-danger-fg shadow-sm">
+        <p role="alert" className="mb-4 rounded-xl bg-danger-bg px-5 py-3 text-sm font-medium text-danger-fg">
           Changes to {lostSaves.map(lostSaveName).join(', ')} haven&apos;t saved. Open{' '}
           {lostSaves.length === 1 ? 'that candidate' : 'each candidate'} again to retry, before closing this tab.
         </p>
       )}
       {groupComplete && (
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-success/30 bg-success-bg px-5 py-3 text-xs text-success-fg shadow-sm">
-          <div className="flex items-center gap-2">
-            <span className="flex h-5 w-5 items-center justify-center rounded-full bg-success-solid text-white font-semibold text-xs">
-              ✓
-            </span>
-            <span className="font-semibold text-success-fg">
-              All {queue.length} applicants in {activeGroupLabel ?? 'this group'} have been evaluated!
-            </span>
-          </div>
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-success-bg px-5 py-3 text-sm text-success-fg">
+          <span className="font-semibold">
+            Everyone in {activeGroupLabel ?? 'this group'} is graded, all {queue.length} of them.
+          </span>
           {nextGroup && (
             <button
               type="button"
@@ -563,9 +558,9 @@ function RoundGrading({
         </div>
       )}
       {cycle && cycle.current_phase !== 'grading' && (
-        <div className="mb-4 flex items-center gap-2 rounded-xl border border-warning/30 bg-warning-bg px-5 py-3 text-sm font-medium text-warning-fg shadow-sm">
-          <span>Grading is locked for this round (Phase: {cycle.current_phase}).</span>
-        </div>
+        <p className="mb-4 rounded-xl bg-warning-bg px-5 py-3 text-sm font-medium text-warning-fg">
+          Grading is locked: this round is in {ROUND_PHASE_LABELS[cycle.current_phase]}.
+        </p>
       )}
     </>
   )
@@ -582,9 +577,9 @@ function RoundGrading({
           stage={stage}
           reviewerId={user.id}
           groupLabel={activeGroupLabel ?? 'Group'}
+          headingSlots={{ progress: progressSlot, actions: actionsSlot }}
           categories={categories}
           bands={rubricBands}
-          rubricTitle={`${STAGE_LABELS[stage]} Rubric`}
           noteFields={noteFields}
           groupNote={
             stage === 'group_showcase' && selectedGroupId ? (
@@ -593,15 +588,14 @@ function RoundGrading({
           }
           disabled={cycle.current_phase !== 'grading'}
           onSaved={patchReview}
-          renderGroupPicker={(stretch) => (
+          groupPicker={
             <GroupPicker
               groups={groups}
               selectedGroupId={selectedGroupId}
               onChoose={chooseGroup}
               showManageLink={role === 'admin'}
-              stretch={stretch}
             />
-          )}
+          }
         />
       </div>
     )

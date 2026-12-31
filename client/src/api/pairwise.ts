@@ -207,19 +207,6 @@ export async function getAssignedComparisonCounts(
   return countComparisons(snap.comparisons.filter(inPool(pool)))
 }
 
-/**
- * Total number of pairwise comparisons generated for a pool (the whole cohort's
- * comparison count, judged or not). Comparisons are tagged by pool, so this is
- * scoped by pool rather than fine cohort.
- */
-export async function getPoolComparisonCount(
-  cycleId: string,
-  pool: ApplicantPool | 'all',
-): Promise<number> {
-  const snap = await loadPairwiseSnapshot(cycleId)
-  return snap.comparisons.filter(inPool(pool)).length
-}
-
 /** A plan, and the coverage it was planned for. */
 export type PairwisePreview = PairwisePlanResult & { coveragePlan: CoveragePlan }
 

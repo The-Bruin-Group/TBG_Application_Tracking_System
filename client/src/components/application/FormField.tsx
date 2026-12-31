@@ -13,6 +13,8 @@ import { IMAGE_ACCEPT } from '../../lib/imageUploads'
 import { UCLA_MINORS } from '../../lib/uclaData'
 import { HEAR_ABOUT_LABELS, STANDING_LABELS, type Cycle, type DocumentKind, type FormLayout, type HearAbout, type Standing } from '../../types'
 import { AnswerField } from '../AnswerField'
+import { inputClass, labelClass } from '../formClasses'
+import { buttonClass } from '../ui'
 import { FieldProblem, markInvalid } from './FieldProblem'
 
 /** Everything a field on the form needs, whichever field it is. */
@@ -37,17 +39,14 @@ export interface FormHandlers {
 }
 
 /** Columns out of six; everything is full width when the form itself is narrow. */
-const SPAN = { 2: '@lg:col-span-2', 3: '@lg:col-span-3', 6: '' }
+const SPAN = { 2: '@lg:col-span-3', 3: '@lg:col-span-3', 6: '' }
 export const fieldSpan = (ref: string) => `col-span-6 ${isFieldName(ref) ? SPAN[fieldSpec(ref).width] : ''}`
 
 export const fieldLabel = (name: FieldName, { cycle, form }: Pick<FormValues, 'cycle' | 'form'>) =>
   name === 'gpa' ? gpaQuestion(cycle, form.standing, form.grad_year).label : fieldSpec(name).label
 
-const controlClass =
-  'w-full rounded-lg border border-slate-300 bg-field px-3 py-2 text-sm outline-none focus:ring-1 focus:ring-bruin-500 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-500'
-
 export const SameResumeWarning = () => (
-  <p role="status" className="rounded-lg border border-warning/30 bg-warning-bg px-3 py-2 text-xs text-warning-fg">
+  <p role="status" className="rounded-lg bg-warning-bg px-3 py-2 text-sm text-warning-fg">
     This is the same file as your resume. Upload a copy with your name, email and phone blacked out.
   </p>
 )
@@ -103,11 +102,7 @@ function StandardField({
   const label = (
     <>
       {fieldLabel(name, values)}
-      {spec.required ? (
-        <span className="ml-1 text-danger">*</span>
-      ) : (
-        <span className="ml-1 text-xs font-normal text-slate-500">(optional)</span>
-      )}
+      {!spec.required && ' (optional)'}
     </>
   )
   let help = helpFor(name, values.help)
@@ -116,19 +111,19 @@ function StandardField({
     const filename = form[`${name}_filename`]
     const choose = name === 'headshot' ? 'Choose photo' : 'Choose PDF'
     return (
-      <div className="flex h-full flex-col justify-between rounded-xl border border-slate-200 bg-slate-50/50 p-4">
+      <div className="flex h-full flex-col justify-between rounded-xl border border-slate-300 p-4">
         <div className="space-y-1">
-          <p className="text-sm font-medium text-slate-700">{label}</p>
-          {help && <p className="text-xs text-slate-500">{help}</p>}
+          <p className={labelClass}>{label}</p>
+          {help && <p className="text-sm text-slate-600">{help}</p>}
         </div>
         <div className="mt-4 space-y-2">
           {filename && (
-            <div className="flex items-center justify-between gap-2 rounded-lg border border-slate-200 bg-card p-2.5 text-xs">
+            <div className="flex items-center justify-between gap-2 rounded-lg bg-slate-100 p-2.5 text-sm">
               <span className="truncate font-medium text-slate-800">{filename}</span>
-              <span className="font-semibold text-success">Ready</span>
+              <span className="font-semibold text-success-fg">Ready</span>
             </div>
           )}
-          <label className="flex cursor-pointer items-center justify-center rounded-lg bg-primary px-3 py-2 text-xs font-semibold text-on-primary shadow-xs transition hover:bg-primary-hover has-focus-visible:ring-2 has-focus-visible:ring-bruin-400 has-focus-visible:ring-offset-2">
+          <label className={`${buttonClass('secondary')} w-full cursor-pointer has-focus-visible:ring-2 has-focus-visible:ring-bruin-400 has-focus-visible:ring-offset-2`}>
             {uploading.includes(name) ? 'Uploading…' : filename ? 'Replace file' : choose}
             <input
               type="file"
@@ -154,11 +149,11 @@ function StandardField({
 
   if (name === 'hear_about') {
     return (
-      <fieldset className="space-y-2 text-sm font-medium text-slate-700">
-        <legend>{label}</legend>
-        {help && <p className="text-xs font-normal text-slate-500">{help}</p>}
+      <fieldset className="space-y-3">
+        <legend className={labelClass}>{label}</legend>
+        {help && <p className="text-sm text-slate-600">{help}</p>}
         {(Object.keys(HEAR_ABOUT_LABELS) as HearAbout[]).map((value) => (
-          <label key={value} className="flex items-center gap-2 text-sm font-normal text-slate-700">
+          <label key={value} className="mt-3 flex items-center gap-3 text-base text-slate-700">
             <input
               type="checkbox"
               checked={form.hear_about.includes(value)}
@@ -169,7 +164,7 @@ function StandardField({
                     : form.hear_about.filter((item) => item !== value),
                 })
               }
-              className="h-4 w-4 rounded border-slate-300 text-bruin-600 focus:ring-bruin-500"
+              className="h-[18px] w-[18px] accent-selected"
             />
             {HEAR_ABOUT_LABELS[value]}
           </label>
@@ -179,7 +174,7 @@ function StandardField({
   }
 
   const select = (value: string, set: (v: string) => void, options: ReactNode, disabled = false) => (
-    <select {...mark} value={value} onChange={(e) => set(e.target.value)} disabled={disabled} className={controlClass}>
+    <select {...mark} value={value} onChange={(e) => set(e.target.value)} disabled={disabled} className={inputClass}>
       {options}
     </select>
   )
@@ -233,7 +228,7 @@ function StandardField({
           placeholder="YYYY"
           value={form.grad_year || ''}
           onChange={(e) => onChange({ grad_year: Number(e.target.value) })}
-          className={controlClass}
+          className={inputClass}
         />
       )
       break
@@ -249,7 +244,7 @@ function StandardField({
           max="4.0"
           value={form.gpa || ''}
           onChange={(e) => onChange({ gpa: Number(e.target.value) })}
-          className={controlClass}
+          className={inputClass}
         />
       )
       break
@@ -261,17 +256,17 @@ function StandardField({
           placeholder={name === 'email' ? 'you@ucla.edu' : name === 'phone' ? '(310) 555-0100' : undefined}
           value={form[name]}
           onChange={(e) => onChange({ [name]: e.target.value })}
-          className={controlClass}
+          className={inputClass}
         />
       )
   }
 
   return (
     <div className="space-y-1">
-      <label className="block space-y-1 text-sm font-medium text-slate-700">
-        <span className="block">{label}</span>
+      <label className={`block ${labelClass}`}>
+        {label}
         {control}
-        {help && <span className="block text-xs font-normal text-slate-500">{help}</span>}
+        {help && <span className="mt-1 block font-normal text-slate-600">{help}</span>}
       </label>
       <FieldProblem name={name} message={problem} />
     </div>

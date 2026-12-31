@@ -70,7 +70,7 @@ const toQuestion = (q: EditorQuestion): Question => ({
 })
 
 const ignore = () => {}
-const addLinkClass = 'cursor-pointer text-xs font-semibold text-bruin-700 hover:underline'
+const addLinkClass = 'cursor-pointer text-sm font-semibold text-bruin-700 hover:underline'
 
 function FormBuilder({ cycle, initial }: { cycle: Cycle; initial: SavedForm }) {
   const { refetch: refetchCycle } = useCycle()
@@ -165,7 +165,7 @@ function FormBuilder({ cycle, initial }: { cycle: Cycle; initial: SavedForm }) {
       <header className="z-30 -mx-1 mb-2 flex flex-wrap items-center justify-between gap-3 bg-page px-1 pb-3 md:sticky md:-top-6 md:-mt-6 md:pt-6">
         <SectionHeading title="Application Form" subtitle={cycle.name} />
         <div className="flex flex-wrap items-center gap-2">
-          <span role="status" className={`mr-1 text-xs ${bad ? 'font-medium text-danger' : 'text-slate-600'}`}>
+          <span role="status" className={`mr-1 text-sm ${bad ? 'font-medium text-danger' : 'text-slate-600'}`}>
             {bad ?? (saving ? 'Saving…' : dirty ? 'Unsaved changes' : 'All changes saved')}
           </span>
           {clash ? (
@@ -336,7 +336,7 @@ function Canvas({
             <section
               key={step.id}
               aria-label={step.title || 'Untitled step'}
-              className="@container rounded-2xl bg-card px-4 pt-4 pb-3 sm:px-6"
+              className="@container rounded-2xl bg-card px-4 pt-5 pb-4 sm:px-7"
               onDragOver={(e) => {
                 if (!drag.current) return
                 e.preventDefault()
@@ -351,7 +351,7 @@ function Canvas({
               }}
             >
               <div className="mb-3 border-b border-slate-100 pb-2.5">
-                <p className="text-xs text-slate-600">Step {i + 1} of {total}</p>
+                <p className="text-sm text-slate-600">Step {i + 1} of {total}</p>
                 <input
                   ref={(el) => {
                     if (!el || newStep.current !== step.id) return
@@ -438,7 +438,7 @@ function Canvas({
                 {step.fields.length === 0 && form.steps.length > 1 && (
                   <button
                     type="button"
-                    className="cursor-pointer py-1 text-xs font-semibold text-danger hover:underline"
+                    className="cursor-pointer py-1 text-sm font-semibold text-danger hover:underline"
                     onClick={() =>
                       onEditWithUndo({ ...form, steps: form.steps.toSpliced(i, 1) }, `Deleted step: ${step.title || 'Untitled step'}`)
                     }
@@ -451,8 +451,8 @@ function Canvas({
           )
         })}
 
-        <section className="rounded-2xl bg-card px-4 py-4 sm:px-6">
-          <p className="text-xs text-slate-600">Step {total} of {total}</p>
+        <section className="rounded-2xl bg-card px-4 py-5 sm:px-7">
+          <p className="text-sm text-slate-600">Step {total} of {total}</p>
           <p className="mt-1 text-xl font-semibold text-slate-900">Review & Submit</p>
           <p className="text-sm text-slate-600">Always last. Applicants check their answers here before submitting.</p>
         </section>
@@ -462,7 +462,7 @@ function Canvas({
         {hidden.length > 0 && (
           <section className="space-y-1">
             <h3 className="text-sm font-semibold text-slate-900">Hidden from the form</h3>
-            <p className="text-xs text-slate-600">Answers already given are kept, and reviewers can still read them.</p>
+            <p className="text-sm text-slate-600">Answers already given are kept, and reviewers can still read them.</p>
             <ul className="max-w-lg divide-y divide-slate-200">
               {hidden.map((q) => (
                 <li key={q.key} className="flex items-center justify-between gap-4 py-2 text-sm text-slate-700">

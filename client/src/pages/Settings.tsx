@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { Button, Card, SectionHeading } from '../components/ui'
+import { inputClass, labelClass } from '../components/formClasses'
 import { useSession } from '../context/SessionContext'
 import { updateOwnName } from '../api/team'
 import { invalidateStaff } from '../lib/queries'
@@ -29,6 +30,7 @@ export default function Settings() {
   // The bucket is private, so the stored path has to be signed before it can be
   // rendered. Null just means initials, which Avatar already handles.
   const [avatarUrl, setAvatarUrl] = useState<string | null>(null)
+  const photoInput = useRef<HTMLInputElement>(null)
   const [photoBusy, setPhotoBusy] = useState(false)
   const [photoError, setPhotoError] = useState<string | null>(null)
 
@@ -102,28 +104,18 @@ export default function Settings() {
     setSaved(true)
   }
 
-  const field =
-    'w-full rounded-md border border-slate-300 px-3 py-2 text-sm outline-none focus:border-bruin-500'
-
   const preview = [trimmedFirst, trimmedLast].filter(Boolean).join(' ')
 
   return (
     <div className="mx-auto w-full max-w-2xl space-y-6">
-      <SectionHeading
-        title="Settings"
-        subtitle="Your awesomesauce account details!"
-      />
+      <SectionHeading title="Settings" subtitle="Your awesomesauce account details!" />
 
-      <Card>
-        <form onSubmit={submit} className="space-y-5 p-5 sm:p-6">
-          {/* The picture itself is the upload control. It is a <label> wrapping
-              an offscreen file input rather than a button, so a click anywhere
-              on the image opens the picker while keyboard focus still lands on
-              a real input — focus-within paints the ring and the hint. */}
-          <div className="flex flex-col items-center gap-3 text-center">
-            <label
-              className="group relative inline-flex h-24 w-24 cursor-pointer items-center justify-center overflow-hidden rounded-full bg-bruin-100 text-2xl font-semibold text-bruin-700 ring-1 ring-slate-200 transition focus-within:ring-2 focus-within:ring-bruin-500 hover:ring-bruin-300"
-            >
+      <Card className="px-7 py-7">
+        <form onSubmit={submit} className="space-y-6">
+          <div className="flex items-center gap-5">
+            {/* The picture is an upload control too: a <label> around a hidden file
+                input, so a click opens the picker and the keyboard still lands on it. */}
+            <label className="group relative inline-flex h-20 w-20 shrink-0 cursor-pointer items-center justify-center overflow-hidden rounded-full bg-bruin-100 text-2xl font-semibold text-bruin-700 focus-within:ring-2 focus-within:ring-bruin-500">
               {avatarUrl ? (
                 <img src={avatarUrl} alt="" className="h-full w-full object-cover" />
               ) : (
@@ -134,18 +126,15 @@ export default function Settings() {
                   .join('')
                   .toUpperCase()
               )}
-
               <span
-                className={`absolute inset-0 flex items-center justify-center bg-black/55 text-xs font-medium text-white transition-opacity ${
-                  photoBusy
-                    ? 'opacity-100'
-                    : 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100'
+                className={`absolute inset-0 flex items-center justify-center bg-black/60 text-xs font-medium text-white transition-opacity ${
+                  photoBusy ? 'opacity-100' : 'opacity-0 group-focus-within:opacity-100 group-hover:opacity-100'
                 }`}
               >
                 {photoBusy ? 'Working…' : avatarUrl ? 'Change' : 'Add photo'}
               </span>
-
               <input
+                ref={photoInput}
                 type="file"
                 accept={IMAGE_ACCEPT}
                 onChange={choosePhoto}
@@ -154,69 +143,55 @@ export default function Settings() {
                 className="sr-only"
               />
             </label>
-
             <div className="min-w-0">
-              <p className="truncate font-semibold text-slate-800">
-                {preview || user.full_name}
-              </p>
-              <p className="truncate text-xs text-slate-500">
-                {user.email} · {ROLE_LABELS[role]}
-              </p>
-            </div>
-
-            <div className="flex flex-col items-center gap-1">
-              <p className="text-xs text-slate-500">
-                Click the picture to upload · JPG, PNG, or WEBP · up to 5MB
-              </p>
-              {avatarUrl && (
-                <button
-                  type="button"
-                  onClick={clearPhoto}
-                  disabled={photoBusy}
-                  className="text-sm text-slate-500 hover:text-slate-800 disabled:opacity-50"
-                >
-                  Remove photo
-                </button>
-              )}
+              <h2 className="text-xl font-semibold wrap-anywhere text-slate-900">{preview || user.full_name}</h2>
+              <p className="text-sm text-slate-600">{ROLE_LABELS[role]}</p>
+              <div className="mt-1 -ml-4 flex flex-wrap">
+                <Button type="button" variant="ghost" size="sm" tabIndex={-1} onClick={() => photoInput.current?.click()} disabled={photoBusy}>
+                  {avatarUrl ? 'Change photo' : 'Add photo'}
+                </Button>
+                {avatarUrl && (
+                  <Button type="button" variant="ghost" size="sm" onClick={clearPhoto} disabled={photoBusy}>
+                    Remove photo
+                  </Button>
+                )}
+              </div>
+              <p className="text-sm text-slate-600">JPG, PNG or WEBP, up to 5 MB</p>
               {photoError && (
-                <p className="text-sm text-danger-fg" role="alert">
+                <p className="mt-1 text-sm text-danger-fg" role="alert">
                   {photoError}
                 </p>
               )}
             </div>
           </div>
 
-          <div className="grid gap-3 sm:grid-cols-2">
-            <label className="flex flex-col gap-1.5">
-              <span className="text-xs font-medium text-slate-600">First name</span>
+          <div className="grid gap-5 sm:grid-cols-2">
+            <label className={labelClass}>
+              First name
               <input
                 required
                 value={firstName}
                 onChange={(e) => setFirstName(e.target.value)}
                 maxLength={100}
-                className={field}
+                className={inputClass}
               />
             </label>
-            <label className="flex flex-col gap-1.5">
-              <span className="text-xs font-medium text-slate-600">
-                Last name <span className="text-slate-500">(optional)</span>
-              </span>
-              <input
-                value={lastName}
-                onChange={(e) => setLastName(e.target.value)}
-                maxLength={100}
-                className={field}
-              />
+            {/* A blank surname is a supported choice: some people go by one name. */}
+            <label className={labelClass}>
+              Last name (optional)
+              <input value={lastName} onChange={(e) => setLastName(e.target.value)} maxLength={100} className={inputClass} />
             </label>
           </div>
 
-          {/* Leaving the surname blank is a supported choice, not an oversight —
-              the old signup path quietly duplicated single names instead. */}
-          <p className="text-xs text-slate-500">
-            Leave the last name empty if you go by a single name.
-          </p>
+          <div>
+            <p className={labelClass}>Email</p>
+            <p className="mt-1 text-base wrap-anywhere text-slate-900">{user.email}</p>
+            <p className="mt-1 text-sm text-slate-600">
+              This is how you sign in. Ask an admin if it needs to change (lowkey gonna be a pain).
+            </p>
+          </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3">
             <Button type="submit" disabled={busy || !trimmedFirst || unchanged}>
               {busy ? 'Saving…' : 'Save changes'}
             </Button>
@@ -225,24 +200,13 @@ export default function Settings() {
                 Name updated.
               </span>
             )}
+            {error && (
+              <span className="text-sm text-danger-fg" role="alert">
+                {error}
+              </span>
+            )}
           </div>
-
-          {error && (
-            <p className="text-sm text-danger-fg" role="alert">
-              {error}
-            </p>
-          )}
         </form>
-      </Card>
-
-      <Card>
-        <div className="space-y-2 p-5 text-sm text-slate-600 sm:p-6">
-          <h3 className="font-semibold text-slate-800">Email</h3>
-          <p>
-            Your email is how you sign in. Ask an admin if it needs to change (Lowkey don't that
-            gonna be a pain).
-          </p>
-        </div>
       </Card>
     </div>
   )

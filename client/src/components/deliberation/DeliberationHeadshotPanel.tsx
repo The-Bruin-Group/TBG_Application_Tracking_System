@@ -1,11 +1,11 @@
 import { useState } from 'react'
 import type { DeliberationCandidate } from '../../api/deliberation'
 import { Card } from '../ui'
-import { XIcon } from '../icons'
+import { SearchIcon } from '../icons'
 import { HeadshotFallback, HeadshotImage } from '../Headshot'
 import { HeadshotLightbox } from '../HeadshotLightbox'
 
-const HEADSHOT_SIZE = 'aspect-[4/5] max-h-[40vh] w-full rounded-lg bg-slate-100 object-cover'
+const HEADSHOT_SIZE = 'aspect-[4/5] max-h-[40vh] w-full rounded-xl bg-slate-100 object-cover'
 
 /**
  * The selected candidate's headshot, full size. Shares the right rail with the
@@ -19,70 +19,40 @@ const HEADSHOT_SIZE = 'aspect-[4/5] max-h-[40vh] w-full rounded-lg bg-slate-100 
  */
 export function DeliberationHeadshotPanel({
   candidate,
-  onClose,
   onImageError,
 }: {
   candidate: DeliberationCandidate | null
-  onClose?: () => void
   /** A signed headshot URL lives an hour; the page decides how to recover. */
   onImageError?: (appId: string) => void
 }) {
   const [enlarged, setEnlarged] = useState(false)
 
   return (
-    <Card className="flex shrink-0 flex-col overflow-hidden">
-      {/* Panel Header */}
-      <div className="flex items-center justify-between border-b border-slate-200 bg-slate-50/70 px-3.5 py-2.5">
-        <div className="text-xs font-semibold text-slate-500">
-          Candidate Headshot
-        </div>
-        {onClose && (
-          <button
-            onClick={onClose}
-            className="rounded-md p-1 text-slate-500 hover:bg-slate-200/60 hover:text-slate-700 cursor-pointer transition -mr-1"
-            title="Close headshot panel"
-            aria-label="Close headshot panel"
-          >
-            <XIcon className="h-3.5 w-3.5" />
-          </button>
-        )}
-      </div>
-
-      <div className="p-3">
-        {candidate ? (
-          <>
-            {/* Always clickable: with no headshot the lightbox says so, as it does in the applicant drawer */}
-            <button
-              type="button"
-              onClick={() => setEnlarged(true)}
-              className="block w-full cursor-zoom-in rounded-lg transition hover:ring-2 hover:ring-bruin-300 hover:ring-offset-2 focus-visible:ring-2 focus-visible:ring-bruin-400 focus-visible:ring-offset-2 focus-visible:outline-none"
-              title="View full size"
-              aria-label={`View ${candidate.application.full_name}'s headshot full size`}
-            >
-              {/* Keyed so a failed image doesn't leave every later candidate on the fallback */}
-              <HeadshotImage
-                key={`${candidate.application.id}:${candidate.application.headshot_url ?? ''}`}
-                url={candidate.application.headshot_url}
-                name={candidate.application.full_name}
-                onError={() => onImageError?.(candidate.application.id)}
-                className={HEADSHOT_SIZE}
-              />
-            </button>
-            <div className="mt-2.5">
-              <div className="truncate text-sm font-semibold text-bruin-900">
-                {candidate.application.full_name}
-              </div>
-              <div className="truncate text-xs text-slate-500">
-                {[candidate.application.major, `Class of ${candidate.application.grad_year}`]
-                  .filter(Boolean)
-                  .join(' · ')}
-              </div>
-            </div>
-          </>
-        ) : (
-          <HeadshotFallback label="No candidate selected" className={HEADSHOT_SIZE} />
-        )}
-      </div>
+    <Card className="shrink-0 p-3">
+      {candidate ? (
+        // Always clickable: with no headshot the lightbox says so, as it does in the applicant drawer
+        <button
+          type="button"
+          onClick={() => setEnlarged(true)}
+          className="relative block w-full cursor-zoom-in rounded-xl"
+          title="View full size"
+          aria-label={`View ${candidate.application.full_name}'s headshot full size`}
+        >
+          {/* Keyed so a failed image doesn't leave every later candidate on the fallback */}
+          <HeadshotImage
+            key={`${candidate.application.id}:${candidate.application.headshot_url ?? ''}`}
+            url={candidate.application.headshot_url}
+            name={candidate.application.full_name}
+            onError={() => onImageError?.(candidate.application.id)}
+            className={HEADSHOT_SIZE}
+          />
+          <span aria-hidden className="absolute right-2.5 bottom-2.5 flex h-9 w-9 items-center justify-center rounded-full bg-card text-bruin-700">
+            <SearchIcon />
+          </span>
+        </button>
+      ) : (
+        <HeadshotFallback label="No one selected" className={HEADSHOT_SIZE} />
+      )}
 
       {enlarged && candidate && (
         <HeadshotLightbox

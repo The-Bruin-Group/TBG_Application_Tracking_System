@@ -8,7 +8,7 @@ import { CandidateIdentity, FinalRoundBar, NavArrows } from './GradingNav'
 import { ResumeButton, ResumeDocument, WrittenAnswers } from './GradingDocuments'
 import { FinalRoundGuidelines } from './FinalRoundGuidelines'
 import { FinalRoundRubric } from './FinalRoundRubric'
-import { ScoreScale } from './ScoreScale'
+import { ScoreScale, bandFill } from './ScoreScale'
 import { useReviewDrafts, type Draft } from './useReviewDrafts'
 
 /** "1,240 / 20,000", amber in the last NOTE_WARN_REMAINING and red over it. */
@@ -381,7 +381,7 @@ export function GradingPane({
                     const isSelected = value === band.score
                     
                     const rowColor = isSelected
-                      ? 'bg-selected text-white'
+                      ? bandFill(band.score)
                       : 'bg-card text-slate-800 hover:bg-slate-50'
 
                     return (
@@ -395,7 +395,7 @@ export function GradingPane({
                         <span
                           className={`mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-xs font-semibold transition-colors ${
                             isSelected
-                              ? 'bg-white/25 text-white'
+                              ? 'bg-white/25'
                               : 'bg-slate-100 text-slate-500'
                           }`}
                         >
@@ -404,7 +404,7 @@ export function GradingPane({
                         <span className="min-w-0 flex-1">
                           <span
                             className={`block text-sm font-semibold ${
-                              isSelected ? 'text-white' : 'text-slate-900'
+                              isSelected ? '' : 'text-slate-900'
                             } ${!band.detail && 'pt-0.5'}`}
                           >
                             {band.title}
@@ -412,7 +412,7 @@ export function GradingPane({
                           {band.detail && (
                             <span
                               className={`block text-xs leading-relaxed mt-1 ${
-                                isSelected ? 'text-white/90' : 'text-slate-500'
+                                isSelected ? '' : 'text-slate-500'
                               }`}
                             >
                               {band.detail}

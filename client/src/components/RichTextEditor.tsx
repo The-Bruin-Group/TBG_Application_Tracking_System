@@ -1,4 +1,4 @@
-import { useCallback, useEffect } from 'react'
+import { useCallback, useEffect, useImperativeHandle, type ReactNode, type Ref } from 'react'
 import { useEditor, EditorContent } from '@tiptap/react'
 import StarterKit from '@tiptap/starter-kit'
 import Link from '@tiptap/extension-link'
@@ -7,10 +7,46 @@ import { Bold, Italic, Link as LinkIcon, Unlink } from 'lucide-react'
 interface RichTextEditorProps {
   value: string
   onChange: (html: string) => void
-  placeholder?: string
+  /** Lets a button outside put text where the cursor is. */
+  ref?: Ref<TextInserter>
 }
 
-export function RichTextEditor({ value, onChange, placeholder }: RichTextEditorProps) {
+export interface TextInserter {
+  insert: (text: string) => void
+}
+
+function Tool({
+  label,
+  on,
+  disabled,
+  onClick,
+  children,
+}: {
+  label: string
+  /** Left out for a button that does something rather than turning on. */
+  on?: boolean
+  disabled?: boolean
+  onClick: () => void
+  children: ReactNode
+}) {
+  return (
+    <button
+      type="button"
+      title={label}
+      aria-label={label}
+      aria-pressed={on}
+      disabled={disabled}
+      onClick={onClick}
+      className={`flex h-9 w-9 items-center justify-center rounded-lg disabled:opacity-40 ${
+        on ? 'bg-bruin-100 text-bruin-800' : 'text-slate-700 hover:bg-slate-100'
+      }`}
+    >
+      {children}
+    </button>
+  )
+}
+
+export function RichTextEditor({ value, onChange, ref }: RichTextEditorProps) {
   const editor = useEditor({
     extensions: [
       StarterKit.configure({
@@ -27,7 +63,8 @@ export function RichTextEditor({ value, onChange, placeholder }: RichTextEditorP
     editorProps: {
       attributes: {
         class:
-          'prose prose-sm prose-slate max-w-none focus:outline-none min-h-[150px] px-3 py-2 border-t border-slate-200',
+          'prose prose-slate max-w-none focus:outline-none min-h-60 px-4 py-3 text-base text-slate-900',
+        'aria-label': 'Message',
       },
     },
     onUpdate: ({ editor }: any) => {
@@ -48,10 +85,12 @@ export function RichTextEditor({ value, onChange, placeholder }: RichTextEditorP
     }
   }, [editor, value])
 
+  useImperativeHandle(ref, () => ({ insert: (text) => editor?.chain().focus().insertContent(text).run() }), [editor])
+
   const setLink = useCallback(() => {
     if (!editor) return
     const previousUrl = editor.getAttributes('link').href
-    const url = window.prompt('URL', previousUrl)
+    const url = window.prompt('Link address', previousUrl)
     if (url === null) return
     if (url === '') {
       editor.chain().focus().extendMarkRange('link').unsetLink().run()
@@ -65,50 +104,22 @@ export function RichTextEditor({ value, onChange, placeholder }: RichTextEditorP
   }
 
   return (
-    <div className="rounded-md border border-slate-300 bg-field overflow-hidden focus-within:border-bruin-500 focus-within:ring-1 focus-within:ring-bruin-500">
-      <div className="flex items-center gap-1 bg-slate-50 px-2 py-1.5 border-b border-slate-200">
-        <button
-          type="button"
-          onClick={() => editor.chain().focus().toggleBold().run()}
-          className={`p-1.5 rounded text-slate-600 hover:bg-slate-200 transition-colors ${
-            editor.isActive('bold') ? 'bg-slate-200 text-slate-900' : ''
-          }`}
-          title="Bold"
-        >
+    <div className="mt-1.5 overflow-hidden rounded-lg border border-slate-400 bg-field focus-within:border-bruin-600 focus-within:ring-1 focus-within:ring-bruin-600">
+      <div className="flex items-center gap-1 border-b border-slate-200 p-1.5">
+        <Tool label="Bold" on={editor.isActive('bold')} onClick={() => editor.chain().focus().toggleBold().run()}>
           <Bold size={16} />
-        </button>
-        <button
-          type="button"
-          onClick={() => editor.chain().focus().toggleItalic().run()}
-          className={`p-1.5 rounded text-slate-600 hover:bg-slate-200 transition-colors ${
-            editor.isActive('italic') ? 'bg-slate-200 text-slate-900' : ''
-          }`}
-          title="Italic"
-        >
+        </Tool>
+        <Tool label="Italic" on={editor.isActive('italic')} onClick={() => editor.chain().focus().toggleItalic().run()}>
           <Italic size={16} />
-        </button>
-        <div className="w-px h-4 bg-slate-300 mx-1" />
-        <button
-          type="button"
-          onClick={setLink}
-          className={`p-1.5 rounded text-slate-600 hover:bg-slate-200 transition-colors ${
-            editor.isActive('link') ? 'bg-slate-200 text-slate-900' : ''
-          }`}
-          title="Set Link"
-        >
+        </Tool>
+        <Tool label="Add a link" on={editor.isActive('link')} onClick={setLink}>
           <LinkIcon size={16} />
-        </button>
-        <button
-          type="button"
-          onClick={() => editor.chain().focus().unsetLink().run()}
-          disabled={!editor.isActive('link')}
-          className="p-1.5 rounded text-slate-600 hover:bg-slate-200 transition-colors disabled:opacity-50 disabled:hover:bg-transparent"
-          title="Remove Link"
-        >
+        </Tool>
+        <Tool label="Remove the link" disabled={!editor.isActive('link')} onClick={() => editor.chain().focus().unsetLink().run()}>
           <Unlink size={16} />
-        </button>
+        </Tool>
       </div>
-      <EditorContent editor={editor} placeholder={placeholder} />
+      <EditorContent editor={editor} />
     </div>
   )
 }
