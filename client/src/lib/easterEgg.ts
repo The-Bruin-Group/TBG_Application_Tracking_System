@@ -1,9 +1,10 @@
 /**
  * The mid-round reward: a reviewer who has judged this many comparisons gets
- * interrupted once with something to look at.
+ * interrupted once with something to look at. A second one waits at the end of
+ * the queue.
  *
  * 40 is the halfway mark of a full reviewer queue, so it lands when the grind
- * is most real rather than at the very end, where a reward is just a goodbye.
+ * is most real.
  */
 export const EGG_THRESHOLD = 40
 
@@ -18,20 +19,30 @@ export function eggSeenKey(cycleId: string, userId: string): string {
   return `tbg:egg-seen:${cycleId}:${userId}`
 }
 
+/** The same, for the reward at the end of the queue. */
+export function finishEggSeenKey(cycleId: string, userId: string): string {
+  return `${eggSeenKey(cycleId, userId)}:finished`
+}
+
 /**
- * Whether to interrupt this reviewer right now.
+ * Which reward this reviewer has earned, if any.
+ *
+ * Finishing wins over halfway, so a queue of 40 or fewer gives one egg at the
+ * end instead of two in a row.
  *
  * `isOwnQueue` is the one that is easy to miss. An admin can point the compare
  * screen at the whole pool rather than their own assignments, and then the
- * completed count is everyone's work added together — which sails past 40 on
+ * completed count is everyone's work added together, which sails past 40 on
  * the first load and hands the admin a reward for other people's reviewing.
- * The egg is only ever earned on a reviewer's own queue.
+ * An egg is only ever earned on a reviewer's own queue.
  */
-export function shouldShowEarnedEgg(opts: {
+export function earnedEgg(opts: {
   completed: number
-  alreadySeen: boolean
+  total: number
   isOwnQueue: boolean
-}): boolean {
-  const { completed, alreadySeen, isOwnQueue } = opts
-  return isOwnQueue && !alreadySeen && completed >= EGG_THRESHOLD
+}): 'halfway' | 'finished' | null {
+  const { completed, total, isOwnQueue } = opts
+  if (!isOwnQueue || total === 0) return null
+  if (completed >= total) return 'finished'
+  return completed >= EGG_THRESHOLD ? 'halfway' : null
 }

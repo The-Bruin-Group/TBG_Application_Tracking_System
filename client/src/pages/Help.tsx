@@ -12,7 +12,7 @@ import reidHaydenImg from '../assets/reid_hayden.jpeg'
 import vivienneImg from '../assets/vivienne.jpeg'
 import nitaImg from '../assets/nita.jpeg'
 import surpriseImg from '../assets/surprise.png'
-import coffeeChatsImg from '../assets/coffee-chats.webp'
+import rayImg from '../assets/ray.webp'
 import factsImg from '../assets/facts.jpg'
 import { EasterEgg } from '../components/EasterEgg'
 
@@ -40,7 +40,7 @@ const FAQS: Faq[] = [
   {
     question: "These guys in coffee chats are acting like bots, what should I do?",
     answer: "Should have pregamed it 🤷",
-    images: [coffeeChatsImg]
+    images: [rayImg]
   },
   {
     question: "I'm having trouble deciding between candidates as everyone seems so qualified, what should I do?",

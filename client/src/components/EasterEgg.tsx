@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
 import { useBodyScrollLock } from '../lib/useBodyScrollLock'
-import { shouldShowEarnedEgg } from '../lib/easterEgg'
 import { Dialog } from './ui'
 import { usePersistedLatch } from './usePersistedToggle'
 
@@ -110,9 +109,9 @@ export function EasterEgg({
  * The earned version: a full-screen gate that interrupts a reviewer once they
  * have put in the work, and will not go away until they click the egg.
  *
- * Mounted only when it should be showing — the caller decides that with
- * `shouldShowEarnedEgg`, and the caller owns the "already had it" flag, so a
- * reload does not hand out the same reward twice.
+ * The caller says whether it has been earned (see `earnedEgg`) and where
+ * "already collected" is remembered, so a reload does not hand out the same
+ * reward twice.
  *
  * Unlike the corner egg this is a real modal dialog and is announced as one.
  * It takes the whole screen, there is no way past it, and a screen-reader user
@@ -127,8 +126,7 @@ export function EarnedEasterEgg({
   message,
   heading,
   subheading,
-  completed,
-  isOwnQueue,
+  earned,
   storageKey,
 }: {
   image: string
@@ -137,10 +135,8 @@ export function EarnedEasterEgg({
   message: string
   heading: string
   subheading: string
-  /** Comparisons this reviewer has submitted so far. */
-  completed: number
-  /** False when an admin is looking at the whole pool rather than their own. */
-  isOwnQueue: boolean
+  /** Whether the work behind this reward is done. See `earnedEgg`. */
+  earned: boolean
   /** Where "already collected" is remembered. See `eggSeenKey`. */
   storageKey: string
 }) {
@@ -152,7 +148,7 @@ export function EarnedEasterEgg({
   // condition. Collecting sets the latch, which immediately makes the "should
   // this show" test false — so a caller that mounted this on that test alone
   // would tear the reward down on the very click that earned it.
-  const gating = phase === 'gate' && shouldShowEarnedEgg({ completed, alreadySeen: seen, isOwnQueue })
+  const gating = phase === 'gate' && earned && !seen
 
   useBodyScrollLock(gating)
 
