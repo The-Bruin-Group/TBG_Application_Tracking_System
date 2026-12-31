@@ -6,9 +6,8 @@ import { Card, linkClass } from '../components/ui'
 /**
  * The privacy policy, open to everyone, signed in or not.
  *
- * It describes what the app does, so it changes with the app: a new form field,
- * a new outside service, or a change to who sees what belongs here too, with a
- * new date. Cloudflare's analytics and bot check are switched on in its
+ * It describes what the app does, so it changes with the app: a new form field
+ * or a new outside service belongs here too, with a new date. Cloudflare's analytics and bot check are switched on in its
  * dashboard, not in this repository.
  */
 const LAST_UPDATED = 'December 31, 2026'
@@ -51,8 +50,8 @@ export default function Privacy() {
           <Section title="Who this covers">
             <p>
               This policy covers everyone who uses The Bruin Group’s application portal: people who create an account or
-              apply, and the members and admins who run recruitment. It explains what we collect, why, who sees it, and
-              what you can do about it.
+              apply, and the members and admins who run recruitment. It explains what we collect, why, and what you can
+              do about it.
             </p>
             <p>
               The Bruin Group is a student organization at UCLA. The Bruin Group is responsible for this portal; it is not
@@ -98,26 +97,6 @@ export default function Privacy() {
               how we recruit.
             </p>
             <p>We don’t sell your information, and we don’t use it or share it for advertising.</p>
-          </Section>
-
-          <Section title="Who can see it">
-            <List>
-              <li>
-                <B>Members of The Bruin Group</B> who help with recruitment can see your name, email, headshot, application
-                answers, academic details and resume. They can’t see your phone number here.
-              </li>
-              <li>
-                <B>Admins</B> can see everything in your application, including your phone number and what our team has
-                written. They can download lists of applicants to run recruitment.
-              </li>
-              <li>
-                <B>Other applicants</B> can’t see your application.
-              </li>
-            </List>
-            <p>
-              We may also share information if the law requires it, or to protect someone’s safety or the security of the
-              portal.
-            </p>
           </Section>
 
           <Section title="Services we rely on">
