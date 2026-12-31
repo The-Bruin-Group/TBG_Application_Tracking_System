@@ -4,7 +4,7 @@ import { readdirSync, readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-// One typeface, five sizes, three weights: docs/DESIGN_SYSTEM.md §4. Tailwind
+// Two typefaces (index.css says which goes where), five sizes, three weights: docs/DESIGN_SYSTEM.md §4. Tailwind
 // ignores a class it doesn't know, so an off-scheme size would otherwise fail
 // silently, as text at the wrong size.
 

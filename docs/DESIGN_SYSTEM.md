@@ -11,7 +11,7 @@ implementation is the source of truth:
   `EmptyState`, `LoadError`, `Spinner`, `Skeleton`, `Dialog`, `Modal`, `Drawer`). Reuse these before building a new variant.
 
 The navy and blues are the ones on the club's website. Fonts are open-source
-(Outfit via Google Fonts).
+(Fraunces and IBM Plex Sans via Google Fonts).
 
 ---
 
@@ -45,7 +45,7 @@ The navy and blues are the ones on the club's website. Fonts are open-source
    used identically across badges, tables, and filters.
 3. **Neutrals do the heavy lifting.** ~90% of the surface is tables and forms. Use the
    blue-tinted `slate-*` ramp for structure; reserve saturated color for meaning.
-4. **Data reads as data.** UIDs, scores, timestamps, and counts use Outfit with
+4. **Data reads as data.** UIDs, scores, timestamps, and counts use IBM Plex Sans with
    tabular figures (the `.tabular` class → `font-variant-numeric:tabular-nums`) so columns
    align. Mono is **not** for numbers — it's reserved for genuine code and identifiers
    (the Apps Script block, display codes). Names and prose use the body face.
@@ -101,7 +101,7 @@ actually in use).
 ```html
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
 ```
 
 **Global base** (`index.css`): body is `bg-page text-slate-800 antialiased`, `14px`,
@@ -138,10 +138,11 @@ actually in use).
 
 ## 4. Typography
 
-One typeface, Outfit, in five sizes and three weights. It is the closest free match
-to Now, the typeface on thebruingroupconsulting.com, whose licence we could not confirm. Every screen uses these
-and nothing else; `client/src/__tests__/font_scheme.test.ts` fails on anything outside
-them.
+Two typefaces, five sizes and three weights. **Fraunces**, a serif, is for page titles,
+section headings and big numbers; **IBM Plex Sans** is for everything else. `index.css`
+sets Fraunces on `h1`, `h2`, `text-xl` and `text-2xl`, so a screen never chooses. Every
+screen uses these and nothing else; `client/src/__tests__/font_scheme.test.ts` fails on
+anything outside them.
 
 | Name | Class | Size / line | Weight | Use |
 |---|---|---|---|---|

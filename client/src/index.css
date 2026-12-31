@@ -90,11 +90,12 @@
   --color-score-5: #047857;
 
   /*
-   * Type: one typeface, five sizes, weights 400, 500 and 600. Clearing the
+   * Type: a serif for headings, a sans for the rest, five sizes, weights 400, 500 and 600. Clearing the
    * stock sizes first means a size outside this list does nothing, and
    * font_scheme.test.ts fails on it. Mono is for real code only.
    */
-  --font-sans: 'Outfit', system-ui, sans-serif;
+  --font-sans: 'IBM Plex Sans', system-ui, sans-serif;
+  --font-display: 'Fraunces', Georgia, serif;
   --font-mono: ui-monospace, monospace;
 
   --text-*: initial;
@@ -189,6 +190,14 @@
   th {
     font-weight: 600;
   }
+}
+
+/* Titles, section headings and big numbers. Set here so no screen picks its own. */
+h1,
+h2,
+.text-xl,
+.text-2xl {
+  font-family: var(--font-display);
 }
 
 html,
