@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import type { Season, Stage, RoundPhase } from '../types'
 import { SEASON_LABELS, COHORT_STAGES, roundLabel, stageState, ROUND_PHASE_LABELS } from '../types'
@@ -49,6 +49,9 @@ export default function Cycles() {
   const [creating, setCreating] = useState(false)
   // Text typed into the delete confirmation; must match the cycle's name.
   const [confirmName, setConfirmName] = useState('')
+
+  // Someone else moved the cycle: a Confirm left open was about the old round.
+  useEffect(() => setPending(null), [cycle?.id, cycle?.current_stage, cycle?.current_phase])
 
   if (loading) {
     return (

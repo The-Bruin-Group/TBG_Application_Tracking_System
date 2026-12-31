@@ -1,6 +1,6 @@
 import type { Bindings, EmailTemplatePayload } from '../types'
 import type { Actor } from '../authz/actor'
-import { conflict, notFound } from '../authz/errors'
+import { notFound, stale } from '../authz/errors'
 import { requireAdmin } from '../authz/policies'
 import { serviceClient } from './client'
 
@@ -42,6 +42,8 @@ const DEFAULT_EMAIL_TEMPLATES: Record<string, Pick<EmailTemplate, 'subject' | 'h
 type EffectiveTemplate = Pick<EmailTemplate, 'cycle_id' | 'template_type' | 'subject' | 'html_body' | 'text_body'> &
   Partial<EmailTemplate>
 
+const CHANGED = 'This email was changed by someone else since you opened it. Your version is still here.'
+
 /**
  * The template in use for every type: the cycle's own where it has one, then
  * the global one, then the built-in copy. Null for the global ones alone. Admin
@@ -80,8 +82,8 @@ export async function templatesForCycle(
  *
  * Not a PostgREST upsert: global templates (cycle_id null) are unique only
  * through a partial index, which ON CONFLICT via PostgREST cannot target. So it
- * is look-up-then-write, and two admins creating the same template at the same
- * instant can collide; the loser gets a 409 to reload rather than a raw 500.
+ * is look-up-then-write. Whoever saves from an out-of-date page, or loses a race
+ * to create the same template, gets a 409 rather than replacing the other's work.
  */
 export async function saveTemplate(
   env: Bindings,
@@ -93,10 +95,12 @@ export async function saveTemplate(
   requireAdmin(actor)
   const db = serviceClient(env)
 
-  let lookup = db.from('email_templates').select('id').eq('template_type', templateType)
+  let lookup = db.from('email_templates').select('id, updated_at').eq('template_type', templateType)
   lookup = cycleId === null ? lookup.is('cycle_id', null) : lookup.eq('cycle_id', cycleId)
   const { data: existing, error: lookupError } = await lookup.maybeSingle()
   if (lookupError) throw new Error(`template lookup failed: ${lookupError.message}`)
+  const seen = input.seen_updated_at
+  if (seen !== undefined && seen !== (existing?.updated_at ?? null)) throw stale(CHANGED)
 
   const row = {
     cycle_id: cycleId,
@@ -109,14 +113,19 @@ export async function saveTemplate(
     updated_at: new Date().toISOString(),
   }
 
-  const { data, error } = existing
-    ? await db.from('email_templates').update(row).eq('id', existing.id).select(TEMPLATE_COLUMNS).single()
-    : await db.from('email_templates').insert(row).select(TEMPLATE_COLUMNS).single()
+  const write = () => {
+    if (!existing) return db.from('email_templates').insert(row)
+    const update = db.from('email_templates').update(row).eq('id', existing.id)
+    // Again in the write, for a save that lands between the look-up and here.
+    return seen === undefined ? update : update.eq('updated_at', existing.updated_at)
+  }
+  const { data, error } = await write().select(TEMPLATE_COLUMNS).maybeSingle()
 
   if (error) {
-    if (error.code === '23505') throw conflict('this template was just created by someone else — reload and try again')
+    if (error.code === '23505') throw stale(CHANGED)
     if (error.code === '23503') throw notFound('cycle not found')
     throw new Error(`template save failed: ${error.message}`)
   }
+  if (!data) throw stale(CHANGED)
   return data as EmailTemplate
 }

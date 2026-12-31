@@ -45,6 +45,8 @@ export async function saveReview(input: {
   scores: Record<string, number | null>
   noteFields: Record<string, string>
   submit: boolean
+  /** The review's updated_at as this edit started from it, or null if there was none. */
+  seen_updated_at: string | null
 }): Promise<Review> {
   return apiPut<Review>('/api/reviews', input)
 }

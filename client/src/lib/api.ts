@@ -21,12 +21,19 @@ const API_BASE = rawBase.replace(/\/+$/, '')
  */
 export class ApiError extends Error {
   readonly status: number
+  readonly code?: string
 
-  constructor(status: number, message: string) {
+  constructor(status: number, message: string, code?: string) {
     super(message)
     this.name = 'ApiError'
     this.status = status
+    this.code = code
   }
+}
+
+/** Refused because the page was out of date: saving would have undone newer work. */
+export function isStale(err: unknown): boolean {
+  return err instanceof ApiError && err.code === 'stale'
 }
 
 /** Whether retrying could help: network failures and 5xx, never a 4xx. */
@@ -86,12 +93,15 @@ async function request<T>(method: string, path: string, body?: unknown, options?
   if (!resp.ok) {
     // The server puts the message under `detail`; fall back to the status line.
     let message = `${resp.status} ${resp.statusText}`
+    let code: string | undefined
     try {
-      message = detailMessage((await resp.json())?.detail) ?? message
+      const body = await resp.json()
+      message = detailMessage(body?.detail) ?? message
+      code = body?.code
     } catch {
       // non-JSON error body — keep the status line
     }
-    throw new ApiError(resp.status, message)
+    throw new ApiError(resp.status, message, code)
   }
 
   if (resp.status === 204) return undefined as T
