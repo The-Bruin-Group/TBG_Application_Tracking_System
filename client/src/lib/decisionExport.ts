@@ -1,6 +1,6 @@
-import { toCohortStage, type DeliberationCandidate } from '../api/deliberation'
+import type { DeliberationCandidate } from '../api/deliberation'
 import type { DecisionExportGroup } from '../components/ExportDecisionsMenu'
-import { COHORT_STAGES, type Stage } from '../types'
+import { advancedFrom, type Stage } from '../types'
 import { downloadCsv, toCsv } from './csv'
 
 /**
@@ -24,14 +24,13 @@ export interface DecisionGroups {
  * `stage !== currentStage` inequality looked equivalent but was not: callers
  * may pass a cycle's raw stage, and `final_round` shares the `group_showcase`
  * cohort gate, so no candidate ever equalled it and everyone read as advancing.
- * Both sides are normalised through toCohortStage for that reason.
+ * advancedFrom() handles both.
  */
 export function partitionByDecision(
   candidates: DeliberationCandidate[],
   stage: Stage,
 ): DecisionGroups {
   const groups: DecisionGroups = { advancing: [], rejected: [], undecided: [] }
-  const roundIndex = COHORT_STAGES.indexOf(toCohortStage(stage))
 
   for (const candidate of candidates) {
     const app = candidate.application
@@ -45,11 +44,7 @@ export function partitionByDecision(
       continue
     }
 
-    // -1 for an unrecognised stage never counts as "past", so an unexpected
-    // value falls through to undecided rather than silently advancing.
-    const movedPastRound = COHORT_STAGES.indexOf(toCohortStage(app.stage)) > roundIndex
-
-    if (app.status === 'accepted' || movedPastRound) {
+    if (app.status === 'accepted' || advancedFrom(app, stage)) {
       groups.advancing.push(candidate)
     } else {
       groups.undecided.push(candidate)

@@ -1,7 +1,7 @@
 import type { Bindings, Stage } from '../types'
 import type { Actor } from '../authz/actor'
 import { requireAdmin } from '../authz/policies'
-import { COHORT_STAGES, cohortStage, decisionRound, roundLabel } from '../lib/stages'
+import { COHORT_STAGES, advancedFrom, cohortStage, decisionRound, roundLabel } from '../lib/stages'
 import { serviceClient } from './client'
 import { chunks } from './shape'
 
@@ -316,7 +316,7 @@ export async function computeAdminOverview(cycleId: string, db: Db): Promise<Adm
     if (status === 'accepted') decisions.advanced++
     else if (place(stage) < decidingFrom) continue
     else if (status === 'rejected') decisions.rejected++
-    else if (place(stage) > place(currentCohort)) decisions.advanced++
+    else if (advancedFrom({ stage }, currentCohort)) decisions.advanced++
     else decisions.pending++
   }
 

@@ -87,10 +87,12 @@ Runs 1 to 9 are finished; do not repeat them. If you come across one of these st
 | F49 | A save from a page that is out of date is refused, and what was typed stays: grading, emails and the application form builder say who or what changed it and offer both versions. Cycles refuses and shows the current round. |
 | F50 | The same for an applicant with two tabs open. The message never says why it changed beyond "perhaps in another tab". |
 | F51 | People with the same name keep their places in the Applicants list when one of them is decided on. |
-
 | F52 | Before applying, the status page lists the files to have ready. With a draft in this browser it says so, and the button is "Continue your application". |
 | F53 | In Update contact info, changing a field clears the last error. |
 | F54 | On the form at phone size, the first save of a draft moves no button: a tap on Finish later or Continue straight after typing works. |
+| F55 | In the Decision round, Deliberation lists everyone from Showcase & Final Round with their scores, undecided people included, and they can be accepted or rejected there. Its undecided count matches Home's. |
+| F56 | For Showcase & Final Round and Decision, Rankings and Applicants say Accepted or Not selected, never Advanced. |
+| F57 | A session that runs past midnight shows its date once: "11:17 PM – 12:17 AM". |
 
 ## Removed: not missing
 - The word cloud and its keywords, from Deliberation and the applicant panel (December 31, 2026). Do report anything left behind: an empty space, a heading with nothing under it, or a mention of it in Help.
@@ -136,7 +138,8 @@ Runs 1 to 9 are finished; do not repeat them. If you come across one of these st
 - Withdraw application and Delete account are small links under "Your progress", on purpose. Both still ask first. With no application, Delete account is under the message.
 - In a browser tab, the club's name under the bear is too small to read.
 - Notes over 20,000 characters do not save. The counter turns red and the card says to shorten them.
-- Members see everyone's Yes / No totals once they can vote. Votes by name are never shown to members.
+- Members see only their own Yes / No vote. Totals and votes by name are for admins.
+- A grading card's Submit stays off until everyone in the group has a score.
 - Emails keeps unsaved edits while you move around the app, marked "(not saved)". Closing the tab asks first. The preview is in the "Review and send" window.
 - Deliberation shortcuts are only `j`, `k` and the up and down arrows, and are ignored while typing. Click an empty part of the page first.
 - Deliberation's columns are resized by dragging the bars between them, by mouse or touch, not by keyboard. The widths are kept in that browser, and shrink to fit a smaller window.

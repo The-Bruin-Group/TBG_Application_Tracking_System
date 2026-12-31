@@ -50,7 +50,7 @@ router.get('/candidates/:id', async (c) => {
   return c.json(await candidateDeliberationDetail(c.env, c.get('actor'), c.req.param('id')))
 })
 
-/** GET /api/deliberation/votes/tally?cycle_id&stage — Yes and No votes per candidate (staff). */
+/** GET /api/deliberation/votes/tally?cycle_id&stage — Yes and No votes per candidate (admin). */
 router.get('/votes/tally', async (c) => {
   const [q, err] = readQuery(c, CycleStageQuerySchema)
   if (err) return err

@@ -7,7 +7,6 @@ import {
   setCandidateFlag,
   setCandidateStatus,
   type SeenCandidate,
-  toCohortStage,
   type DeliberationCandidateDetail,
 } from '../api/deliberation'
 import { useCycle } from '../context/CycleContext'
@@ -21,7 +20,7 @@ import {
   deliberationRosterQuery,
   makeupQuery,
 } from '../lib/queries'
-import { talliesByApp } from '../lib/deliberationVotes'
+import { talliesByApp, voteRound } from '../lib/deliberationVotes'
 import { MAKEUP_STAGES } from '../lib/makeups'
 import { usePersistedToggle } from '../components/usePersistedToggle'
 import { deliberationNotes } from '../lib/deliberationNotes'
@@ -102,7 +101,9 @@ function summaryByApp(rows: (CandidateAdjustedSummary & { application_id: string
 
 export default function Deliberation() {
   const { cycle } = useCycle()
-  const currentStage: Stage = cycle ? toCohortStage(cycle.current_stage) : 'application'
+  // The Decision round settles the showcase's decisions, so it deliberates the same
+  // people on the same scores. Anyone still undecided is waiting in the showcase.
+  const currentStage: Stage = cycle ? voteRound(cycle.current_stage, cycle.current_stage) : 'application'
 
   const queryClient = useQueryClient()
 
@@ -337,7 +338,7 @@ export default function Deliberation() {
   }, [filteredCandidates, selectedId])
 
   // Stage transition properties
-  const isFinalStage = currentStage === 'group_showcase' || currentStage === 'decision'
+  const isFinalStage = currentStage === 'group_showcase'
   const nextCohortStage = COHORT_STAGES[COHORT_STAGES.indexOf(currentStage) + 1]
 
   // The same advancing/rejected/undecided split drives both the numbers panel

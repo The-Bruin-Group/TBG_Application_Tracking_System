@@ -1,6 +1,6 @@
 import type { DeliberationCandidate } from '../api/deliberation'
 import type { GradeCohort, Stage } from '../types'
-import { GRADE_COHORT_LABELS } from '../types'
+import { advancedFrom, GRADE_COHORT_LABELS } from '../types'
 import { matchesPerson } from './personSearch'
 
 export type CohortFilter = GradeCohort | 'all'
@@ -27,14 +27,14 @@ export function matchesSearchAndStatus(
 
   if (
     statusFilter === 'undecided' &&
-    (app.status !== 'in_progress' || app.stage !== currentStage)
+    (app.status !== 'in_progress' || advancedFrom(app, currentStage))
   ) {
     return false
   }
 
   if (statusFilter === 'advancing') {
     const isAdvancing =
-      app.status !== 'rejected' && (app.stage !== currentStage || app.status === 'accepted')
+      app.status !== 'rejected' && (app.status === 'accepted' || advancedFrom(app, currentStage))
     if (!isAdvancing) return false
   }
 

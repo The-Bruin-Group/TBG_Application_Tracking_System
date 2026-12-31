@@ -170,7 +170,7 @@ describe('deliberation votes', () => {
     cycleStage = 'group_showcase'
     await vote(MEMBER.id, { stage: 'final_round' })
     assert.equal(writes[0].body.stage, 'group_showcase')
-    await call('GET', `/api/deliberation/votes/tally?cycle_id=${CYCLE_ID}&stage=final_round`, MEMBER.id)
+    await call('GET', `/api/deliberation/votes/tally?cycle_id=${CYCLE_ID}&stage=final_round`, ADMIN.id)
     assert.equal(rpcs[0].body.p_stage, 'group_showcase')
   })
 
@@ -179,7 +179,7 @@ describe('deliberation votes', () => {
     cycleStage = 'decision'
     await vote(MEMBER.id, { stage: 'decision' })
     assert.equal(writes[0].body.stage, 'group_showcase')
-    await call('GET', `/api/deliberation/votes/tally?cycle_id=${CYCLE_ID}&stage=decision`, MEMBER.id)
+    await call('GET', `/api/deliberation/votes/tally?cycle_id=${CYCLE_ID}&stage=decision`, ADMIN.id)
     assert.equal(rpcs[0].body.p_stage, 'group_showcase')
   })
 
@@ -292,9 +292,19 @@ describe('deliberation reads', () => {
     assert.deepEqual(body.reviews, [{ id: 'r1' }])
   })
 
-  it('the vote tally is for staff; a member may read it', async () => {
+  it('the Decision round lists the showcase, with its scores and flags', async () => {
+    const res = await call('GET', `/api/deliberation/roster?cycle_id=${CYCLE_ID}&stage=decision`, ADMIN.id)
+    assert.equal(res.status, 200)
+    assert.deepEqual(rpcs[0], { name: 'get_stage_deliberation_data', body: { p_cycle: CYCLE_ID, p_stage: 'group_showcase' } })
+    const flagRead = reads.find((u) => u.pathname.endsWith('/deliberation_flags'))!
+    assert.equal(flagRead.searchParams.get('stage'), 'eq.group_showcase')
+  })
+
+  it('the vote tally is for admins, never members', async () => {
     assert.equal((await call('GET', `/api/deliberation/votes/tally?cycle_id=${CYCLE_ID}&stage=coffee_chat`, APPLICANT.id)).status, 403)
-    assert.equal((await call('GET', `/api/deliberation/votes/tally?cycle_id=${CYCLE_ID}&stage=coffee_chat`, MEMBER.id)).status, 200)
+    assert.equal((await call('GET', `/api/deliberation/votes/tally?cycle_id=${CYCLE_ID}&stage=coffee_chat`, MEMBER.id)).status, 403)
+    assert.deepEqual(rpcs, [])
+    assert.equal((await call('GET', `/api/deliberation/votes/tally?cycle_id=${CYCLE_ID}&stage=coffee_chat`, ADMIN.id)).status, 200)
     assert.deepEqual(rpcs, [{ name: 'deliberation_vote_tally', body: { p_cycle: CYCLE_ID, p_stage: 'coffee_chat' } }])
   })
 

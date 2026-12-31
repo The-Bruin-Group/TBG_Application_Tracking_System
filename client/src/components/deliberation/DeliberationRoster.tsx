@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { DeliberationCandidate } from '../../api/deliberation'
 import type { GradeCohort, Stage } from '../../types'
-import { GRADE_COHORT_LABELS } from '../../types'
+import { advancedFrom, GRADE_COHORT_LABELS } from '../../types'
 import { COHORT_ORDER, rankingScore, type SelectAllState } from '../../lib/rosterFilters'
 import { toldLabel } from '../../lib/emailRecipients'
 import { Button, Card, EmptyState, SearchBox, Spinner, Tag } from '../ui'
@@ -213,7 +213,7 @@ function RosterRow({
   const { application: app } = c
   const score = rankingScore(c, currentStage)
   const rejected = app.status === 'rejected'
-  const advancing = !rejected && (app.status === 'accepted' || app.stage !== currentStage)
+  const advancing = !rejected && (app.status === 'accepted' || advancedFrom(app, currentStage))
   const tagged = makeup || c.notified_at || c.told_decision
   return (
     <li>

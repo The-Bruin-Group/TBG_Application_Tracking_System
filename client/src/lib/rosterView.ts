@@ -1,4 +1,4 @@
-import { COHORT_STAGES, type Application, type Stage } from '../types'
+import { advancedFrom, type Application, type Stage } from '../types'
 import { hasReached, type SortKey } from './rosterSort'
 
 /** What the Applicants page shows for each round. Pure, so the rules can be tested without the screen. */
@@ -77,6 +77,6 @@ export function inTab(app: Pick<Application, 'stage' | 'status'>, tab: RosterTab
 
 /** What became of someone in the round being looked at. Null while nothing has. */
 export function outcomeIn(app: Pick<Application, 'stage' | 'status'>, tab: RosterTab) {
-  if (tab !== 'all' && COHORT_STAGES.indexOf(app.stage) > COHORT_STAGES.indexOf(tab)) return 'advanced'
+  if (tab !== 'all' && advancedFrom(app, tab)) return 'advanced'
   return app.status === 'in_progress' ? null : app.status
 }
