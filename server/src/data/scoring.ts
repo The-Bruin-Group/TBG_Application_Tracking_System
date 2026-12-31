@@ -51,9 +51,6 @@ export const pairwiseReviewerProgress = (env: Bindings, actor: Actor, cycleId: s
 export const adjustedScores = (env: Bindings, actor: Actor, cycleId: string, stage: Stage) =>
   graderRpc(env, actor, 'application_scores_adjusted', { p_cycle: cycleId, p_stage: stage })
 
-export const roundReviewNotes = (env: Bindings, actor: Actor, cycleId: string, stage: Stage) =>
-  graderRpc(env, actor, 'round_review_notes', { p_cycle: cycleId, p_stage: stage })
-
 /**
  * What a round scores and what each 1-5 means. Staff only: applicants have no
  * use for how they are graded.

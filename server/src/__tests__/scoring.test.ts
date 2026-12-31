@@ -44,7 +44,6 @@ const STAFF_ROUTES: [string, string | null, Record<string, unknown> | null][] = 
   [`/api/scoring/rankings?cycle_id=${CYCLE_ID}`, 'application_rankings', { p_cycle: CYCLE_ID, p_pool: null }],
   [`/api/scoring/pairwise-progress?cycle_id=${CYCLE_ID}`, 'pairwise_reviewer_progress', { p_cycle: CYCLE_ID, p_pool: null }],
   [`/api/scoring/adjusted?cycle_id=${CYCLE_ID}&stage=coffee_chat`, 'application_scores_adjusted', { p_cycle: CYCLE_ID, p_stage: 'coffee_chat' }],
-  [`/api/scoring/notes?cycle_id=${CYCLE_ID}&stage=coffee_chat`, 'round_review_notes', { p_cycle: CYCLE_ID, p_stage: 'coffee_chat' }],
 ]
 
 describe('/api/scoring', () => {
@@ -56,7 +55,7 @@ describe('/api/scoring', () => {
     globalThis.fetch = realFetch
   })
 
-  it('members get no averages, strengths or notes from other graders, and nothing is read for them', async () => {
+  it('members get no averages or strengths from other graders, and nothing is read for them', async () => {
     const stub = globalThis.fetch
     globalThis.fetch = (async (input: any, init?: RequestInit) => {
       const url = typeof input === 'string' ? input : input.url
@@ -98,7 +97,7 @@ describe('/api/scoring', () => {
     for (const path of [
       '/api/scoring/pairwise-progress',
       `/api/scoring/adjusted?cycle_id=${CYCLE_ID}`,
-      `/api/scoring/notes?cycle_id=${CYCLE_ID}&stage=lunch`,
+      `/api/scoring/adjusted?cycle_id=${CYCLE_ID}&stage=lunch`,
       `/api/scoring/rankings?cycle_id=${CYCLE_ID}&pool=everyone`,
     ]) {
       assert.equal((await call('GET', path, MEMBER.id)).status, 422, path)

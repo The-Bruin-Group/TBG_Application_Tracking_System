@@ -17,14 +17,10 @@ import { DeliberationResumePanel } from './deliberation/DeliberationResumePanel'
 import { LoadWarning, Spinner } from './ui'
 import { failedLoads } from '../lib/failedLoads'
 import { isVoteOpen, voteRound } from '../lib/deliberationVotes'
-import { getRoundReviewNotes, type AdjustedScore } from '../api/scoring'
+import type { AdjustedScore } from '../api/scoring'
 import { castDeliberationVote, getMyDeliberationVotes, type DeliberationVote } from '../api/deliberation'
 import { ScoresTable, type ScoreLine } from './ScoresTable'
 import { Tabs } from './Tabs'
-import { WordCloud } from './WordCloud'
-import { HighlightedText } from './HighlightedText'
-import { useKeywords } from '../lib/useKeywords'
-import type { WordFrequency } from '../lib/wordCloud'
 import { ownReviews } from '../lib/ownReviews'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { adjustedScoresQuery, applicationsQuery, deliberationDetailQuery, groupNotesQuery, referralsQuery } from '../lib/queries'
@@ -92,9 +88,8 @@ export default function ApplicationDrawer({
    * The drawer's reads, cached.
    *
    * Only two of these are about the applicant. The rest — referrals, the
-   * round's note corpus, the adjusted scores, this reviewer's votes — are
-   * scoped to the CYCLE and filtered down to one candidate in the browser, so
-   * every one was re-fetched whole on every open. Walking twenty applicants off
+   * adjusted scores, this reviewer's votes — are scoped to the CYCLE and
+   * filtered down to one candidate in the browser, so every one was re-fetched whole on every open. Walking twenty applicants off
    * the roster, which is the normal way to use this screen, meant a hundred
    * requests for data that barely changes, against a Worker budget the app is
    * already economising on (main.tsx).
@@ -141,25 +136,6 @@ export default function ApplicationDrawer({
     enabled: isApplicationRound && !!cycle,
   })
   const referrals = referralsLoad.data
-  // Aggregate note text across the round powers the word cloud (target = this
-  // candidate, corpus = everyone else). Admins only.
-  // The whole round's note text, for the word cloud's corpus. The most
-  // expensive read here and the least applicant-specific, so caching it per
-  // round is where most of the saving is.
-  const roundNotesLoad = useQuery({
-    queryKey: ['round-review-notes', cycle?.id, scorecardStage],
-    queryFn: () =>
-      // Group showcase and final round are graded as one cohort, so its corpus
-      // is both rounds' notes together.
-      scorecardStage === 'group_showcase'
-        ? Promise.all([
-            getRoundReviewNotes(cycle!.id, 'group_showcase'),
-            getRoundReviewNotes(cycle!.id, 'final_round'),
-          ]).then(([a, b]) => [...a, ...b])
-        : getRoundReviewNotes(cycle!.id, scorecardStage),
-    enabled: isAdmin && isReviewRound && !!cycle,
-  })
-  const roundNotes = roundNotesLoad.data
   const adjustedLoad = useQuery({
     ...adjustedScoresQuery(cycle?.id, scorecardStage),
     enabled: isAdmin && isReviewRound && !!cycle,
@@ -170,8 +146,6 @@ export default function ApplicationDrawer({
   })
   const adjusted = adjustedLoad.data
   const adjustedFinalRound = adjustedFinalRoundLoad.data
-
-  const [selectedTerm, setSelectedTerm] = useState<WordFrequency | null>(null)
 
   const nameById = useMemo(() => new Map(users.map((u) => [u.id, u.full_name])), [users])
   const nameFor = (id: string) => nameById.get(id) ?? 'Unknown'
@@ -193,14 +167,6 @@ export default function ApplicationDrawer({
     () => (adjustedFinalRound ?? []).find((a) => a.application_id === app.id) ?? null,
     [adjustedFinalRound, app.id],
   )
-  const { noteTexts, corpus } = useMemo(() => {
-    const rows = roundNotes ?? []
-    return {
-      noteTexts: rows.filter((r) => r.application_id === app.id).map((r) => r.notes),
-      corpus: rows.filter((r) => r.application_id !== app.id).map((r) => [r.notes]),
-    }
-  }, [roundNotes, app.id])
-  const keywords = useKeywords(isReviewRound && noteTexts.length > 0 ? noteTexts : null, corpus)
 
   const [savingVote, setSavingVote] = useState(false)
   const [voteMsg, setVoteMsg] = useState<string | null>(null)
@@ -222,7 +188,6 @@ export default function ApplicationDrawer({
   const missing = failedLoads<{ data: unknown; isError: boolean; refetch: () => unknown }>([
     reviewsLoad,
     referralsLoad,
-    roundNotesLoad,
     adjustedLoad,
     adjustedFinalRoundLoad,
     groupNotesLoad,
@@ -317,7 +282,7 @@ export default function ApplicationDrawer({
                   <div key={field.id} className="mb-1.5">
                     {fields.length > 1 && <p className="text-sm font-medium text-slate-700">{field.label}</p>}
                     <p className="text-base whitespace-pre-wrap text-slate-900">
-                      <HighlightedText text={review.note_fields[field.id]} terms={selectedTerm?.surfaceForms ?? null} />
+                      {review.note_fields[field.id]}
                     </p>
                   </div>
                 ))}
@@ -369,24 +334,13 @@ export default function ApplicationDrawer({
   )
 
   const scoresPart = (
-    <div className="space-y-6">
-      <ScoresTable
-        lines={
-          scorecardStage === 'group_showcase'
-            ? [line('Group Showcase', myScore), line('Final Round interview', myScoreFinalRound)]
-            : [line(STAGE_LABELS[scorecardStage], myScore)]
-        }
-      />
-      {keywords.length > 0 && (
-        <WordCloud
-          title="What graders wrote"
-          hint="Words that come up most. Pick one to mark it in your own notes. Everyone’s notes are on Deliberation."
-          words={keywords}
-          selectedWord={selectedTerm}
-          onSelectWord={setSelectedTerm}
-        />
-      )}
-    </div>
+    <ScoresTable
+      lines={
+        scorecardStage === 'group_showcase'
+          ? [line('Group Showcase', myScore), line('Final Round interview', myScoreFinalRound)]
+          : [line(STAGE_LABELS[scorecardStage], myScore)]
+      }
+    />
   )
 
   const showNotes = isReviewRound || myReviews.length > 0 || !!myGroupNote

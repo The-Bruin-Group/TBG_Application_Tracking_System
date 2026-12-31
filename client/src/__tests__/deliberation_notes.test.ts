@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
-import { deliberationNotes, notesMatching } from '../lib/deliberationNotes.ts'
+import { deliberationNotes } from '../lib/deliberationNotes.ts'
 import type { Review, Stage } from '../types/index.ts'
 
 function review(id: string, overrides: Partial<Review> = {}): Review {
@@ -56,24 +56,10 @@ describe('deliberationNotes', () => {
     )
   })
 
-  it('shows every note field the word cloud indexes, configured field first', () => {
+  it('shows every note field, configured field first', () => {
     const [note] = deliberationNotes([
       review('a', { note_fields: { legacy_key: 'older text', notes: 'current text' } }),
     ])
     assert.equal(note.text, 'current text\n\nolder text')
-  })
-})
-
-describe('notesMatching', () => {
-  it('matches any surface form, ignoring case', () => {
-    const notes = deliberationNotes([
-      review('a', { note_fields: { notes: 'Strong Leadership in the case' } }),
-      review('b', { note_fields: { notes: 'quiet but thoughtful' } }),
-      review('c', { note_fields: { notes: 'led the group well' } }),
-    ])
-    assert.deepEqual(
-      notesMatching(notes, ['leadership', 'led']).map((n) => n.id),
-      ['a', 'c'],
-    )
   })
 })
