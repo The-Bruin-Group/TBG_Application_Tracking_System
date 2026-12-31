@@ -66,7 +66,7 @@
    * stock sizes first means a size outside this list does nothing, and
    * font_scheme.test.ts fails on it. Mono is for real code only.
    */
-  --font-sans: 'Google Sans', system-ui, sans-serif;
+  --font-sans: 'Outfit', system-ui, sans-serif;
   --font-mono: ui-monospace, monospace;
 
   --text-*: initial;

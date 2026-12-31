@@ -11,7 +11,7 @@ implementation is the source of truth:
   `EmptyState`, `LoadError`, `Spinner`, `Skeleton`, `Dialog`, `Modal`, `Drawer`). Reuse these before building a new variant.
 
 Palette is anchored on the official **UCLA brand colors**. Fonts are open-source
-(Google Sans via Google Fonts).
+(Outfit via Google Fonts).
 
 ---
 
@@ -45,7 +45,7 @@ Palette is anchored on the official **UCLA brand colors**. Fonts are open-source
    used identically across badges, tables, and filters.
 3. **Neutrals do the heavy lifting.** ~90% of the surface is tables and forms. Use the
    blue-tinted `slate-*` ramp for structure; reserve saturated color for meaning.
-4. **Data reads as data.** UIDs, scores, timestamps, and counts use Google Sans with
+4. **Data reads as data.** UIDs, scores, timestamps, and counts use Outfit with
    tabular figures (the `.tabular` class → `font-variant-numeric:tabular-nums`) so columns
    align. Mono is **not** for numbers — it's reserved for genuine code and identifiers
    (the Apps Script block, display codes). Names and prose use the body face.
@@ -90,7 +90,7 @@ rename.
   --color-info:#216395;    --color-info-bg:#eff6fc;    --color-info-fg:#1a4f78;
 
   /* Type */
-  --font-sans:'Google Sans', system-ui, sans-serif;
+  --font-sans:'Outfit', system-ui, sans-serif;
   --font-mono:ui-monospace, monospace;
   /* Five sizes only; see §4 */
   --text-*:initial; --text-xs:13px; --text-sm:14px; --text-base:16px; --text-xl:20px; --text-2xl:28px;
@@ -108,7 +108,7 @@ actually in use).
 ```html
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Google+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600&display=swap" rel="stylesheet">
 ```
 
 **Global base** (`index.css`): body is `bg-bruin-50 text-slate-800 antialiased`, `14px`,
@@ -146,7 +146,8 @@ actually in use).
 
 ## 4. Typography
 
-One typeface, Google Sans, in five sizes and three weights. Every screen uses these
+One typeface, Outfit, in five sizes and three weights. It is the closest free match
+to Now, the typeface on thebruingroupconsulting.com, whose licence we could not confirm. Every screen uses these
 and nothing else; `client/src/__tests__/font_scheme.test.ts` fails on anything outside
 them.
 
