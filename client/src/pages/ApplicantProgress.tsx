@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useNavigate } from 'react-router-dom'
-import { applicationWindow, fieldEnabled } from '../lib/applicationForm'
+import { applicationWindow, fieldEnabled, filesToPrepare, hasStartedApplication } from '../lib/applicationForm'
 import { useAuthedSession } from '../context/SessionContext'
 import { useCycle } from '../context/CycleContext'
 import {
@@ -105,9 +105,13 @@ export default function ApplicantProgress() {
   }
 
   if (!app) {
+    const started = status === 'open' && !!activeCycle && hasStartedApplication(user.id, activeCycle.id)
+    const files = status === 'open' || status === 'upcoming' ? filesToPrepare(activeCycle?.field_config) : []
     const hint =
       status === 'open' && activeCycle
-        ? `Apply to ${activeCycle.name} by ${formatDeadline(activeCycle.applications_close_at)}. Your progress will appear here once you submit.`
+        ? started
+          ? `Your draft for ${activeCycle.name} is saved in this browser. Finish and submit it by ${formatDeadline(activeCycle.applications_close_at)}.`
+          : `Apply to ${activeCycle.name} by ${formatDeadline(activeCycle.applications_close_at)}. Your progress will appear here once you submit.`
         : status === 'upcoming' && activeCycle
           ? `Applications for ${activeCycle.name} open ${formatDeadline(activeCycle.applications_open_at)}.`
           : status === 'closed' && activeCycle
@@ -117,11 +121,21 @@ export default function ApplicantProgress() {
       <div className="mx-auto max-w-5xl">
         <h1 className={TITLE}>Application status</h1>
         <section className="mt-6 rounded-2xl bg-card p-6 sm:p-7">
-          <h2 className="text-xl font-semibold tracking-tight text-slate-900">No application on file</h2>
+          <h2 className="text-xl font-semibold tracking-tight text-slate-900">
+            {started ? 'You haven’t submitted your application yet' : 'No application on file'}
+          </h2>
           <p className="mt-1.5 max-w-prose text-sm leading-relaxed text-slate-600">{hint}</p>
+          {files.length > 0 && (
+            <div className="mt-4 max-w-prose text-sm leading-relaxed text-slate-600">
+              <p className="font-semibold text-slate-900">Have these ready</p>
+              <ul className="mt-1 list-disc space-y-1 pl-5">
+                {files.map((file) => <li key={file}>{file}</li>)}
+              </ul>
+            </div>
+          )}
           {status === 'open' && (
             <Button size="lg" className="mt-5" onClick={() => navigate('/apply')}>
-              Start your application
+              {started ? 'Continue your application' : 'Start your application'}
             </Button>
           )}
         </section>
@@ -393,7 +407,8 @@ export default function ApplicantProgress() {
       {/* Edit Contact Info Modal */}
       {contactModalOpen && (
         <Modal title="Update contact details" onClose={() => !savingContact && setContactModalOpen(false)}>
-          <form onSubmit={handleSaveContact} className="space-y-4">
+          {/* An edit answers the last error. Left up, it would sit beside the browser's own message for an empty field. */}
+          <form onSubmit={handleSaveContact} onChange={() => setContactError(null)} className="space-y-4">
             <p className="text-sm text-slate-600">Keep these current so we can reach you.</p>
 
             <div className="space-y-3">

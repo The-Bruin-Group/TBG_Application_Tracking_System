@@ -87,8 +87,19 @@ Runs 1 to 9 are finished; do not repeat them. If you come across one of these st
 | F49 | A save from a page that is out of date is refused, and what was typed stays: grading, emails and the application form builder say who or what changed it and offer both versions. Cycles refuses and shows the current round. |
 | F50 | The same for an applicant with two tabs open. The message never says why it changed beyond "perhaps in another tab". |
 | F51 | People with the same name keep their places in the Applicants list when one of them is decided on. |
+| F52 | Before applying, the status page lists the files to have ready. With a draft in this browser it says so, and the button is "Continue your application". |
+| F53 | In Update contact info, changing a field clears the last error. |
+| F54 | On the form at phone size, the first save of a draft moves no button: a tap on Finish later or Continue straight after typing works. |
+| F55 | In the Decision round, Deliberation lists everyone from Showcase & Final Round with their scores, undecided people included, and they can be accepted or rejected there. Its undecided count matches Home's. |
+| F56 | For Showcase & Final Round and Decision, Rankings and Applicants say Accepted or Not selected, never Advanced. |
+| F57 | A session that runs past midnight shows its date once: "11:17 PM – 12:17 AM". |
+
+## Removed: not missing
+- The word cloud and its keywords, from Deliberation and the applicant panel (December 31, 2026). Do report anything left behind: an empty space, a heading with nothing under it, or a mention of it in Help.
 
 ## By design: not bugs
+- **Your browser may draw a second small arrow ("▼") under the choice in every dropdown, and make it taller.** Ordinary browsers show one. Do not report it, or a date box with no calendar icon at phone size.
+- The status page's timeline says "Group Showcase & Final Round", to match the cards applicants see.
 - Decisions can be made well before applicants may see them. **Until the Decision round, nobody may be told, or be able to work out, that theirs has been made**, whoever they are. Do not suggest a warning or a notice about it. Do report anything that gives it away, as Critical.
 - Candidates who were not moved into the round see no session or interview card.
 - Withdrawing frees a session or interview still to come. Being rejected does **not**: the spot stays theirs until Decision, and they may turn up.
@@ -127,10 +138,11 @@ Runs 1 to 9 are finished; do not repeat them. If you come across one of these st
 - Withdraw application and Delete account are small links under "Your progress", on purpose. Both still ask first. With no application, Delete account is under the message.
 - In a browser tab, the club's name under the bear is too small to read.
 - Notes over 20,000 characters do not save. The counter turns red and the card says to shorten them.
-- Members see everyone's Yes / No totals once they can vote. Votes by name are never shown to members.
+- Members see only their own Yes / No vote. Totals and votes by name are for admins.
+- A grading card's Submit stays off until everyone in the group has a score.
 - Emails keeps unsaved edits while you move around the app, marked "(not saved)". Closing the tab asks first. The preview is in the "Review and send" window.
 - Deliberation shortcuts are only `j`, `k` and the up and down arrows, and are ignored while typing. Click an empty part of the page first.
-- Deliberation's columns are resized by dragging the bars between them, with the mouse only. The widths are kept in that browser, and shrink to fit a smaller window.
+- Deliberation's columns are resized by dragging the bars between them, by mouse or touch, not by keyboard. The widths are kept in that browser, and shrink to fit a smaller window.
 - Deliberation's checkboxes appear after "Select several". Notes there are anonymous.
 - The applicant panel has tabs for admins and none for members. It opens on Application in the Application round and on Scores after that.
 - On Cycles, moving a round takes two presses ("Move to ..." or "Move here", then "Confirm move"), and so does choosing a phase. Application dates can't be changed there.
@@ -158,10 +170,10 @@ Every major feature on the merged code, in parts. One part per conversation.
 
 ### Part B: one season, start to finish (11 to 22)
 `qa/reset.sh`, then `qa/state.sh open`. **No resets in this part, and move the rounds from the Cycles page, not with `state.sh`** (`session` and `interview` commands are fine). Follow four people and look at their status page after every change: `fresh1` (will be accepted), `fresh2` (rejected after the showcase), `fresh3` (rejected after coffee chat), `submitted` (withdraws during coffee chat). Keep a table of exactly what each one saw at each point. **Any hint of a decision before Decision is Critical.**
-11. The three fresh people apply. As `admin`, the Home counts go up by three. (A1)
+11. The three fresh people apply. As `fresh1`, first look at `/progress`, then leave halfway with "Finish later" and come back from there. Read the last step's sentence about privacy and the policy it opens: is each clear and true of the app? As `admin`, the Home counts go up by three. (S2, S3, A1, F52)
 12. On Cycles, move through the phases of the resume round. Is it clear what each does and what can't be undone? (A6)
-13. **Resume round.** Members sign up to review. Generate comparisons, do several as `member1`, hand some to `member2`, and read Rankings and Grader Progress. (R1, R2)
-14. Open deliberation. Advance the three fresh people and at least six others, then move to Coffee Chat. (D1)
+13. **Resume round.** Members sign up to review. Generate comparisons, do several as `member1`, hand some to `member2`, and read Rankings and Grader Progress. After each comparison, do Home's reviewed, waiting and not started counts match a count by hand? (R1, R2, A1)
+14. Open deliberation. At 1440 and 1100 wide, drag the bars between the columns both ways as far as they go, hide and show the side panel, reload, and make the window smaller: nothing may be cut off or overlap. Open "What graders wrote" and the applicant panel's Scores. Advance the three fresh people and at least six others, then move to Coffee Chat. (D1)
 15. **Coffee chat.** Add two sessions and a make-up, open sign-up, and have all four pick one. Put more than 12 people in one session: it must never say full. (R3, F38)
 16. Draw groups, host them as both members, begin the session, check people in, clear a no-show, and have that person take the make-up. (R4, R5)
 17. Grade and write group notes as both members. Reload before and after saving. (R6)

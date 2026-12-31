@@ -35,6 +35,7 @@ describe('interview times', () => {
     // 11 PM in Los Angeles is already the next day in UTC.
     assert.equal(interviewDay('2026-10-16T06:00:00.000Z'), 'Thursday, October 15')
     assert.match(interviewTimeRange('2026-10-15T21:00:00.000Z', 30), /^2:00\s–\s2:30\sPM$/u)
+    assert.match(interviewTimeRange('2026-12-31T07:17:00.000Z', 60), /^11:17\sPM\s–\s12:17\sAM$/u, 'no dates past midnight')
     const days = byInterviewDay([
       { starts_at: '2026-10-15T21:00:00.000Z' },
       { starts_at: '2026-10-16T06:00:00.000Z' },

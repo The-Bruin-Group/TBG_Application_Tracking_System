@@ -63,13 +63,15 @@ describe('partitionByDecision', () => {
     const groups = partitionByDecision(
       [
         candidate({ full_name: 'Finn Foster', stage: 'group_showcase' }),
-        candidate({ full_name: 'Gita Gupta', stage: 'decision' }),
+        candidate({ full_name: 'Gita Gupta', stage: 'decision', status: 'accepted' }),
+        candidate({ full_name: 'Iris Ito', stage: 'decision' }),
         candidate({ full_name: 'Hugo Hall', stage: 'group_showcase', status: 'rejected' }),
       ],
       'final_round',
     )
 
-    assert.deepEqual(names(groups.undecided), ['Finn Foster'])
+    // Reset during the Decision round: not accepted, so never sent an acceptance.
+    assert.deepEqual(names(groups.undecided), ['Finn Foster', 'Iris Ito'])
     assert.deepEqual(names(groups.advancing), ['Gita Gupta'])
     assert.deepEqual(names(groups.rejected), ['Hugo Hall'])
   })

@@ -145,6 +145,16 @@ describe('rosterFilters', () => {
       assert.equal(matchesSearchAndStatus(at('in_progress', 'coffee_chat'), opts), false)
     })
 
+    it('takes the showcase as decided only when someone is accepted or rejected', () => {
+      const matches = (statusFilter: StatusFilter, status: string, stage: Stage) =>
+        matchesSearchAndStatus(at(status, stage), { searchQuery: '', statusFilter, currentStage: 'group_showcase' })
+      assert.equal(matches('undecided', 'in_progress', 'group_showcase'), true)
+      assert.equal(matches('undecided', 'in_progress', 'decision'), true, 'reset there, so nothing is decided')
+      assert.equal(matches('advancing', 'in_progress', 'decision'), false)
+      assert.equal(matches('advancing', 'accepted', 'decision'), true)
+      assert.equal(matches('rejected', 'rejected', 'decision'), true)
+    })
+
     it('counts a later stage as advancing, and rejected never is', () => {
       const opts = { searchQuery: '', statusFilter: 'advancing' as StatusFilter, currentStage: 'application' as Stage }
       assert.equal(matchesSearchAndStatus(at('in_progress', 'coffee_chat'), opts), true)

@@ -34,7 +34,7 @@ const assemble = (target: string, task: string, checks: Check[]): Run => ({
   prompt: [
     task,
     `## Every run\n${checks.filter((c) => always.includes(c)).map((c) => `- **${c.id}**: ${c.what}`).join('\n')}`,
-    ...['## Rules', '## Setup', '## Names that changed', '## Fixed since', '## By design', '## Reporting'].map(section),
+    ...['## Rules', '## Setup', '## Names that changed', '## Fixed since', '## Removed', '## By design', '## Reporting'].map(section),
     `## Before you finish\nRun \`npm run qa:check -- ${target}\` from the project folder and fix what it lists. You are done when it says the report is complete.`,
   ].join('\n\n') + '\n',
 })

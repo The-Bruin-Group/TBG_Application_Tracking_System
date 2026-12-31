@@ -222,11 +222,14 @@ export async function recordNotified(
 export async function stageDeliberation(env: Bindings, actor: Actor, cycleId: string, stage: Stage) {
   requireAdmin(actor)
   const db = serviceClient(env)
+  // The Decision round settles the showcase, so it lists everyone from there,
+  // undecided people included, with the scores they were given there.
+  const round = decisionRound(stage)
   // This round's flags (#165) are read beside the RPC rather than inside it so
   // the roster function stays as it is. One read per roster load.
   const [{ data, error }, { data: flagRows, error: flagErr }] = await Promise.all([
-    db.rpc('get_stage_deliberation_data', { p_cycle: cycleId, p_stage: cohortStage(stage) }),
-    db.from('deliberation_flags').select('application_id').eq('cycle_id', cycleId).eq('stage', cohortStage(stage)),
+    db.rpc('get_stage_deliberation_data', { p_cycle: cycleId, p_stage: round }),
+    db.from('deliberation_flags').select('application_id').eq('cycle_id', cycleId).eq('stage', round),
   ])
   if (error) throw new Error(`stage deliberation read failed: ${error.message}`)
   if (flagErr) throw new Error(`flag read failed: ${flagErr.message}`)
@@ -242,7 +245,7 @@ export async function stageDeliberation(env: Bindings, actor: Actor, cycleId: st
   const appIds = candidates.map((c) => c.application.id)
   const [notices, headshotBatches] = await Promise.all([
     // Who has been emailed this round's decision, rather than any earlier one's.
-    loadNotices(env, appIds, decisionRound(stage)),
+    loadNotices(env, appIds, round),
     Promise.all(
       chunks(appIds).map((ids) =>
         db
@@ -307,11 +310,12 @@ export async function candidateDeliberationDetail(env: Bindings, actor: Actor, a
 }
 
 /**
- * Yes and No votes per candidate for one round (staff). Candidates with none are
- * left out. The Decision round has no vote of its own: it settles the showcase's.
+ * Yes and No votes per candidate for one round (admin only: members see their own
+ * vote and nobody else's). Candidates with none are left out. The Decision round
+ * has no vote of its own: it settles the showcase's.
  */
 export async function deliberationVoteTally(env: Bindings, actor: Actor, cycleId: string, stage: Stage) {
-  requireStaff(actor)
+  requireAdmin(actor)
   const { data, error } = await serviceClient(env).rpc('deliberation_vote_tally', { p_cycle: cycleId, p_stage: decisionRound(stage) })
   if (error) throw new Error(`deliberation votes read failed: ${error.message}`)
   return withoutOwn(env, actor, (data ?? []) as unknown[])
@@ -399,8 +403,8 @@ export async function castVote(
 /**
  * Flag or unflag a candidate for one round's deliberation (#165, admin only).
  *
- * The round is the cohort stage, as the roster reads it, so Final Round and
- * Group Showcase share one flag. The cycle is the application's own, never
+ * The round is the one the roster reads, so Final Round, Group Showcase and the
+ * Decision round that settles them share one flag. The cycle is the application's own, never
  * the request's. A change is recorded in application_events (stage and status
  * untouched, so only the note says what happened); setting a flag that is
  * already set, or clearing one that isn't, changes nothing and records
@@ -414,7 +418,7 @@ export async function setFlag(
 ): Promise<{ flagged: boolean }> {
   requireAdmin(actor)
   const db = serviceClient(env)
-  const stage = cohortStage(input.stage)
+  const stage = decisionRound(input.stage)
   const { data: app, error } = await db.from('applications').select('id, cycle_id').eq('id', appId).maybeSingle()
   if (error) throw new Error(`application lookup failed: ${error.message}`)
   if (!app) throw notFound('application not found')

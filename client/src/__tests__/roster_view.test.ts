@@ -38,5 +38,9 @@ describe('what the Applicants page shows', () => {
     assert.equal(outcomeIn(at('decision', 'rejected'), 'decision'), 'rejected')
     assert.equal(outcomeIn(at('decision', 'rejected'), 'all'), 'rejected')
     assert.equal(outcomeIn(at('coffee_chat'), 'coffee_chat'), null)
+    // The showcase accepts or rejects, and both move people to Decision.
+    assert.equal(outcomeIn(at('decision', 'accepted'), 'group_showcase'), 'accepted')
+    assert.equal(outcomeIn(at('decision', 'rejected'), 'group_showcase'), 'rejected')
+    assert.equal(outcomeIn(at('decision'), 'group_showcase'), null)
   })
 })

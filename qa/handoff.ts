@@ -143,6 +143,10 @@ async function main() {
   }
   const { commit, run: todo } = await plan(what)
   if (print) return console.log(todo.prompt)
+  // The app comes from GitHub, but the instructions come from this folder.
+  if (/^[a-f]$/i.test(what) && git('diff', '--name-only', commit, '--', 'qa')) {
+    stop('The test instructions in this folder are not the same as on main. Bring it up to date first: git pull')
+  }
 
   const folder = load(commit)
   install(folder)

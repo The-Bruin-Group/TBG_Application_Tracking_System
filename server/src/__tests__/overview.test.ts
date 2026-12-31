@@ -241,7 +241,7 @@ describe('computeAdminOverview', () => {
     })
 
     // The database moves everyone decided in the showcase to 'decision', and leaves the undecided.
-    for (const [current_stage, late] of [['group_showcase', { advanced: 2, rejected: 1, pending: 1 }], ['decision', { advanced: 1, rejected: 1, pending: 2 }]] as const) {
+    for (const current_stage of ['group_showcase', 'decision']) {
       it(`counts the showcase's decisions in ${current_stage}`, async () => {
         const app = (id: string, stage: string, status: string) => ({ id, stage, status, cycle_id: 'c1' })
         const res = await computeAdminOverview('c1', createMockSupabase({
@@ -250,7 +250,7 @@ describe('computeAdminOverview', () => {
             app('cut-earlier', 'coffee_chat', 'rejected'),
             app('rejected', 'decision', 'rejected'),
             app('accepted', 'decision', 'accepted'),
-            app('moved-on', 'decision', 'in_progress'),
+            app('reset-later', 'decision', 'in_progress'),
             app('undecided', 'group_showcase', 'in_progress'),
           ],
           reviews: [],
@@ -258,8 +258,8 @@ describe('computeAdminOverview', () => {
           review_assignments: [],
           round_categories: [],
         }) as any)
-        assert.deepStrictEqual(res.decisions, late)
-        assert.strictEqual(res.attention.find((item) => item.key === 'undecided')?.count, late.pending)
+        assert.deepStrictEqual(res.decisions, { advanced: 1, rejected: 1, pending: 2 })
+        assert.strictEqual(res.attention.find((item) => item.key === 'undecided')?.count, 2)
       })
     }
 

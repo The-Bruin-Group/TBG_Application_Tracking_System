@@ -61,6 +61,16 @@ export const roundLabel = (stage: Stage): string =>
   stage === 'group_showcase' || stage === 'final_round' ? 'Showcase & Final Round' : STAGE_LABELS[stage]
 
 /**
+ * Whether someone got through `round` by advancing. Nobody advances out of
+ * Showcase & Final Round: they are accepted or rejected, and either one moves them
+ * to Decision, so there it is their status that says which.
+ */
+export function advancedFrom(app: { stage: Stage }, round: Stage): boolean {
+  const place = (s: Stage) => COHORT_STAGES.indexOf(s === 'final_round' ? 'group_showcase' : s)
+  return place(round) < place('group_showcase') && place(app.stage) > place(round)
+}
+
+/**
  * Whether a stage reveals candidate identity. The application round is
  * name-blind; every later round (coffee chat onward) reveals names — and, per
  * the headshot rules, faces in the candidate avatar. See Avatar.

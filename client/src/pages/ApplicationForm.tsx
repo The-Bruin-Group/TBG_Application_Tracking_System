@@ -565,10 +565,15 @@ export default function ApplicationForm() {
         subtitle={
           <span role="status">
             {editing ? `You can change it until ${deadline}.` : `Due ${deadline}.`}
-            {lastSaved &&
-              (editing
-                ? ' Your changes are not submitted yet.'
-                : ` Draft saved in this browser at ${lastSaved.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}.`)}
+            {/* Always there, on its own line. Leaving a field saves the draft, and a line that
+                appeared then would push down whatever is being tapped. */}
+            <span className="block">
+              {editing
+                ? isDirty ? 'Your changes are not submitted yet.' : 'No changes yet.'
+                : lastSaved
+                  ? `Draft saved in this browser at ${lastSaved.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}.`
+                  : 'Your draft saves in this browser as you go.'}
+            </span>
           </span>
         }
       />
@@ -687,18 +692,20 @@ export default function ApplicationForm() {
                 </p>
               )}
               <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="flex items-center gap-1">
-                  {currentStep > 1 && (
-                    <Button type="button" variant="secondary" onClick={() => goToStep(currentStep - 1)}>
-                      Back
-                    </Button>
-                  )}
-                  {(lastSaved || restoredDraft) && (
+                {currentStep > 1 && (
+                  <Button type="button" variant="secondary" onClick={() => goToStep(currentStep - 1)}>
+                    Back
+                  </Button>
+                )}
+                {/* Appears with the first save, which can be mid-tap on a button beside it. On a
+                    phone it goes below them, so none of them moves. */}
+                {(lastSaved || restoredDraft) && (
+                  <div className="max-sm:order-1 max-sm:basis-full">
                     <Button type="button" variant="ghost" onClick={discardDraft}>
                       {editing ? 'Discard changes' : 'Discard draft'}
                     </Button>
-                  )}
-                </div>
+                  </div>
+                )}
                 <div className="ml-auto flex items-center gap-1">
                   {/* Leaves; what they typed is kept in this browser. */}
                   <Button type="button" variant="ghost" onClick={() => navigate('/progress')}>

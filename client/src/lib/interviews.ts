@@ -45,7 +45,10 @@ export function interviewDay(iso: string): string {
 /** "2:00 – 2:30 PM" */
 export function interviewTimeRange(iso: string, minutes: number): string {
   const format = new Intl.DateTimeFormat('en-US', { timeZone: ZONE, hour: 'numeric', minute: '2-digit' })
-  return format.formatRange(new Date(iso), new Date(Date.parse(iso) + minutes * 60_000))
+  const [from, to] = [new Date(iso), new Date(Date.parse(iso) + minutes * 60_000)]
+  // Past midnight, formatRange adds both dates, and the day is already written beside this.
+  if (interviewDay(from.toISOString()) !== interviewDay(to.toISOString())) return `${format.format(from)} – ${format.format(to)}`
+  return format.formatRange(from, to)
 }
 
 /** "Thu, Dec 31, 2:45 PM", where there is little room. */
