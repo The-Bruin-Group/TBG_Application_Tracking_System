@@ -45,7 +45,7 @@ declare
     'pairwise_admin_snapshot', 'pairwise_reviewer_progress', 'prune_pairwise_comparisons',
     'reassign_pairwise_reviewer', 'rebalance_pairwise_comparisons',
     'reset_candidate_stage_status_for_actor', 'reset_pnm_groups',
-    'keep_one_duplicate_for_actor', 'read_application_form', 'round_review_notes', 'save_application_form',
+    'keep_one_duplicate_for_actor', 'read_application_form', 'resume_round_counts', 'save_application_form',
     'clear_not_checked_in_pnm_members_for_actor', 'remove_pnm_group_member_for_actor',
     'swap_pnm_group_members_for_actor', 'create_makeup_pnm_group_for_actor',
     'create_pnm_group_for_actor', 'delete_pnm_group_for_actor',
