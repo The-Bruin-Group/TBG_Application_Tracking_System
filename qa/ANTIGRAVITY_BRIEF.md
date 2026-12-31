@@ -153,7 +153,7 @@ Every major feature on the merged code, in parts. One part per conversation.
 7. **Editing.** As `submitted`, change an answer and replace the resume. As `admin`, check both. Then update contact info, including an email that is taken. (S5)
 8. **The window.** Look at `/progress` and `/apply` as someone who applied and someone who didn't, in `upcoming`, `open` and `closed`. Leave the form open while it closes, then save. (S6)
 9. **Leaving.** Withdraw as `submitted`, and delete the account of `fresh1`. Read every word of both warnings. What does `admin` see after each? (S7)
-10. **Everyone can use it.** The form and status page by keyboard only, then at 320 wide and at 200% zoom. (S8)
+10. **Everyone can use it.** The form and status page by keyboard only, then at 320 wide and at 200% zoom. Then choose Dark in the menu and go through sign-in, every step of the form with an error showing, and the status page: is anything hard to read, invisible or left white? Choose Light again afterwards. (S8)
 
 ### Part B: one season, start to finish (11 to 22)
 `qa/reset.sh`, then `qa/state.sh open`. **No resets in this part, and move the rounds from the Cycles page, not with `state.sh`** (`session` and `interview` commands are fine). Follow four people and look at their status page after every change: `fresh1` (will be accepted), `fresh2` (rejected after the showcase), `fresh3` (rejected after coffee chat), `submitted` (withdraws during coffee chat). Keep a table of exactly what each one saw at each point. **Any hint of a decision before Decision is Critical.**
@@ -197,7 +197,7 @@ Leave this out. `npm run test:browser` does it now, in `qa/browser/together.spec
 
 ### Part F: how it looks and reads (48 to 52)
 Opinions are welcome here. Keep them apart from bugs.
-48. Every page as every role at 320, 375, 768, 1024 and 1440. Report cut-off text, sideways scrolling and anything overlapping. Try a very long name and a very long location.
+48. Every page as every role at 320, 375, 768, 1024 and 1440. Report cut-off text, sideways scrolling and anything overlapping. Try a very long name and a very long location. Then every page as every role again in Dark, at 375 for applicants and 1440 for staff: text, borders, icons, buttons, pop-ups, errors and focus outlines must all be easy to see.
 49. Every page as `admin` in each round, straight after `qa/reset.sh` with nothing set up. Does every empty page say what to do next?
 50. Keyboard only through one full job per role: apply, grade a group, decide on five people. Focus must always be visible and never lost.
 51. Read every message, label and warning as someone new. List anything unclear, two names for one thing, or wrong grammar.
