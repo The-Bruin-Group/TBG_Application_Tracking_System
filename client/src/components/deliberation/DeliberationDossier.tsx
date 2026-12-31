@@ -24,6 +24,22 @@ export interface CandidateAdjustedSummary {
   n_reviews: number
 }
 
+type Figure = [label: string, value: string | number | null | undefined]
+
+/** Three numbers side by side, each over what it counts. */
+function Figures({ figures }: { figures: Figure[] }) {
+  return (
+    <dl className="mt-3 grid grid-cols-3 gap-3">
+      {figures.map(([label, value]) => (
+        <div key={label} className="flex flex-col-reverse">
+          <dt className="text-sm text-slate-600">{label}</dt>
+          <dd className="tabular text-xl font-semibold text-slate-900">{value ?? '–'}</dd>
+        </div>
+      ))}
+    </dl>
+  )
+}
+
 /** The room's Yes and No votes. Says it is loading until they are, so a failed read never looks like zero votes. */
 function VoteCard({ tally }: { tally: VoteTally | null }) {
   const total = tally ? tally.yes + tally.no : 0
@@ -40,10 +56,13 @@ function VoteCard({ tally }: { tally: VoteTally | null }) {
             {tally.yes > 0 && <span className="bg-selected" style={{ flex: tally.yes }} />}
             {tally.no > 0 && <span className="bg-slate-400" style={{ flex: tally.no }} />}
           </div>
-          <p className="mt-2.5 text-sm text-slate-700">
-            <span className="font-semibold text-slate-900">{tally.yes} yes</span>, {tally.no} no. {yesPercent(tally)} yes from{' '}
-            {total} vote{total === 1 ? '' : 's'}.
-          </p>
+          <Figures
+            figures={[
+              ['Yes votes', tally.yes],
+              ['No votes', tally.no],
+              ['Voted yes', yesPercent(tally)],
+            ]}
+          />
         </>
       )}
     </Card>
@@ -52,7 +71,7 @@ function VoteCard({ tally }: { tally: VoteTally | null }) {
 
 /** The Application round is ranked by comparisons, not graded. */
 function ComparisonCard({ ranking }: { ranking: DeliberationCandidate['ranking'] }) {
-  const figures = [
+  const figures: Figure[] = [
     ['Strength', ranking && (ranking.score * 100).toFixed(1)],
     ['Won', ranking && `${ranking.wins} of ${ranking.wins + ranking.losses}`],
     ['Comparisons', ranking?.comparison_count],
@@ -60,14 +79,7 @@ function ComparisonCard({ ranking }: { ranking: DeliberationCandidate['ranking']
   return (
     <Card className="px-7 py-6">
       <h3 className="text-base font-semibold text-slate-900">Resume comparisons</h3>
-      <dl className="mt-3 grid grid-cols-3 gap-3">
-        {figures.map(([label, value]) => (
-          <div key={label} className="flex flex-col-reverse">
-            <dt className="text-sm text-slate-600">{label}</dt>
-            <dd className="tabular text-xl font-semibold text-slate-900">{value ?? '–'}</dd>
-          </div>
-        ))}
-      </dl>
+      <Figures figures={figures} />
     </Card>
   )
 }
