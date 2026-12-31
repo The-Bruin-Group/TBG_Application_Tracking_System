@@ -58,7 +58,7 @@ const nextRound = (browser: Browser, name: string, stage: string) => as(browser,
 
 /** Decides one person from their page in Deliberation. */
 async function decideOn(page: Page, person: Person, button: string | RegExp, tag: string) {
-  const roster = page.getByPlaceholder('Search candidate, email, major…')
+  const roster = page.getByRole('searchbox', { name: 'Search the list' })
   await roster.fill(person.email)
   await page.getByText(person.name, { exact: true }).first().click()
   await expect(page.getByRole('heading', { name: person.name })).toBeVisible()
@@ -177,7 +177,8 @@ test('the resume round', async ({ browser }) => {
 
   await test.step('decide', () => as(browser, season.admin, '/deliberation', async (page) => {
     await decideOn(page, hero, 'Advance to Coffee Chat', 'Advancing')
-    await decideOn(page, caleb, /^Reject$/, 'Not Selected')
+    await decideOn(page, caleb, /^Reject$/, 'Not selected')
+    await page.getByLabel('Select several').check()
     for (const p of [theo, rohan]) {
       await page.locator('div').filter({ hasText: p.name }).filter({ has: page.getByRole('checkbox') }).last().getByRole('checkbox').check()
     }
@@ -287,7 +288,7 @@ test('coffee chats', async ({ browser }) => {
   }))
   await test.step('decide', () => as(browser, season.admin, '/deliberation', async (page) => {
     await decideOn(page, hero, /^Advance to Showcase/, 'Advancing')
-    await decideOn(page, camila, /^Reject$/, 'Not Selected')
+    await decideOn(page, camila, /^Reject$/, 'Not selected')
   }))
   showcase = [hero, theo, grace, rohan, sofia, elias]
   for (const p of showcase.slice(1)) await advance(season, p, 'coffee_chat')
@@ -353,7 +354,7 @@ test('showcase and interviews', async ({ browser }) => {
   }))
   await test.step('accept and reject', () => as(browser, season.admin, '/deliberation', async (page) => {
     await decideOn(page, hero, 'Accept into TBG', 'Accepted')
-    await decideOn(page, theo, /^Reject$/, 'Not Selected')
+    await decideOn(page, theo, /^Reject$/, 'Not selected')
   }))
   await test.step('nobody is told before the Decision round', async () => {
     for (const p of [hero, theo]) {

@@ -1,39 +1,8 @@
 import type { GradeCohort, Stage } from '../../types'
 import { GRADE_COHORT_LABELS, roundLabel } from '../../types'
 import { COHORT_ORDER } from '../../lib/rosterFilters'
-import { Card } from '../ui'
+import { Card, Meter } from '../ui'
 import { XIcon } from '../icons'
-
-export function MetricCard({
-  label,
-  value,
-  subtext,
-  tone = 'default',
-}: {
-  label: string
-  value: number
-  subtext?: string
-  tone?: 'default' | 'success' | 'danger' | 'warn'
-}) {
-  const toneClasses = {
-    default: 'text-slate-900',
-    success: 'text-success-fg',
-    danger: 'text-danger-fg',
-    warn: 'text-warning-fg',
-  }
-
-  return (
-    <div className="rounded-xl border border-slate-200/80 bg-card p-2.5 shadow-2xs">
-      <div className="text-xs font-semibold text-slate-500 truncate">
-        {label}
-      </div>
-      <div className={`mt-0.5 tabular text-xl font-semibold ${toneClasses[tone]}`}>
-        {value}
-      </div>
-      {subtext && <div className="mt-0.5 text-xs text-slate-500 truncate">{subtext}</div>}
-    </div>
-  )
-}
 
 export interface DeliberationMetricsData {
   total: number
@@ -48,7 +17,6 @@ export function DeliberationStatsPanel({
   cohortCounts,
   filtersActive,
   isFinalStage,
-  nextCohortStage,
   onClose,
 }: {
   currentStage: Stage
@@ -58,76 +26,42 @@ export function DeliberationStatsPanel({
   /** Whether a search or decision filter is narrowing those counts. */
   filtersActive: boolean
   isFinalStage: boolean
-  nextCohortStage?: Stage | null
-  onClose?: () => void
+  onClose: () => void
 }) {
   return (
-    <Card className="flex h-full flex-col overflow-hidden">
-      {/* Panel Header */}
-      <div className="border-b border-slate-200 bg-slate-50/70 p-3.5">
-        <div className="flex items-center justify-between">
-          <div className="text-xs font-semibold text-slate-500">
-            Deliberation Numbers
+    <Card className="p-5">
+      <div className="flex items-start justify-between gap-2">
+        <div>
+          <h3 className="text-base font-semibold text-slate-900">Numbers</h3>
+          <p className="text-sm text-slate-600">{roundLabel(currentStage)}</p>
+        </div>
+        <button
+          type="button"
+          onClick={onClose}
+          className="-mt-1.5 -mr-2 rounded-full p-2.5 text-slate-600 hover:bg-slate-100"
+          title="Close numbers panel"
+          aria-label="Close numbers panel"
+        >
+          <XIcon className="h-4 w-4" />
+        </button>
+      </div>
+      <dl className="mt-1 divide-y divide-slate-100">
+        {[
+          ['In stage', metrics.total],
+          [isFinalStage ? 'Accepted' : 'Advancing', metrics.advancing],
+          ['Undecided', metrics.undecided],
+          ['Not selected', metrics.rejected],
+        ].map(([label, n]) => (
+          <div key={label} className="flex items-center justify-between py-3 text-sm text-slate-700">
+            <dt>{label}</dt>
+            <dd className="tabular text-xl font-semibold text-slate-900">{n}</dd>
           </div>
-          {onClose && (
-            <button
-              onClick={onClose}
-              className="rounded-md p-1 text-slate-500 hover:bg-slate-200/60 hover:text-slate-700 cursor-pointer transition -mr-1"
-              title="Close numbers panel"
-              aria-label="Close numbers panel"
-            >
-              <XIcon className="h-3.5 w-3.5" />
-            </button>
-          )}
-        </div>
-        <div className="mt-1 flex items-center justify-between gap-1">
-          <span className="text-xs font-semibold text-slate-800 truncate">
-            {roundLabel(currentStage)}
-          </span>
-          {nextCohortStage && !isFinalStage && (
-            <span className="rounded-full bg-slate-200/70 px-1.5 py-0.5 text-xs font-medium text-slate-600 shrink-0">
-              Next: {roundLabel(nextCohortStage)}
-            </span>
-          )}
-        </div>
-      </div>
-
-      {/* Numbers Content */}
-      <div className="flex-1 space-y-3.5 overflow-y-auto p-3">
-        {/* Core Metric Tiles */}
-        <div className="flex flex-col gap-2">
-          <MetricCard label="In Stage" value={metrics.total} />
-          <MetricCard
-            label={isFinalStage ? 'Accepted' : 'Advancing'}
-            value={metrics.advancing}
-            tone="success"
-          />
-          <MetricCard
-            label="Undecided"
-            value={metrics.undecided}
-            tone="warn"
-          />
-          <MetricCard
-            label="Not Selected"
-            value={metrics.rejected}
-            tone="danger"
-          />
-        </div>
-
-        <GradeBreakdown counts={cohortCounts} filtersActive={filtersActive} />
-
-        {/* Meeting Navigation Tips */}
-        <div className="rounded-xl border border-bruin-100 bg-bruin-50/60 p-2.5 text-xs text-bruin-800 leading-relaxed">
-          <div className="font-semibold text-bruin-900 text-xs">Shortcuts</div>
-          <p className="mt-1 text-bruin-700 text-xs">
-            Use <kbd className="rounded border border-slate-300 bg-card px-1 py-0.5 font-mono text-xs text-slate-800 shadow-2xs">↓</kbd> / <kbd className="rounded border border-slate-300 bg-card px-1 py-0.5 font-mono text-xs text-slate-800 shadow-2xs">↑</kbd> or <kbd className="rounded border border-slate-300 bg-card px-1 py-0.5 font-mono text-xs text-slate-800 shadow-2xs">j</kbd> / <kbd className="rounded border border-slate-300 bg-card px-1 py-0.5 font-mono text-xs text-slate-800 shadow-2xs">k</kbd> to cycle candidates.
-          </p>
-        </div>
-      </div>
+        ))}
+      </dl>
+      <GradeBreakdown counts={cohortCounts} filtersActive={filtersActive} />
     </Card>
   )
 }
-
 
 /**
  * Headcount per grade, as a list of bars.
@@ -149,29 +83,23 @@ function GradeBreakdown({
   filtersActive: boolean
 }) {
   return (
-    <div className="rounded-xl border border-slate-200/80 bg-card p-2.5 shadow-2xs">
+    <div className="mt-4">
       <div className="flex items-baseline justify-between gap-2">
-        <div className="text-xs font-semibold text-slate-500">By grade</div>
-        <div className="text-xs text-slate-500 tabular">
+        <h3 className="text-base font-semibold text-slate-900">By grade</h3>
+        <span className="tabular text-xs text-slate-600">
           {counts.total} {filtersActive ? 'matching' : 'total'}
-        </div>
+        </span>
       </div>
-      <ul className="mt-2 space-y-1.5">
-        {COHORT_ORDER.map((cohort) => {
-          const n = counts[cohort]
-          const pct = counts.total > 0 ? (n / counts.total) * 100 : 0
-          return (
-            <li key={cohort} className={n === 0 ? 'opacity-50' : undefined}>
-              <div className="flex items-baseline justify-between gap-2 text-xs">
-                <span className="truncate text-slate-700">{GRADE_COHORT_LABELS[cohort]}</span>
-                <span className="tabular font-semibold text-slate-900">{n}</span>
-              </div>
-              <div className="mt-0.5 h-1 rounded-full bg-slate-100" aria-hidden>
-                <div className="h-1 rounded-full bg-bruin-500" style={{ width: `${pct}%` }} />
-              </div>
-            </li>
-          )
-        })}
+      <ul className="mt-2.5 space-y-3">
+        {COHORT_ORDER.map((cohort) => (
+          <li key={cohort} className="text-sm">
+            <div className="mb-1.5 flex items-baseline justify-between gap-2">
+              <span className="truncate text-slate-700">{GRADE_COHORT_LABELS[cohort]}</span>
+              <span className="tabular font-semibold text-slate-900">{counts[cohort]}</span>
+            </div>
+            <Meter value={counts[cohort]} total={counts.total} label={`${counts[cohort]} of ${counts.total}`} />
+          </li>
+        ))}
       </ul>
     </div>
   )

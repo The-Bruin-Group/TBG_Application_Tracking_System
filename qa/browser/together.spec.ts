@@ -34,7 +34,7 @@ test('two admins decide on the same people', async ({ browser }) => {
   setPhase('application', 'deliberation')
 
   const open = async (page: Page, p: Person) => {
-    await page.getByPlaceholder('Search candidate, email, major…').fill(p.email)
+    await page.getByRole('searchbox', { name: 'Search the list' }).fill(p.email)
     await page.getByText(p.name, { exact: true }).first().click()
     await expect(page.getByRole('heading', { name: p.name })).toBeVisible()
   }
@@ -47,10 +47,10 @@ test('two admins decide on the same people', async ({ browser }) => {
     await test.step('the second is told, and changes nothing', async () => {
       await atOnce(() => open(first, theo), () => open(second, theo))
       await press(first, REJECT)
-      await says(first, 'Not Selected')
+      await says(first, 'Not selected')
       await press(second, ADVANCE)
       await expect(second.getByRole('alert')).toContainText(`Couldn't advance ${theo.name}. Someone else has already rejected them.`)
-      await says(second, 'Not Selected')
+      await says(second, 'Not selected')
       expect(stands(theo)).toBe('application rejected')
 
       await atOnce(() => open(first, camila), () => open(second, camila))
@@ -61,15 +61,15 @@ test('two admins decide on the same people', async ({ browser }) => {
       await says(second, 'Advancing')
       expect(stands(camila)).toBe('coffee_chat in_progress')
       await press(first, REJECT)
-      await says(first, 'Not Selected')
+      await says(first, 'Not selected')
       expect(stands(camila), 'turned down in the round being decided, not the next').toBe('application rejected')
     })
     await test.step('agreeing is not a clash', async () => {
       await atOnce(() => open(first, grace), () => open(second, grace))
       await press(first, REJECT)
-      await says(first, 'Not Selected')
+      await says(first, 'Not selected')
       await press(second, REJECT)
-      await says(second, 'Not Selected')
+      await says(second, 'Not selected')
       await expect(second.getByRole('alert')).toHaveCount(0)
       expect(sql(`select count(*) from application_events where application_id = '${grace.appId}' and to_status = 'rejected'`), 'on record once').toBe('1')
     })
@@ -81,16 +81,17 @@ test('two admins decide on the same people', async ({ browser }) => {
       const advanced = stands(caleb) === 'coffee_chat in_progress'
       if (!advanced) expect(stands(caleb)).toBe('application rejected')
       expect(await alerts(), 'only the one whose decision did not count').toEqual(advanced ? [0, 1] : [1, 0])
-      for (const page of [first, second]) await says(page, advanced ? 'Advancing' : 'Not Selected')
+      for (const page of [first, second]) await says(page, advanced ? 'Advancing' : 'Not selected')
     })
     await test.step('several at once leaves out whoever changed, and says so', async () => {
-      await second.getByPlaceholder('Search candidate, email, major…').fill('')
+      await second.getByRole('searchbox', { name: 'Search the list' }).fill('')
+      await second.getByLabel('Select several').check()
       for (const p of [nina, rohan]) {
         await second.locator('div').filter({ hasText: p.name }).filter({ has: second.getByRole('checkbox') }).last().getByRole('checkbox').check()
       }
       await open(first, nina)
       await press(first, REJECT)
-      await says(first, 'Not Selected')
+      await says(first, 'Not selected')
       await second.getByRole('button', { name: 'Advance', exact: true }).click()
       await second.getByRole('dialog').getByRole('button', { name: 'Advance 2 candidates' }).click()
       await expect(second.getByRole('alert')).toContainText('1 of 2 advanced. The other 1 had been changed by someone else')

@@ -4,6 +4,7 @@ import { getMyGroupNote, saveMyGroupNote } from '../../api/groups'
 import { createAutosave, type AutosaveStatus } from '../../lib/autosave'
 import { NOTE_MAX_LENGTH } from '../../types'
 import { Card } from '../ui'
+import { noteBoxClass } from '../formClasses'
 import { NoteCounter } from './GradingPane'
 import { AUTOSAVE_MS } from './useReviewDrafts'
 
@@ -28,11 +29,11 @@ export function GroupNoteCard({ userId, groupId, disabled }: { userId: string; g
   })
 
   return (
-    <Card className="px-4 py-3">
+    <Card className="px-7 py-6">
       {data !== undefined ? (
         <GroupNoteEditor key={`${userId}:${groupId}`} noteKey={`${userId}:${groupId}`} groupId={groupId} initial={data} disabled={disabled} />
       ) : (
-        <p className="text-sm text-slate-500">
+        <p className="text-sm text-slate-600">
           {isError ? 'Could not load your group notes. ' : 'Loading group notes…'}
           {isError && (
             <button type="button" onClick={() => void refetch()} className="font-semibold underline underline-offset-2">
@@ -101,7 +102,7 @@ function GroupNoteEditor({
   return (
     <>
       <div className="flex items-baseline justify-between gap-2">
-        <label htmlFor="group-note" className="text-xs font-semibold text-slate-500">
+        <label htmlFor="group-note" className="text-sm font-medium text-slate-800">
           Group notes
         </label>
         <NoteCounter length={text.length} id="group-note-count" />
@@ -117,17 +118,13 @@ function GroupNoteEditor({
         disabled={disabled}
         aria-invalid={tooLong}
         aria-describedby="group-note-count"
-        rows={3}
+        rows={2}
         placeholder="How did the group work together as a whole?"
-        className={`mt-1.5 block max-h-80 min-h-20 w-full resize-y rounded-lg border px-3 py-2 text-sm outline-none [field-sizing:content] placeholder:text-slate-500 focus:ring-1 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-500 ${
-          tooLong
-            ? 'border-danger focus:border-danger focus:ring-danger'
-            : 'border-slate-300 focus:border-bruin-500 focus:ring-bruin-500'
-        }`}
+        className={noteBoxClass(tooLong)}
       />
       <p
         aria-live="polite"
-        className={`mt-1.5 text-xs ${tooLong || status === 'error' ? 'text-danger-fg' : 'text-slate-500'}`}
+        className={`mt-1.5 text-sm ${tooLong || status === 'error' ? 'text-danger-fg' : 'text-slate-600'}`}
       >
         {tooLong
           ? `Over ${NOTE_MAX_LENGTH.toLocaleString()} characters. Shorten it to save.`

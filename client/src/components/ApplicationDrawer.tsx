@@ -492,6 +492,8 @@ export default function ApplicationDrawer({
               {keywords.length > 0 && (
                 <section>
                   <WordCloud
+                    title="Keywords from everyone’s notes"
+                    hint="Pick a word to find it in your own notes below. Everyone’s notes are on Deliberation."
                     words={keywords}
                     selectedWord={selectedTerm}
                     onSelectWord={setSelectedTerm}
@@ -588,7 +590,6 @@ export default function ApplicationDrawer({
                       <DeliberationResumePanel
                         candidateName={app.full_name}
                         onOpen={() => openResume('resumeUrl')}
-                        caption="The resume as submitted, name included."
                       />
                     ) : (
                       <p className="mt-2 text-sm text-slate-500">No resume on file.</p>
@@ -598,7 +599,6 @@ export default function ApplicationDrawer({
                         candidateName={app.full_name}
                         onOpen={() => openResume('nameBlockedResumeUrl')}
                         title="Name-blocked resume"
-                        caption="The copy submitted without a name."
                       />
                     )}
                     {materials.responses.length > 0 ? (

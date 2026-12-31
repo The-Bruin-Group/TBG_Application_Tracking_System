@@ -54,7 +54,7 @@ export function ScoreScale({
           <button
             type="button"
             onClick={onClear}
-            className="shrink-0 text-xs font-medium text-slate-500 hover:text-danger"
+            className="shrink-0 text-xs font-medium text-slate-600 hover:text-danger-fg"
           >
             Clear
           </button>
@@ -100,25 +100,20 @@ export function ScoreScale({
   )
 }
 
-/** The round's rubric, shown once beside (or over) a group's score cards. */
-export function RubricReference({ title, bands }: { title: string; bands: RubricBand[] }) {
+/** What each score means, shown once beside (or over) a group's score cards. */
+export function RubricScale({ bands }: { bands: RubricBand[] }) {
   const scale = [...bands].sort((a, b) => b.score - a.score)
   return (
-    <div>
-      <h3 className="border-b border-slate-200 px-4 py-3 text-sm font-semibold text-slate-900">{title}</h3>
-      <ol className="divide-y divide-slate-100">
-        {scale.map((band) => (
-          <li key={band.score} className="flex gap-3 px-4 py-3">
-            <span className="tabular w-4 shrink-0 text-base font-semibold text-slate-900">{band.score}</span>
-            <span className="min-w-0">
-              <span className="block text-sm font-semibold text-slate-900">{band.title}</span>
-              {band.detail && (
-                <span className="mt-0.5 block text-xs leading-relaxed text-slate-500">{band.detail}</span>
-              )}
-            </span>
-          </li>
-        ))}
-      </ol>
-    </div>
+    <ol className="divide-y divide-slate-100">
+      {scale.map((band) => (
+        <li key={band.score} className="flex gap-3 py-3.5">
+          <span className="tabular w-4 shrink-0 text-base font-semibold text-slate-900">{band.score}</span>
+          <span className="min-w-0 self-center text-sm text-slate-700">
+            {band.title}
+            {band.detail && <span className="mt-0.5 block text-slate-600">{band.detail}</span>}
+          </span>
+        </li>
+      ))}
+    </ol>
   )
 }

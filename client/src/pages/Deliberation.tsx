@@ -45,6 +45,7 @@ import { exportDecisionCsv, partitionByDecision } from '../lib/decisionExport'
 import { ChartIcon, PersonIcon } from '../components/icons'
 import {
   BatchDecisionModal,
+  type CandidateAdjustedSummary,
   DeliberationDossier,
   DeliberationHeadshotPanel,
   DeliberationRoster,
@@ -113,6 +114,18 @@ function detailData(results: { data?: DeliberationCandidateDetail }[]) {
   return results.map((r) => r.data)
 }
 
+/** One row a person, the one with the most reviews where there are several. */
+function summaryByApp(rows: (CandidateAdjustedSummary & { application_id: string })[] | undefined) {
+  const map = new Map<string, CandidateAdjustedSummary>()
+  for (const r of rows ?? []) {
+    const existing = map.get(r.application_id)
+    if (!existing || (r.raw_mean !== null && (existing.raw_mean === null || r.n_reviews > existing.n_reviews))) {
+      map.set(r.application_id, r)
+    }
+  }
+  return map
+}
+
 export default function Deliberation() {
   const { cycle } = useCycle()
   const currentStage: Stage = cycle ? toCohortStage(cycle.current_stage) : 'application'
@@ -160,38 +173,15 @@ export default function Deliberation() {
     ...adjustedScoresQuery(cycle?.id, 'final_round'),
     enabled: !!cycle && currentStage === 'group_showcase',
   })
-  const adjustedRows = adjustedLoad.data
-  const finalRoundAdjustedRows = finalRoundAdjustedLoad.data
+  // What the room remembers them for, beside the round being decided.
+  const coffeeAdjustedLoad = useQuery({
+    ...adjustedScoresQuery(cycle?.id, 'coffee_chat'),
+    enabled: !!cycle && currentStage === 'group_showcase',
+  })
 
-  const adjustedByApp = useMemo(() => {
-    const map = new Map<string, { raw_mean: number | null; adjusted_mean: number | null; n_reviews: number }>()
-    for (const r of adjustedRows ?? []) {
-      const existing = map.get(r.application_id)
-      if (!existing || (r.raw_mean !== null && (existing.raw_mean === null || r.n_reviews > existing.n_reviews))) {
-        map.set(r.application_id, {
-          raw_mean: r.raw_mean,
-          adjusted_mean: r.adjusted_mean,
-          n_reviews: r.n_reviews,
-        })
-      }
-    }
-    return map
-  }, [adjustedRows])
-
-  const adjustedFinalRoundByApp = useMemo(() => {
-    const map = new Map<string, { raw_mean: number | null; adjusted_mean: number | null; n_reviews: number }>()
-    for (const r of finalRoundAdjustedRows ?? []) {
-      const existing = map.get(r.application_id)
-      if (!existing || (r.raw_mean !== null && (existing.raw_mean === null || r.n_reviews > existing.n_reviews))) {
-        map.set(r.application_id, {
-          raw_mean: r.raw_mean,
-          adjusted_mean: r.adjusted_mean,
-          n_reviews: r.n_reviews,
-        })
-      }
-    }
-    return map
-  }, [finalRoundAdjustedRows])
+  const adjustedByApp = useMemo(() => summaryByApp(adjustedLoad.data), [adjustedLoad.data])
+  const adjustedFinalRoundByApp = useMemo(() => summaryByApp(finalRoundAdjustedLoad.data), [finalRoundAdjustedLoad.data])
+  const adjustedCoffeeByApp = useMemo(() => summaryByApp(coffeeAdjustedLoad.data), [coffeeAdjustedLoad.data])
 
   // Yes and No votes. Cast from the applicant drawer, which invalidates this key.
   const votesLoad = useQuery({
@@ -380,7 +370,7 @@ export default function Deliberation() {
   // Keyboard navigation for meeting walkthrough
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (['input', 'textarea'].includes((e.target as HTMLElement)?.tagName?.toLowerCase())) {
+      if (['input', 'textarea', 'select'].includes((e.target as HTMLElement)?.tagName?.toLowerCase())) {
         return
       }
       // A walkthrough keystroke must not move the selection out from under an
@@ -640,8 +630,7 @@ export default function Deliberation() {
     setPendingBatch(null)
   }
 
-  function toggleSelectApp(id: string, e: React.MouseEvent) {
-    e.stopPropagation()
+  function toggleSelectApp(id: string) {
     const next = new Set(selectedAppIds)
     if (next.has(id)) next.delete(id)
     else next.add(id)
@@ -652,15 +641,20 @@ export default function Deliberation() {
   const missing = failedLoads<{ data: unknown; isError: boolean; refetch: () => unknown }>([
     adjustedLoad,
     finalRoundAdjustedLoad,
+    coffeeAdjustedLoad,
     votesLoad,
     makeupLoad,
   ])
 
   return (
-    <div className="flex h-[calc(100vh-7.5rem)] flex-col space-y-4">
+    <div className="flex flex-col gap-6 xl:h-[calc(100dvh-4rem)]">
       <SectionHeading
         title="Deliberation"
-        subtitle="Live ranking, candidate review calibration, and batch cohort advancement"
+        subtitle={
+          loading || rosterFailed
+            ? undefined
+            : `${metrics.total} in the round · ${metrics.advancing} ${isFinalStage ? 'accepted' : 'advancing'} · ${metrics.undecided} undecided · ${metrics.rejected} not selected`
+        }
         action={
           <div className="flex flex-wrap items-center gap-2">
             <ExportDecisionsMenu
@@ -670,25 +664,13 @@ export default function Deliberation() {
               disabled={loading}
               onExport={handleExport}
             />
-            <Button
-              variant={showHeadshot ? 'secondary' : 'primary'}
-              size="sm"
-              onClick={toggleHeadshot}
-              className="flex items-center gap-1.5 text-xs py-1"
-              title={showHeadshot ? 'Hide headshot panel' : 'Show headshot panel'}
-            >
+            <Button variant="secondary" onClick={toggleHeadshot} title={showHeadshot ? 'Hide headshot panel' : 'Show headshot panel'}>
               <PersonIcon />
-              <span>{showHeadshot ? 'Hide Headshot' : 'View Headshot'}</span>
+              {showHeadshot ? 'Hide Headshot' : 'View Headshot'}
             </Button>
-            <Button
-              variant={showStats ? 'secondary' : 'primary'}
-              size="sm"
-              onClick={toggleStats}
-              className="flex items-center gap-1.5 text-xs py-1"
-              title={showStats ? 'Hide numbers panel' : 'Show numbers panel'}
-            >
+            <Button variant="secondary" onClick={toggleStats} title={showStats ? 'Hide numbers panel' : 'Show numbers panel'}>
               <ChartIcon />
-              <span>{showStats ? 'Hide Numbers' : 'View Numbers'}</span>
+              {showStats ? 'Hide Numbers' : 'View Numbers'}
             </Button>
           </div>
         }
@@ -697,7 +679,7 @@ export default function Deliberation() {
       {actionError && !pendingBatch && (
         <div
           role="alert"
-          className="flex items-center justify-between gap-3 rounded-xl border border-danger/30 bg-danger-bg px-4 py-2.5 text-sm font-medium text-danger-fg"
+          className="flex items-center justify-between gap-3 rounded-xl bg-danger-bg px-5 py-3 text-sm font-medium text-danger-fg"
         >
           <span>{actionError}</span>
           <button
@@ -721,15 +703,13 @@ export default function Deliberation() {
           <LoadError title="Couldn't load the candidates" onRetry={() => void refetch()} />
         </Card>
       ) : (
-      /* Main Interface: 3-column when the right rail (headshot and/or numbers) is open, 2-column when collapsed */
+      // From xl up the list, the person and the side panels each scroll on their
+      // own. Narrower, the page scrolls and the side panels sit under the list.
       <div
-        className={`grid min-h-0 flex-1 grid-cols-1 gap-3.5 ${
-          showRightRail
-            ? 'lg:grid-cols-[280px_1fr_290px] xl:grid-cols-[295px_1fr_310px] 2xl:grid-cols-[320px_1fr_330px]'
-            : 'lg:grid-cols-[280px_1fr] xl:grid-cols-[295px_1fr] 2xl:grid-cols-[320px_1fr]'
+        className={`grid grid-cols-1 items-start gap-6 lg:grid-cols-[16.5rem_minmax(0,1fr)] xl:min-h-0 xl:flex-1 xl:items-stretch ${
+          showRightRail ? 'xl:grid-cols-[16.5rem_minmax(0,1fr)_14.5rem]' : ''
         }`}
       >
-        {/* Leftmost Column: Candidate Roster with Search & Filters */}
         <DeliberationRoster
           filteredCandidates={filteredCandidates}
           selectedId={selectedId}
@@ -757,7 +737,7 @@ export default function Deliberation() {
           busy={busy}
         />
 
-        {/* Middle Column: Rendered Candidate Dossier */}
+        <div className="lg:row-span-2 xl:row-span-1 xl:min-h-0">
         <DeliberationDossier
           activeCandidate={activeCandidate}
           isMakeup={!!activeCandidate && makeupAppIds.has(activeCandidate.application.id)}
@@ -767,6 +747,7 @@ export default function Deliberation() {
           votesByApp={votesByApp}
           adjustedByApp={adjustedByApp}
           adjustedFinalRoundByApp={adjustedFinalRoundByApp}
+          adjustedCoffeeByApp={adjustedCoffeeByApp}
           activeDetail={activeDetail}
           detailLoading={detailLoading}
           detailFailed={failedLoads([detailLoad]).length > 0}
@@ -785,29 +766,21 @@ export default function Deliberation() {
           busy={busy}
         />
 
-        {/* Right Rail: headshot on top, stage numbers below; each collapsible */}
+        </div>
+
+        {/* Headshot on top, numbers below; each can be hidden. */}
         {showRightRail && (
-          <div className="flex min-h-0 flex-col gap-3.5">
-            {showHeadshot && (
-              <DeliberationHeadshotPanel
-                candidate={activeCandidate}
-                onClose={toggleHeadshot}
-                onImageError={handleHeadshotError}
-              />
-            )}
+          <div className="space-y-6 xl:min-h-0 xl:overflow-y-auto">
+            {showHeadshot && <DeliberationHeadshotPanel candidate={activeCandidate} onImageError={handleHeadshotError} />}
             {showStats && (
-              // min-h-0 lets the numbers card shrink and scroll instead of overflowing the rail
-              <div className="min-h-0 flex-1">
-                <DeliberationStatsPanel
-                  currentStage={currentStage}
-                  metrics={metrics}
-                  cohortCounts={cohortCounts}
-                  filtersActive={searchQuery.trim() !== '' || statusFilter !== 'all'}
-                  isFinalStage={isFinalStage}
-                  nextCohortStage={nextCohortStage}
-                  onClose={toggleStats}
-                />
-              </div>
+              <DeliberationStatsPanel
+                currentStage={currentStage}
+                metrics={metrics}
+                cohortCounts={cohortCounts}
+                filtersActive={searchQuery.trim() !== '' || statusFilter !== 'all'}
+                isFinalStage={isFinalStage}
+                onClose={toggleStats}
+              />
             )}
           </div>
         )}

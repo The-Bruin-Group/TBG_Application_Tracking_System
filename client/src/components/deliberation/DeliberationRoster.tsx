@@ -1,11 +1,11 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { DeliberationCandidate } from '../../api/deliberation'
 import type { GradeCohort, Stage } from '../../types'
 import { GRADE_COHORT_LABELS } from '../../types'
-import { COHORT_ORDER, type SelectAllState } from '../../lib/rosterFilters'
+import { COHORT_ORDER, rankingScore, type SelectAllState } from '../../lib/rosterFilters'
 import { toldLabel } from '../../lib/emailRecipients'
-import { Button, Card, EmptyState, Spinner } from '../ui'
-import { CheckIcon, FlagIcon, XIcon } from '../icons'
+import { Button, Card, EmptyState, SearchBox, Spinner, Tag } from '../ui'
+import { FlagIcon } from '../icons'
 
 // The predicates these name live in lib/rosterFilters, so the cohort counter
 // can reuse them. Re-exported here because the page and the barrel have always
@@ -43,7 +43,7 @@ export function DeliberationRoster({
   selectedId: string | null
   onSelectCandidate: (id: string) => void
   selectedAppIds: Set<string>
-  onToggleSelectApp: (id: string, e: React.MouseEvent) => void
+  onToggleSelectApp: (id: string) => void
   /** The Select all box over the rows in view (#170). */
   selectAllState: SelectAllState
   onToggleSelectAll: () => void
@@ -68,209 +68,198 @@ export function DeliberationRoster({
   loading: boolean
   busy: boolean
 }) {
-  return (
-    <Card className="flex h-full flex-col overflow-hidden">
-      {/* Filter Bar */}
-      <div className="border-b border-slate-200 bg-slate-50/70 p-2.5 space-y-2">
-        <input
-          type="search"
-          placeholder="Search candidate, email, major…"
-          value={searchQuery}
-          onChange={(e) => onSearchChange(e.target.value)}
-          className="w-full rounded-md border border-slate-300 bg-field px-2.5 py-1.5 text-xs outline-none focus:border-bruin-500"
-        />
-        <div className="grid grid-cols-2 gap-1.5">
-          <select
-            value={cohortFilter}
-            onChange={(e) => onCohortFilterChange(e.target.value as CohortFilter)}
-            className="w-full truncate rounded-md border border-slate-300 bg-field px-1.5 py-1 text-xs outline-none focus:border-bruin-500 shadow-2xs"
-          >
-            <option value="all">All cohorts ({cohortCounts.total})</option>
-            {COHORT_ORDER.map((cohort) => (
-              <option key={cohort} value={cohort}>
-                {GRADE_COHORT_LABELS[cohort]} ({cohortCounts[cohort]})
-              </option>
-            ))}
-          </select>
-          <select
-            value={statusFilter}
-            onChange={(e) => onStatusFilterChange(e.target.value as StatusFilter)}
-            className="w-full truncate rounded-md border border-slate-300 bg-field px-1.5 py-1 text-xs outline-none focus:border-bruin-500 shadow-2xs"
-          >
-            <option value="all">All decisions</option>
-            <option value="undecided">Undecided</option>
-            <option value="advancing">{isFinalStage ? 'Accepted' : 'Advancing'}</option>
-            <option value="rejected">Not Selected</option>
-            <option value="flagged">Flagged</option>
-          </select>
-        </div>
+  const [picking, setPicking] = useState(false)
+  // Filters can drop everyone picked, so the boxes stay until this is unticked.
+  const choosing = picking || selectedAppIds.size > 0
+  const listRef = useRef<HTMLUListElement>(null)
+  // The up and down keys can move past the edge of the list.
+  useEffect(() => {
+    listRef.current?.querySelector('[aria-current="true"]')?.scrollIntoView({ block: 'nearest' })
+  }, [selectedId])
 
-        {/* Batch Selection Action Bar */}
-        {selectedAppIds.size > 0 && (
-          <div className="rounded-lg bg-bruin-50 p-2 text-xs space-y-1.5">
-            <div className="flex items-center justify-between">
-              <span className="font-semibold text-bruin-800 text-xs">
-                {selectedAppIds.size} selected
-              </span>
-              <button
-                onClick={onClearSelection}
-                className="text-slate-500 hover:text-slate-800 text-xs cursor-pointer underline"
-              >
-                Clear
-              </button>
-            </div>
-            <div className="grid grid-cols-2 gap-1">
-              <Button
-                variant="primary"
-                size="sm"
-                className="py-0.5 px-1.5 text-xs justify-center"
-                onClick={onBatchAdvance}
-                disabled={busy}
-              >
-                {isFinalStage ? 'Accept' : 'Advance'}
-              </Button>
-              <Button
-                variant="danger"
-                size="sm"
-                className="py-0.5 px-1.5 text-xs justify-center"
-                onClick={onBatchReject}
-                disabled={busy}
-              >
-                Reject
-              </Button>
-            </div>
-            <Button
-              variant="secondary"
-              size="sm"
-              className="w-full py-0.5 px-1.5 text-xs justify-center"
-              onClick={onBatchNotify}
-              disabled={busy}
-            >
-              Notify Candidates
-            </Button>
-          </div>
-        )}
+  const select = 'h-10 w-full truncate rounded-lg border border-slate-400 bg-field px-3 text-sm text-slate-900'
+  return (
+    <Card className="flex max-h-[32rem] min-h-0 flex-col p-3 pt-4 lg:max-h-[calc(100dvh-4rem)] xl:max-h-none">
+      <div className="space-y-2 px-1 pb-2">
+        <SearchBox outlined label="Search the list" placeholder="Search" value={searchQuery} onChange={onSearchChange} />
+        <select
+          aria-label="Year"
+          value={cohortFilter}
+          onChange={(e) => onCohortFilterChange(e.target.value as CohortFilter)}
+          className={select}
+        >
+          <option value="all">Everyone ({cohortCounts.total})</option>
+          {COHORT_ORDER.map((cohort) => (
+            <option key={cohort} value={cohort}>
+              {GRADE_COHORT_LABELS[cohort]} ({cohortCounts[cohort]})
+            </option>
+          ))}
+        </select>
+        <select
+          aria-label="Decision"
+          value={statusFilter}
+          onChange={(e) => onStatusFilterChange(e.target.value as StatusFilter)}
+          className={select}
+        >
+          <option value="all">Any decision</option>
+          <option value="undecided">Undecided</option>
+          <option value="advancing">{isFinalStage ? 'Accepted' : 'Advancing'}</option>
+          <option value="rejected">Not selected</option>
+          <option value="flagged">Flagged</option>
+        </select>
       </div>
 
       {/* Select all: the rows in view, never the ones the filters hide. */}
-      {!loading && filteredCandidates.length > 0 && (
-        <label className="flex cursor-pointer items-center gap-2.5 border-b border-slate-200 px-3 py-1.5 text-xs text-slate-600 hover:bg-slate-50">
+      {choosing && !loading && filteredCandidates.length > 0 && (
+        <label className="flex min-h-10 cursor-pointer items-center gap-2.5 px-3 text-sm text-slate-700">
           <SelectAllBox state={selectAllState} onToggle={onToggleSelectAll} />
-          <span>
-            {selectAllState !== 'all'
-              ? `Select all ${filteredCandidates.length} in view`
-              : filteredCandidates.length === 1
-                ? 'The 1 in view is selected'
-                : `All ${filteredCandidates.length} in view selected`}
-          </span>
+          {selectAllState !== 'all'
+            ? `Select all ${filteredCandidates.length} in view`
+            : filteredCandidates.length === 1
+              ? 'The 1 in view is selected'
+              : `All ${filteredCandidates.length} in view selected`}
         </label>
       )}
 
-      {/* Candidates List */}
-      <div className="flex-1 overflow-y-auto divide-y divide-slate-100">
-        {loading ? (
-          <div className="py-12">
-            <Spinner label="Loading deliberation roster…" />
+      {loading ? (
+        <Spinner label="Loading the list" />
+      ) : filteredCandidates.length === 0 ? (
+        <EmptyState title="No one matches" hint="Try clearing the search, or picking a different year or decision." />
+      ) : (
+        <ul ref={listRef} className="min-h-0 flex-1 space-y-0.5 overflow-y-auto">
+          {filteredCandidates.map((c) => (
+            <RosterRow
+              key={c.application.id}
+              candidate={c}
+              rank={ranks.get(c.application.id) ?? null}
+              makeup={makeupAppIds.has(c.application.id)}
+              current={c.application.id === selectedId}
+              onOpen={() => onSelectCandidate(c.application.id)}
+              box={
+                choosing && (
+                  <input
+                    type="checkbox"
+                    aria-label={`Select ${c.application.full_name}`}
+                    checked={selectedAppIds.has(c.application.id)}
+                    onChange={() => onToggleSelectApp(c.application.id)}
+                    className="mt-3.5 ml-3 h-4 w-4 shrink-0"
+                  />
+                )
+              }
+              currentStage={currentStage}
+              isFinalStage={isFinalStage}
+            />
+          ))}
+        </ul>
+      )}
+
+      <div className="space-y-2 px-3 pt-3">
+        {selectedAppIds.size > 0 && (
+          <div className="space-y-2">
+            <p className="text-sm font-semibold text-slate-900">{selectedAppIds.size} selected</p>
+            <div className="flex flex-wrap gap-2">
+              <Button size="sm" onClick={onBatchAdvance} disabled={busy}>
+                {isFinalStage ? 'Accept' : 'Advance'}
+              </Button>
+              <Button variant="dangerOutline" size="sm" onClick={onBatchReject} disabled={busy}>
+                Reject
+              </Button>
+              <Button variant="secondary" size="sm" onClick={onBatchNotify} disabled={busy}>
+                Email decisions
+              </Button>
+            </div>
           </div>
-        ) : filteredCandidates.length === 0 ? (
-          <EmptyState
-            title="No candidates match"
-            hint="Try resetting your search query or cohort/decision filters."
-          />
-        ) : (
-          filteredCandidates.map((c) => {
-            const isSelected = c.application.id === selectedId
-            const isChecked = selectedAppIds.has(c.application.id)
-            const isAdvancing =
-              c.application.status !== 'rejected' &&
-              (c.application.status === 'accepted' || c.application.stage !== currentStage)
-            const isRejected = c.application.status === 'rejected'
-            const rank = ranks.get(c.application.id) ?? null
-
-            return (
-              <div
-                key={c.application.id}
-                onClick={() => onSelectCandidate(c.application.id)}
-                className={`group relative flex cursor-pointer items-start gap-2.5 p-3 transition ${
-                  isSelected
-                    ? 'bg-bruin-50 ring-1 ring-inset ring-bruin-300/70'
-                    : 'hover:bg-slate-50'
-                }`}
-              >
-                <input
-                  type="checkbox"
-                  checked={isChecked}
-                  onChange={(e) => onToggleSelectApp(c.application.id, e as any)}
-                  onClick={(e) => e.stopPropagation()}
-                  className="mt-1 h-3.5 w-3.5 rounded border-slate-300 text-bruin-600 focus:ring-bruin-500"
-                />
-
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-baseline gap-1.5">
-                    {/* Fixed width so names line up down the list whether the
-                        rank is #1 or #142; unscored candidates get a dash. */}
-                    <span
-                      className="w-8 shrink-0 tabular text-xs font-semibold text-slate-500"
-                      title={rank === null ? 'Not scored yet' : `Rank ${rank} in the round`}
-                    >
-                      {rank === null ? '—' : `#${rank}`}
-                    </span>
-                    <span className="truncate font-semibold text-sm text-slate-900">
-                      {c.application.full_name}
-                    </span>
-                    {c.flagged && (
-                      <span className="shrink-0 text-warning-fg" title="Flagged in this round" aria-label="Flagged">
-                        <FlagIcon />
-                      </span>
-                    )}
-                  </div>
-
-                  <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-500">
-                    <span>
-                      {GRADE_COHORT_LABELS[c.application.cohort as GradeCohort]}
-                    </span>
-                    <span>·</span>
-                    <span className="truncate">{c.application.major}</span>
-                  </div>
-
-                  {/* Status / Decision tag */}
-                  <div className="mt-2 flex items-center gap-2">
-                    {isAdvancing ? (
-                      <span className="inline-flex items-center gap-1 rounded-full bg-success-bg px-2 py-0.5 text-xs font-semibold text-success-fg">
-                        <CheckIcon /> {isFinalStage ? 'Accepted' : 'Advancing'}
-                      </span>
-                    ) : isRejected ? (
-                      <span className="inline-flex items-center gap-1 rounded-full bg-danger-bg px-2 py-0.5 text-xs font-semibold text-danger-fg">
-                        <XIcon /> Not Selected
-                      </span>
-                    ) : (
-                      <span className="inline-flex items-center rounded-full bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-600">
-                        Undecided
-                      </span>
-                    )}
-                    {makeupAppIds.has(c.application.id) && (
-                      <span className="inline-flex items-center rounded-full bg-gold-100 px-2 py-0.5 text-xs font-semibold text-gold-700">
-                        Make-up
-                      </span>
-                    )}
-                    {c.notified_at && (
-                      <span className="inline-flex items-center gap-1 rounded-full bg-info-bg px-2 py-0.5 text-xs font-medium text-info-fg">
-                        Notified
-                      </span>
-                    )}
-                    {c.told_decision && (
-                      <span className="inline-flex items-center rounded-full bg-warning-bg px-2 py-0.5 text-xs font-semibold text-warning-fg">
-                        {toldLabel(c.told_decision, currentStage)}
-                      </span>
-                    )}
-                  </div>
-                </div>
-              </div>
-            )
-          })
         )}
+        <label className="flex min-h-10 cursor-pointer items-center gap-2.5 text-sm text-slate-900">
+          <input
+            type="checkbox"
+            checked={choosing}
+            onChange={() => {
+              setPicking(!choosing)
+              if (choosing) onClearSelection()
+            }}
+            className="h-4 w-4"
+          />
+          Select several
+        </label>
+        <p className="hidden text-xs text-slate-600 md:block">Use the up and down keys, or J and K, to move through the list.</p>
       </div>
     </Card>
+  )
+}
+
+/** Strength is a share of 1, shown out of 100; every other round is graded 1 to 5. */
+const scoreText = (score: number, stage: Stage) => (stage === 'application' ? (score * 100).toFixed(1) : score.toFixed(2))
+
+function RosterRow({
+  candidate: c,
+  rank,
+  makeup,
+  current,
+  onOpen,
+  box,
+  currentStage,
+  isFinalStage,
+}: {
+  candidate: DeliberationCandidate
+  rank: number | null
+  makeup: boolean
+  current: boolean
+  onOpen: () => void
+  box: ReactNode
+  currentStage: Stage
+  isFinalStage: boolean
+}) {
+  const { application: app } = c
+  const score = rankingScore(c, currentStage)
+  const rejected = app.status === 'rejected'
+  const advancing = !rejected && (app.status === 'accepted' || app.stage !== currentStage)
+  const tagged = makeup || c.notified_at || c.told_decision
+  return (
+    <li>
+      <div className={`flex items-start rounded-xl ${current ? 'bg-bruin-100' : 'hover:bg-slate-50'}`}>
+        {box}
+        <button
+          type="button"
+          onClick={onOpen}
+          aria-current={current}
+          className="min-w-0 flex-1 cursor-pointer rounded-xl px-3 py-2.5 text-left"
+        >
+          <span className="flex items-center gap-1.5 text-sm text-slate-900">
+            <span className="min-w-0 flex-1 truncate font-semibold">{app.full_name}</span>
+            {c.flagged && (
+              <span className="shrink-0 text-warning-fg" title="Flagged in this round" role="img" aria-label="Flagged">
+                <FlagIcon />
+              </span>
+            )}
+            {advancing ? (
+              <Tag tone="good">{isFinalStage ? 'Accepted' : 'Advancing'}</Tag>
+            ) : rejected ? (
+              <Tag tone="bad">Not selected</Tag>
+            ) : (
+              score !== null && (
+                <span className="tabular shrink-0 font-semibold" title="Score">
+                  {scoreText(score, currentStage)}
+                </span>
+              )
+            )}
+          </span>
+          <span className="block truncate text-xs text-slate-600">
+            <span className="tabular" title={rank === null ? 'Not scored yet' : `Rank ${rank} in the round`}>
+              {rank === null ? 'Not scored' : `#${rank}`}
+            </span>{' '}
+            · {GRADE_COHORT_LABELS[app.cohort as GradeCohort]} · {app.major}
+          </span>
+          {tagged && (
+            <span className="mt-1.5 flex flex-wrap gap-1.5">
+              {makeup && <Tag>Make-up</Tag>}
+              {c.notified_at && <Tag tone="info">Emailed</Tag>}
+              {c.told_decision && <Tag tone="warn">{toldLabel(c.told_decision, currentStage)}</Tag>}
+            </span>
+          )}
+        </button>
+      </div>
+    </li>
   )
 }
 
@@ -291,7 +280,7 @@ function SelectAllBox({ state, onToggle }: { state: SelectAllState; onToggle: ()
       checked={state === 'all'}
       onChange={onToggle}
       aria-label="Select all candidates in view"
-      className="h-3.5 w-3.5 rounded border-slate-300 text-bruin-600 focus:ring-bruin-500"
+      className="h-4 w-4"
     />
   )
 }
