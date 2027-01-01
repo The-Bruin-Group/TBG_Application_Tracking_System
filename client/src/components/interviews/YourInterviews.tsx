@@ -36,7 +36,7 @@ export function YourInterviews({ cycleId, userId }: { cycleId: string; userId: s
           {mine.map((i) => (
             <li key={i.application_id} className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 py-2.5">
               <span className="text-sm font-semibold text-slate-900">{i.full_name}</span>
-              <span className="text-sm text-slate-700 tabular">
+              <span className="text-sm wrap-anywhere text-slate-700 tabular">
                 {[`${interviewDay(i.starts_at)}, ${interviewTimeRange(i.starts_at, i.minutes)}`, i.location]
                   .filter(Boolean)
                   .join(' · ')}

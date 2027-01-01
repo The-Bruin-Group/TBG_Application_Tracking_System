@@ -85,7 +85,7 @@ export function MakeupGroupDetails({
         </form>
       ) : (
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <p className="text-sm text-slate-700">
+          <p className="text-sm wrap-anywhere text-slate-700">
             {group.scheduled_at ? formatDateTime(group.scheduled_at) : 'Time not set'} ·{' '}
             {group.location ?? 'Place not set'}
           </p>

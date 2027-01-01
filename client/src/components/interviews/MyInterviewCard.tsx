@@ -87,7 +87,7 @@ export function MyInterviewCard({ cycleId, userId }: { cycleId: string; userId: 
         </p>
         {booking ? (
           <>
-            <p className="mt-1.5 text-sm text-slate-800">
+            <p className="mt-1.5 text-sm wrap-anywhere text-slate-800">
               {describe(booking)}
               {booking.location && ` · ${booking.location}`}
             </p>

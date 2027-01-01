@@ -1,5 +1,5 @@
 import { useState, useEffect, useId, type InputHTMLAttributes, type ReactNode } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { useSession } from '../context/SessionContext'
 import LogoMark from '../components/LogoMark'
 import { Button } from '../components/ui'
@@ -53,9 +53,17 @@ export default function Login() {
     lastName: '',
   })
   const [error, setError] = useState<string | null>(null)
-  const [notice, setNotice] = useState<string | null>(null)
+  const [searchParams] = useSearchParams()
+  const navigate = useNavigate()
+  const justDeleted = searchParams.has('deleted')
+  const [notice, setNotice] = useState<string | null>(justDeleted ? 'Your account was deleted.' : null)
   const [busy, setBusy] = useState(false)
   const [showPassword, setShowPassword] = useState(false)
+
+  // Said once: a refresh or a bookmark doesn't repeat it.
+  useEffect(() => {
+    if (justDeleted) navigate('/login', { replace: true })
+  }, [justDeleted, navigate])
 
   // Switch to recovery mode automatically if coming from a password reset link
   useEffect(() => {

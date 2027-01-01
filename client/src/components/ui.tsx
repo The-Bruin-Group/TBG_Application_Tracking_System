@@ -52,7 +52,7 @@ export function SectionHeading({
           its own line there, and `shrink-0` would then hold it at full width
           and push it off the edge — so it may shrink on a phone and holds its
           size only once there is room beside the title. */}
-      {action && <div className="sm:shrink-0">{action}</div>}
+      {action && <div className="max-w-full sm:shrink-0">{action}</div>}
     </header>
   )
 }

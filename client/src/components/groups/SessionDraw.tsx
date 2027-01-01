@@ -67,7 +67,7 @@ export function SessionDraw({
             {when}
             {session.is_makeup && <Tag>Make-up</Tag>}
           </h2>
-          <p className="text-sm text-slate-700">
+          <p className="text-sm wrap-anywhere text-slate-700">
             {[
               session.location,
               `${people.length} signed up`,

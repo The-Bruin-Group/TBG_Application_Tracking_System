@@ -400,7 +400,7 @@ export default function EmailManagement() {
     <div className="space-y-6">
       <SectionHeading
         title="Emails"
-        subtitle={cycle ? `Tell people about the ${roundLabel(cycle.current_stage)} decisions · ${cycle.name}` : undefined}
+        subtitle={cycle ? `Tell people about the ${cycle.current_stage === 'decision' ? 'final' : roundLabel(cycle.current_stage)} decisions · ${cycle.name}` : undefined}
         action={
           <div className="flex flex-wrap items-center gap-2">
             <ExportDecisionsMenu

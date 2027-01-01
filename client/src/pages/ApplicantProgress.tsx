@@ -67,6 +67,7 @@ export default function ApplicantProgress() {
   const [contactPhone, setContactPhone] = useState('')
   const [savingContact, setSavingContact] = useState(false)
   const [contactError, setContactError] = useState<string | null>(null)
+  const [contactSaved, setContactSaved] = useState(false)
 
   const [deleteModalOpen, setDeleteModalOpen] = useState(false)
   const [deleteConfirmText, setDeleteConfirmText] = useState('')
@@ -171,6 +172,7 @@ export default function ApplicantProgress() {
     try {
       await updateMyContactInfo(app.id, contactEmail, contactPhone)
       setContactModalOpen(false)
+      setContactSaved(true)
       await refetchApp()
     } catch (err) {
       setContactError(err instanceof Error ? err.message : 'Could not update contact info.')
@@ -185,7 +187,7 @@ export default function ApplicantProgress() {
     setDeleteError(null)
     try {
       await deleteMyAccount()
-      window.location.href = '/login'
+      window.location.href = '/login?deleted'
     } catch (err) {
       setDeleteError(err instanceof Error ? err.message : 'Failed to delete account.')
       setDeletingAccount(false)
@@ -260,7 +262,7 @@ export default function ApplicantProgress() {
       </h1>
       {cycle && <p className="mt-1 text-sm text-slate-600">{cycle.name}</p>}
 
-      <div className="mt-6 grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_19rem]">
+      <div className="mt-6 grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,1fr)_19rem]">
         {/* What to know and do now comes first, on a phone too. */}
         <div className="space-y-6">
           <section className="rounded-2xl bg-card p-6 sm:p-7">
@@ -313,6 +315,7 @@ export default function ApplicantProgress() {
                     setContactEmail(app.email)
                     setContactPhone(app.phone || '')
                     setContactError(null)
+                    setContactSaved(false)
                     setContactModalOpen(true)
                   }}
                 >
@@ -320,6 +323,10 @@ export default function ApplicantProgress() {
                 </Button>
               </div>
             )}
+            {/* Always there: a screen reader only announces a change inside it. */}
+            <p role="status" className={contactSaved ? 'mt-3 text-sm text-success-fg' : 'sr-only'}>
+              {contactSaved && 'Contact details saved.'}
+            </p>
           </section>
 
           {cycle && app.status === 'in_progress' && app.stage === cycle.current_stage && isSessionStage(app.stage) && (
