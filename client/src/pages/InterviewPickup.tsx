@@ -93,7 +93,7 @@ export default function InterviewPickup() {
                     <span className="w-36 shrink-0 text-slate-700 tabular">{interviewTimeRange(i.starts_at, i.minutes)}</span>
                     <div className="min-w-40 flex-1">
                       <p className="font-semibold text-slate-900">{i.full_name}</p>
-                      {i.location && <p className="text-slate-600">{i.location}</p>}
+                      {i.location && <p className="wrap-anywhere text-slate-600">{i.location}</p>}
                     </div>
                     <span className={`min-w-32 ${i.interviewers.length === 0 ? 'font-medium text-warning-fg' : 'text-slate-700'}`}>
                       {i.interviewers.map((p) => (p.user_id === user.id ? 'You' : p.full_name)).join(', ') || 'Needs someone'}

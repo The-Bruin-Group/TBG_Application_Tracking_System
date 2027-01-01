@@ -413,17 +413,20 @@ function RoundGrading({
   }
 
   if (stage === 'decision') {
+    // Members can't open Deliberation, so they aren't sent there.
     return (
       <Card className="p-6">
         <EmptyState
-          title="Decision round is in progress"
-          hint="All interview evaluations are complete. Final acceptance offers and decisions happen on the Applicants screen."
+          title="Grading is finished"
+          hint={role === 'admin' ? 'Final decisions happen on Deliberation.' : 'There is nothing left to grade this cycle.'}
         />
-        <div className="mt-4 flex justify-center">
-          <Link to="/applicants">
-            <Button>Go to applicants <ArrowRightIcon /></Button>
-          </Link>
-        </div>
+        {role === 'admin' && (
+          <div className="mt-4 flex justify-center">
+            <Link to="/deliberation">
+              <Button>Go to Deliberation <ArrowRightIcon /></Button>
+            </Link>
+          </div>
+        )}
       </Card>
     )
   }
@@ -627,7 +630,7 @@ function RoundGrading({
     <>
       {progressSlot &&
         createPortal(
-          `${queue.filter((q) => q.done).length} of ${queue.length} interviews submitted · saves as you go`,
+          `${queue.filter((q) => q.done).length} of ${queue.length} ${stage === 'application' ? 'reviews' : 'interviews'} submitted · saves as you go`,
           progressSlot,
         )}
       {banners}

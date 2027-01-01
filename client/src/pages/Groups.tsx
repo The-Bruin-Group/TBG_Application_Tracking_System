@@ -584,7 +584,7 @@ export default function Groups() {
             section.title && (
               <div>
                 <h2 className="text-xl font-semibold text-slate-900">{section.title}</h2>
-                {section.location && <p className="text-sm text-slate-700">{section.location}</p>}
+                {section.location && <p className="text-sm wrap-anywhere text-slate-700">{section.location}</p>}
               </div>
             )
           )}

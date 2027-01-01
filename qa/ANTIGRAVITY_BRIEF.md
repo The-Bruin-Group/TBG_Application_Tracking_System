@@ -99,6 +99,9 @@ Runs 1 to 9 are finished; do not repeat them. If you come across one of these st
 | F61 | Offline, picking a coffee chat, showcase or interview time fails but keeps the choice, so pressing the button again once back online works. |
 | F62 | With no connection, messages say "Couldn't reach the server. Check your connection and try again.", never "Failed to fetch". |
 | F63 | Scores, notes and group notes that failed to save offline save by themselves once back online. Nothing is submitted: after a failed Submit the card says "Draft saved, not submitted". |
+| F64 | A very long location, such as a Zoom link, wraps on a phone and never pushes a page sideways. On Check-In the session menu is cut off instead. |
+| F65 | In the Decision round, Emails says "final decisions" and Grading says "Grading is finished". Only admins are pointed to Deliberation. |
+| F66 | "Contact details saved." shows on the status page after a save, and "Your account was deleted." on the sign-in page after deleting. Neither shows after a failure. |
 
 ## Removed: not missing
 - The word cloud and its keywords, from Deliberation and the applicant panel (December 31, 2026). Do report anything left behind: an empty space, a heading with nothing under it, or a mention of it in Help.
@@ -216,7 +219,7 @@ Leave this out. `npm run test:browser` does it now, in `qa/browser/together.spec
 
 ### Part F: how it looks and reads (48 to 52)
 Opinions are welcome here. Keep them apart from bugs.
-48. Every page as every role at 320, 375, 768, 1024 and 1440. Report cut-off text, sideways scrolling and anything overlapping. Try a very long name and a very long location. Then every page as every role again in Dark, at 375 for applicants and 1440 for staff: text, borders, icons, buttons, pop-ups, errors and focus outlines must all be easy to see.
+48. Every page as every role at 320, 375, 768, 1024 and 1440. Report cut-off text, sideways scrolling and anything overlapping. Pages scroll inside `<main>`, so measure its `scrollWidth`, not the document's. Include Sessions, Groups, Check-In, Interviews and Grading in the later rounds. Try a very long name, and a Zoom link as the location. Then every page as every role again in Dark, at 375 for applicants and 1440 for staff: text, borders, icons, buttons, pop-ups, errors and focus outlines must all be easy to see.
 49. Every page as `admin` in each round, straight after `qa/reset.sh` with nothing set up. Does every empty page say what to do next?
 50. Keyboard only through one full job per role: apply, grade a group, decide on five people. Focus must always be visible and never lost.
 51. Read every message, label and warning as someone new. List anything unclear, two names for one thing, or wrong grammar.

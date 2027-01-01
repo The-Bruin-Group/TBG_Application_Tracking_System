@@ -28,7 +28,7 @@ export function TimeChoices({
             }`}
           >
             <input type="radio" name={name} checked={chosen === slot.id} onChange={() => onChoose(slot.id)} />
-            <span>
+            <span className="min-w-0 wrap-anywhere">
               {interviewTimeRange(slot.starts_at, slot.minutes)}
               {slot.location && <span className="block text-sm text-slate-600">{slot.location}</span>}
             </span>
