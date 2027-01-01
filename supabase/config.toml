@@ -30,7 +30,7 @@ jwt_expiry = 3600
 enable_signup = true
 
 [auth.email]
-enable_signup = true
+enabled = true
 double_confirm_changes = true
 enable_confirmations = true
 
@@ -45,7 +45,6 @@ allowed_mime_types = ["application/pdf", "image/jpeg", "image/png", "image/webp"
 
 [edge_runtime]
 enabled = true
-port = 54324
 inspector_port = 8083
 
 [analytics]

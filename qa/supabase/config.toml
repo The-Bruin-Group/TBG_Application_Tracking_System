@@ -9,7 +9,7 @@ enabled = false
 [realtime]
 enabled = false
 
-[inbucket]
+[local_smtp]
 enabled = true
 port = 55325
 
@@ -40,7 +40,7 @@ jwt_expiry = 3600
 enable_signup = true
 
 [auth.email]
-enable_signup = true
+enabled = true
 double_confirm_changes = true
 enable_confirmations = false
 
@@ -55,7 +55,6 @@ allowed_mime_types = ["application/pdf", "image/jpeg", "image/png", "image/webp"
 
 [edge_runtime]
 enabled = false
-port = 55324
 inspector_port = 8093
 
 [analytics]
